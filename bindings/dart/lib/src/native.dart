@@ -8,639 +8,11 @@ import 'dart:ffi' as ffi;
 @ffi.Native<ffi.Uint32 Function()>()
 external int shimmer_host_core_abi_version();
 
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>)>()
-external int shimmer_host_core_audio(ffi.Pointer<ShimmerHostCore> protocol);
-
-@ffi.Native<ffi.Pointer<ShimmerFileRecords> Function(ffi.Pointer<ffi.Uint8>, ffi.Uint32)>()
-external ffi.Pointer<ShimmerFileRecords> shimmer_host_core_audio_fingerprint_file_parse(
-  ffi.Pointer<ffi.Uint8> data,
-  int len,
-);
-
-@ffi.Native<ffi.Int32 Function(ffi.Uint32)>()
-external int shimmer_host_core_audio_mode_records_speech(int value);
-
-@ffi.Native<ffi.Pointer<ShimmerFileRecords> Function(ffi.Pointer<ffi.Uint8>, ffi.Uint32, ffi.Uint64)>()
-external ffi.Pointer<ShimmerFileRecords> shimmer_host_core_audio_wav_header_parse(
-  ffi.Pointer<ffi.Uint8> data,
-  int len,
-  int file_length,
-);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>)>()
-external int shimmer_host_core_auto_clock(ffi.Pointer<ShimmerHostCore> protocol);
-
 @ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Uint32)>()
 external ffi.Pointer<ffi.Uint8> shimmer_host_core_buffer_alloc(int len);
 
 @ffi.Native<ffi.Void Function(ffi.Pointer<ffi.Uint8>, ffi.Uint32)>()
 external void shimmer_host_core_buffer_free(ffi.Pointer<ffi.Uint8> buffer, int len);
-
-@ffi.Native<ffi.Uint32 Function()>()
-external int shimmer_host_core_button_logging_option_count();
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Uint32)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_button_logging_option_label(int i);
-
-@ffi.Native<ffi.Int32 Function(ffi.Uint32)>()
-external int shimmer_host_core_button_logging_option_value(int i);
-
-@ffi.Native<ffi.Int32 Function(ffi.Uint32)>()
-external int shimmer_host_core_button_mode_logging(int raw);
-
-@ffi.Native<ffi.Int32 Function(ffi.Uint32)>()
-external int shimmer_host_core_button_mode_records_presses(int raw);
-
-@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerHostCore>)>()
-external int shimmer_host_core_calibration_count(ffi.Pointer<ShimmerHostCore> protocol);
-
-@ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerHostCore>, ffi.Pointer<ffi.Uint32>)>()
-external ffi.Pointer<ffi.Uint8> shimmer_host_core_calibration_dump(
-  ffi.Pointer<ShimmerHostCore> protocol,
-  ffi.Pointer<ffi.Uint32> len,
-);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint32)>()
-external int shimmer_host_core_calibration_range(ffi.Pointer<ShimmerHostCore> protocol, int i);
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint32)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_calibration_range_label(ffi.Pointer<ShimmerHostCore> protocol, int i);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint32)>()
-external int shimmer_host_core_calibration_sensor_id(ffi.Pointer<ShimmerHostCore> protocol, int i);
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint32)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_calibration_sensor_key(ffi.Pointer<ShimmerHostCore> protocol, int i);
-
-@ffi.Native<ffi.Pointer<ffi.Double> Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint32, ffi.Pointer<ffi.Uint32>)>()
-external ffi.Pointer<ffi.Double> shimmer_host_core_calibration_values(
-  ffi.Pointer<ShimmerHostCore> protocol,
-  int i,
-  ffi.Pointer<ffi.Uint32> count,
-);
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint32)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_calibration_warning(ffi.Pointer<ShimmerHostCore> protocol, int i);
-
-@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerHostCore>)>()
-external int shimmer_host_core_calibration_warning_count(ffi.Pointer<ShimmerHostCore> protocol);
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint32)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_calibration_warning_key(ffi.Pointer<ShimmerHostCore> protocol, int i);
-
-@ffi.Native<ffi.Int32 Function(ffi.Int32)>()
-external int shimmer_host_core_can_record_presses_with(int logging);
-
-@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerHostCore>)>()
-external int shimmer_host_core_channel_count(ffi.Pointer<ShimmerHostCore> protocol);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint32)>()
-external int shimmer_host_core_channel_format(ffi.Pointer<ShimmerHostCore> protocol, int i);
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint32)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_channel_name(ffi.Pointer<ShimmerHostCore> protocol, int i);
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint32)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_channel_units(ffi.Pointer<ShimmerHostCore> protocol, int i);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Pointer<ShimmerConfiguration>)>()
-external int shimmer_host_core_config_apply_firmware_rules(
-  ffi.Pointer<ShimmerHostCore> protocol,
-  ffi.Pointer<ShimmerConfiguration> config,
-);
-
-@ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerConfiguration>, ffi.Pointer<ffi.Uint32>)>()
-external ffi.Pointer<ffi.Uint8> shimmer_host_core_config_bytes(
-  ffi.Pointer<ShimmerConfiguration> config,
-  ffi.Pointer<ffi.Uint32> len,
-);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerConfiguration>)>()
-external int shimmer_host_core_config_exg_mode(ffi.Pointer<ShimmerConfiguration> config);
-
-@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerConfiguration>)>()
-external int shimmer_host_core_config_exg_mode_count(ffi.Pointer<ShimmerConfiguration> config);
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerConfiguration>, ffi.Uint32)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_config_exg_mode_label(ffi.Pointer<ShimmerConfiguration> config, int i);
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerConfiguration>, ffi.Uint32)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_config_exg_mode_sensor(
-  ffi.Pointer<ShimmerConfiguration> config,
-  int i,
-);
-
-@ffi.Native<ffi.Void Function(ffi.Pointer<ShimmerConfiguration>)>()
-external void shimmer_host_core_config_free(ffi.Pointer<ShimmerConfiguration> config);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerConfiguration>, ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Int64>)>()
-external int shimmer_host_core_config_get(
-  ffi.Pointer<ShimmerConfiguration> config,
-  ffi.Pointer<ffi.Char> key,
-  ffi.Pointer<ffi.Int64> value,
-);
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerConfiguration>, ffi.Pointer<ffi.Char>)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_config_get_text(
-  ffi.Pointer<ShimmerConfiguration> config,
-  ffi.Pointer<ffi.Char> key,
-);
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerConfiguration>)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_config_message(ffi.Pointer<ShimmerConfiguration> config);
-
-@ffi.Native<
-  ffi.Pointer<ShimmerConfiguration> Function(
-    ffi.Uint32,
-    ffi.Uint32,
-    ffi.Uint32,
-    ffi.Uint32,
-    ffi.Uint32,
-    ffi.Uint32,
-    ffi.Uint32,
-    ffi.Pointer<ffi.Uint8>,
-    ffi.Uint32,
-  )
->()
-external ffi.Pointer<ShimmerConfiguration> shimmer_host_core_config_new(
-  int hardware,
-  int firmware_major,
-  int firmware_minor,
-  int firmware_internal,
-  int board_id,
-  int board_revision,
-  int board_special,
-  ffi.Pointer<ffi.Uint8> data,
-  int len,
-);
-
-@ffi.Native<ffi.Pointer<ShimmerConfiguration> Function(ffi.Pointer<ShimmerHostCore>)>()
-external ffi.Pointer<ShimmerConfiguration> shimmer_host_core_config_new_from_device(
-  ffi.Pointer<ShimmerHostCore> protocol,
-);
-
-@ffi.Native<ffi.Pointer<ShimmerConfiguration> Function(ffi.Pointer<ShimmerDock>)>()
-external ffi.Pointer<ShimmerConfiguration> shimmer_host_core_config_new_from_dock(ffi.Pointer<ShimmerDock> dock);
-
-@ffi.Native<ffi.Pointer<ShimmerConfiguration> Function(ffi.Pointer<ShimmerHostCore>)>()
-external ffi.Pointer<ShimmerConfiguration> shimmer_host_core_config_new_from_older_device(
-  ffi.Pointer<ShimmerHostCore> protocol,
-);
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerConfiguration>, ffi.Uint32)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_config_note(ffi.Pointer<ShimmerConfiguration> config, int i);
-
-@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerConfiguration>)>()
-external int shimmer_host_core_config_note_count(ffi.Pointer<ShimmerConfiguration> config);
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerConfiguration>, ffi.Uint32)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_config_problem(ffi.Pointer<ShimmerConfiguration> config, int i);
-
-@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerConfiguration>)>()
-external int shimmer_host_core_config_problem_count(ffi.Pointer<ShimmerConfiguration> config);
-
-@ffi.Native<
-  ffi.Int32 Function(
-    ffi.Pointer<ShimmerConfiguration>,
-    ffi.Uint32,
-    ffi.Pointer<ffi.Pointer<ffi.Char>>,
-    ffi.Pointer<ffi.Double>,
-    ffi.Pointer<ffi.Int32>,
-  )
->()
-external int shimmer_host_core_config_rate_row(
-  ffi.Pointer<ShimmerConfiguration> config,
-  int i,
-  ffi.Pointer<ffi.Pointer<ffi.Char>> sensor,
-  ffi.Pointer<ffi.Double> hz,
-  ffi.Pointer<ffi.Int32> covers,
-);
-
-@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerConfiguration>)>()
-external int shimmer_host_core_config_rate_row_count(ffi.Pointer<ShimmerConfiguration> config);
-
-@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerHostCore>)>()
-external int shimmer_host_core_config_rewritten_range_count(ffi.Pointer<ShimmerHostCore> protocol);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint32)>()
-external int shimmer_host_core_config_rewritten_range_length(ffi.Pointer<ShimmerHostCore> protocol, int i);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint32)>()
-external int shimmer_host_core_config_rewritten_range_mask(ffi.Pointer<ShimmerHostCore> protocol, int i);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint32)>()
-external int shimmer_host_core_config_rewritten_range_start(ffi.Pointer<ShimmerHostCore> protocol, int i);
-
-@ffi.Native<ffi.Double Function(ffi.Pointer<ShimmerConfiguration>)>()
-external double shimmer_host_core_config_sampling_rate(ffi.Pointer<ShimmerConfiguration> config);
-
-@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerConfiguration>)>()
-external int shimmer_host_core_config_sensor_count(ffi.Pointer<ShimmerConfiguration> config);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerConfiguration>, ffi.Pointer<ffi.Char>)>()
-external int shimmer_host_core_config_sensor_enabled(
-  ffi.Pointer<ShimmerConfiguration> config,
-  ffi.Pointer<ffi.Char> key,
-);
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerConfiguration>, ffi.Uint32)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_config_sensor_key(ffi.Pointer<ShimmerConfiguration> config, int i);
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerConfiguration>, ffi.Pointer<ffi.Char>)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_config_sensor_unavailable(
-  ffi.Pointer<ShimmerConfiguration> config,
-  ffi.Pointer<ffi.Char> key,
-);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerConfiguration>, ffi.Pointer<ffi.Char>, ffi.Int64)>()
-external int shimmer_host_core_config_set(
-  ffi.Pointer<ShimmerConfiguration> config,
-  ffi.Pointer<ffi.Char> key,
-  int value,
-);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerConfiguration>, ffi.Uint32)>()
-external int shimmer_host_core_config_set_audio(ffi.Pointer<ShimmerConfiguration> config, int on);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerConfiguration>, ffi.Uint32)>()
-external int shimmer_host_core_config_set_event_channel(ffi.Pointer<ShimmerConfiguration> config, int on);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerConfiguration>, ffi.Int32)>()
-external int shimmer_host_core_config_set_exg_mode(ffi.Pointer<ShimmerConfiguration> config, int i);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerConfiguration>, ffi.Double)>()
-external int shimmer_host_core_config_set_sampling_rate(ffi.Pointer<ShimmerConfiguration> config, double rate_hz);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerConfiguration>, ffi.Pointer<ffi.Char>, ffi.Int32)>()
-external int shimmer_host_core_config_set_sensor_enabled(
-  ffi.Pointer<ShimmerConfiguration> config,
-  ffi.Pointer<ffi.Char> key,
-  int on,
-);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerConfiguration>, ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Char>)>()
-external int shimmer_host_core_config_set_text(
-  ffi.Pointer<ShimmerConfiguration> config,
-  ffi.Pointer<ffi.Char> key,
-  ffi.Pointer<ffi.Char> text,
-);
-
-@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerConfiguration>)>()
-external int shimmer_host_core_config_setting_count(ffi.Pointer<ShimmerConfiguration> config);
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerConfiguration>, ffi.Pointer<ffi.Char>)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_config_setting_gate(
-  ffi.Pointer<ShimmerConfiguration> config,
-  ffi.Pointer<ffi.Char> key,
-);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerConfiguration>, ffi.Uint32)>()
-external int shimmer_host_core_config_setting_is_text(ffi.Pointer<ShimmerConfiguration> config, int i);
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerConfiguration>, ffi.Uint32)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_config_setting_key(ffi.Pointer<ShimmerConfiguration> config, int i);
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerConfiguration>, ffi.Uint32)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_config_setting_label(ffi.Pointer<ShimmerConfiguration> config, int i);
-
-@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerConfiguration>, ffi.Uint32)>()
-external int shimmer_host_core_config_setting_option_count(ffi.Pointer<ShimmerConfiguration> config, int i);
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerConfiguration>, ffi.Uint32, ffi.Uint32)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_config_setting_option_label(
-  ffi.Pointer<ShimmerConfiguration> config,
-  int i,
-  int j,
-);
-
-@ffi.Native<ffi.Int64 Function(ffi.Pointer<ShimmerConfiguration>, ffi.Uint32, ffi.Uint32)>()
-external int shimmer_host_core_config_setting_option_value(ffi.Pointer<ShimmerConfiguration> config, int i, int j);
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerConfiguration>, ffi.Uint32)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_config_setting_read_only(
-  ffi.Pointer<ShimmerConfiguration> config,
-  int i,
-);
-
-@ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerHostCore>, ffi.Pointer<ffi.Uint32>)>()
-external ffi.Pointer<ffi.Uint8> shimmer_host_core_configuration(
-  ffi.Pointer<ShimmerHostCore> protocol,
-  ffi.Pointer<ffi.Uint32> len,
-);
-
-@ffi.Native<
-  ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Pointer<ffi.Uint8>, ffi.Uint32, ffi.Uint64, ffi.Uint64)
->()
-external int shimmer_host_core_configure(
-  ffi.Pointer<ShimmerHostCore> protocol,
-  ffi.Pointer<ffi.Uint8> data,
-  int len,
-  int monotonic_ms,
-  int wall_ms,
-);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_connect(ffi.Pointer<ShimmerHostCore> protocol, int monotonic_ms, int wall_ms);
-
-@ffi.Native<ffi.Uint64 Function(ffi.Pointer<ShimmerHostCore>)>()
-external int shimmer_host_core_crc_failures(ffi.Pointer<ShimmerHostCore> protocol);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>)>()
-external int shimmer_host_core_crc_mode(ffi.Pointer<ShimmerHostCore> protocol);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Int32)>()
-external int shimmer_host_core_device(ffi.Pointer<ShimmerHostCore> protocol, int item);
-
-@ffi.Native<
-  ffi.Pointer<ffi.Uint8> Function(
-    ffi.Pointer<ShimmerDock>,
-    ffi.Pointer<ffi.Char>,
-    ffi.Pointer<ffi.Char>,
-    ffi.Pointer<ffi.Char>,
-    ffi.Pointer<ffi.Char>,
-    ffi.Pointer<ffi.Uint32>,
-  )
->()
-external ffi.Pointer<ffi.Uint8> shimmer_host_core_dock_build_names(
-  ffi.Pointer<ShimmerDock> dock,
-  ffi.Pointer<ffi.Char> bt_classic,
-  ffi.Pointer<ffi.Char> ble,
-  ffi.Pointer<ffi.Char> usb_product,
-  ffi.Pointer<ffi.Char> usb_manufacturer,
-  ffi.Pointer<ffi.Uint32> len,
-);
-
-@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerDock>)>()
-external int shimmer_host_core_dock_calibration_count(ffi.Pointer<ShimmerDock> dock);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerDock>, ffi.Uint32)>()
-external int shimmer_host_core_dock_calibration_range(ffi.Pointer<ShimmerDock> dock, int i);
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerDock>, ffi.Uint32)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_dock_calibration_range_label(ffi.Pointer<ShimmerDock> dock, int i);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerDock>, ffi.Uint32)>()
-external int shimmer_host_core_dock_calibration_sensor_id(ffi.Pointer<ShimmerDock> dock, int i);
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerDock>, ffi.Uint32)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_dock_calibration_sensor_key(ffi.Pointer<ShimmerDock> dock, int i);
-
-@ffi.Native<ffi.Pointer<ffi.Double> Function(ffi.Pointer<ShimmerDock>, ffi.Uint32, ffi.Pointer<ffi.Uint32>)>()
-external ffi.Pointer<ffi.Double> shimmer_host_core_dock_calibration_values(
-  ffi.Pointer<ShimmerDock> dock,
-  int i,
-  ffi.Pointer<ffi.Uint32> count,
-);
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerDock>, ffi.Uint32)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_dock_calibration_warning(ffi.Pointer<ShimmerDock> dock, int i);
-
-@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerDock>)>()
-external int shimmer_host_core_dock_calibration_warning_count(ffi.Pointer<ShimmerDock> dock);
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerDock>, ffi.Uint32)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_dock_calibration_warning_key(ffi.Pointer<ShimmerDock> dock, int i);
-
-@ffi.Native<ffi.Double Function(ffi.Pointer<ShimmerDock>)>()
-external double shimmer_host_core_dock_clock_set_time(ffi.Pointer<ShimmerDock> dock);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerDock>)>()
-external int shimmer_host_core_dock_clock_with_configuration(ffi.Pointer<ShimmerDock> dock);
-
-@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerDock>)>()
-external int shimmer_host_core_dock_config_rewritten_range_count(ffi.Pointer<ShimmerDock> dock);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerDock>, ffi.Uint32)>()
-external int shimmer_host_core_dock_config_rewritten_range_length(ffi.Pointer<ShimmerDock> dock, int i);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerDock>, ffi.Uint32)>()
-external int shimmer_host_core_dock_config_rewritten_range_mask(ffi.Pointer<ShimmerDock> dock, int i);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerDock>, ffi.Uint32)>()
-external int shimmer_host_core_dock_config_rewritten_range_start(ffi.Pointer<ShimmerDock> dock, int i);
-
-@ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerDock>, ffi.Pointer<ffi.Uint32>)>()
-external ffi.Pointer<ffi.Uint8> shimmer_host_core_dock_configuration(
-  ffi.Pointer<ShimmerDock> dock,
-  ffi.Pointer<ffi.Uint32> len,
-);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerDock>, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_dock_connect(ffi.Pointer<ShimmerDock> dock, int monotonic_ms, int wall_ms);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerDock>, ffi.Int32)>()
-external int shimmer_host_core_dock_device(ffi.Pointer<ShimmerDock> dock, int item);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerDock>, ffi.Uint32, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_dock_enter_bootloader(
-  ffi.Pointer<ShimmerDock> dock,
-  int seconds,
-  int monotonic_ms,
-  int wall_ms,
-);
-
-@ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerDock>, ffi.Pointer<ffi.Uint32>)>()
-external ffi.Pointer<ffi.Uint8> shimmer_host_core_dock_event_bytes(
-  ffi.Pointer<ShimmerDock> dock,
-  ffi.Pointer<ffi.Uint32> len,
-);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerDock>)>()
-external int shimmer_host_core_dock_event_state(ffi.Pointer<ShimmerDock> dock);
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerDock>)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_dock_event_text(ffi.Pointer<ShimmerDock> dock);
-
-@ffi.Native<ffi.Pointer<ffi.Double> Function(ffi.Pointer<ShimmerDock>, ffi.Pointer<ffi.Uint32>)>()
-external ffi.Pointer<ffi.Double> shimmer_host_core_dock_event_values(
-  ffi.Pointer<ShimmerDock> dock,
-  ffi.Pointer<ffi.Uint32> count,
-);
-
-@ffi.Native<ffi.Void Function(ffi.Pointer<ShimmerDock>)>()
-external void shimmer_host_core_dock_free(ffi.Pointer<ShimmerDock> dock);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerDock>, ffi.Pointer<ffi.Char>, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_dock_link_lost(
-  ffi.Pointer<ShimmerDock> dock,
-  ffi.Pointer<ffi.Char> reason,
-  int monotonic_ms,
-  int wall_ms,
-);
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerDock>)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_dock_mac_address(ffi.Pointer<ShimmerDock> dock);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerDock>, ffi.Uint32)>()
-external int shimmer_host_core_dock_name_limit(ffi.Pointer<ShimmerDock> dock, int field);
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerDock>, ffi.Uint32, ffi.Pointer<ffi.Char>)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_dock_name_preview(
-  ffi.Pointer<ShimmerDock> dock,
-  int field,
-  ffi.Pointer<ffi.Char> text,
-);
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerDock>, ffi.Uint32, ffi.Pointer<ffi.Char>)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_dock_name_problem(
-  ffi.Pointer<ShimmerDock> dock,
-  int field,
-  ffi.Pointer<ffi.Char> text,
-);
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerDock>, ffi.Uint32)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_dock_names(ffi.Pointer<ShimmerDock> dock, int field);
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerDock>)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_dock_names_problem(ffi.Pointer<ShimmerDock> dock);
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerDock>)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_dock_names_unsupported(ffi.Pointer<ShimmerDock> dock);
-
-@ffi.Native<ffi.Pointer<ShimmerDock> Function()>()
-external ffi.Pointer<ShimmerDock> shimmer_host_core_dock_new();
-
-@ffi.Native<ffi.Int64 Function(ffi.Pointer<ShimmerDock>)>()
-external int shimmer_host_core_dock_next_deadline(ffi.Pointer<ShimmerDock> dock);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerDock>)>()
-external int shimmer_host_core_dock_next_event(ffi.Pointer<ShimmerDock> dock);
-
-@ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerDock>, ffi.Pointer<ffi.Uint32>)>()
-external ffi.Pointer<ffi.Uint8> shimmer_host_core_dock_next_write(
-  ffi.Pointer<ShimmerDock> dock,
-  ffi.Pointer<ffi.Uint32> len,
-);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerDock>, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_dock_read_battery(ffi.Pointer<ShimmerDock> dock, int monotonic_ms, int wall_ms);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerDock>, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_dock_read_bluetooth_module_version(
-  ffi.Pointer<ShimmerDock> dock,
-  int monotonic_ms,
-  int wall_ms,
-);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerDock>, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_dock_read_clock_set_time(ffi.Pointer<ShimmerDock> dock, int monotonic_ms, int wall_ms);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerDock>, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_dock_read_configuration(ffi.Pointer<ShimmerDock> dock, int monotonic_ms, int wall_ms);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerDock>, ffi.Uint32, ffi.Uint32, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_dock_read_expansion_board_memory(
-  ffi.Pointer<ShimmerDock> dock,
-  int offset,
-  int length,
-  int monotonic_ms,
-  int wall_ms,
-);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerDock>, ffi.Pointer<ffi.Uint8>, ffi.Uint32)>()
-external int shimmer_host_core_dock_read_names(ffi.Pointer<ShimmerDock> dock, ffi.Pointer<ffi.Uint8> data, int len);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerDock>, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_dock_read_real_time_clock(ffi.Pointer<ShimmerDock> dock, int monotonic_ms, int wall_ms);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerDock>, ffi.Pointer<ffi.Uint8>, ffi.Uint32, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_dock_receive(
-  ffi.Pointer<ShimmerDock> dock,
-  ffi.Pointer<ffi.Uint8> data,
-  int len,
-  int monotonic_ms,
-  int wall_ms,
-);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerDock>, ffi.Int32)>()
-external int shimmer_host_core_dock_set_clock_with_configuration(ffi.Pointer<ShimmerDock> dock, int on);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerDock>, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_dock_set_real_time_clock(ffi.Pointer<ShimmerDock> dock, int monotonic_ms, int wall_ms);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerDock>, ffi.Uint32, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_dock_start_factory_test(
-  ffi.Pointer<ShimmerDock> dock,
-  int suite,
-  int monotonic_ms,
-  int wall_ms,
-);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerDock>)>()
-external int shimmer_host_core_dock_state(ffi.Pointer<ShimmerDock> dock);
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerDock>, ffi.Uint32)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_dock_stock_name(ffi.Pointer<ShimmerDock> dock, int field);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerDock>, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_dock_tick(ffi.Pointer<ShimmerDock> dock, int monotonic_ms, int wall_ms);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerDock>, ffi.Pointer<ffi.Uint8>, ffi.Uint32, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_dock_write_configuration(
-  ffi.Pointer<ShimmerDock> dock,
-  ffi.Pointer<ffi.Uint8> data,
-  int len,
-  int monotonic_ms,
-  int wall_ms,
-);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerDock>, ffi.Uint32, ffi.Uint32, ffi.Uint32, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_dock_write_expansion_board(
-  ffi.Pointer<ShimmerDock> dock,
-  int board_id,
-  int revision,
-  int special_revision,
-  int monotonic_ms,
-  int wall_ms,
-);
-
-@ffi.Native<
-  ffi.Int32 Function(ffi.Pointer<ShimmerDock>, ffi.Uint32, ffi.Pointer<ffi.Uint8>, ffi.Uint32, ffi.Uint64, ffi.Uint64)
->()
-external int shimmer_host_core_dock_write_expansion_board_id(
-  ffi.Pointer<ShimmerDock> dock,
-  int offset,
-  ffi.Pointer<ffi.Uint8> data,
-  int len,
-  int monotonic_ms,
-  int wall_ms,
-);
-
-@ffi.Native<
-  ffi.Int32 Function(ffi.Pointer<ShimmerDock>, ffi.Uint32, ffi.Pointer<ffi.Uint8>, ffi.Uint32, ffi.Uint64, ffi.Uint64)
->()
-external int shimmer_host_core_dock_write_expansion_board_memory(
-  ffi.Pointer<ShimmerDock> dock,
-  int offset,
-  ffi.Pointer<ffi.Uint8> data,
-  int len,
-  int monotonic_ms,
-  int wall_ms,
-);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>)>()
-external int shimmer_host_core_event_channel(ffi.Pointer<ShimmerHostCore> protocol);
-
-@ffi.Native<ffi.Pointer<ShimmerFileRecords> Function(ffi.Pointer<ffi.Uint8>, ffi.Uint32)>()
-external ffi.Pointer<ShimmerFileRecords> shimmer_host_core_event_file_parse(ffi.Pointer<ffi.Uint8> data, int len);
-
-@ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerHostCore>, ffi.Pointer<ffi.Uint32>)>()
-external ffi.Pointer<ffi.Uint8> shimmer_host_core_event_packet(
-  ffi.Pointer<ShimmerHostCore> protocol,
-  ffi.Pointer<ffi.Uint32> len,
-);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>)>()
-external int shimmer_host_core_event_state(ffi.Pointer<ShimmerHostCore> protocol);
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerHostCore>)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_event_text(ffi.Pointer<ShimmerHostCore> protocol);
-
-@ffi.Native<ffi.Pointer<ffi.Double> Function(ffi.Pointer<ShimmerHostCore>, ffi.Pointer<ffi.Uint32>)>()
-external ffi.Pointer<ffi.Double> shimmer_host_core_event_values(
-  ffi.Pointer<ShimmerHostCore> protocol,
-  ffi.Pointer<ffi.Uint32> count,
-);
 
 @ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerFactoryTestReport>)>()
 external int shimmer_host_core_factory_test_report_failed_count(ffi.Pointer<ShimmerFactoryTestReport> report);
@@ -684,9 +56,6 @@ external ffi.Pointer<ffi.Char> shimmer_host_core_factory_test_report_field_text(
 @ffi.Native<ffi.Void Function(ffi.Pointer<ShimmerFactoryTestReport>)>()
 external void shimmer_host_core_factory_test_report_free(ffi.Pointer<ShimmerFactoryTestReport> report);
 
-@ffi.Native<ffi.Pointer<ShimmerFactoryTestReport> Function(ffi.Pointer<ffi.Char>)>()
-external ffi.Pointer<ShimmerFactoryTestReport> shimmer_host_core_factory_test_report_parse(ffi.Pointer<ffi.Char> text);
-
 @ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerFactoryTestReport>)>()
 external int shimmer_host_core_factory_test_report_record_count(ffi.Pointer<ShimmerFactoryTestReport> report);
 
@@ -719,23 +88,14 @@ external int shimmer_host_core_file_records_record_count(ffi.Pointer<ShimmerFile
 @ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerFileRecords>)>()
 external ffi.Pointer<ffi.Char> shimmer_host_core_file_records_refusal(ffi.Pointer<ShimmerFileRecords> records);
 
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>)>()
-external int shimmer_host_core_first_stream_quiet(ffi.Pointer<ShimmerHostCore> protocol);
-
-@ffi.Native<ffi.Void Function(ffi.Pointer<ShimmerHostCore>)>()
-external void shimmer_host_core_free(ffi.Pointer<ShimmerHostCore> protocol);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>)>()
-external int shimmer_host_core_handshake_crc_mode(ffi.Pointer<ShimmerHostCore> protocol);
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerHostCore>, ffi.Pointer<ffi.Char>)>()
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Pointer<ffi.Char>)>()
 external ffi.Pointer<ffi.Char> shimmer_host_core_if820_module_version(
-  ffi.Pointer<ShimmerHostCore> protocol,
+  ffi.Pointer<ShimmerLogAndStream> protocol,
   ffi.Pointer<ffi.Char> banner,
 );
 
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerHostCore>)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_if820_unsupported(ffi.Pointer<ShimmerHostCore> protocol);
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStream>)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_if820_unsupported(ffi.Pointer<ShimmerLogAndStream> protocol);
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Char>)>()
 external int shimmer_host_core_if820_update_available(ffi.Pointer<ffi.Char> banner, ffi.Pointer<ffi.Char> latest);
@@ -817,72 +177,1691 @@ external int shimmer_host_core_if820_update_written(
   int monotonic_ms,
 );
 
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_inquire(ffi.Pointer<ShimmerHostCore> protocol, int monotonic_ms, int wall_ms);
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>)>()
+external int shimmer_host_core_logandstream_audio(ffi.Pointer<ShimmerLogAndStream> protocol);
 
-@ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerHostCore>, ffi.Pointer<ffi.Uint32>)>()
-external ffi.Pointer<ffi.Uint8> shimmer_host_core_inquiry_channel_ids(
-  ffi.Pointer<ShimmerHostCore> protocol,
+@ffi.Native<ffi.Pointer<ShimmerFileRecords> Function(ffi.Pointer<ffi.Uint8>, ffi.Uint32)>()
+external ffi.Pointer<ShimmerFileRecords> shimmer_host_core_logandstream_audio_fingerprint_file_parse(
+  ffi.Pointer<ffi.Uint8> data,
+  int len,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Uint32)>()
+external int shimmer_host_core_logandstream_audio_mode_records_speech(int value);
+
+@ffi.Native<ffi.Pointer<ShimmerFileRecords> Function(ffi.Pointer<ffi.Uint8>, ffi.Uint32, ffi.Uint64)>()
+external ffi.Pointer<ShimmerFileRecords> shimmer_host_core_logandstream_audio_wav_header_parse(
+  ffi.Pointer<ffi.Uint8> data,
+  int len,
+  int file_length,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>)>()
+external int shimmer_host_core_logandstream_auto_clock(ffi.Pointer<ShimmerLogAndStream> protocol);
+
+@ffi.Native<ffi.Uint32 Function()>()
+external int shimmer_host_core_logandstream_button_logging_option_count();
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_button_logging_option_label(int i);
+
+@ffi.Native<ffi.Int32 Function(ffi.Uint32)>()
+external int shimmer_host_core_logandstream_button_logging_option_value(int i);
+
+@ffi.Native<ffi.Int32 Function(ffi.Uint32)>()
+external int shimmer_host_core_logandstream_button_mode_logging(int raw);
+
+@ffi.Native<ffi.Int32 Function(ffi.Uint32)>()
+external int shimmer_host_core_logandstream_button_mode_records_presses(int raw);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerLogAndStream>)>()
+external int shimmer_host_core_logandstream_calibration_count(ffi.Pointer<ShimmerLogAndStream> protocol);
+
+@ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Pointer<ffi.Uint32>)>()
+external ffi.Pointer<ffi.Uint8> shimmer_host_core_logandstream_calibration_dump(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
   ffi.Pointer<ffi.Uint32> len,
 );
 
-@ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerHostCore>, ffi.Pointer<ffi.Uint32>)>()
-external ffi.Pointer<ffi.Uint8> shimmer_host_core_inquiry_response(
-  ffi.Pointer<ShimmerHostCore> protocol,
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint32)>()
+external int shimmer_host_core_logandstream_calibration_range(ffi.Pointer<ShimmerLogAndStream> protocol, int i);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_calibration_range_label(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int i,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint32)>()
+external int shimmer_host_core_logandstream_calibration_sensor_id(ffi.Pointer<ShimmerLogAndStream> protocol, int i);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_calibration_sensor_key(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int i,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Double> Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint32, ffi.Pointer<ffi.Uint32>)>()
+external ffi.Pointer<ffi.Double> shimmer_host_core_logandstream_calibration_values(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int i,
+  ffi.Pointer<ffi.Uint32> count,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_calibration_warning(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int i,
+);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerLogAndStream>)>()
+external int shimmer_host_core_logandstream_calibration_warning_count(ffi.Pointer<ShimmerLogAndStream> protocol);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_calibration_warning_key(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int i,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Int32)>()
+external int shimmer_host_core_logandstream_can_record_presses_with(int logging);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerLogAndStream>)>()
+external int shimmer_host_core_logandstream_channel_count(ffi.Pointer<ShimmerLogAndStream> protocol);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint32)>()
+external int shimmer_host_core_logandstream_channel_format(ffi.Pointer<ShimmerLogAndStream> protocol, int i);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_channel_name(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int i,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_channel_units(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int i,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Pointer<ShimmerLogAndStreamConfiguration>)>()
+external int shimmer_host_core_logandstream_config_apply_firmware_rules(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  ffi.Pointer<ShimmerLogAndStreamConfiguration> config,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>, ffi.Pointer<ffi.Uint32>)>()
+external ffi.Pointer<ffi.Uint8> shimmer_host_core_logandstream_config_bytes(
+  ffi.Pointer<ShimmerLogAndStreamConfiguration> config,
   ffi.Pointer<ffi.Uint32> len,
 );
 
-@ffi.Native<ffi.Int32 Function(ffi.Uint32, ffi.Int32)>()
-external int shimmer_host_core_join_button_mode(int records_presses, int logging);
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>)>()
+external int shimmer_host_core_logandstream_config_exg_mode(ffi.Pointer<ShimmerLogAndStreamConfiguration> config);
 
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>)>()
-external int shimmer_host_core_keep_alive(ffi.Pointer<ShimmerHostCore> protocol);
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>)>()
+external int shimmer_host_core_logandstream_config_exg_mode_count(ffi.Pointer<ShimmerLogAndStreamConfiguration> config);
 
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Pointer<ffi.Char>, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_link_lost(
-  ffi.Pointer<ShimmerHostCore> protocol,
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_config_exg_mode_label(
+  ffi.Pointer<ShimmerLogAndStreamConfiguration> config,
+  int i,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_config_exg_mode_sensor(
+  ffi.Pointer<ShimmerLogAndStreamConfiguration> config,
+  int i,
+);
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>)>()
+external void shimmer_host_core_logandstream_config_free(ffi.Pointer<ShimmerLogAndStreamConfiguration> config);
+
+@ffi.Native<
+  ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>, ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Int64>)
+>()
+external int shimmer_host_core_logandstream_config_get(
+  ffi.Pointer<ShimmerLogAndStreamConfiguration> config,
+  ffi.Pointer<ffi.Char> key,
+  ffi.Pointer<ffi.Int64> value,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>, ffi.Pointer<ffi.Char>)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_config_get_text(
+  ffi.Pointer<ShimmerLogAndStreamConfiguration> config,
+  ffi.Pointer<ffi.Char> key,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_config_message(
+  ffi.Pointer<ShimmerLogAndStreamConfiguration> config,
+);
+
+@ffi.Native<
+  ffi.Pointer<ShimmerLogAndStreamConfiguration> Function(
+    ffi.Uint32,
+    ffi.Uint32,
+    ffi.Uint32,
+    ffi.Uint32,
+    ffi.Uint32,
+    ffi.Uint32,
+    ffi.Uint32,
+    ffi.Pointer<ffi.Uint8>,
+    ffi.Uint32,
+  )
+>()
+external ffi.Pointer<ShimmerLogAndStreamConfiguration> shimmer_host_core_logandstream_config_new(
+  int hardware,
+  int firmware_major,
+  int firmware_minor,
+  int firmware_internal,
+  int board_id,
+  int board_revision,
+  int board_special,
+  ffi.Pointer<ffi.Uint8> data,
+  int len,
+);
+
+@ffi.Native<ffi.Pointer<ShimmerLogAndStreamConfiguration> Function(ffi.Pointer<ShimmerLogAndStream>)>()
+external ffi.Pointer<ShimmerLogAndStreamConfiguration> shimmer_host_core_logandstream_config_new_from_device(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+);
+
+@ffi.Native<ffi.Pointer<ShimmerLogAndStreamConfiguration> Function(ffi.Pointer<ShimmerLogAndStreamDock>)>()
+external ffi.Pointer<ShimmerLogAndStreamConfiguration> shimmer_host_core_logandstream_config_new_from_dock(
+  ffi.Pointer<ShimmerLogAndStreamDock> dock,
+);
+
+@ffi.Native<ffi.Pointer<ShimmerLogAndStreamConfiguration> Function(ffi.Pointer<ShimmerLogAndStream>)>()
+external ffi.Pointer<ShimmerLogAndStreamConfiguration> shimmer_host_core_logandstream_config_new_from_older_device(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_config_note(
+  ffi.Pointer<ShimmerLogAndStreamConfiguration> config,
+  int i,
+);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>)>()
+external int shimmer_host_core_logandstream_config_note_count(ffi.Pointer<ShimmerLogAndStreamConfiguration> config);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_config_problem(
+  ffi.Pointer<ShimmerLogAndStreamConfiguration> config,
+  int i,
+);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>)>()
+external int shimmer_host_core_logandstream_config_problem_count(ffi.Pointer<ShimmerLogAndStreamConfiguration> config);
+
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<ShimmerLogAndStreamConfiguration>,
+    ffi.Uint32,
+    ffi.Pointer<ffi.Pointer<ffi.Char>>,
+    ffi.Pointer<ffi.Double>,
+    ffi.Pointer<ffi.Int32>,
+  )
+>()
+external int shimmer_host_core_logandstream_config_rate_row(
+  ffi.Pointer<ShimmerLogAndStreamConfiguration> config,
+  int i,
+  ffi.Pointer<ffi.Pointer<ffi.Char>> sensor,
+  ffi.Pointer<ffi.Double> hz,
+  ffi.Pointer<ffi.Int32> covers,
+);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>)>()
+external int shimmer_host_core_logandstream_config_rate_row_count(ffi.Pointer<ShimmerLogAndStreamConfiguration> config);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerLogAndStream>)>()
+external int shimmer_host_core_logandstream_config_rewritten_range_count(ffi.Pointer<ShimmerLogAndStream> protocol);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint32)>()
+external int shimmer_host_core_logandstream_config_rewritten_range_length(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int i,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint32)>()
+external int shimmer_host_core_logandstream_config_rewritten_range_mask(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int i,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint32)>()
+external int shimmer_host_core_logandstream_config_rewritten_range_start(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int i,
+);
+
+@ffi.Native<ffi.Double Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>)>()
+external double shimmer_host_core_logandstream_config_sampling_rate(
+  ffi.Pointer<ShimmerLogAndStreamConfiguration> config,
+);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>)>()
+external int shimmer_host_core_logandstream_config_sensor_count(ffi.Pointer<ShimmerLogAndStreamConfiguration> config);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>, ffi.Pointer<ffi.Char>)>()
+external int shimmer_host_core_logandstream_config_sensor_enabled(
+  ffi.Pointer<ShimmerLogAndStreamConfiguration> config,
+  ffi.Pointer<ffi.Char> key,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_config_sensor_key(
+  ffi.Pointer<ShimmerLogAndStreamConfiguration> config,
+  int i,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>, ffi.Pointer<ffi.Char>)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_config_sensor_unavailable(
+  ffi.Pointer<ShimmerLogAndStreamConfiguration> config,
+  ffi.Pointer<ffi.Char> key,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>, ffi.Pointer<ffi.Char>, ffi.Int64)>()
+external int shimmer_host_core_logandstream_config_set(
+  ffi.Pointer<ShimmerLogAndStreamConfiguration> config,
+  ffi.Pointer<ffi.Char> key,
+  int value,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>, ffi.Uint32)>()
+external int shimmer_host_core_logandstream_config_set_audio(
+  ffi.Pointer<ShimmerLogAndStreamConfiguration> config,
+  int on,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>, ffi.Uint32)>()
+external int shimmer_host_core_logandstream_config_set_event_channel(
+  ffi.Pointer<ShimmerLogAndStreamConfiguration> config,
+  int on,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>, ffi.Int32)>()
+external int shimmer_host_core_logandstream_config_set_exg_mode(
+  ffi.Pointer<ShimmerLogAndStreamConfiguration> config,
+  int i,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>, ffi.Double)>()
+external int shimmer_host_core_logandstream_config_set_sampling_rate(
+  ffi.Pointer<ShimmerLogAndStreamConfiguration> config,
+  double rate_hz,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>, ffi.Pointer<ffi.Char>, ffi.Int32)>()
+external int shimmer_host_core_logandstream_config_set_sensor_enabled(
+  ffi.Pointer<ShimmerLogAndStreamConfiguration> config,
+  ffi.Pointer<ffi.Char> key,
+  int on,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>, ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Char>)
+>()
+external int shimmer_host_core_logandstream_config_set_text(
+  ffi.Pointer<ShimmerLogAndStreamConfiguration> config,
+  ffi.Pointer<ffi.Char> key,
+  ffi.Pointer<ffi.Char> text,
+);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>)>()
+external int shimmer_host_core_logandstream_config_setting_count(ffi.Pointer<ShimmerLogAndStreamConfiguration> config);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>, ffi.Pointer<ffi.Char>)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_config_setting_gate(
+  ffi.Pointer<ShimmerLogAndStreamConfiguration> config,
+  ffi.Pointer<ffi.Char> key,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>, ffi.Uint32)>()
+external int shimmer_host_core_logandstream_config_setting_is_text(
+  ffi.Pointer<ShimmerLogAndStreamConfiguration> config,
+  int i,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_config_setting_key(
+  ffi.Pointer<ShimmerLogAndStreamConfiguration> config,
+  int i,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_config_setting_label(
+  ffi.Pointer<ShimmerLogAndStreamConfiguration> config,
+  int i,
+);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>, ffi.Uint32)>()
+external int shimmer_host_core_logandstream_config_setting_option_count(
+  ffi.Pointer<ShimmerLogAndStreamConfiguration> config,
+  int i,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>, ffi.Uint32, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_config_setting_option_label(
+  ffi.Pointer<ShimmerLogAndStreamConfiguration> config,
+  int i,
+  int j,
+);
+
+@ffi.Native<ffi.Int64 Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>, ffi.Uint32, ffi.Uint32)>()
+external int shimmer_host_core_logandstream_config_setting_option_value(
+  ffi.Pointer<ShimmerLogAndStreamConfiguration> config,
+  int i,
+  int j,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_config_setting_read_only(
+  ffi.Pointer<ShimmerLogAndStreamConfiguration> config,
+  int i,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Pointer<ffi.Uint32>)>()
+external ffi.Pointer<ffi.Uint8> shimmer_host_core_logandstream_configuration(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  ffi.Pointer<ffi.Uint32> len,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Pointer<ffi.Uint8>, ffi.Uint32, ffi.Uint64, ffi.Uint64)
+>()
+external int shimmer_host_core_logandstream_configure(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  ffi.Pointer<ffi.Uint8> data,
+  int len,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_connect(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Uint64 Function(ffi.Pointer<ShimmerLogAndStream>)>()
+external int shimmer_host_core_logandstream_crc_failures(ffi.Pointer<ShimmerLogAndStream> protocol);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>)>()
+external int shimmer_host_core_logandstream_crc_mode(ffi.Pointer<ShimmerLogAndStream> protocol);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Int32)>()
+external int shimmer_host_core_logandstream_device(ffi.Pointer<ShimmerLogAndStream> protocol, int item);
+
+@ffi.Native<
+  ffi.Pointer<ffi.Uint8> Function(
+    ffi.Pointer<ShimmerLogAndStreamDock>,
+    ffi.Pointer<ffi.Char>,
+    ffi.Pointer<ffi.Char>,
+    ffi.Pointer<ffi.Char>,
+    ffi.Pointer<ffi.Char>,
+    ffi.Pointer<ffi.Uint32>,
+  )
+>()
+external ffi.Pointer<ffi.Uint8> shimmer_host_core_logandstream_dock_build_names(
+  ffi.Pointer<ShimmerLogAndStreamDock> dock,
+  ffi.Pointer<ffi.Char> bt_classic,
+  ffi.Pointer<ffi.Char> ble,
+  ffi.Pointer<ffi.Char> usb_product,
+  ffi.Pointer<ffi.Char> usb_manufacturer,
+  ffi.Pointer<ffi.Uint32> len,
+);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerLogAndStreamDock>)>()
+external int shimmer_host_core_logandstream_dock_calibration_count(ffi.Pointer<ShimmerLogAndStreamDock> dock);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamDock>, ffi.Uint32)>()
+external int shimmer_host_core_logandstream_dock_calibration_range(ffi.Pointer<ShimmerLogAndStreamDock> dock, int i);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStreamDock>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_dock_calibration_range_label(
+  ffi.Pointer<ShimmerLogAndStreamDock> dock,
+  int i,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamDock>, ffi.Uint32)>()
+external int shimmer_host_core_logandstream_dock_calibration_sensor_id(
+  ffi.Pointer<ShimmerLogAndStreamDock> dock,
+  int i,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStreamDock>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_dock_calibration_sensor_key(
+  ffi.Pointer<ShimmerLogAndStreamDock> dock,
+  int i,
+);
+
+@ffi.Native<
+  ffi.Pointer<ffi.Double> Function(ffi.Pointer<ShimmerLogAndStreamDock>, ffi.Uint32, ffi.Pointer<ffi.Uint32>)
+>()
+external ffi.Pointer<ffi.Double> shimmer_host_core_logandstream_dock_calibration_values(
+  ffi.Pointer<ShimmerLogAndStreamDock> dock,
+  int i,
+  ffi.Pointer<ffi.Uint32> count,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStreamDock>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_dock_calibration_warning(
+  ffi.Pointer<ShimmerLogAndStreamDock> dock,
+  int i,
+);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerLogAndStreamDock>)>()
+external int shimmer_host_core_logandstream_dock_calibration_warning_count(ffi.Pointer<ShimmerLogAndStreamDock> dock);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStreamDock>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_dock_calibration_warning_key(
+  ffi.Pointer<ShimmerLogAndStreamDock> dock,
+  int i,
+);
+
+@ffi.Native<ffi.Double Function(ffi.Pointer<ShimmerLogAndStreamDock>)>()
+external double shimmer_host_core_logandstream_dock_clock_set_time(ffi.Pointer<ShimmerLogAndStreamDock> dock);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamDock>)>()
+external int shimmer_host_core_logandstream_dock_clock_with_configuration(ffi.Pointer<ShimmerLogAndStreamDock> dock);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerLogAndStreamDock>)>()
+external int shimmer_host_core_logandstream_dock_config_rewritten_range_count(
+  ffi.Pointer<ShimmerLogAndStreamDock> dock,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamDock>, ffi.Uint32)>()
+external int shimmer_host_core_logandstream_dock_config_rewritten_range_length(
+  ffi.Pointer<ShimmerLogAndStreamDock> dock,
+  int i,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamDock>, ffi.Uint32)>()
+external int shimmer_host_core_logandstream_dock_config_rewritten_range_mask(
+  ffi.Pointer<ShimmerLogAndStreamDock> dock,
+  int i,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamDock>, ffi.Uint32)>()
+external int shimmer_host_core_logandstream_dock_config_rewritten_range_start(
+  ffi.Pointer<ShimmerLogAndStreamDock> dock,
+  int i,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerLogAndStreamDock>, ffi.Pointer<ffi.Uint32>)>()
+external ffi.Pointer<ffi.Uint8> shimmer_host_core_logandstream_dock_configuration(
+  ffi.Pointer<ShimmerLogAndStreamDock> dock,
+  ffi.Pointer<ffi.Uint32> len,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamDock>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_dock_connect(
+  ffi.Pointer<ShimmerLogAndStreamDock> dock,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamDock>, ffi.Int32)>()
+external int shimmer_host_core_logandstream_dock_device(ffi.Pointer<ShimmerLogAndStreamDock> dock, int item);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamDock>, ffi.Uint32, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_dock_enter_bootloader(
+  ffi.Pointer<ShimmerLogAndStreamDock> dock,
+  int seconds,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerLogAndStreamDock>, ffi.Pointer<ffi.Uint32>)>()
+external ffi.Pointer<ffi.Uint8> shimmer_host_core_logandstream_dock_event_bytes(
+  ffi.Pointer<ShimmerLogAndStreamDock> dock,
+  ffi.Pointer<ffi.Uint32> len,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamDock>)>()
+external int shimmer_host_core_logandstream_dock_event_state(ffi.Pointer<ShimmerLogAndStreamDock> dock);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStreamDock>)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_dock_event_text(
+  ffi.Pointer<ShimmerLogAndStreamDock> dock,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Double> Function(ffi.Pointer<ShimmerLogAndStreamDock>, ffi.Pointer<ffi.Uint32>)>()
+external ffi.Pointer<ffi.Double> shimmer_host_core_logandstream_dock_event_values(
+  ffi.Pointer<ShimmerLogAndStreamDock> dock,
+  ffi.Pointer<ffi.Uint32> count,
+);
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<ShimmerLogAndStreamDock>)>()
+external void shimmer_host_core_logandstream_dock_free(ffi.Pointer<ShimmerLogAndStreamDock> dock);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamDock>, ffi.Pointer<ffi.Char>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_dock_link_lost(
+  ffi.Pointer<ShimmerLogAndStreamDock> dock,
   ffi.Pointer<ffi.Char> reason,
   int monotonic_ms,
   int wall_ms,
 );
 
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerHostCore>)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_mac_address(ffi.Pointer<ShimmerHostCore> protocol);
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStreamDock>)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_dock_mac_address(
+  ffi.Pointer<ShimmerLogAndStreamDock> dock,
+);
 
-@ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerHostCore>, ffi.Pointer<ffi.Uint32>)>()
-external ffi.Pointer<ffi.Uint8> shimmer_host_core_memory_read(
-  ffi.Pointer<ShimmerHostCore> protocol,
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamDock>, ffi.Uint32)>()
+external int shimmer_host_core_logandstream_dock_name_limit(ffi.Pointer<ShimmerLogAndStreamDock> dock, int field);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStreamDock>, ffi.Uint32, ffi.Pointer<ffi.Char>)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_dock_name_preview(
+  ffi.Pointer<ShimmerLogAndStreamDock> dock,
+  int field,
+  ffi.Pointer<ffi.Char> text,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStreamDock>, ffi.Uint32, ffi.Pointer<ffi.Char>)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_dock_name_problem(
+  ffi.Pointer<ShimmerLogAndStreamDock> dock,
+  int field,
+  ffi.Pointer<ffi.Char> text,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStreamDock>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_dock_names(
+  ffi.Pointer<ShimmerLogAndStreamDock> dock,
+  int field,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStreamDock>)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_dock_names_problem(
+  ffi.Pointer<ShimmerLogAndStreamDock> dock,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStreamDock>)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_dock_names_unsupported(
+  ffi.Pointer<ShimmerLogAndStreamDock> dock,
+);
+
+@ffi.Native<ffi.Pointer<ShimmerLogAndStreamDock> Function()>()
+external ffi.Pointer<ShimmerLogAndStreamDock> shimmer_host_core_logandstream_dock_new();
+
+@ffi.Native<ffi.Int64 Function(ffi.Pointer<ShimmerLogAndStreamDock>)>()
+external int shimmer_host_core_logandstream_dock_next_deadline(ffi.Pointer<ShimmerLogAndStreamDock> dock);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamDock>)>()
+external int shimmer_host_core_logandstream_dock_next_event(ffi.Pointer<ShimmerLogAndStreamDock> dock);
+
+@ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerLogAndStreamDock>, ffi.Pointer<ffi.Uint32>)>()
+external ffi.Pointer<ffi.Uint8> shimmer_host_core_logandstream_dock_next_write(
+  ffi.Pointer<ShimmerLogAndStreamDock> dock,
   ffi.Pointer<ffi.Uint32> len,
 );
 
-@ffi.Native<ffi.Pointer<ffi.Double> Function(ffi.Pointer<ShimmerHostCore>, ffi.Pointer<ffi.Uint32>)>()
-external ffi.Pointer<ffi.Double> shimmer_host_core_memory_read_values(
-  ffi.Pointer<ShimmerHostCore> protocol,
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamDock>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_dock_read_battery(
+  ffi.Pointer<ShimmerLogAndStreamDock> dock,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamDock>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_dock_read_bluetooth_module_version(
+  ffi.Pointer<ShimmerLogAndStreamDock> dock,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamDock>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_dock_read_clock_set_time(
+  ffi.Pointer<ShimmerLogAndStreamDock> dock,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamDock>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_dock_read_configuration(
+  ffi.Pointer<ShimmerLogAndStreamDock> dock,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamDock>, ffi.Uint32, ffi.Uint32, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_dock_read_expansion_board_memory(
+  ffi.Pointer<ShimmerLogAndStreamDock> dock,
+  int offset,
+  int length,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamDock>, ffi.Pointer<ffi.Uint8>, ffi.Uint32)>()
+external int shimmer_host_core_logandstream_dock_read_names(
+  ffi.Pointer<ShimmerLogAndStreamDock> dock,
+  ffi.Pointer<ffi.Uint8> data,
+  int len,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamDock>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_dock_read_real_time_clock(
+  ffi.Pointer<ShimmerLogAndStreamDock> dock,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamDock>, ffi.Pointer<ffi.Uint8>, ffi.Uint32, ffi.Uint64, ffi.Uint64)
+>()
+external int shimmer_host_core_logandstream_dock_receive(
+  ffi.Pointer<ShimmerLogAndStreamDock> dock,
+  ffi.Pointer<ffi.Uint8> data,
+  int len,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamDock>, ffi.Int32)>()
+external int shimmer_host_core_logandstream_dock_set_clock_with_configuration(
+  ffi.Pointer<ShimmerLogAndStreamDock> dock,
+  int on,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamDock>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_dock_set_real_time_clock(
+  ffi.Pointer<ShimmerLogAndStreamDock> dock,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamDock>, ffi.Uint32, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_dock_start_factory_test(
+  ffi.Pointer<ShimmerLogAndStreamDock> dock,
+  int suite,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamDock>)>()
+external int shimmer_host_core_logandstream_dock_state(ffi.Pointer<ShimmerLogAndStreamDock> dock);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStreamDock>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_dock_stock_name(
+  ffi.Pointer<ShimmerLogAndStreamDock> dock,
+  int field,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamDock>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_dock_tick(
+  ffi.Pointer<ShimmerLogAndStreamDock> dock,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamDock>, ffi.Pointer<ffi.Uint8>, ffi.Uint32, ffi.Uint64, ffi.Uint64)
+>()
+external int shimmer_host_core_logandstream_dock_write_configuration(
+  ffi.Pointer<ShimmerLogAndStreamDock> dock,
+  ffi.Pointer<ffi.Uint8> data,
+  int len,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamDock>, ffi.Uint32, ffi.Uint32, ffi.Uint32, ffi.Uint64, ffi.Uint64)
+>()
+external int shimmer_host_core_logandstream_dock_write_expansion_board(
+  ffi.Pointer<ShimmerLogAndStreamDock> dock,
+  int board_id,
+  int revision,
+  int special_revision,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<ShimmerLogAndStreamDock>,
+    ffi.Uint32,
+    ffi.Pointer<ffi.Uint8>,
+    ffi.Uint32,
+    ffi.Uint64,
+    ffi.Uint64,
+  )
+>()
+external int shimmer_host_core_logandstream_dock_write_expansion_board_id(
+  ffi.Pointer<ShimmerLogAndStreamDock> dock,
+  int offset,
+  ffi.Pointer<ffi.Uint8> data,
+  int len,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<ShimmerLogAndStreamDock>,
+    ffi.Uint32,
+    ffi.Pointer<ffi.Uint8>,
+    ffi.Uint32,
+    ffi.Uint64,
+    ffi.Uint64,
+  )
+>()
+external int shimmer_host_core_logandstream_dock_write_expansion_board_memory(
+  ffi.Pointer<ShimmerLogAndStreamDock> dock,
+  int offset,
+  ffi.Pointer<ffi.Uint8> data,
+  int len,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>)>()
+external int shimmer_host_core_logandstream_event_channel(ffi.Pointer<ShimmerLogAndStream> protocol);
+
+@ffi.Native<ffi.Pointer<ShimmerFileRecords> Function(ffi.Pointer<ffi.Uint8>, ffi.Uint32)>()
+external ffi.Pointer<ShimmerFileRecords> shimmer_host_core_logandstream_event_file_parse(
+  ffi.Pointer<ffi.Uint8> data,
+  int len,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Pointer<ffi.Uint32>)>()
+external ffi.Pointer<ffi.Uint8> shimmer_host_core_logandstream_event_packet(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  ffi.Pointer<ffi.Uint32> len,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>)>()
+external int shimmer_host_core_logandstream_event_state(ffi.Pointer<ShimmerLogAndStream> protocol);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStream>)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_event_text(ffi.Pointer<ShimmerLogAndStream> protocol);
+
+@ffi.Native<ffi.Pointer<ffi.Double> Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Pointer<ffi.Uint32>)>()
+external ffi.Pointer<ffi.Double> shimmer_host_core_logandstream_event_values(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
   ffi.Pointer<ffi.Uint32> count,
 );
 
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint32)>()
-external int shimmer_host_core_name_limit(ffi.Pointer<ShimmerHostCore> protocol, int field);
+@ffi.Native<ffi.Pointer<ShimmerFactoryTestReport> Function(ffi.Pointer<ffi.Char>)>()
+external ffi.Pointer<ShimmerFactoryTestReport> shimmer_host_core_logandstream_factory_test_report_parse(
+  ffi.Pointer<ffi.Char> text,
+);
 
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint32, ffi.Pointer<ffi.Char>)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_name_preview(
-  ffi.Pointer<ShimmerHostCore> protocol,
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>)>()
+external int shimmer_host_core_logandstream_first_stream_quiet(ffi.Pointer<ShimmerLogAndStream> protocol);
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<ShimmerLogAndStream>)>()
+external void shimmer_host_core_logandstream_free(ffi.Pointer<ShimmerLogAndStream> protocol);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>)>()
+external int shimmer_host_core_logandstream_handshake_crc_mode(ffi.Pointer<ShimmerLogAndStream> protocol);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_inquire(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Pointer<ffi.Uint32>)>()
+external ffi.Pointer<ffi.Uint8> shimmer_host_core_logandstream_inquiry_channel_ids(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  ffi.Pointer<ffi.Uint32> len,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Pointer<ffi.Uint32>)>()
+external ffi.Pointer<ffi.Uint8> shimmer_host_core_logandstream_inquiry_response(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  ffi.Pointer<ffi.Uint32> len,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Uint32, ffi.Int32)>()
+external int shimmer_host_core_logandstream_join_button_mode(int records_presses, int logging);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>)>()
+external int shimmer_host_core_logandstream_keep_alive(ffi.Pointer<ShimmerLogAndStream> protocol);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Pointer<ffi.Char>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_link_lost(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  ffi.Pointer<ffi.Char> reason,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStream>)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_mac_address(ffi.Pointer<ShimmerLogAndStream> protocol);
+
+@ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Pointer<ffi.Uint32>)>()
+external ffi.Pointer<ffi.Uint8> shimmer_host_core_logandstream_memory_read(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  ffi.Pointer<ffi.Uint32> len,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Double> Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Pointer<ffi.Uint32>)>()
+external ffi.Pointer<ffi.Double> shimmer_host_core_logandstream_memory_read_values(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  ffi.Pointer<ffi.Uint32> count,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint32)>()
+external int shimmer_host_core_logandstream_name_limit(ffi.Pointer<ShimmerLogAndStream> protocol, int field);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint32, ffi.Pointer<ffi.Char>)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_name_preview(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
   int field,
   ffi.Pointer<ffi.Char> text,
 );
 
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint32, ffi.Pointer<ffi.Char>)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_name_problem(
-  ffi.Pointer<ShimmerHostCore> protocol,
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint32, ffi.Pointer<ffi.Char>)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_name_problem(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
   int field,
   ffi.Pointer<ffi.Char> text,
 );
 
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint32)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_names(ffi.Pointer<ShimmerHostCore> protocol, int field);
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_names(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int field,
+);
 
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>)>()
-external int shimmer_host_core_names_valid(ffi.Pointer<ShimmerHostCore> protocol);
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>)>()
+external int shimmer_host_core_logandstream_names_valid(ffi.Pointer<ShimmerLogAndStream> protocol);
+
+@ffi.Native<ffi.Pointer<ShimmerLogAndStream> Function()>()
+external ffi.Pointer<ShimmerLogAndStream> shimmer_host_core_logandstream_new();
+
+@ffi.Native<ffi.Int64 Function(ffi.Pointer<ShimmerLogAndStream>)>()
+external int shimmer_host_core_logandstream_next_deadline(ffi.Pointer<ShimmerLogAndStream> protocol);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>)>()
+external int shimmer_host_core_logandstream_next_event(ffi.Pointer<ShimmerLogAndStream> protocol);
+
+@ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Pointer<ffi.Uint32>)>()
+external ffi.Pointer<ffi.Uint8> shimmer_host_core_logandstream_next_write(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  ffi.Pointer<ffi.Uint32> len,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Int32, ffi.Int32, ffi.Int32, ffi.Int32)>()
+external int shimmer_host_core_logandstream_plan_stream_resume(
+  int streaming_before,
+  int sd_logging_before,
+  int streaming_after,
+  int sd_logging_after,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_probe_audio(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_probe_event_channel(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_read_audio_status(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_read_battery(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_read_bluetooth_module_version(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_read_calibration_dump(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_read_configuration(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint32, ffi.Uint32, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_read_configuration_memory(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int offset,
+  int length,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_read_event_channel_status(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint32, ffi.Uint32, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_read_expansion_board_memory(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int offset,
+  int length,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_read_names(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_read_real_time_clock(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_read_status(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Pointer<ffi.Uint8>, ffi.Uint32, ffi.Uint64, ffi.Uint64)
+>()
+external int shimmer_host_core_logandstream_receive(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  ffi.Pointer<ffi.Uint8> data,
+  int len,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_restore_stock_names(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Double Function(ffi.Pointer<ShimmerLogAndStream>)>()
+external double shimmer_host_core_logandstream_sampling_rate(ffi.Pointer<ShimmerLogAndStream> protocol);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_sd_abort(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<
+  ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Char>)
+>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_sd_backup_path(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  ffi.Pointer<ffi.Char> card_path,
+  ffi.Pointer<ffi.Char> import_stamp,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Uint32, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_sd_companion_extension(int kind, int i);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Uint32)>()
+external int shimmer_host_core_logandstream_sd_companion_extension_count(int kind);
+
+@ffi.Native<ffi.Uint32 Function()>()
+external int shimmer_host_core_logandstream_sd_companion_kind_count();
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_sd_companion_kind_name(int kind);
+
+@ffi.Native<
+  ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Pointer<ffi.Char>, ffi.Uint32, ffi.Int32)
+>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_sd_companion_path(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  ffi.Pointer<ffi.Char> data_path,
+  int kind,
+  int extension,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamSdDataFile>)>()
+external int shimmer_host_core_logandstream_sd_data_file_audio_mode(ffi.Pointer<ShimmerLogAndStreamSdDataFile> file);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamSdDataFile>)>()
+external int shimmer_host_core_logandstream_sd_data_file_button_log_mode(
+  ffi.Pointer<ShimmerLogAndStreamSdDataFile> file,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStreamSdDataFile>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_sd_data_file_calibration_warning(
+  ffi.Pointer<ShimmerLogAndStreamSdDataFile> file,
+  int i,
+);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerLogAndStreamSdDataFile>)>()
+external int shimmer_host_core_logandstream_sd_data_file_calibration_warning_count(
+  ffi.Pointer<ShimmerLogAndStreamSdDataFile> file,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStreamSdDataFile>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_sd_data_file_calibration_warning_key(
+  ffi.Pointer<ShimmerLogAndStreamSdDataFile> file,
+  int i,
+);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerLogAndStreamSdDataFile>)>()
+external int shimmer_host_core_logandstream_sd_data_file_channel_count(ffi.Pointer<ShimmerLogAndStreamSdDataFile> file);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamSdDataFile>, ffi.Uint32)>()
+external int shimmer_host_core_logandstream_sd_data_file_channel_format(
+  ffi.Pointer<ShimmerLogAndStreamSdDataFile> file,
+  int i,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStreamSdDataFile>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_sd_data_file_channel_name(
+  ffi.Pointer<ShimmerLogAndStreamSdDataFile> file,
+  int i,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStreamSdDataFile>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_sd_data_file_channel_units(
+  ffi.Pointer<ShimmerLogAndStreamSdDataFile> file,
+  int i,
+);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerLogAndStreamSdDataFile>)>()
+external int shimmer_host_core_logandstream_sd_data_file_dropped_records(
+  ffi.Pointer<ShimmerLogAndStreamSdDataFile> file,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerLogAndStreamSdDataFile>, ffi.Pointer<ffi.Uint32>)>()
+external ffi.Pointer<ffi.Uint8> shimmer_host_core_logandstream_sd_data_file_event_packet(
+  ffi.Pointer<ShimmerLogAndStreamSdDataFile> file,
+  ffi.Pointer<ffi.Uint32> len,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStreamSdDataFile>)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_sd_data_file_event_text(
+  ffi.Pointer<ShimmerLogAndStreamSdDataFile> file,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Double> Function(ffi.Pointer<ShimmerLogAndStreamSdDataFile>, ffi.Pointer<ffi.Uint32>)>()
+external ffi.Pointer<ffi.Double> shimmer_host_core_logandstream_sd_data_file_event_values(
+  ffi.Pointer<ShimmerLogAndStreamSdDataFile> file,
+  ffi.Pointer<ffi.Uint32> count,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamSdDataFile>)>()
+external int shimmer_host_core_logandstream_sd_data_file_finish(ffi.Pointer<ShimmerLogAndStreamSdDataFile> file);
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<ShimmerLogAndStreamSdDataFile>)>()
+external void shimmer_host_core_logandstream_sd_data_file_free(ffi.Pointer<ShimmerLogAndStreamSdDataFile> file);
+
+@ffi.Native<ffi.Pointer<ShimmerLogAndStreamSdDataFile> Function()>()
+external ffi.Pointer<ShimmerLogAndStreamSdDataFile> shimmer_host_core_logandstream_sd_data_file_new();
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamSdDataFile>)>()
+external int shimmer_host_core_logandstream_sd_data_file_next_event(ffi.Pointer<ShimmerLogAndStreamSdDataFile> file);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamSdDataFile>, ffi.Pointer<ffi.Uint8>, ffi.Uint32)>()
+external int shimmer_host_core_logandstream_sd_data_file_receive(
+  ffi.Pointer<ShimmerLogAndStreamSdDataFile> file,
+  ffi.Pointer<ffi.Uint8> data,
+  int len,
+);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerLogAndStreamSdDataFile>)>()
+external int shimmer_host_core_logandstream_sd_data_file_records(ffi.Pointer<ShimmerLogAndStreamSdDataFile> file);
+
+@ffi.Native<ffi.Double Function(ffi.Pointer<ShimmerLogAndStreamSdDataFile>)>()
+external double shimmer_host_core_logandstream_sd_data_file_sampling_rate(
+  ffi.Pointer<ShimmerLogAndStreamSdDataFile> file,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Pointer<ffi.Char>)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_sd_data_path_for_companion(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  ffi.Pointer<ffi.Char> path,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Pointer<ffi.Char>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_sd_delete(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  ffi.Pointer<ffi.Char> path,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Pointer<ffi.Char>, ffi.Uint64, ffi.Uint64, ffi.Uint64)
+>()
+external int shimmer_host_core_logandstream_sd_download(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  ffi.Pointer<ffi.Char> path,
+  int offset,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerLogAndStream>)>()
+external int shimmer_host_core_logandstream_sd_entry_count(ffi.Pointer<ShimmerLogAndStream> protocol);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_sd_entry_name(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int i,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Double> Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint32, ffi.Pointer<ffi.Uint32>)>()
+external ffi.Pointer<ffi.Double> shimmer_host_core_logandstream_sd_entry_values(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int i,
+  ffi.Pointer<ffi.Uint32> count,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Pointer<ffi.Char>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_sd_file_info(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  ffi.Pointer<ffi.Char> path,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_sd_free_space(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Pointer<ffi.Char>, ffi.Uint32, ffi.Uint64, ffi.Uint64)
+>()
+external int shimmer_host_core_logandstream_sd_list_directory(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  ffi.Pointer<ffi.Char> path,
+  int start,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamSdSession>)>()
+external int shimmer_host_core_logandstream_sd_session_audio_mode(ffi.Pointer<ShimmerLogAndStreamSdSession> session);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamSdSession>)>()
+external int shimmer_host_core_logandstream_sd_session_button_log_mode(
+  ffi.Pointer<ShimmerLogAndStreamSdSession> session,
+);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerLogAndStreamSdSession>)>()
+external int shimmer_host_core_logandstream_sd_session_channel_count(ffi.Pointer<ShimmerLogAndStreamSdSession> session);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamSdSession>, ffi.Uint32)>()
+external int shimmer_host_core_logandstream_sd_session_channel_format(
+  ffi.Pointer<ShimmerLogAndStreamSdSession> session,
+  int i,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStreamSdSession>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_sd_session_channel_name(
+  ffi.Pointer<ShimmerLogAndStreamSdSession> session,
+  int i,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStreamSdSession>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_sd_session_channel_units(
+  ffi.Pointer<ShimmerLogAndStreamSdSession> session,
+  int i,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamSdSession>, ffi.Pointer<ffi.Char>)>()
+external int shimmer_host_core_logandstream_sd_session_choose_files(
+  ffi.Pointer<ShimmerLogAndStreamSdSession> session,
+  ffi.Pointer<ffi.Char> names,
+);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerLogAndStreamSdSession>)>()
+external int shimmer_host_core_logandstream_sd_session_dropped_records(
+  ffi.Pointer<ShimmerLogAndStreamSdSession> session,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerLogAndStreamSdSession>, ffi.Pointer<ffi.Uint32>)>()
+external ffi.Pointer<ffi.Uint8> shimmer_host_core_logandstream_sd_session_event_packet(
+  ffi.Pointer<ShimmerLogAndStreamSdSession> session,
+  ffi.Pointer<ffi.Uint32> len,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStreamSdSession>)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_sd_session_event_text(
+  ffi.Pointer<ShimmerLogAndStreamSdSession> session,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Double> Function(ffi.Pointer<ShimmerLogAndStreamSdSession>, ffi.Pointer<ffi.Uint32>)>()
+external ffi.Pointer<ffi.Double> shimmer_host_core_logandstream_sd_session_event_values(
+  ffi.Pointer<ShimmerLogAndStreamSdSession> session,
+  ffi.Pointer<ffi.Uint32> count,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStreamSdSession>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_sd_session_file_name(
+  ffi.Pointer<ShimmerLogAndStreamSdSession> session,
+  int i,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamSdSession>)>()
+external int shimmer_host_core_logandstream_sd_session_finish(ffi.Pointer<ShimmerLogAndStreamSdSession> session);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamSdSession>)>()
+external int shimmer_host_core_logandstream_sd_session_finish_file(ffi.Pointer<ShimmerLogAndStreamSdSession> session);
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<ShimmerLogAndStreamSdSession>)>()
+external void shimmer_host_core_logandstream_sd_session_free(ffi.Pointer<ShimmerLogAndStreamSdSession> session);
+
+@ffi.Native<ffi.Pointer<ShimmerLogAndStreamSdSession> Function()>()
+external ffi.Pointer<ShimmerLogAndStreamSdSession> shimmer_host_core_logandstream_sd_session_new();
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamSdSession>)>()
+external int shimmer_host_core_logandstream_sd_session_next_event(ffi.Pointer<ShimmerLogAndStreamSdSession> session);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamSdSession>, ffi.Pointer<ffi.Uint8>, ffi.Uint32)>()
+external int shimmer_host_core_logandstream_sd_session_receive(
+  ffi.Pointer<ShimmerLogAndStreamSdSession> session,
+  ffi.Pointer<ffi.Uint8> data,
+  int len,
+);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerLogAndStreamSdSession>)>()
+external int shimmer_host_core_logandstream_sd_session_records(ffi.Pointer<ShimmerLogAndStreamSdSession> session);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStreamSdSession>)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_sd_session_refusal(
+  ffi.Pointer<ShimmerLogAndStreamSdSession> session,
+);
+
+@ffi.Native<ffi.Double Function(ffi.Pointer<ShimmerLogAndStreamSdSession>)>()
+external double shimmer_host_core_logandstream_sd_session_sampling_rate(
+  ffi.Pointer<ShimmerLogAndStreamSdSession> session,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamSdSession>, ffi.Pointer<ffi.Char>)>()
+external int shimmer_host_core_logandstream_sd_session_start_file(
+  ffi.Pointer<ShimmerLogAndStreamSdSession> session,
+  ffi.Pointer<ffi.Char> name,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>)>()
+external int shimmer_host_core_logandstream_sensor_clock_time(ffi.Pointer<ShimmerLogAndStream> protocol);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Int32)>()
+external int shimmer_host_core_logandstream_set_auto_clock(ffi.Pointer<ShimmerLogAndStream> protocol, int on);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint32, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_set_crc_mode(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int mode,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint32, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_set_event_stream(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int enabled,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Int32)>()
+external int shimmer_host_core_logandstream_set_first_stream_quiet(ffi.Pointer<ShimmerLogAndStream> protocol, int on);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint32)>()
+external int shimmer_host_core_logandstream_set_handshake_crc_mode(ffi.Pointer<ShimmerLogAndStream> protocol, int mode);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Int32)>()
+external int shimmer_host_core_logandstream_set_keep_alive(ffi.Pointer<ShimmerLogAndStream> protocol, int on);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_set_real_time_clock(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint64, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_set_real_time_clock_at(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int at_ms,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint32, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_set_reboot_on_disconnect(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int arm,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Double, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_set_sampling_rate(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  double rate_hz,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Int32)>()
+external int shimmer_host_core_logandstream_set_sensor_clock_time(ffi.Pointer<ShimmerLogAndStream> protocol, int on);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Int32)>()
+external int shimmer_host_core_logandstream_set_stream_keep_alive(ffi.Pointer<ShimmerLogAndStream> protocol, int on);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Uint32)>()
+external int shimmer_host_core_logandstream_sr_board_count(int hardware);
+
+@ffi.Native<ffi.Int32 Function(ffi.Uint32, ffi.Uint32)>()
+external int shimmer_host_core_logandstream_sr_board_id(int hardware, int i);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Uint32, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_sr_board_label(int hardware, int i);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Uint32, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_sr_board_name(int hardware, int i);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint32, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_start_data_rate_test(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int duration_ms,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint32, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_start_factory_test(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int suite,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_start_logging(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_start_streaming(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_start_streaming_and_logging(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>)>()
+external int shimmer_host_core_logandstream_state(ffi.Pointer<ShimmerLogAndStream> protocol);
+
+@ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Pointer<ffi.Uint32>)>()
+external ffi.Pointer<ffi.Uint8> shimmer_host_core_logandstream_status_bytes(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  ffi.Pointer<ffi.Uint32> len,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>)>()
+external int shimmer_host_core_logandstream_status_pushed(ffi.Pointer<ShimmerLogAndStream> protocol);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_stock_name(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int field,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_stop_logging(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_stop_streaming(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_stop_streaming_and_logging(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>)>()
+external int shimmer_host_core_logandstream_stream_keep_alive(ffi.Pointer<ShimmerLogAndStream> protocol);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_tick(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Double> Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Pointer<ffi.Uint32>)>()
+external ffi.Pointer<ffi.Double> shimmer_host_core_logandstream_timeline_values(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  ffi.Pointer<ffi.Uint32> count,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_toggle_led(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_update_calibration_dump(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_update_sd_log_config(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Uint32, ffi.Uint32)>()
+external int shimmer_host_core_logandstream_with_press_recording(int raw, int user_button_enable);
+
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<ShimmerLogAndStream>,
+    ffi.Uint32,
+    ffi.Uint32,
+    ffi.Pointer<ffi.Double>,
+    ffi.Pointer<ffi.Double>,
+    ffi.Pointer<ffi.Double>,
+    ffi.Uint64,
+    ffi.Uint64,
+  )
+>()
+external int shimmer_host_core_logandstream_write_calibration(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int sensor_id,
+  int range,
+  ffi.Pointer<ffi.Double> offset,
+  ffi.Pointer<ffi.Double> sensitivity,
+  ffi.Pointer<ffi.Double> alignment,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Pointer<ffi.Uint8>, ffi.Uint32, ffi.Uint64, ffi.Uint64)
+>()
+external int shimmer_host_core_logandstream_write_calibration_dump(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  ffi.Pointer<ffi.Uint8> data,
+  int len,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Pointer<ffi.Uint8>, ffi.Uint32, ffi.Uint64, ffi.Uint64)
+>()
+external int shimmer_host_core_logandstream_write_configuration(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  ffi.Pointer<ffi.Uint8> data,
+  int len,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<ShimmerLogAndStream>,
+    ffi.Uint32,
+    ffi.Pointer<ffi.Uint8>,
+    ffi.Uint32,
+    ffi.Uint64,
+    ffi.Uint64,
+  )
+>()
+external int shimmer_host_core_logandstream_write_configuration_memory(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int offset,
+  ffi.Pointer<ffi.Uint8> data,
+  int len,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Pointer<ffi.Uint8>, ffi.Uint32, ffi.Uint64, ffi.Uint64)
+>()
+external int shimmer_host_core_logandstream_write_exg_registers(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  ffi.Pointer<ffi.Uint8> data,
+  int len,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint32, ffi.Uint32, ffi.Uint32, ffi.Uint64, ffi.Uint64)
+>()
+external int shimmer_host_core_logandstream_write_expansion_board(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int board_id,
+  int revision,
+  int special_revision,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<ShimmerLogAndStream>,
+    ffi.Uint32,
+    ffi.Pointer<ffi.Uint8>,
+    ffi.Uint32,
+    ffi.Uint64,
+    ffi.Uint64,
+  )
+>()
+external int shimmer_host_core_logandstream_write_expansion_board_memory(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int offset,
+  ffi.Pointer<ffi.Uint8> data,
+  int len,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<ShimmerLogAndStream>,
+    ffi.Pointer<ffi.Char>,
+    ffi.Pointer<ffi.Char>,
+    ffi.Pointer<ffi.Char>,
+    ffi.Pointer<ffi.Char>,
+    ffi.Uint64,
+    ffi.Uint64,
+  )
+>()
+external int shimmer_host_core_logandstream_write_names(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  ffi.Pointer<ffi.Char> bt_classic,
+  ffi.Pointer<ffi.Char> ble,
+  ffi.Pointer<ffi.Char> usb_product,
+  ffi.Pointer<ffi.Char> usb_manufacturer,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<ShimmerLogAndStream>,
+    ffi.Double,
+    ffi.Pointer<ffi.Uint8>,
+    ffi.Uint32,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Uint64,
+    ffi.Uint64,
+  )
+>()
+external int shimmer_host_core_logandstream_write_running_settings(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  double rate_hz,
+  ffi.Pointer<ffi.Uint8> sensors,
+  int sensors_len,
+  int gsr_range,
+  int internal_exp_power,
+  int monotonic_ms,
+  int wall_ms,
+);
 
 @ffi.Native<ffi.Int32 Function(ffi.Uint32, ffi.Uint32)>()
 external int shimmer_host_core_neurolynq_addresses_collide(int a, int b);
@@ -1763,111 +2742,6 @@ external double shimmer_host_core_neurolynq_window_ms(int ticks);
 @ffi.Native<ffi.Uint32 Function(ffi.Double)>()
 external int shimmer_host_core_neurolynq_window_ticks(double window_ms);
 
-@ffi.Native<ffi.Pointer<ShimmerHostCore> Function()>()
-external ffi.Pointer<ShimmerHostCore> shimmer_host_core_new();
-
-@ffi.Native<ffi.Int64 Function(ffi.Pointer<ShimmerHostCore>)>()
-external int shimmer_host_core_next_deadline(ffi.Pointer<ShimmerHostCore> protocol);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>)>()
-external int shimmer_host_core_next_event(ffi.Pointer<ShimmerHostCore> protocol);
-
-@ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerHostCore>, ffi.Pointer<ffi.Uint32>)>()
-external ffi.Pointer<ffi.Uint8> shimmer_host_core_next_write(
-  ffi.Pointer<ShimmerHostCore> protocol,
-  ffi.Pointer<ffi.Uint32> len,
-);
-
-@ffi.Native<ffi.Int32 Function(ffi.Int32, ffi.Int32, ffi.Int32, ffi.Int32)>()
-external int shimmer_host_core_plan_stream_resume(
-  int streaming_before,
-  int sd_logging_before,
-  int streaming_after,
-  int sd_logging_after,
-);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_probe_audio(ffi.Pointer<ShimmerHostCore> protocol, int monotonic_ms, int wall_ms);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_probe_event_channel(
-  ffi.Pointer<ShimmerHostCore> protocol,
-  int monotonic_ms,
-  int wall_ms,
-);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_read_audio_status(ffi.Pointer<ShimmerHostCore> protocol, int monotonic_ms, int wall_ms);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_read_battery(ffi.Pointer<ShimmerHostCore> protocol, int monotonic_ms, int wall_ms);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_read_bluetooth_module_version(
-  ffi.Pointer<ShimmerHostCore> protocol,
-  int monotonic_ms,
-  int wall_ms,
-);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_read_calibration_dump(
-  ffi.Pointer<ShimmerHostCore> protocol,
-  int monotonic_ms,
-  int wall_ms,
-);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_read_configuration(ffi.Pointer<ShimmerHostCore> protocol, int monotonic_ms, int wall_ms);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint32, ffi.Uint32, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_read_configuration_memory(
-  ffi.Pointer<ShimmerHostCore> protocol,
-  int offset,
-  int length,
-  int monotonic_ms,
-  int wall_ms,
-);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_read_event_channel_status(
-  ffi.Pointer<ShimmerHostCore> protocol,
-  int monotonic_ms,
-  int wall_ms,
-);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint32, ffi.Uint32, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_read_expansion_board_memory(
-  ffi.Pointer<ShimmerHostCore> protocol,
-  int offset,
-  int length,
-  int monotonic_ms,
-  int wall_ms,
-);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_read_names(ffi.Pointer<ShimmerHostCore> protocol, int monotonic_ms, int wall_ms);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_read_real_time_clock(
-  ffi.Pointer<ShimmerHostCore> protocol,
-  int monotonic_ms,
-  int wall_ms,
-);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_read_status(ffi.Pointer<ShimmerHostCore> protocol, int monotonic_ms, int wall_ms);
-
-@ffi.Native<
-  ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Pointer<ffi.Uint8>, ffi.Uint32, ffi.Uint64, ffi.Uint64)
->()
-external int shimmer_host_core_receive(
-  ffi.Pointer<ShimmerHostCore> protocol,
-  ffi.Pointer<ffi.Uint8> data,
-  int len,
-  int monotonic_ms,
-  int wall_ms,
-);
-
 @ffi.Native<ffi.Pointer<ffi.Double> Function(ffi.Pointer<ShimmerReconnector>, ffi.Pointer<ffi.Uint32>)>()
 external ffi.Pointer<ffi.Double> shimmer_host_core_reconnector_action_values(
   ffi.Pointer<ShimmerReconnector> reconnector,
@@ -2057,363 +2931,36 @@ external int shimmer_host_core_recorded_write(
   int monotonic_ms,
 );
 
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_restore_stock_names(
-  ffi.Pointer<ShimmerHostCore> protocol,
-  int monotonic_ms,
-  int wall_ms,
-);
-
-@ffi.Native<ffi.Double Function(ffi.Pointer<ShimmerHostCore>)>()
-external double shimmer_host_core_sampling_rate(ffi.Pointer<ShimmerHostCore> protocol);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_sd_abort(ffi.Pointer<ShimmerHostCore> protocol, int monotonic_ms, int wall_ms);
-
-@ffi.Native<
-  ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerHostCore>, ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Char>)
->()
-external ffi.Pointer<ffi.Char> shimmer_host_core_sd_backup_path(
-  ffi.Pointer<ShimmerHostCore> protocol,
-  ffi.Pointer<ffi.Char> card_path,
-  ffi.Pointer<ffi.Char> import_stamp,
-);
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Uint32, ffi.Uint32)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_sd_companion_extension(int kind, int i);
-
-@ffi.Native<ffi.Uint32 Function(ffi.Uint32)>()
-external int shimmer_host_core_sd_companion_extension_count(int kind);
-
-@ffi.Native<ffi.Uint32 Function()>()
-external int shimmer_host_core_sd_companion_kind_count();
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Uint32)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_sd_companion_kind_name(int kind);
-
-@ffi.Native<
-  ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerHostCore>, ffi.Pointer<ffi.Char>, ffi.Uint32, ffi.Int32)
->()
-external ffi.Pointer<ffi.Char> shimmer_host_core_sd_companion_path(
-  ffi.Pointer<ShimmerHostCore> protocol,
-  ffi.Pointer<ffi.Char> data_path,
-  int kind,
-  int extension,
-);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerSdDataFile>)>()
-external int shimmer_host_core_sd_data_file_audio_mode(ffi.Pointer<ShimmerSdDataFile> file);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerSdDataFile>)>()
-external int shimmer_host_core_sd_data_file_button_log_mode(ffi.Pointer<ShimmerSdDataFile> file);
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerSdDataFile>, ffi.Uint32)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_sd_data_file_calibration_warning(
-  ffi.Pointer<ShimmerSdDataFile> file,
-  int i,
-);
-
-@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerSdDataFile>)>()
-external int shimmer_host_core_sd_data_file_calibration_warning_count(ffi.Pointer<ShimmerSdDataFile> file);
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerSdDataFile>, ffi.Uint32)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_sd_data_file_calibration_warning_key(
-  ffi.Pointer<ShimmerSdDataFile> file,
-  int i,
-);
-
-@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerSdDataFile>)>()
-external int shimmer_host_core_sd_data_file_channel_count(ffi.Pointer<ShimmerSdDataFile> file);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerSdDataFile>, ffi.Uint32)>()
-external int shimmer_host_core_sd_data_file_channel_format(ffi.Pointer<ShimmerSdDataFile> file, int i);
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerSdDataFile>, ffi.Uint32)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_sd_data_file_channel_name(ffi.Pointer<ShimmerSdDataFile> file, int i);
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerSdDataFile>, ffi.Uint32)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_sd_data_file_channel_units(ffi.Pointer<ShimmerSdDataFile> file, int i);
-
-@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerSdDataFile>)>()
-external int shimmer_host_core_sd_data_file_dropped_records(ffi.Pointer<ShimmerSdDataFile> file);
-
-@ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerSdDataFile>, ffi.Pointer<ffi.Uint32>)>()
-external ffi.Pointer<ffi.Uint8> shimmer_host_core_sd_data_file_event_packet(
-  ffi.Pointer<ShimmerSdDataFile> file,
-  ffi.Pointer<ffi.Uint32> len,
-);
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerSdDataFile>)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_sd_data_file_event_text(ffi.Pointer<ShimmerSdDataFile> file);
-
-@ffi.Native<ffi.Pointer<ffi.Double> Function(ffi.Pointer<ShimmerSdDataFile>, ffi.Pointer<ffi.Uint32>)>()
-external ffi.Pointer<ffi.Double> shimmer_host_core_sd_data_file_event_values(
-  ffi.Pointer<ShimmerSdDataFile> file,
-  ffi.Pointer<ffi.Uint32> count,
-);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerSdDataFile>)>()
-external int shimmer_host_core_sd_data_file_finish(ffi.Pointer<ShimmerSdDataFile> file);
-
-@ffi.Native<ffi.Void Function(ffi.Pointer<ShimmerSdDataFile>)>()
-external void shimmer_host_core_sd_data_file_free(ffi.Pointer<ShimmerSdDataFile> file);
-
-@ffi.Native<ffi.Pointer<ShimmerSdDataFile> Function()>()
-external ffi.Pointer<ShimmerSdDataFile> shimmer_host_core_sd_data_file_new();
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerSdDataFile>)>()
-external int shimmer_host_core_sd_data_file_next_event(ffi.Pointer<ShimmerSdDataFile> file);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerSdDataFile>, ffi.Pointer<ffi.Uint8>, ffi.Uint32)>()
-external int shimmer_host_core_sd_data_file_receive(
-  ffi.Pointer<ShimmerSdDataFile> file,
-  ffi.Pointer<ffi.Uint8> data,
-  int len,
-);
-
-@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerSdDataFile>)>()
-external int shimmer_host_core_sd_data_file_records(ffi.Pointer<ShimmerSdDataFile> file);
-
-@ffi.Native<ffi.Double Function(ffi.Pointer<ShimmerSdDataFile>)>()
-external double shimmer_host_core_sd_data_file_sampling_rate(ffi.Pointer<ShimmerSdDataFile> file);
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerHostCore>, ffi.Pointer<ffi.Char>)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_sd_data_path_for_companion(
-  ffi.Pointer<ShimmerHostCore> protocol,
-  ffi.Pointer<ffi.Char> path,
-);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Pointer<ffi.Char>, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_sd_delete(
-  ffi.Pointer<ShimmerHostCore> protocol,
-  ffi.Pointer<ffi.Char> path,
-  int monotonic_ms,
-  int wall_ms,
-);
-
-@ffi.Native<
-  ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Pointer<ffi.Char>, ffi.Uint64, ffi.Uint64, ffi.Uint64)
->()
-external int shimmer_host_core_sd_download(
-  ffi.Pointer<ShimmerHostCore> protocol,
-  ffi.Pointer<ffi.Char> path,
-  int offset,
-  int monotonic_ms,
-  int wall_ms,
-);
-
-@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerHostCore>)>()
-external int shimmer_host_core_sd_entry_count(ffi.Pointer<ShimmerHostCore> protocol);
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint32)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_sd_entry_name(ffi.Pointer<ShimmerHostCore> protocol, int i);
-
-@ffi.Native<ffi.Pointer<ffi.Double> Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint32, ffi.Pointer<ffi.Uint32>)>()
-external ffi.Pointer<ffi.Double> shimmer_host_core_sd_entry_values(
-  ffi.Pointer<ShimmerHostCore> protocol,
-  int i,
-  ffi.Pointer<ffi.Uint32> count,
-);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Pointer<ffi.Char>, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_sd_file_info(
-  ffi.Pointer<ShimmerHostCore> protocol,
-  ffi.Pointer<ffi.Char> path,
-  int monotonic_ms,
-  int wall_ms,
-);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_sd_free_space(ffi.Pointer<ShimmerHostCore> protocol, int monotonic_ms, int wall_ms);
-
-@ffi.Native<
-  ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Pointer<ffi.Char>, ffi.Uint32, ffi.Uint64, ffi.Uint64)
->()
-external int shimmer_host_core_sd_list_directory(
-  ffi.Pointer<ShimmerHostCore> protocol,
-  ffi.Pointer<ffi.Char> path,
-  int start,
-  int monotonic_ms,
-  int wall_ms,
-);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerSdSession>)>()
-external int shimmer_host_core_sd_session_audio_mode(ffi.Pointer<ShimmerSdSession> session);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerSdSession>)>()
-external int shimmer_host_core_sd_session_button_log_mode(ffi.Pointer<ShimmerSdSession> session);
-
-@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerSdSession>)>()
-external int shimmer_host_core_sd_session_channel_count(ffi.Pointer<ShimmerSdSession> session);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerSdSession>, ffi.Uint32)>()
-external int shimmer_host_core_sd_session_channel_format(ffi.Pointer<ShimmerSdSession> session, int i);
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerSdSession>, ffi.Uint32)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_sd_session_channel_name(ffi.Pointer<ShimmerSdSession> session, int i);
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerSdSession>, ffi.Uint32)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_sd_session_channel_units(ffi.Pointer<ShimmerSdSession> session, int i);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerSdSession>, ffi.Pointer<ffi.Char>)>()
-external int shimmer_host_core_sd_session_choose_files(
-  ffi.Pointer<ShimmerSdSession> session,
-  ffi.Pointer<ffi.Char> names,
-);
-
-@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerSdSession>)>()
-external int shimmer_host_core_sd_session_dropped_records(ffi.Pointer<ShimmerSdSession> session);
-
-@ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerSdSession>, ffi.Pointer<ffi.Uint32>)>()
-external ffi.Pointer<ffi.Uint8> shimmer_host_core_sd_session_event_packet(
-  ffi.Pointer<ShimmerSdSession> session,
-  ffi.Pointer<ffi.Uint32> len,
-);
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerSdSession>)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_sd_session_event_text(ffi.Pointer<ShimmerSdSession> session);
-
-@ffi.Native<ffi.Pointer<ffi.Double> Function(ffi.Pointer<ShimmerSdSession>, ffi.Pointer<ffi.Uint32>)>()
-external ffi.Pointer<ffi.Double> shimmer_host_core_sd_session_event_values(
-  ffi.Pointer<ShimmerSdSession> session,
-  ffi.Pointer<ffi.Uint32> count,
-);
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerSdSession>, ffi.Uint32)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_sd_session_file_name(ffi.Pointer<ShimmerSdSession> session, int i);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerSdSession>)>()
-external int shimmer_host_core_sd_session_finish(ffi.Pointer<ShimmerSdSession> session);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerSdSession>)>()
-external int shimmer_host_core_sd_session_finish_file(ffi.Pointer<ShimmerSdSession> session);
-
-@ffi.Native<ffi.Void Function(ffi.Pointer<ShimmerSdSession>)>()
-external void shimmer_host_core_sd_session_free(ffi.Pointer<ShimmerSdSession> session);
-
-@ffi.Native<ffi.Pointer<ShimmerSdSession> Function()>()
-external ffi.Pointer<ShimmerSdSession> shimmer_host_core_sd_session_new();
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerSdSession>)>()
-external int shimmer_host_core_sd_session_next_event(ffi.Pointer<ShimmerSdSession> session);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerSdSession>, ffi.Pointer<ffi.Uint8>, ffi.Uint32)>()
-external int shimmer_host_core_sd_session_receive(
-  ffi.Pointer<ShimmerSdSession> session,
-  ffi.Pointer<ffi.Uint8> data,
-  int len,
-);
-
-@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerSdSession>)>()
-external int shimmer_host_core_sd_session_records(ffi.Pointer<ShimmerSdSession> session);
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerSdSession>)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_sd_session_refusal(ffi.Pointer<ShimmerSdSession> session);
-
-@ffi.Native<ffi.Double Function(ffi.Pointer<ShimmerSdSession>)>()
-external double shimmer_host_core_sd_session_sampling_rate(ffi.Pointer<ShimmerSdSession> session);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerSdSession>, ffi.Pointer<ffi.Char>)>()
-external int shimmer_host_core_sd_session_start_file(ffi.Pointer<ShimmerSdSession> session, ffi.Pointer<ffi.Char> name);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>)>()
-external int shimmer_host_core_sensor_clock_time(ffi.Pointer<ShimmerHostCore> protocol);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Int32)>()
-external int shimmer_host_core_set_auto_clock(ffi.Pointer<ShimmerHostCore> protocol, int on);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint32, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_set_crc_mode(
-  ffi.Pointer<ShimmerHostCore> protocol,
-  int mode,
-  int monotonic_ms,
-  int wall_ms,
-);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint32, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_set_event_stream(
-  ffi.Pointer<ShimmerHostCore> protocol,
-  int enabled,
-  int monotonic_ms,
-  int wall_ms,
-);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Int32)>()
-external int shimmer_host_core_set_first_stream_quiet(ffi.Pointer<ShimmerHostCore> protocol, int on);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint32)>()
-external int shimmer_host_core_set_handshake_crc_mode(ffi.Pointer<ShimmerHostCore> protocol, int mode);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Int32)>()
-external int shimmer_host_core_set_keep_alive(ffi.Pointer<ShimmerHostCore> protocol, int on);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_set_real_time_clock(
-  ffi.Pointer<ShimmerHostCore> protocol,
-  int monotonic_ms,
-  int wall_ms,
-);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint64, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_set_real_time_clock_at(
-  ffi.Pointer<ShimmerHostCore> protocol,
-  int at_ms,
-  int monotonic_ms,
-  int wall_ms,
-);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint32, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_set_reboot_on_disconnect(
-  ffi.Pointer<ShimmerHostCore> protocol,
-  int arm,
-  int monotonic_ms,
-  int wall_ms,
-);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Double, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_set_sampling_rate(
-  ffi.Pointer<ShimmerHostCore> protocol,
-  double rate_hz,
-  int monotonic_ms,
-  int wall_ms,
-);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Int32)>()
-external int shimmer_host_core_set_sensor_clock_time(ffi.Pointer<ShimmerHostCore> protocol, int on);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Int32)>()
-external int shimmer_host_core_set_stream_keep_alive(ffi.Pointer<ShimmerHostCore> protocol, int on);
-
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerSmartDock>, ffi.Int32)>()
-external int shimmer_host_core_smart_dock_base(ffi.Pointer<ShimmerSmartDock> base, int item);
+external int shimmer_host_core_smartdock_base(ffi.Pointer<ShimmerSmartDock> base, int item);
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerSmartDock>, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_smart_dock_connect(ffi.Pointer<ShimmerSmartDock> base, int monotonic_ms, int wall_ms);
+external int shimmer_host_core_smartdock_connect(ffi.Pointer<ShimmerSmartDock> base, int monotonic_ms, int wall_ms);
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerSmartDock>, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_smart_dock_disconnect_all_slots(
+external int shimmer_host_core_smartdock_disconnect_all_slots(
   ffi.Pointer<ShimmerSmartDock> base,
   int monotonic_ms,
   int wall_ms,
 );
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerSmartDock>)>()
-external int shimmer_host_core_smart_dock_event_state(ffi.Pointer<ShimmerSmartDock> base);
+external int shimmer_host_core_smartdock_event_state(ffi.Pointer<ShimmerSmartDock> base);
 
 @ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerSmartDock>)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_smart_dock_event_text(ffi.Pointer<ShimmerSmartDock> base);
+external ffi.Pointer<ffi.Char> shimmer_host_core_smartdock_event_text(ffi.Pointer<ShimmerSmartDock> base);
 
 @ffi.Native<ffi.Pointer<ffi.Double> Function(ffi.Pointer<ShimmerSmartDock>, ffi.Pointer<ffi.Uint32>)>()
-external ffi.Pointer<ffi.Double> shimmer_host_core_smart_dock_event_values(
+external ffi.Pointer<ffi.Double> shimmer_host_core_smartdock_event_values(
   ffi.Pointer<ShimmerSmartDock> base,
   ffi.Pointer<ffi.Uint32> count,
 );
 
 @ffi.Native<ffi.Void Function(ffi.Pointer<ShimmerSmartDock>)>()
-external void shimmer_host_core_smart_dock_free(ffi.Pointer<ShimmerSmartDock> base);
+external void shimmer_host_core_smartdock_free(ffi.Pointer<ShimmerSmartDock> base);
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerSmartDock>, ffi.Pointer<ffi.Char>, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_smart_dock_link_lost(
+external int shimmer_host_core_smartdock_link_lost(
   ffi.Pointer<ShimmerSmartDock> base,
   ffi.Pointer<ffi.Char> reason,
   int monotonic_ms,
@@ -2421,29 +2968,29 @@ external int shimmer_host_core_smart_dock_link_lost(
 );
 
 @ffi.Native<ffi.Pointer<ShimmerSmartDock> Function()>()
-external ffi.Pointer<ShimmerSmartDock> shimmer_host_core_smart_dock_new();
+external ffi.Pointer<ShimmerSmartDock> shimmer_host_core_smartdock_new();
 
 @ffi.Native<ffi.Int64 Function(ffi.Pointer<ShimmerSmartDock>)>()
-external int shimmer_host_core_smart_dock_next_deadline(ffi.Pointer<ShimmerSmartDock> base);
+external int shimmer_host_core_smartdock_next_deadline(ffi.Pointer<ShimmerSmartDock> base);
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerSmartDock>)>()
-external int shimmer_host_core_smart_dock_next_event(ffi.Pointer<ShimmerSmartDock> base);
+external int shimmer_host_core_smartdock_next_event(ffi.Pointer<ShimmerSmartDock> base);
 
 @ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerSmartDock>, ffi.Pointer<ffi.Uint32>)>()
-external ffi.Pointer<ffi.Uint8> shimmer_host_core_smart_dock_next_write(
+external ffi.Pointer<ffi.Uint8> shimmer_host_core_smartdock_next_write(
   ffi.Pointer<ShimmerSmartDock> base,
   ffi.Pointer<ffi.Uint32> len,
 );
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerSmartDock>, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_smart_dock_read_active_slot(
+external int shimmer_host_core_smartdock_read_active_slot(
   ffi.Pointer<ShimmerSmartDock> base,
   int monotonic_ms,
   int wall_ms,
 );
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerSmartDock>, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_smart_dock_read_occupancy(
+external int shimmer_host_core_smartdock_read_occupancy(
   ffi.Pointer<ShimmerSmartDock> base,
   int monotonic_ms,
   int wall_ms,
@@ -2452,7 +2999,7 @@ external int shimmer_host_core_smart_dock_read_occupancy(
 @ffi.Native<
   ffi.Int32 Function(ffi.Pointer<ShimmerSmartDock>, ffi.Pointer<ffi.Uint8>, ffi.Uint32, ffi.Uint64, ffi.Uint64)
 >()
-external int shimmer_host_core_smart_dock_receive(
+external int shimmer_host_core_smartdock_receive(
   ffi.Pointer<ShimmerSmartDock> base,
   ffi.Pointer<ffi.Uint8> data,
   int len,
@@ -2461,7 +3008,7 @@ external int shimmer_host_core_smart_dock_receive(
 );
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerSmartDock>, ffi.Uint32, ffi.Int32, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_smart_dock_select_slot(
+external int shimmer_host_core_smartdock_select_slot(
   ffi.Pointer<ShimmerSmartDock> base,
   int slot,
   int access,
@@ -2470,111 +3017,13 @@ external int shimmer_host_core_smart_dock_select_slot(
 );
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerSmartDock>)>()
-external int shimmer_host_core_smart_dock_slot_count(ffi.Pointer<ShimmerSmartDock> base);
+external int shimmer_host_core_smartdock_slot_count(ffi.Pointer<ShimmerSmartDock> base);
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerSmartDock>)>()
-external int shimmer_host_core_smart_dock_state(ffi.Pointer<ShimmerSmartDock> base);
+external int shimmer_host_core_smartdock_state(ffi.Pointer<ShimmerSmartDock> base);
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerSmartDock>, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_smart_dock_tick(ffi.Pointer<ShimmerSmartDock> base, int monotonic_ms, int wall_ms);
-
-@ffi.Native<ffi.Uint32 Function(ffi.Uint32)>()
-external int shimmer_host_core_sr_board_count(int hardware);
-
-@ffi.Native<ffi.Int32 Function(ffi.Uint32, ffi.Uint32)>()
-external int shimmer_host_core_sr_board_id(int hardware, int i);
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Uint32, ffi.Uint32)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_sr_board_label(int hardware, int i);
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Uint32, ffi.Uint32)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_sr_board_name(int hardware, int i);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint32, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_start_data_rate_test(
-  ffi.Pointer<ShimmerHostCore> protocol,
-  int duration_ms,
-  int monotonic_ms,
-  int wall_ms,
-);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint32, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_start_factory_test(
-  ffi.Pointer<ShimmerHostCore> protocol,
-  int suite,
-  int monotonic_ms,
-  int wall_ms,
-);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_start_logging(ffi.Pointer<ShimmerHostCore> protocol, int monotonic_ms, int wall_ms);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_start_streaming(ffi.Pointer<ShimmerHostCore> protocol, int monotonic_ms, int wall_ms);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_start_streaming_and_logging(
-  ffi.Pointer<ShimmerHostCore> protocol,
-  int monotonic_ms,
-  int wall_ms,
-);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>)>()
-external int shimmer_host_core_state(ffi.Pointer<ShimmerHostCore> protocol);
-
-@ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerHostCore>, ffi.Pointer<ffi.Uint32>)>()
-external ffi.Pointer<ffi.Uint8> shimmer_host_core_status_bytes(
-  ffi.Pointer<ShimmerHostCore> protocol,
-  ffi.Pointer<ffi.Uint32> len,
-);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>)>()
-external int shimmer_host_core_status_pushed(ffi.Pointer<ShimmerHostCore> protocol);
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint32)>()
-external ffi.Pointer<ffi.Char> shimmer_host_core_stock_name(ffi.Pointer<ShimmerHostCore> protocol, int field);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_stop_logging(ffi.Pointer<ShimmerHostCore> protocol, int monotonic_ms, int wall_ms);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_stop_streaming(ffi.Pointer<ShimmerHostCore> protocol, int monotonic_ms, int wall_ms);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_stop_streaming_and_logging(
-  ffi.Pointer<ShimmerHostCore> protocol,
-  int monotonic_ms,
-  int wall_ms,
-);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>)>()
-external int shimmer_host_core_stream_keep_alive(ffi.Pointer<ShimmerHostCore> protocol);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_tick(ffi.Pointer<ShimmerHostCore> protocol, int monotonic_ms, int wall_ms);
-
-@ffi.Native<ffi.Pointer<ffi.Double> Function(ffi.Pointer<ShimmerHostCore>, ffi.Pointer<ffi.Uint32>)>()
-external ffi.Pointer<ffi.Double> shimmer_host_core_timeline_values(
-  ffi.Pointer<ShimmerHostCore> protocol,
-  ffi.Pointer<ffi.Uint32> count,
-);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_toggle_led(ffi.Pointer<ShimmerHostCore> protocol, int monotonic_ms, int wall_ms);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_update_calibration_dump(
-  ffi.Pointer<ShimmerHostCore> protocol,
-  int monotonic_ms,
-  int wall_ms,
-);
-
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint64, ffi.Uint64)>()
-external int shimmer_host_core_update_sd_log_config(
-  ffi.Pointer<ShimmerHostCore> protocol,
-  int monotonic_ms,
-  int wall_ms,
-);
+external int shimmer_host_core_smartdock_tick(ffi.Pointer<ShimmerSmartDock> base, int monotonic_ms, int wall_ms);
 
 @ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerVerisenseMessages>, ffi.Pointer<ffi.Char>, ffi.Uint32)>()
 external ffi.Pointer<ffi.Char> shimmer_host_core_verisense_advertised_name_part(
@@ -3527,170 +3976,21 @@ external int shimmer_host_core_verisense_usb_dfu_refused(int header);
 @ffi.Native<ffi.Pointer<ffi.Char> Function()>()
 external ffi.Pointer<ffi.Char> shimmer_host_core_version();
 
-@ffi.Native<ffi.Int32 Function(ffi.Uint32, ffi.Uint32)>()
-external int shimmer_host_core_with_press_recording(int raw, int user_button_enable);
-
-@ffi.Native<
-  ffi.Int32 Function(
-    ffi.Pointer<ShimmerHostCore>,
-    ffi.Uint32,
-    ffi.Uint32,
-    ffi.Pointer<ffi.Double>,
-    ffi.Pointer<ffi.Double>,
-    ffi.Pointer<ffi.Double>,
-    ffi.Uint64,
-    ffi.Uint64,
-  )
->()
-external int shimmer_host_core_write_calibration(
-  ffi.Pointer<ShimmerHostCore> protocol,
-  int sensor_id,
-  int range,
-  ffi.Pointer<ffi.Double> offset,
-  ffi.Pointer<ffi.Double> sensitivity,
-  ffi.Pointer<ffi.Double> alignment,
-  int monotonic_ms,
-  int wall_ms,
-);
-
-@ffi.Native<
-  ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Pointer<ffi.Uint8>, ffi.Uint32, ffi.Uint64, ffi.Uint64)
->()
-external int shimmer_host_core_write_calibration_dump(
-  ffi.Pointer<ShimmerHostCore> protocol,
-  ffi.Pointer<ffi.Uint8> data,
-  int len,
-  int monotonic_ms,
-  int wall_ms,
-);
-
-@ffi.Native<
-  ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Pointer<ffi.Uint8>, ffi.Uint32, ffi.Uint64, ffi.Uint64)
->()
-external int shimmer_host_core_write_configuration(
-  ffi.Pointer<ShimmerHostCore> protocol,
-  ffi.Pointer<ffi.Uint8> data,
-  int len,
-  int monotonic_ms,
-  int wall_ms,
-);
-
-@ffi.Native<
-  ffi.Int32 Function(
-    ffi.Pointer<ShimmerHostCore>,
-    ffi.Uint32,
-    ffi.Pointer<ffi.Uint8>,
-    ffi.Uint32,
-    ffi.Uint64,
-    ffi.Uint64,
-  )
->()
-external int shimmer_host_core_write_configuration_memory(
-  ffi.Pointer<ShimmerHostCore> protocol,
-  int offset,
-  ffi.Pointer<ffi.Uint8> data,
-  int len,
-  int monotonic_ms,
-  int wall_ms,
-);
-
-@ffi.Native<
-  ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Pointer<ffi.Uint8>, ffi.Uint32, ffi.Uint64, ffi.Uint64)
->()
-external int shimmer_host_core_write_exg_registers(
-  ffi.Pointer<ShimmerHostCore> protocol,
-  ffi.Pointer<ffi.Uint8> data,
-  int len,
-  int monotonic_ms,
-  int wall_ms,
-);
-
-@ffi.Native<
-  ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>, ffi.Uint32, ffi.Uint32, ffi.Uint32, ffi.Uint64, ffi.Uint64)
->()
-external int shimmer_host_core_write_expansion_board(
-  ffi.Pointer<ShimmerHostCore> protocol,
-  int board_id,
-  int revision,
-  int special_revision,
-  int monotonic_ms,
-  int wall_ms,
-);
-
-@ffi.Native<
-  ffi.Int32 Function(
-    ffi.Pointer<ShimmerHostCore>,
-    ffi.Uint32,
-    ffi.Pointer<ffi.Uint8>,
-    ffi.Uint32,
-    ffi.Uint64,
-    ffi.Uint64,
-  )
->()
-external int shimmer_host_core_write_expansion_board_memory(
-  ffi.Pointer<ShimmerHostCore> protocol,
-  int offset,
-  ffi.Pointer<ffi.Uint8> data,
-  int len,
-  int monotonic_ms,
-  int wall_ms,
-);
-
-@ffi.Native<
-  ffi.Int32 Function(
-    ffi.Pointer<ShimmerHostCore>,
-    ffi.Pointer<ffi.Char>,
-    ffi.Pointer<ffi.Char>,
-    ffi.Pointer<ffi.Char>,
-    ffi.Pointer<ffi.Char>,
-    ffi.Uint64,
-    ffi.Uint64,
-  )
->()
-external int shimmer_host_core_write_names(
-  ffi.Pointer<ShimmerHostCore> protocol,
-  ffi.Pointer<ffi.Char> bt_classic,
-  ffi.Pointer<ffi.Char> ble,
-  ffi.Pointer<ffi.Char> usb_product,
-  ffi.Pointer<ffi.Char> usb_manufacturer,
-  int monotonic_ms,
-  int wall_ms,
-);
-
-@ffi.Native<
-  ffi.Int32 Function(
-    ffi.Pointer<ShimmerHostCore>,
-    ffi.Double,
-    ffi.Pointer<ffi.Uint8>,
-    ffi.Uint32,
-    ffi.Int32,
-    ffi.Int32,
-    ffi.Uint64,
-    ffi.Uint64,
-  )
->()
-external int shimmer_host_core_write_running_settings(
-  ffi.Pointer<ShimmerHostCore> protocol,
-  double rate_hz,
-  ffi.Pointer<ffi.Uint8> sensors,
-  int sensors_len,
-  int gsr_range,
-  int internal_exp_power,
-  int monotonic_ms,
-  int wall_ms,
-);
-
-final class ShimmerConfiguration extends ffi.Opaque {}
-
-final class ShimmerDock extends ffi.Opaque {}
-
 final class ShimmerFactoryTestReport extends ffi.Opaque {}
 
 final class ShimmerFileRecords extends ffi.Opaque {}
 
-final class ShimmerHostCore extends ffi.Opaque {}
-
 final class ShimmerIf820Update extends ffi.Opaque {}
+
+final class ShimmerLogAndStream extends ffi.Opaque {}
+
+final class ShimmerLogAndStreamConfiguration extends ffi.Opaque {}
+
+final class ShimmerLogAndStreamDock extends ffi.Opaque {}
+
+final class ShimmerLogAndStreamSdDataFile extends ffi.Opaque {}
+
+final class ShimmerLogAndStreamSdSession extends ffi.Opaque {}
 
 final class ShimmerNeuroLynqGqFile extends ffi.Opaque {}
 
@@ -3711,10 +4011,6 @@ final class ShimmerNeuroLynqTrialPlan extends ffi.Opaque {}
 final class ShimmerReconnector extends ffi.Opaque {}
 
 final class ShimmerRecordedSensor extends ffi.Opaque {}
-
-final class ShimmerSdDataFile extends ffi.Opaque {}
-
-final class ShimmerSdSession extends ffi.Opaque {}
 
 final class ShimmerSmartDock extends ffi.Opaque {}
 
@@ -3739,7 +4035,7 @@ final class ShimmerVerisenseSession extends ffi.Opaque {}
 final class ShimmerVerisenseStream extends ffi.Opaque {}
 
 // The header's constants.
-const int SHIMMER_HOST_CORE_ABI_VERSION = 42;
+const int SHIMMER_HOST_CORE_ABI_VERSION = 43;
 const int SHIMMER_OK = 0;
 const int SHIMMER_ERROR_ARGUMENT = -1;
 const int SHIMMER_ERROR_INTERNAL = -2;
@@ -3755,35 +4051,35 @@ const int SHIMMER_STATE_TESTING = 7;
 const int SHIMMER_STATE_CONFIGURING = 8;
 const int SHIMMER_STATE_FACTORY_TESTING = 9;
 const int SHIMMER_STATE_TRANSFERRING = 10;
-const int SHIMMER_NAME_BT_CLASSIC = 0;
-const int SHIMMER_NAME_BLE = 1;
-const int SHIMMER_NAME_USB_PRODUCT = 2;
-const int SHIMMER_NAME_USB_MANUFACTURER = 3;
+const int SHIMMER_LOGANDSTREAM_NAME_BT_CLASSIC = 0;
+const int SHIMMER_LOGANDSTREAM_NAME_BLE = 1;
+const int SHIMMER_LOGANDSTREAM_NAME_USB_PRODUCT = 2;
+const int SHIMMER_LOGANDSTREAM_NAME_USB_MANUFACTURER = 3;
 const int SHIMMER_EVENT_NONE = 0;
 const int SHIMMER_EVENT_STATE_CHANGED = 1;
 const int SHIMMER_EVENT_INITIALISED = 2;
-const int SHIMMER_EVENT_SAMPLE = 3;
+const int SHIMMER_EVENT_LOGANDSTREAM_SAMPLE = 3;
 const int SHIMMER_EVENT_ERROR = 4;
 const int SHIMMER_EVENT_DISCARDED = 5;
 const int SHIMMER_EVENT_LINK_LOST = 6;
-const int SHIMMER_EVENT_DATA_RATE_PROGRESS = 7;
-const int SHIMMER_EVENT_DATA_RATE_RESULT = 8;
-const int SHIMMER_EVENT_CONFIGURATION_RESULT = 9;
+const int SHIMMER_EVENT_LOGANDSTREAM_DATA_RATE_PROGRESS = 7;
+const int SHIMMER_EVENT_LOGANDSTREAM_DATA_RATE_RESULT = 8;
+const int SHIMMER_EVENT_LOGANDSTREAM_CONFIGURATION_RESULT = 9;
 const int SHIMMER_EVENT_BATTERY = 10;
-const int SHIMMER_EVENT_STATUS = 11;
+const int SHIMMER_EVENT_LOGANDSTREAM_STATUS = 11;
 const int SHIMMER_EVENT_REAL_TIME_CLOCK = 12;
-const int SHIMMER_EVENT_LOGGING_RESULT = 13;
-const int SHIMMER_EVENT_FACTORY_TEST_RESULT = 14;
-const int SHIMMER_EVENT_COMMAND_RESULT = 15;
-const int SHIMMER_EVENT_SD_RESULT = 16;
-const int SHIMMER_EVENT_SD_DATA = 17;
-const int SHIMMER_EVENT_NAMES_RESULT = 18;
-const int SHIMMER_EVENT_FACTORY_TEST_REPORT_TEXT = 42;
-const int SHIMMER_SD_COMMAND_FREE_SPACE = 0xC8;
-const int SHIMMER_SD_COMMAND_LIST_DIRECTORY = 0xCC;
-const int SHIMMER_SD_COMMAND_FILE_INFO = 0xC2;
-const int SHIMMER_SD_COMMAND_DELETE = 0xCA;
-const int SHIMMER_SD_COMMAND_DOWNLOAD = 0xC4;
+const int SHIMMER_EVENT_LOGANDSTREAM_LOGGING_RESULT = 13;
+const int SHIMMER_EVENT_LOGANDSTREAM_FACTORY_TEST_RESULT = 14;
+const int SHIMMER_EVENT_LOGANDSTREAM_COMMAND_RESULT = 15;
+const int SHIMMER_EVENT_LOGANDSTREAM_SD_RESULT = 16;
+const int SHIMMER_EVENT_LOGANDSTREAM_SD_DATA = 17;
+const int SHIMMER_EVENT_LOGANDSTREAM_NAMES_RESULT = 18;
+const int SHIMMER_EVENT_LOGANDSTREAM_FACTORY_TEST_REPORT_TEXT = 42;
+const int SHIMMER_LOGANDSTREAM_SD_COMMAND_FREE_SPACE = 0xC8;
+const int SHIMMER_LOGANDSTREAM_SD_COMMAND_LIST_DIRECTORY = 0xCC;
+const int SHIMMER_LOGANDSTREAM_SD_COMMAND_FILE_INFO = 0xC2;
+const int SHIMMER_LOGANDSTREAM_SD_COMMAND_DELETE = 0xCA;
+const int SHIMMER_LOGANDSTREAM_SD_COMMAND_DOWNLOAD = 0xC4;
 const int SHIMMER_FACTORY_TEST_COMPLETE = 0;
 const int SHIMMER_FACTORY_TEST_REFUSED = 1;
 const int SHIMMER_FACTORY_TEST_UNANSWERED = 2;
@@ -3792,20 +4088,20 @@ const int SHIMMER_FACTORY_TEST_LINK_LOST = 4;
 const int SHIMMER_FACTORY_TEST_VERDICT_NONE = 0;
 const int SHIMMER_FACTORY_TEST_VERDICT_PASS = 1;
 const int SHIMMER_FACTORY_TEST_VERDICT_FAIL = 2;
-const int SHIMMER_CALIBRATION_FROM_NONE = 0;
-const int SHIMMER_CALIBRATION_FROM_SD_HEADER = 1;
-const int SHIMMER_CALIBRATION_FROM_CONFIGURATION = 3;
-const int SHIMMER_CALIBRATION_FROM_DUMP = 4;
-const int SHIMMER_FORMAT_CALIBRATED = 0;
-const int SHIMMER_FORMAT_RAW = 1;
+const int SHIMMER_LOGANDSTREAM_CALIBRATION_FROM_NONE = 0;
+const int SHIMMER_LOGANDSTREAM_CALIBRATION_FROM_SD_HEADER = 1;
+const int SHIMMER_LOGANDSTREAM_CALIBRATION_FROM_CONFIGURATION = 3;
+const int SHIMMER_LOGANDSTREAM_CALIBRATION_FROM_DUMP = 4;
+const int SHIMMER_LOGANDSTREAM_FORMAT_CALIBRATED = 0;
+const int SHIMMER_LOGANDSTREAM_FORMAT_RAW = 1;
 const int SHIMMER_DEVICE_HARDWARE_VERSION = 1;
 const int SHIMMER_DEVICE_FIRMWARE_IDENTIFIER = 2;
 const int SHIMMER_DEVICE_FIRMWARE_MAJOR = 3;
 const int SHIMMER_DEVICE_FIRMWARE_MINOR = 4;
 const int SHIMMER_DEVICE_FIRMWARE_INTERNAL = 5;
-const int SHIMMER_DEVICE_EXPANSION_BOARD_ID = 6;
-const int SHIMMER_DEVICE_EXPANSION_BOARD_REVISION = 7;
-const int SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL = 8;
+const int SHIMMER_LOGANDSTREAM_DEVICE_EXPANSION_BOARD_ID = 6;
+const int SHIMMER_LOGANDSTREAM_DEVICE_EXPANSION_BOARD_REVISION = 7;
+const int SHIMMER_LOGANDSTREAM_DEVICE_EXPANSION_BOARD_SPECIAL = 8;
 const int SHIMMER_VERISENSE_REQUEST_READ_STATUS = 1;
 const int SHIMMER_VERISENSE_REQUEST_READ_STATUS2 = 2;
 const int SHIMMER_VERISENSE_REQUEST_READ_PENDING_EVENTS = 3;
@@ -3864,49 +4160,49 @@ const int SHIMMER_RECONNECT_ABANDONED_CANCELLED = 2;
 const int SHIMMER_RECONNECT_OUTCOME_CONNECTED = 1;
 const int SHIMMER_RECONNECT_OUTCOME_CANCELLED = 2;
 const int SHIMMER_RECONNECT_OUTCOME_GAVE_UP = 3;
-const int SHIMMER_STREAM_RESUME_NONE = 0;
-const int SHIMMER_STREAM_RESUME_START_STREAMING = 1;
-const int SHIMMER_STREAM_RESUME_START_STREAMING_AND_LOGGING = 2;
-const int SHIMMER_EVENT_EXPANSION_BOARD_MEMORY = 19;
-const int SHIMMER_EVENT_DOCK_RESULT = 20;
-const int SHIMMER_DOCK_REQUEST_READ_BATTERY = 0;
-const int SHIMMER_DOCK_REQUEST_READ_REAL_TIME_CLOCK = 1;
-const int SHIMMER_DOCK_REQUEST_SET_REAL_TIME_CLOCK = 2;
-const int SHIMMER_DOCK_REQUEST_READ_CONFIGURATION = 3;
-const int SHIMMER_DOCK_REQUEST_WRITE_CONFIGURATION = 4;
-const int SHIMMER_DOCK_REQUEST_READ_EXPANSION_BOARD_MEMORY = 5;
-const int SHIMMER_DOCK_REQUEST_WRITE_EXPANSION_BOARD_MEMORY = 6;
-const int SHIMMER_DOCK_REQUEST_READ_BLUETOOTH_MODULE_VERSION = 7;
-const int SHIMMER_DOCK_REQUEST_READ_CLOCK_SET_TIME = 8;
-const int SHIMMER_DOCK_REQUEST_WRITE_EXPANSION_BOARD_ID = 9;
-const int SHIMMER_DOCK_REQUEST_ENTER_BOOTLOADER = 10;
-const int SHIMMER_DOCK_COMPLETE = 0;
-const int SHIMMER_DOCK_BAD_COMMAND = 1;
-const int SHIMMER_DOCK_BAD_ARGUMENT = 2;
-const int SHIMMER_DOCK_BAD_CRC = 3;
-const int SHIMMER_DOCK_UNANSWERED = 4;
-const int SHIMMER_DOCK_DAMAGED_REPLY = 5;
-const int SHIMMER_DOCK_MALFORMED_REPLY = 6;
-const int SHIMMER_DOCK_UNFINISHED = 7;
-const int SHIMMER_DOCK_EXPANSION_BOARD_MEMORY_SIZE = 2032;
-const int SHIMMER_NAME_RECORD_OFFSET = 1936;
-const int SHIMMER_NAME_RECORD_SIZE = 80;
-const int SHIMMER_EVENT_OCCUPANCY = 21;
-const int SHIMMER_EVENT_ACTIVE_SLOT = 22;
-const int SHIMMER_EVENT_BASE_RESTARTED = 23;
-const int SHIMMER_EVENT_BASE_RESULT = 24;
-const int SHIMMER_BASE_REQUEST_READ_OCCUPANCY = 0;
-const int SHIMMER_BASE_REQUEST_READ_ACTIVE_SLOT = 1;
-const int SHIMMER_BASE_REQUEST_SELECT_SLOT = 2;
-const int SHIMMER_BASE_REQUEST_DISCONNECT_ALL_SLOTS = 3;
-const int SHIMMER_BASE_COMPLETE = 0;
-const int SHIMMER_BASE_REFUSED = 1;
-const int SHIMMER_BASE_UNANSWERED = 2;
-const int SHIMMER_BASE_MALFORMED_REPLY = 3;
-const int SHIMMER_BASE_OTHER_SLOT = 4;
-const int SHIMMER_BASE_UNFINISHED = 5;
-const int SHIMMER_SLOT_WITHOUT_SD_CARD = 0;
-const int SHIMMER_SLOT_WITH_SD_CARD = 1;
+const int SHIMMER_LOGANDSTREAM_STREAM_RESUME_NONE = 0;
+const int SHIMMER_LOGANDSTREAM_STREAM_RESUME_START_STREAMING = 1;
+const int SHIMMER_LOGANDSTREAM_STREAM_RESUME_START_STREAMING_AND_LOGGING = 2;
+const int SHIMMER_EVENT_LOGANDSTREAM_EXPANSION_BOARD_MEMORY = 19;
+const int SHIMMER_EVENT_LOGANDSTREAM_DOCK_RESULT = 20;
+const int SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_BATTERY = 0;
+const int SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_REAL_TIME_CLOCK = 1;
+const int SHIMMER_LOGANDSTREAM_DOCK_REQUEST_SET_REAL_TIME_CLOCK = 2;
+const int SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_CONFIGURATION = 3;
+const int SHIMMER_LOGANDSTREAM_DOCK_REQUEST_WRITE_CONFIGURATION = 4;
+const int SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_EXPANSION_BOARD_MEMORY = 5;
+const int SHIMMER_LOGANDSTREAM_DOCK_REQUEST_WRITE_EXPANSION_BOARD_MEMORY = 6;
+const int SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_BLUETOOTH_MODULE_VERSION = 7;
+const int SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_CLOCK_SET_TIME = 8;
+const int SHIMMER_LOGANDSTREAM_DOCK_REQUEST_WRITE_EXPANSION_BOARD_ID = 9;
+const int SHIMMER_LOGANDSTREAM_DOCK_REQUEST_ENTER_BOOTLOADER = 10;
+const int SHIMMER_LOGANDSTREAM_DOCK_COMPLETE = 0;
+const int SHIMMER_LOGANDSTREAM_DOCK_BAD_COMMAND = 1;
+const int SHIMMER_LOGANDSTREAM_DOCK_BAD_ARGUMENT = 2;
+const int SHIMMER_LOGANDSTREAM_DOCK_BAD_CRC = 3;
+const int SHIMMER_LOGANDSTREAM_DOCK_UNANSWERED = 4;
+const int SHIMMER_LOGANDSTREAM_DOCK_DAMAGED_REPLY = 5;
+const int SHIMMER_LOGANDSTREAM_DOCK_MALFORMED_REPLY = 6;
+const int SHIMMER_LOGANDSTREAM_DOCK_UNFINISHED = 7;
+const int SHIMMER_LOGANDSTREAM_DOCK_EXPANSION_BOARD_MEMORY_SIZE = 2032;
+const int SHIMMER_LOGANDSTREAM_NAME_RECORD_OFFSET = 1936;
+const int SHIMMER_LOGANDSTREAM_NAME_RECORD_SIZE = 80;
+const int SHIMMER_EVENT_SMARTDOCK_OCCUPANCY = 21;
+const int SHIMMER_EVENT_SMARTDOCK_ACTIVE_SLOT = 22;
+const int SHIMMER_EVENT_SMARTDOCK_RESTARTED = 23;
+const int SHIMMER_EVENT_SMARTDOCK_RESULT = 24;
+const int SHIMMER_SMARTDOCK_REQUEST_READ_OCCUPANCY = 0;
+const int SHIMMER_SMARTDOCK_REQUEST_READ_ACTIVE_SLOT = 1;
+const int SHIMMER_SMARTDOCK_REQUEST_SELECT_SLOT = 2;
+const int SHIMMER_SMARTDOCK_REQUEST_DISCONNECT_ALL_SLOTS = 3;
+const int SHIMMER_SMARTDOCK_COMPLETE = 0;
+const int SHIMMER_SMARTDOCK_REFUSED = 1;
+const int SHIMMER_SMARTDOCK_UNANSWERED = 2;
+const int SHIMMER_SMARTDOCK_MALFORMED_REPLY = 3;
+const int SHIMMER_SMARTDOCK_OTHER_SLOT = 4;
+const int SHIMMER_SMARTDOCK_UNFINISHED = 5;
+const int SHIMMER_SMARTDOCK_SLOT_WITHOUT_SD_CARD = 0;
+const int SHIMMER_SMARTDOCK_SLOT_WITH_SD_CARD = 1;
 const int SHIMMER_EVENT_VERISENSE_READY = 25;
 const int SHIMMER_EVENT_VERISENSE_RESULT = 26;
 const int SHIMMER_EVENT_VERISENSE_STREAM = 27;
@@ -3948,12 +4244,12 @@ const int SHIMMER_VERISENSE_CALIBRATION_LIS2DW12_ACCEL = 39;
 const int SHIMMER_VERISENSE_CALIBRATION_LSM6DS3_ACCEL = 40;
 const int SHIMMER_VERISENSE_CALIBRATION_LSM6DS3_GYRO = 41;
 const int SHIMMER_VERISENSE_CALIBRATION_LIS2MDL_MAG = 42;
-const int SHIMMER_EVENT_EVENT_STREAM_RESULT = 30;
-const int SHIMMER_EVENT_EVENT_RECORD = 31;
-const int SHIMMER_EVENT_EVENT_CHANNEL_STATUS = 32;
-const int SHIMMER_EVENT_AUDIO_SUPPORT = 33;
-const int SHIMMER_EVENT_AUDIO_STATUS = 34;
-const int SHIMMER_SD_COMPANION_NO_EXTENSION = -1;
+const int SHIMMER_EVENT_LOGANDSTREAM_EVENT_STREAM_RESULT = 30;
+const int SHIMMER_EVENT_LOGANDSTREAM_EVENT_RECORD = 31;
+const int SHIMMER_EVENT_LOGANDSTREAM_EVENT_CHANNEL_STATUS = 32;
+const int SHIMMER_EVENT_LOGANDSTREAM_AUDIO_SUPPORT = 33;
+const int SHIMMER_EVENT_LOGANDSTREAM_AUDIO_STATUS = 34;
+const int SHIMMER_LOGANDSTREAM_SD_COMPANION_NO_EXTENSION = -1;
 const int SHIMMER_EVENT_VERISENSE_CALIBRATION = 35;
 const int SHIMMER_EVENT_VERISENSE_PPG_LED_TEST_FAILED = 36;
 const int SHIMMER_EVENT_VERISENSE_DEBUG_REPLY = 37;
@@ -3985,19 +4281,19 @@ const int SHIMMER_VERISENSE_DEBUG_DELETE_ALL_BONDS = 0x15;
 const int SHIMMER_VERISENSE_PAYLOAD_CRC_CHECK_MOST = 4;
 const int SHIMMER_VERISENSE_REPORT_QUIET_MS = 120000;
 const int SHIMMER_VERISENSE_REPORT_QUIET_MIN_MS = 1000;
-const int SHIMMER_BUTTON_MODE_LEGACY = 0;
-const int SHIMMER_BUTTON_MODE_DISABLED = 1;
-const int SHIMMER_BUTTON_MODE_SINGLE_PRESS = 2;
-const int SHIMMER_BUTTON_MODE_DOUBLE_PRESS = 3;
-const int SHIMMER_BUTTON_MODE_DOUBLE_RECORDED = 4;
-const int SHIMMER_BUTTON_MODE_RECORDED = 5;
-const int SHIMMER_BUTTON_LOGGING_AS_BEFORE = 0;
-const int SHIMMER_BUTTON_LOGGING_NONE = 1;
-const int SHIMMER_BUTTON_LOGGING_SINGLE_PRESS = 2;
-const int SHIMMER_BUTTON_LOGGING_DOUBLE_PRESS = 3;
+const int SHIMMER_LOGANDSTREAM_BUTTON_MODE_LEGACY = 0;
+const int SHIMMER_LOGANDSTREAM_BUTTON_MODE_DISABLED = 1;
+const int SHIMMER_LOGANDSTREAM_BUTTON_MODE_SINGLE_PRESS = 2;
+const int SHIMMER_LOGANDSTREAM_BUTTON_MODE_DOUBLE_PRESS = 3;
+const int SHIMMER_LOGANDSTREAM_BUTTON_MODE_DOUBLE_RECORDED = 4;
+const int SHIMMER_LOGANDSTREAM_BUTTON_MODE_RECORDED = 5;
+const int SHIMMER_LOGANDSTREAM_BUTTON_LOGGING_AS_BEFORE = 0;
+const int SHIMMER_LOGANDSTREAM_BUTTON_LOGGING_NONE = 1;
+const int SHIMMER_LOGANDSTREAM_BUTTON_LOGGING_SINGLE_PRESS = 2;
+const int SHIMMER_LOGANDSTREAM_BUTTON_LOGGING_DOUBLE_PRESS = 3;
 const int SHIMMER_RECORDED_LOGANDSTREAM = 1;
 const int SHIMMER_RECORDED_DOCK = 2;
-const int SHIMMER_RECORDED_SMART_DOCK = 3;
+const int SHIMMER_RECORDED_SMARTDOCK = 3;
 const int SHIMMER_RECORDED_VERISENSE = 4;
 const int SHIMMER_RECORDED_ACTION_NONE = 0;
 const int SHIMMER_RECORDED_ACTION_SEND = 1;

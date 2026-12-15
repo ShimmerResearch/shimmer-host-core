@@ -229,13 +229,13 @@ final class Reconnector implements Finalizable {
 /// What to send once the link is back ([planStreamResume]).
 enum StreamResumeAction {
   /// Nothing: no stream to put back, or it never stopped.
-  none(SHIMMER_STREAM_RESUME_NONE),
+  none(SHIMMER_LOGANDSTREAM_STREAM_RESUME_NONE),
 
   /// Start streaming: the log, if there was one, went on.
-  startStreaming(SHIMMER_STREAM_RESUME_START_STREAMING),
+  startStreaming(SHIMMER_LOGANDSTREAM_STREAM_RESUME_START_STREAMING),
 
   /// Start streaming and logging: the log ended too.
-  startStreamingAndLogging(SHIMMER_STREAM_RESUME_START_STREAMING_AND_LOGGING);
+  startStreamingAndLogging(SHIMMER_LOGANDSTREAM_STREAM_RESUME_START_STREAMING_AND_LOGGING);
 
   const StreamResumeAction(this.code);
   final int code;
@@ -256,7 +256,7 @@ StreamResumeAction planStreamResume({
 }) {
   checkAbi();
   int after(bool? known) => known == null ? -1 : (known ? 1 : 0);
-  final code = shimmer_host_core_plan_stream_resume(
+  final code = shimmer_host_core_logandstream_plan_stream_resume(
     streamingBefore ? 1 : 0,
     sdLoggingBefore ? 1 : 0,
     after(streamingAfter),

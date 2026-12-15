@@ -221,7 +221,7 @@ namespace ShimmerResearch.HostCore
         public static StreamResumeAction PlanStreamResume(bool streamingBefore, bool sdLoggingBefore, bool? streamingAfter, bool? sdLoggingAfter)
         {
             Library.EnsureLoaded();
-            var action = Native.shimmer_host_core_plan_stream_resume(streamingBefore ? 1 : 0, sdLoggingBefore ? 1 : 0,
+            var action = Native.shimmer_host_core_logandstream_plan_stream_resume(streamingBefore ? 1 : 0, sdLoggingBefore ? 1 : 0,
                 Known(streamingAfter), Known(sdLoggingAfter));
             return action switch
             {

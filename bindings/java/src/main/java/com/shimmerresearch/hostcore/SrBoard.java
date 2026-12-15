@@ -31,12 +31,12 @@ public final class SrBoard {
 	 */
 	public static List<SrBoard> listFor(int hardwareVersion) {
 		NativeLibrary lib = NativeLibrary.Holder.LIB;
-		int count = lib.shimmer_host_core_sr_board_count(hardwareVersion);
+		int count = lib.shimmer_host_core_logandstream_sr_board_count(hardwareVersion);
 		List<SrBoard> boards = new ArrayList<SrBoard>(count);
 		for (int i = 0; i < count; i++) {
-			boards.add(new SrBoard(lib.shimmer_host_core_sr_board_id(hardwareVersion, i),
-					lib.shimmer_host_core_sr_board_name(hardwareVersion, i).getString(0, "UTF-8"),
-					lib.shimmer_host_core_sr_board_label(hardwareVersion, i).getString(0, "UTF-8")));
+			boards.add(new SrBoard(lib.shimmer_host_core_logandstream_sr_board_id(hardwareVersion, i),
+					lib.shimmer_host_core_logandstream_sr_board_name(hardwareVersion, i).getString(0, "UTF-8"),
+					lib.shimmer_host_core_logandstream_sr_board_label(hardwareVersion, i).getString(0, "UTF-8")));
 		}
 		return Collections.unmodifiableList(boards);
 	}

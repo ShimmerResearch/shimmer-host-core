@@ -205,14 +205,14 @@ public class ConfigurationTest {
 				StandardCharsets.UTF_8);
 		for (Configuration.ButtonLogging logging : Configuration.ButtonLogging.values()) {
 			assertTrue(logging.name(),
-					header.contains("#define SHIMMER_BUTTON_LOGGING_" + logging.name() + " " + logging.code + " "));
+					header.contains("#define SHIMMER_LOGANDSTREAM_BUTTON_LOGGING_" + logging.name() + " " + logging.code + " "));
 		}
 		String[] modes = { "LEGACY", "DISABLED", "SINGLE_PRESS", "DOUBLE_PRESS", "DOUBLE_RECORDED", "RECORDED" };
 		int[] values = { Configuration.BUTTON_MODE_LEGACY, Configuration.BUTTON_MODE_DISABLED,
 				Configuration.BUTTON_MODE_SINGLE_PRESS, Configuration.BUTTON_MODE_DOUBLE_PRESS,
 				Configuration.BUTTON_MODE_DOUBLE_RECORDED, Configuration.BUTTON_MODE_RECORDED };
 		for (int i = 0; i < modes.length; i++) {
-			assertTrue(modes[i], header.contains("#define SHIMMER_BUTTON_MODE_" + modes[i] + " " + values[i]));
+			assertTrue(modes[i], header.contains("#define SHIMMER_LOGANDSTREAM_BUTTON_MODE_" + modes[i] + " " + values[i]));
 		}
 	}
 

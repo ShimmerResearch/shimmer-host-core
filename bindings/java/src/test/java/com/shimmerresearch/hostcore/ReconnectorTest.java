@@ -319,7 +319,8 @@ public class ReconnectorTest {
 				"RECONNECT_OUTCOME_CANCELLED", "RECONNECT_OUTCOME_GAVE_UP", "STREAM_RESUME_NONE",
 				"STREAM_RESUME_START_STREAMING", "STREAM_RESUME_START_STREAMING_AND_LOGGING" };
 		for (String name : names) {
-			Matcher m = Pattern.compile("#define SHIMMER_" + name + " +(\\d+)\\b").matcher(header);
+			Matcher m = Pattern.compile("#define SHIMMER_" + (name.startsWith("STREAM_RESUME_") ? "LOGANDSTREAM_" : "")
+					+ name + " +(\\d+)\\b").matcher(header);
 			assertTrue(name, m.find());
 			assertEquals(name, Integer.parseInt(m.group(1)), NativeLibrary.class.getField(name).getInt(null));
 		}

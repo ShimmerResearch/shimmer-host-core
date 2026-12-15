@@ -36,9 +36,9 @@ pub const SHIMMER_RECONNECT_OUTCOME_CONNECTED: i32 = 1;
 pub const SHIMMER_RECONNECT_OUTCOME_CANCELLED: i32 = 2;
 pub const SHIMMER_RECONNECT_OUTCOME_GAVE_UP: i32 = 3;
 
-pub const SHIMMER_STREAM_RESUME_NONE: i32 = 0;
-pub const SHIMMER_STREAM_RESUME_START_STREAMING: i32 = 1;
-pub const SHIMMER_STREAM_RESUME_START_STREAMING_AND_LOGGING: i32 = 2;
+pub const SHIMMER_LOGANDSTREAM_STREAM_RESUME_NONE: i32 = 0;
+pub const SHIMMER_LOGANDSTREAM_STREAM_RESUME_START_STREAMING: i32 = 1;
+pub const SHIMMER_LOGANDSTREAM_STREAM_RESUME_START_STREAMING_AND_LOGGING: i32 = 2;
 
 pub struct ShimmerReconnector {
     reconnector: Reconnector,
@@ -249,7 +249,7 @@ pub unsafe extern "C" fn shimmer_host_core_reconnector_action_values(
 /// streaming to this host and logging to its SD card (0 or not). After, as the status read once the
 /// link is back says: 1, 0, or -1 for unknown (both -1: no status).
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_plan_stream_resume(
+pub extern "C" fn shimmer_host_core_logandstream_plan_stream_resume(
     streaming_before: i32,
     sd_logging_before: i32,
     streaming_after: i32,
@@ -269,10 +269,10 @@ pub extern "C" fn shimmer_host_core_plan_stream_resume(
         sd_logging: sd_logging_before != 0,
     };
     match plan_stream_resume(before, after) {
-        StreamResumeAction::None => SHIMMER_STREAM_RESUME_NONE,
-        StreamResumeAction::StartStreaming => SHIMMER_STREAM_RESUME_START_STREAMING,
+        StreamResumeAction::None => SHIMMER_LOGANDSTREAM_STREAM_RESUME_NONE,
+        StreamResumeAction::StartStreaming => SHIMMER_LOGANDSTREAM_STREAM_RESUME_START_STREAMING,
         StreamResumeAction::StartStreamingAndLogging => {
-            SHIMMER_STREAM_RESUME_START_STREAMING_AND_LOGGING
+            SHIMMER_LOGANDSTREAM_STREAM_RESUME_START_STREAMING_AND_LOGGING
         }
     }
 }

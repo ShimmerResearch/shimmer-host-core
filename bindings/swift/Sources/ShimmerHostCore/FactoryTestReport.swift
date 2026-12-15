@@ -51,7 +51,7 @@ public struct FactoryTestReport: Equatable, Sendable {
 
     /// Reads a report from the text the device printed.
     public static func parse(_ text: String) -> FactoryTestReport {
-        read(shimmer_host_core_factory_test_report_parse(text))
+        read(shimmer_host_core_logandstream_factory_test_report_parse(text))
     }
 
     /// Reads a Verisense's report from the text it printed, into the same shape: `fields` are its

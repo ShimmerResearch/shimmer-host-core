@@ -22,12 +22,12 @@ namespace ShimmerResearch.HostCore
         public static IReadOnlyList<SrBoard> ListFor(uint hardwareVersion)
         {
             Library.EnsureLoaded();
-            var count = Native.shimmer_host_core_sr_board_count(hardwareVersion);
+            var count = Native.shimmer_host_core_logandstream_sr_board_count(hardwareVersion);
             var boards = new List<SrBoard>((int)count);
             for (uint i = 0; i < count; i++)
-                boards.Add(new SrBoard(Native.shimmer_host_core_sr_board_id(hardwareVersion, i),
-                    Utf8.Read(Native.shimmer_host_core_sr_board_name(hardwareVersion, i)) ?? "",
-                    Utf8.Read(Native.shimmer_host_core_sr_board_label(hardwareVersion, i)) ?? ""));
+                boards.Add(new SrBoard(Native.shimmer_host_core_logandstream_sr_board_id(hardwareVersion, i),
+                    Utf8.Read(Native.shimmer_host_core_logandstream_sr_board_name(hardwareVersion, i)) ?? "",
+                    Utf8.Read(Native.shimmer_host_core_logandstream_sr_board_label(hardwareVersion, i)) ?? ""));
             return boards;
         }
 

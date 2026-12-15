@@ -41,7 +41,7 @@ class SdSession:
 
     def __init__(self) -> None:
         self._lib = _native.lib()
-        self._s = self._lib.shimmer_host_core_sd_session_new()
+        self._s = self._lib.shimmer_host_core_logandstream_sd_session_new()
         self._channels: tuple[Channel, ...] = ()
         self._len = ctypes.c_uint32()
 
@@ -54,65 +54,65 @@ class SdSession:
         if any("\n" in n for n in names):
             raise ValueError("a file's name holds no line feed")
         lib = _native.lib()
-        s = lib.shimmer_host_core_sd_session_new()
+        s = lib.shimmer_host_core_logandstream_sd_session_new()
         try:
-            count = lib.shimmer_host_core_sd_session_choose_files(s, "\n".join(names).encode("utf-8"))
+            count = lib.shimmer_host_core_logandstream_sd_session_choose_files(s, "\n".join(names).encode("utf-8"))
             if count == _native.ERROR_REFUSED:
-                raise ValueError(lib.shimmer_host_core_sd_session_refusal(s).decode("utf-8"))
+                raise ValueError(lib.shimmer_host_core_logandstream_sd_session_refusal(s).decode("utf-8"))
             if count < 0:
                 raise ValueError(f"the shimmer-host-core library refused the call ({count})")
-            return [lib.shimmer_host_core_sd_session_file_name(s, i).decode("utf-8") for i in range(count)]
+            return [lib.shimmer_host_core_logandstream_sd_session_file_name(s, i).decode("utf-8") for i in range(count)]
         finally:
-            lib.shimmer_host_core_sd_session_free(s)
+            lib.shimmer_host_core_logandstream_sd_session_free(s)
 
     def start_file(self, name: str) -> list[Event]:
         """Starts the session's next file, ``name`` the name it was chosen by, which what the events
         say about the file names. A file still open is finished first, and its last events
         returned."""
         s = self._session()
-        self._check(self._lib.shimmer_host_core_sd_session_start_file(s, name.encode("utf-8")))
+        self._check(self._lib.shimmer_host_core_logandstream_sd_session_start_file(s, name.encode("utf-8")))
         return self._drain(s)
 
     def receive(self, data: bytes) -> list[Event]:
         """The open file's next bytes, in order."""
         data = bytes(data)
         s = self._session()
-        self._check(self._lib.shimmer_host_core_sd_session_receive(s, data, len(data)))
+        self._check(self._lib.shimmer_host_core_logandstream_sd_session_receive(s, data, len(data)))
         return self._drain(s)
 
     def finish_file(self) -> list[Event]:
         """The end of the open file: reports what was left over."""
         s = self._session()
-        self._check(self._lib.shimmer_host_core_sd_session_finish_file(s))
+        self._check(self._lib.shimmer_host_core_logandstream_sd_session_finish_file(s))
         return self._drain(s)
 
     def finish(self) -> list[Event]:
         """The end of the session: finishes the open file, then an ERROR if no file held a sample."""
         s = self._session()
-        self._check(self._lib.shimmer_host_core_sd_session_finish(s))
+        self._check(self._lib.shimmer_host_core_logandstream_sd_session_finish(s))
         return self._drain(s)
 
     @property
     def sampling_rate(self) -> float:
         """The sampling rate in Hz, from the headers; NaN before INITIALISED."""
-        return self._lib.shimmer_host_core_sd_session_sampling_rate(self._session())
+        return self._lib.shimmer_host_core_logandstream_sd_session_sampling_rate(self._session())
 
     @property
     def records(self) -> int:
         """Records read in the session's files so far, including those dropped."""
-        return self._lib.shimmer_host_core_sd_session_records(self._session())
+        return self._lib.shimmer_host_core_logandstream_sd_session_records(self._session())
 
     @property
     def dropped_records(self) -> int:
         """Records dropped because the firmware never stamped them, in all the session's files."""
-        return self._lib.shimmer_host_core_sd_session_dropped_records(self._session())
+        return self._lib.shimmer_host_core_logandstream_sd_session_dropped_records(self._session())
 
     @property
     def button_log_mode(self) -> Optional[int]:
         """The byte 225 of the last file's header that was accepted: configuration byte 232 (the
         event channel's settings) as the firmware acted on it for that file, raw; 0xFF from
         firmware before the field. None until a header is read."""
-        mode = self._lib.shimmer_host_core_sd_session_button_log_mode(self._session())
+        mode = self._lib.shimmer_host_core_logandstream_sd_session_button_log_mode(self._session())
         return None if mode < 0 else mode
 
     @property
@@ -120,7 +120,7 @@ class SdSession:
         """The byte 226 of the last Shimmer3R file's header that was accepted: configuration byte
         233 (the audio recorder's settings) as the firmware acted on it for that file, raw. None
         until a header is read, and for a Shimmer3."""
-        mode = self._lib.shimmer_host_core_sd_session_audio_mode(self._session())
+        mode = self._lib.shimmer_host_core_logandstream_sd_session_audio_mode(self._session())
         return None if mode < 0 else mode
 
     @property
@@ -139,7 +139,7 @@ class SdSession:
     def close(self) -> None:
         """Frees the core's reader. Further calls raise; closing again does nothing."""
         if self._s:
-            self._lib.shimmer_host_core_sd_session_free(self._s)
+            self._lib.shimmer_host_core_logandstream_sd_session_free(self._s)
             self._s = None
 
     def __enter__(self) -> "SdSession":
@@ -173,16 +173,16 @@ class SdSession:
         lib, n = self._lib, self._len
         events: list[Event] = []
         while True:
-            kind = lib.shimmer_host_core_sd_session_next_event(s)
+            kind = lib.shimmer_host_core_logandstream_sd_session_next_event(s)
             if kind == _native.EVENT_NONE:
                 break
             if kind == _native.EVENT_SAMPLE:
-                values = lib.shimmer_host_core_sd_session_event_values(s, ctypes.byref(n))
+                values = lib.shimmer_host_core_logandstream_sd_session_event_values(s, ctypes.byref(n))
                 values = tuple(values[: n.value])
-                record = lib.shimmer_host_core_sd_session_event_packet(s, ctypes.byref(n))
+                record = lib.shimmer_host_core_logandstream_sd_session_event_packet(s, ctypes.byref(n))
                 events.append(Event(EventType.SAMPLE, values=values, packet=ctypes.string_at(record, n.value)))
                 continue
-            text = lib.shimmer_host_core_sd_session_event_text(s).decode("utf-8")
+            text = lib.shimmer_host_core_logandstream_sd_session_event_text(s).decode("utf-8")
             if kind == _native.EVENT_INITIALISED:
                 self._channels = self._read_channels(s)
                 events.append(Event(EventType.INITIALISED, message=text))
@@ -198,9 +198,9 @@ class SdSession:
         lib = self._lib
         return tuple(
             Channel(
-                name=lib.shimmer_host_core_sd_session_channel_name(s, i).decode("utf-8"),
-                format=Format(lib.shimmer_host_core_sd_session_channel_format(s, i)),
-                units=lib.shimmer_host_core_sd_session_channel_units(s, i).decode("utf-8"),
+                name=lib.shimmer_host_core_logandstream_sd_session_channel_name(s, i).decode("utf-8"),
+                format=Format(lib.shimmer_host_core_logandstream_sd_session_channel_format(s, i)),
+                units=lib.shimmer_host_core_logandstream_sd_session_channel_units(s, i).decode("utf-8"),
             )
-            for i in range(lib.shimmer_host_core_sd_session_channel_count(s))
+            for i in range(lib.shimmer_host_core_logandstream_sd_session_channel_count(s))
         )

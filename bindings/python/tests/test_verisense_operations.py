@@ -65,7 +65,7 @@ def ready_session() -> VerisenseSession:
 
 def test_the_operations_button_mode_and_utilities_codes_are_the_header_s() -> None:
     defined = header_defines()
-    assert defined["SHIMMER_HOST_CORE_ABI_VERSION"] == _native.ABI_VERSION == 42
+    assert defined["SHIMMER_HOST_CORE_ABI_VERSION"] == _native.ABI_VERSION == 43
     for t, name in (
         (VerisenseEventType.CALIBRATION, "CALIBRATION"),
         (VerisenseEventType.PPG_LED_TEST_FAILED, "PPG_LED_TEST_FAILED"),
@@ -86,9 +86,9 @@ def test_the_operations_button_mode_and_utilities_codes_are_the_header_s() -> No
     for command in VerisenseDebugCommand:
         assert defined[f"SHIMMER_VERISENSE_DEBUG_{command.name}"] == command
     for mode in ButtonMode:
-        assert defined[f"SHIMMER_BUTTON_MODE_{mode.name}"] == mode
+        assert defined[f"SHIMMER_LOGANDSTREAM_BUTTON_MODE_{mode.name}"] == mode
     for logging in ButtonLogging:
-        assert defined[f"SHIMMER_BUTTON_LOGGING_{logging.name}"] == logging
+        assert defined[f"SHIMMER_LOGANDSTREAM_BUTTON_LOGGING_{logging.name}"] == logging
     assert defined["SHIMMER_VERISENSE_PAYLOAD_CRC_CHECK_MOST"] == VerisenseSession.PAYLOAD_CRC_CHECK_MOST == 4
     assert defined["SHIMMER_VERISENSE_REPORT_QUIET_MS"] == VerisenseSession.REPORT_QUIET_MS == 120000
     assert defined["SHIMMER_VERISENSE_REPORT_QUIET_MIN_MS"] == VerisenseSession.REPORT_QUIET_MIN_MS == 1000

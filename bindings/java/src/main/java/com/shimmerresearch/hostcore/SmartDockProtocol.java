@@ -32,7 +32,7 @@ public final class SmartDockProtocol implements AutoCloseable {
 	private Pointer mBase;
 
 	public SmartDockProtocol() {
-		mBase = mLib.shimmer_host_core_smart_dock_new();
+		mBase = mLib.shimmer_host_core_smartdock_new();
 	}
 
 	// --- Calls from the host ---------------------------------------------------------------------
@@ -42,37 +42,37 @@ public final class SmartDockProtocol implements AutoCloseable {
 	 * OCCUPANCY, READY and INITIALISED naming the base, or an ERROR and FAILED.
 	 */
 	public Output connect(long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_smart_dock_connect(base(), monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_smartdock_connect(base(), monotonicMs, wallMs));
 		return drain();
 	}
 
 	/** Bytes read from the command port, in the order they arrived. */
 	public Output receive(byte[] bytes, long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_smart_dock_receive(base(), bytes, bytes.length, monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_smartdock_receive(base(), bytes, bytes.length, monotonicMs, wallMs));
 		return drain();
 	}
 
 	/** Call when {@link #nextDeadline()} is due: a command unanswered, a command to send again, or a slot settled. */
 	public Output tick(long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_smart_dock_tick(base(), monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_smartdock_tick(base(), monotonicMs, wallMs));
 		return drain();
 	}
 
 	/** The command port went: every request not yet ended ends unfinished; DISCONNECTED for good. */
 	public Output linkLost(String reason, long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_smart_dock_link_lost(base(), reason, monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_smartdock_link_lost(base(), reason, monotonicMs, wallMs));
 		return drain();
 	}
 
 	/** SDQ$, as SmartDockUart.getQueryConnectedSlots: an OCCUPANCY, then its result. */
 	public Output readOccupancy(long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_smart_dock_read_occupancy(base(), monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_smartdock_read_occupancy(base(), monotonicMs, wallMs));
 		return drain();
 	}
 
 	/** SDP$, as SmartDockUart.getSmartDockActiveSlot: an ACTIVE_SLOT, then its result. */
 	public Output readActiveSlot(long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_smart_dock_read_active_slot(base(), monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_smartdock_read_active_slot(base(), monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -83,13 +83,13 @@ public final class SmartDockProtocol implements AutoCloseable {
 	 * have fails the protocol.
 	 */
 	public Output selectSlot(int slot, SlotAccess access, long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_smart_dock_select_slot(base(), slot, access.ordinal(), monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_smartdock_select_slot(base(), slot, access.ordinal(), monotonicMs, wallMs));
 		return drain();
 	}
 
 	/** SDD$, routing no slot: an ACTIVE_SLOT of none, then its result. */
 	public Output disconnectAllSlots(long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_smart_dock_disconnect_all_slots(base(), monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_smartdock_disconnect_all_slots(base(), monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -97,14 +97,14 @@ public final class SmartDockProtocol implements AutoCloseable {
 
 	/** DISCONNECTED, CONNECTING, READY or FAILED. */
 	public LogAndStreamProtocol.State getState() {
-		int state = mLib.shimmer_host_core_smart_dock_state(base());
+		int state = mLib.shimmer_host_core_smartdock_state(base());
 		check(state);
 		return STATES[state];
 	}
 
 	/** When to call {@link #tick} next, on the monotonic clock, or Long.MAX_VALUE if nothing is pending. */
 	public long nextDeadline() {
-		long deadline = mLib.shimmer_host_core_smart_dock_next_deadline(base());
+		long deadline = mLib.shimmer_host_core_smartdock_next_deadline(base());
 		return deadline < 0 ? Long.MAX_VALUE : deadline;
 	}
 
@@ -112,7 +112,7 @@ public final class SmartDockProtocol implements AutoCloseable {
 	public BaseVersion getBaseVersion() {
 		int[] items = new int[5];
 		for (int i = 0; i < items.length; i++) {
-			items[i] = mLib.shimmer_host_core_smart_dock_base(base(), NativeLibrary.DEVICE_HARDWARE_VERSION + i);
+			items[i] = mLib.shimmer_host_core_smartdock_base(base(), NativeLibrary.DEVICE_HARDWARE_VERSION + i);
 			if (items[i] < 0) {
 				return null;
 			}
@@ -122,7 +122,7 @@ public final class SmartDockProtocol implements AutoCloseable {
 
 	/** How many slots the base has: 15 or 6 once identified, else 0. */
 	public int getSlotCount() {
-		int count = mLib.shimmer_host_core_smart_dock_slot_count(base());
+		int count = mLib.shimmer_host_core_smartdock_slot_count(base());
 		check(count);
 		return count;
 	}
@@ -131,7 +131,7 @@ public final class SmartDockProtocol implements AutoCloseable {
 	@Override
 	public void close() {
 		if (mBase != null) {
-			mLib.shimmer_host_core_smart_dock_free(mBase);
+			mLib.shimmer_host_core_smartdock_free(mBase);
 			mBase = null;
 		}
 	}
@@ -159,23 +159,23 @@ public final class SmartDockProtocol implements AutoCloseable {
 		Pointer b = base();
 		IntByReference len = new IntByReference();
 		List<byte[]> writes = new ArrayList<byte[]>();
-		for (Pointer w = mLib.shimmer_host_core_smart_dock_next_write(b, len); w != null; w = mLib.shimmer_host_core_smart_dock_next_write(b, len)) {
+		for (Pointer w = mLib.shimmer_host_core_smartdock_next_write(b, len); w != null; w = mLib.shimmer_host_core_smartdock_next_write(b, len)) {
 			writes.add(w.getByteArray(0, len.getValue()));
 		}
 		List<Event> events = new ArrayList<Event>();
-		for (int kind = mLib.shimmer_host_core_smart_dock_next_event(b); kind != NativeLibrary.EVENT_NONE; kind = mLib.shimmer_host_core_smart_dock_next_event(b)) {
+		for (int kind = mLib.shimmer_host_core_smartdock_next_event(b); kind != NativeLibrary.EVENT_NONE; kind = mLib.shimmer_host_core_smartdock_next_event(b)) {
 			events.add(event(b, kind, len));
 		}
 		return new Output(writes, events);
 	}
 
 	private Event event(Pointer b, int kind, IntByReference len) {
-		String message = text(mLib.shimmer_host_core_smart_dock_event_text(b));
-		Pointer values = mLib.shimmer_host_core_smart_dock_event_values(b, len);
+		String message = text(mLib.shimmer_host_core_smartdock_event_text(b));
+		Pointer values = mLib.shimmer_host_core_smartdock_event_values(b, len);
 		double[] v = values == null ? null : values.getDoubleArray(0, len.getValue());
 		switch (kind) {
 		case NativeLibrary.EVENT_STATE_CHANGED:
-			return new Event(Event.Type.STATE_CHANGED, STATES[mLib.shimmer_host_core_smart_dock_event_state(b)], null, null, null);
+			return new Event(Event.Type.STATE_CHANGED, STATES[mLib.shimmer_host_core_smartdock_event_state(b)], null, null, null);
 		case NativeLibrary.EVENT_INITIALISED:
 			return new Event(Event.Type.INITIALISED, null, message, null, null);
 		case NativeLibrary.EVENT_ERROR:

@@ -495,7 +495,7 @@ pub extern "C" fn shimmer_host_core_neurolynq_span_set_sweep(
     })
 }
 
-/// The state, as `shimmer_host_core_state` gives a protocol's; or an error code.
+/// The state, as `shimmer_host_core_logandstream_state` gives a protocol's; or an error code.
 #[no_mangle]
 pub extern "C" fn shimmer_host_core_neurolynq_span_state(s: *mut ShimmerNeuroLynqSpan) -> i32 {
     if s.is_null() {

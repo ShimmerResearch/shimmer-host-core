@@ -52,7 +52,7 @@ public final class FileRecords {
 	/** Reads an event file, whole. */
 	public static FileRecords parseEventFile(byte[] bytes) {
 		NativeLibrary lib = NativeLibrary.Holder.LIB;
-		return read(lib, lib.shimmer_host_core_event_file_parse(bytes, bytes.length));
+		return read(lib, lib.shimmer_host_core_logandstream_event_file_parse(bytes, bytes.length));
 	}
 
 	/**
@@ -76,13 +76,13 @@ public final class FileRecords {
 			throw new IllegalArgumentException("a file's length is not negative: " + fileLength);
 		}
 		NativeLibrary lib = NativeLibrary.Holder.LIB;
-		return read(lib, lib.shimmer_host_core_audio_wav_header_parse(bytes, bytes.length, fileLength));
+		return read(lib, lib.shimmer_host_core_logandstream_audio_wav_header_parse(bytes, bytes.length, fileLength));
 	}
 
 	/** Reads an audio fingerprint file, whole. */
 	public static FileRecords parseAudioFingerprintFile(byte[] bytes) {
 		NativeLibrary lib = NativeLibrary.Holder.LIB;
-		return read(lib, lib.shimmer_host_core_audio_fingerprint_file_parse(bytes, bytes.length));
+		return read(lib, lib.shimmer_host_core_logandstream_audio_fingerprint_file_parse(bytes, bytes.length));
 	}
 
 	private static FileRecords read(NativeLibrary lib, Pointer r) {

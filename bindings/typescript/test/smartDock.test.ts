@@ -37,13 +37,13 @@ test("each of the base's codes is the header's", async () => {
   const header = await readFile(new URL("include/shimmer_host_core.h", root), "utf8");
   const defined = (name: string) => Number(header.match(new RegExp(`^#define ${name} (\\d+)`, "m"))?.[1]);
   const codes: [string, number][] = [
-    ["SHIMMER_EVENT_OCCUPANCY", EventType.OCCUPANCY],
-    ["SHIMMER_EVENT_ACTIVE_SLOT", EventType.ACTIVE_SLOT],
-    ["SHIMMER_EVENT_BASE_RESTARTED", EventType.BASE_RESTARTED],
-    ["SHIMMER_EVENT_BASE_RESULT", EventType.BASE_RESULT],
-    ...Object.entries(BaseRequest).map(([k, v]): [string, number] => [`SHIMMER_BASE_REQUEST_${k}`, v]),
-    ...Object.entries(BaseOutcome).map(([k, v]): [string, number] => [`SHIMMER_BASE_${k}`, v]),
-    ...Object.entries(SlotAccess).map(([k, v]): [string, number] => [`SHIMMER_SLOT_${k}`, v]),
+    ["SHIMMER_EVENT_SMARTDOCK_OCCUPANCY", EventType.OCCUPANCY],
+    ["SHIMMER_EVENT_SMARTDOCK_ACTIVE_SLOT", EventType.ACTIVE_SLOT],
+    ["SHIMMER_EVENT_SMARTDOCK_RESTARTED", EventType.BASE_RESTARTED],
+    ["SHIMMER_EVENT_SMARTDOCK_RESULT", EventType.BASE_RESULT],
+    ...Object.entries(BaseRequest).map(([k, v]): [string, number] => [`SHIMMER_SMARTDOCK_REQUEST_${k}`, v]),
+    ...Object.entries(BaseOutcome).map(([k, v]): [string, number] => [`SHIMMER_SMARTDOCK_${k}`, v]),
+    ...Object.entries(SlotAccess).map(([k, v]): [string, number] => [`SHIMMER_SMARTDOCK_SLOT_${k}`, v]),
   ];
   for (const [name, code] of codes) assert.equal(defined(name), code, name);
 });

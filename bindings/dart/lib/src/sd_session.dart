@@ -10,8 +10,8 @@ import 'native.dart';
 import 'types.dart';
 
 final _finalizer = NativeFinalizer(
-  Native.addressOf<NativeFunction<Void Function(Pointer<ShimmerSdSession>)>>(
-    shimmer_host_core_sd_session_free,
+  Native.addressOf<NativeFunction<Void Function(Pointer<ShimmerLogAndStreamSdSession>)>>(
+    shimmer_host_core_logandstream_sd_session_free,
   ).cast(),
 );
 
@@ -48,14 +48,14 @@ final class SdSession implements Finalizable {
     _finalizer.attach(this, _s.cast(), detach: this);
   }
 
-  static Pointer<ShimmerSdSession> _make() {
+  static Pointer<ShimmerLogAndStreamSdSession> _make() {
     checkAbi();
-    final s = shimmer_host_core_sd_session_new();
+    final s = shimmer_host_core_logandstream_sd_session_new();
     if (s == nullptr) throw StateError('the shimmer-host-core library could not make an SD session reader');
     return s;
   }
 
-  Pointer<ShimmerSdSession> _s;
+  Pointer<ShimmerLogAndStreamSdSession> _s;
 
   /// The columns of every sample, in the order of [Event.values], the same in every file: known
   /// from the INITIALISED event on. Empty before.
@@ -66,11 +66,11 @@ final class SdSession implements Finalizable {
   void dispose() {
     if (_s == nullptr) return;
     _finalizer.detach(this);
-    shimmer_host_core_sd_session_free(_s);
+    shimmer_host_core_logandstream_sd_session_free(_s);
     _s = nullptr;
   }
 
-  Pointer<ShimmerSdSession> get _handle {
+  Pointer<ShimmerLogAndStreamSdSession> get _handle {
     if (_s == nullptr) throw StateError('this SD session reader has been disposed of');
     return _s;
   }
@@ -86,13 +86,13 @@ final class SdSession implements Finalizable {
     final session = SdSession();
     try {
       final rc = using(
-        (a) => shimmer_host_core_sd_session_choose_files(session._handle, stringIn(a, names.join('\n'))),
+        (a) => shimmer_host_core_logandstream_sd_session_choose_files(session._handle, stringIn(a, names.join('\n'))),
       );
       if (rc == SHIMMER_ERROR_REFUSED) {
-        throw Refused(string(shimmer_host_core_sd_session_refusal(session._handle)) ?? '');
+        throw Refused(string(shimmer_host_core_logandstream_sd_session_refusal(session._handle)) ?? '');
       }
       check(rc);
-      return [for (var i = 0; i < rc; i++) string(shimmer_host_core_sd_session_file_name(session._handle, i)) ?? ''];
+      return [for (var i = 0; i < rc; i++) string(shimmer_host_core_logandstream_sd_session_file_name(session._handle, i)) ?? ''];
     } finally {
       session.dispose();
     }
@@ -101,45 +101,45 @@ final class SdSession implements Finalizable {
   /// Starts the session's next file, [name] the name it was chosen by, which is what the events say
   /// about the file. A file still open is finished first, and its last events returned.
   List<Event> startFile(String name) {
-    check(using((a) => shimmer_host_core_sd_session_start_file(_handle, stringIn(a, name))));
+    check(using((a) => shimmer_host_core_logandstream_sd_session_start_file(_handle, stringIn(a, name))));
     return _drain();
   }
 
   /// The open file's next bytes, in order.
   List<Event> receive(List<int> data) {
-    check(using((a) => shimmer_host_core_sd_session_receive(_handle, bytesIn(a, data), data.length)));
+    check(using((a) => shimmer_host_core_logandstream_sd_session_receive(_handle, bytesIn(a, data), data.length)));
     return _drain();
   }
 
   /// The end of the open file: reports what was left over.
   List<Event> finishFile() {
-    check(shimmer_host_core_sd_session_finish_file(_handle));
+    check(shimmer_host_core_logandstream_sd_session_finish_file(_handle));
     return _drain();
   }
 
   /// The end of the session: finishes the open file, then an ERROR if no file held a sample.
   List<Event> finish() {
-    check(shimmer_host_core_sd_session_finish(_handle));
+    check(shimmer_host_core_logandstream_sd_session_finish(_handle));
     return _drain();
   }
 
   /// The sampling rate in Hz, from the headers; NaN before.
-  double get samplingRate => shimmer_host_core_sd_session_sampling_rate(_handle);
+  double get samplingRate => shimmer_host_core_logandstream_sd_session_sampling_rate(_handle);
 
   /// Records read in the session's files so far, including those dropped.
-  int get records => shimmer_host_core_sd_session_records(_handle);
+  int get records => shimmer_host_core_logandstream_sd_session_records(_handle);
 
   /// Records dropped because the firmware never stamped them, in all the session's files.
-  int get droppedRecords => shimmer_host_core_sd_session_dropped_records(_handle);
+  int get droppedRecords => shimmer_host_core_logandstream_sd_session_dropped_records(_handle);
 
   /// The header's byte 225 (C ABI 22), of the session's last file whose header was accepted:
   /// configuration byte 232, the event channel's settings, as the firmware acted on it for the
   /// file, raw (0xFF from firmware before the field). Null until a header is read.
-  int? get buttonLogMode => byteOf(shimmer_host_core_sd_session_button_log_mode(_handle));
+  int? get buttonLogMode => byteOf(shimmer_host_core_logandstream_sd_session_button_log_mode(_handle));
 
   /// A Shimmer3R header's byte 226 (C ABI 22), of the same file: configuration byte 233, the audio
   /// recording's settings, likewise. Null until a header is read, and for a Shimmer3.
-  int? get audioMode => byteOf(shimmer_host_core_sd_session_audio_mode(_handle));
+  int? get audioMode => byteOf(shimmer_host_core_logandstream_sd_session_audio_mode(_handle));
 
   /// Where a channel is in [Event.values]; null if there is none.
   int? channelIndex(String name, {Format format = Format.calibrated}) => channelIndexIn(_channels, name, format);
@@ -151,24 +151,24 @@ final class SdSession implements Finalizable {
     final s = _handle;
     final count = a<Uint32>();
     final events = <Event>[];
-    String text() => string(shimmer_host_core_sd_session_event_text(s)) ?? '';
+    String text() => string(shimmer_host_core_logandstream_sd_session_event_text(s)) ?? '';
     for (
-      var kind = shimmer_host_core_sd_session_next_event(s);
+      var kind = shimmer_host_core_logandstream_sd_session_next_event(s);
       kind != SHIMMER_EVENT_NONE;
-      kind = shimmer_host_core_sd_session_next_event(s)
+      kind = shimmer_host_core_logandstream_sd_session_next_event(s)
     ) {
       final type = EventType.fromCode(kind);
       switch (type) {
         case EventType.sample:
-          final values = doublesOf(shimmer_host_core_sd_session_event_values(s, count), count.value);
-          final record = bytesOf(shimmer_host_core_sd_session_event_packet(s, count), count.value);
+          final values = doublesOf(shimmer_host_core_logandstream_sd_session_event_values(s, count), count.value);
+          final record = bytesOf(shimmer_host_core_logandstream_sd_session_event_packet(s, count), count.value);
           events.add(Event(EventType.sample, values: values, packet: record));
         case EventType.initialised:
           _channels = readChannels(
-            shimmer_host_core_sd_session_channel_count(s),
-            (i) => shimmer_host_core_sd_session_channel_name(s, i),
-            (i) => shimmer_host_core_sd_session_channel_units(s, i),
-            (i) => shimmer_host_core_sd_session_channel_format(s, i),
+            shimmer_host_core_logandstream_sd_session_channel_count(s),
+            (i) => shimmer_host_core_logandstream_sd_session_channel_name(s, i),
+            (i) => shimmer_host_core_logandstream_sd_session_channel_units(s, i),
+            (i) => shimmer_host_core_logandstream_sd_session_channel_format(s, i),
           );
           events.add(Event(EventType.initialised, message: text()));
         case EventType.discarded:

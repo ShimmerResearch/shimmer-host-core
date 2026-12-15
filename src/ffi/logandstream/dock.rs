@@ -12,39 +12,45 @@ use crate::ffi::*;
 // outcome are `DockRequest`'s and `DockOutcome`'s fixed codes.
 
 /// The bytes `dock_read_expansion_board_memory` read: values `[offset]`, and the bytes.
-pub const SHIMMER_EVENT_EXPANSION_BOARD_MEMORY: i32 = 19;
+pub const SHIMMER_EVENT_LOGANDSTREAM_EXPANSION_BOARD_MEMORY: i32 = 19;
 /// How a dock request ended: values `[request, outcome]`, and the text.
-pub const SHIMMER_EVENT_DOCK_RESULT: i32 = 20;
+pub const SHIMMER_EVENT_LOGANDSTREAM_DOCK_RESULT: i32 = 20;
 
-pub const SHIMMER_DOCK_REQUEST_READ_BATTERY: i32 = DockRequest::ReadBattery as i32;
-pub const SHIMMER_DOCK_REQUEST_READ_REAL_TIME_CLOCK: i32 = DockRequest::ReadRealTimeClock as i32;
-pub const SHIMMER_DOCK_REQUEST_SET_REAL_TIME_CLOCK: i32 = DockRequest::SetRealTimeClock as i32;
-pub const SHIMMER_DOCK_REQUEST_READ_CONFIGURATION: i32 = DockRequest::ReadConfiguration as i32;
-pub const SHIMMER_DOCK_REQUEST_WRITE_CONFIGURATION: i32 = DockRequest::WriteConfiguration as i32;
-pub const SHIMMER_DOCK_REQUEST_READ_EXPANSION_BOARD_MEMORY: i32 =
+pub const SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_BATTERY: i32 = DockRequest::ReadBattery as i32;
+pub const SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_REAL_TIME_CLOCK: i32 =
+    DockRequest::ReadRealTimeClock as i32;
+pub const SHIMMER_LOGANDSTREAM_DOCK_REQUEST_SET_REAL_TIME_CLOCK: i32 =
+    DockRequest::SetRealTimeClock as i32;
+pub const SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_CONFIGURATION: i32 =
+    DockRequest::ReadConfiguration as i32;
+pub const SHIMMER_LOGANDSTREAM_DOCK_REQUEST_WRITE_CONFIGURATION: i32 =
+    DockRequest::WriteConfiguration as i32;
+pub const SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_EXPANSION_BOARD_MEMORY: i32 =
     DockRequest::ReadExpansionBoardMemory as i32;
-pub const SHIMMER_DOCK_REQUEST_WRITE_EXPANSION_BOARD_MEMORY: i32 =
+pub const SHIMMER_LOGANDSTREAM_DOCK_REQUEST_WRITE_EXPANSION_BOARD_MEMORY: i32 =
     DockRequest::WriteExpansionBoardMemory as i32;
-pub const SHIMMER_DOCK_REQUEST_READ_BLUETOOTH_MODULE_VERSION: i32 =
+pub const SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_BLUETOOTH_MODULE_VERSION: i32 =
     DockRequest::ReadBluetoothModuleVersion as i32;
 /// ABI 21.
-pub const SHIMMER_DOCK_REQUEST_READ_CLOCK_SET_TIME: i32 = DockRequest::ReadClockSetTime as i32;
-pub const SHIMMER_DOCK_REQUEST_WRITE_EXPANSION_BOARD_ID: i32 =
+pub const SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_CLOCK_SET_TIME: i32 =
+    DockRequest::ReadClockSetTime as i32;
+pub const SHIMMER_LOGANDSTREAM_DOCK_REQUEST_WRITE_EXPANSION_BOARD_ID: i32 =
     DockRequest::WriteExpansionBoardId as i32;
-pub const SHIMMER_DOCK_REQUEST_ENTER_BOOTLOADER: i32 = DockRequest::EnterBootloader as i32;
+pub const SHIMMER_LOGANDSTREAM_DOCK_REQUEST_ENTER_BOOTLOADER: i32 =
+    DockRequest::EnterBootloader as i32;
 
-pub const SHIMMER_DOCK_COMPLETE: i32 = DockOutcome::Complete as i32;
-pub const SHIMMER_DOCK_BAD_COMMAND: i32 = DockOutcome::BadCommand as i32;
-pub const SHIMMER_DOCK_BAD_ARGUMENT: i32 = DockOutcome::BadArgument as i32;
-pub const SHIMMER_DOCK_BAD_CRC: i32 = DockOutcome::BadCrc as i32;
-pub const SHIMMER_DOCK_UNANSWERED: i32 = DockOutcome::Unanswered as i32;
-pub const SHIMMER_DOCK_DAMAGED_REPLY: i32 = DockOutcome::DamagedReply as i32;
-pub const SHIMMER_DOCK_MALFORMED_REPLY: i32 = DockOutcome::MalformedReply as i32;
-pub const SHIMMER_DOCK_UNFINISHED: i32 = DockOutcome::Unfinished as i32;
+pub const SHIMMER_LOGANDSTREAM_DOCK_COMPLETE: i32 = DockOutcome::Complete as i32;
+pub const SHIMMER_LOGANDSTREAM_DOCK_BAD_COMMAND: i32 = DockOutcome::BadCommand as i32;
+pub const SHIMMER_LOGANDSTREAM_DOCK_BAD_ARGUMENT: i32 = DockOutcome::BadArgument as i32;
+pub const SHIMMER_LOGANDSTREAM_DOCK_BAD_CRC: i32 = DockOutcome::BadCrc as i32;
+pub const SHIMMER_LOGANDSTREAM_DOCK_UNANSWERED: i32 = DockOutcome::Unanswered as i32;
+pub const SHIMMER_LOGANDSTREAM_DOCK_DAMAGED_REPLY: i32 = DockOutcome::DamagedReply as i32;
+pub const SHIMMER_LOGANDSTREAM_DOCK_MALFORMED_REPLY: i32 = DockOutcome::MalformedReply as i32;
+pub const SHIMMER_LOGANDSTREAM_DOCK_UNFINISHED: i32 = DockOutcome::Unfinished as i32;
 
 /// One port's dock protocol, what it has produced but the host has not yet drained, and the
 /// name record last read through it.
-pub struct ShimmerDock {
+pub struct ShimmerLogAndStreamDock {
     dock: DockProtocol,
     writes: VecDeque<Vec<u8>>,
     current_write: Vec<u8>,
@@ -72,13 +78,13 @@ pub struct ShimmerDock {
     poisoned: bool,
 }
 
-impl Handle for ShimmerDock {
+impl Handle for ShimmerLogAndStreamDock {
     fn poisoned(&mut self) -> &mut bool {
         &mut self.poisoned
     }
 }
 
-impl ShimmerDock {
+impl ShimmerLogAndStreamDock {
     fn queue(&mut self, out: DockOutput) {
         self.writes.extend(out.writes);
         self.events.extend(out.events);
@@ -126,15 +132,20 @@ impl ShimmerDock {
             Some(DockEvent::LinkLost(_)) => SHIMMER_EVENT_LINK_LOST,
             Some(DockEvent::Battery(_)) => SHIMMER_EVENT_BATTERY,
             Some(DockEvent::RealTimeClock(_)) => SHIMMER_EVENT_REAL_TIME_CLOCK,
-            Some(DockEvent::ExpansionBoardMemory { .. }) => SHIMMER_EVENT_EXPANSION_BOARD_MEMORY,
-            Some(DockEvent::RequestResult { .. }) => SHIMMER_EVENT_DOCK_RESULT,
-            Some(DockEvent::FactoryTestResult(_)) => SHIMMER_EVENT_FACTORY_TEST_RESULT,
+            Some(DockEvent::ExpansionBoardMemory { .. }) => {
+                SHIMMER_EVENT_LOGANDSTREAM_EXPANSION_BOARD_MEMORY
+            }
+            Some(DockEvent::RequestResult { .. }) => SHIMMER_EVENT_LOGANDSTREAM_DOCK_RESULT,
+            Some(DockEvent::FactoryTestResult(_)) => SHIMMER_EVENT_LOGANDSTREAM_FACTORY_TEST_RESULT,
         }
     }
 }
 
 /// For the dock's input calls: queues the output, and reports what happened.
-fn dock_input(d: *mut ShimmerDock, f: impl FnOnce(&mut DockProtocol) -> DockOutput) -> i32 {
+fn dock_input(
+    d: *mut ShimmerLogAndStreamDock,
+    f: impl FnOnce(&mut DockProtocol) -> DockOutput,
+) -> i32 {
     if d.is_null() {
         return SHIMMER_ERROR_ARGUMENT;
     }
@@ -146,8 +157,8 @@ fn dock_input(d: *mut ShimmerDock, f: impl FnOnce(&mut DockProtocol) -> DockOutp
 }
 
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_dock_new() -> *mut ShimmerDock {
-    Box::into_raw(Box::new(ShimmerDock {
+pub extern "C" fn shimmer_host_core_logandstream_dock_new() -> *mut ShimmerLogAndStreamDock {
+    Box::into_raw(Box::new(ShimmerLogAndStreamDock {
         dock: DockProtocol::new(),
         writes: VecDeque::new(),
         current_write: Vec::new(),
@@ -171,9 +182,9 @@ pub extern "C" fn shimmer_host_core_dock_new() -> *mut ShimmerDock {
 }
 
 /// # Safety
-/// `d` must come from `shimmer_host_core_dock_new` and not be used afterwards. Null is ignored.
+/// `d` must come from `shimmer_host_core_logandstream_dock_new` and not be used afterwards. Null is ignored.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_host_core_dock_free(d: *mut ShimmerDock) {
+pub unsafe extern "C" fn shimmer_host_core_logandstream_dock_free(d: *mut ShimmerLogAndStreamDock) {
     if !d.is_null() {
         drop(Box::from_raw(d));
     }
@@ -183,8 +194,8 @@ pub unsafe extern "C" fn shimmer_host_core_dock_free(d: *mut ShimmerDock) {
 /// versions and its expansion board) and reads its configuration; INITIALISED and READY, or an
 /// ERROR and FAILED.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_dock_connect(
-    d: *mut ShimmerDock,
+pub extern "C" fn shimmer_host_core_logandstream_dock_connect(
+    d: *mut ShimmerLogAndStreamDock,
     monotonic_ms: u64,
     wall_ms: u64,
 ) -> i32 {
@@ -196,8 +207,8 @@ pub extern "C" fn shimmer_host_core_dock_connect(
 /// # Safety
 /// `data` must point at `len` readable bytes (it may be null if `len` is 0).
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_host_core_dock_receive(
-    d: *mut ShimmerDock,
+pub unsafe extern "C" fn shimmer_host_core_logandstream_dock_receive(
+    d: *mut ShimmerLogAndStreamDock,
     data: *const u8,
     len: u32,
     monotonic_ms: u64,
@@ -209,10 +220,10 @@ pub unsafe extern "C" fn shimmer_host_core_dock_receive(
     dock_input(d, |d| d.receive(bytes, Time::new(monotonic_ms, wall_ms)))
 }
 
-/// Call when `shimmer_host_core_dock_next_deadline` is due.
+/// Call when `shimmer_host_core_logandstream_dock_next_deadline` is due.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_dock_tick(
-    d: *mut ShimmerDock,
+pub extern "C" fn shimmer_host_core_logandstream_dock_tick(
+    d: *mut ShimmerLogAndStreamDock,
     monotonic_ms: u64,
     wall_ms: u64,
 ) -> i32 {
@@ -225,8 +236,8 @@ pub extern "C" fn shimmer_host_core_dock_tick(
 /// # Safety
 /// `reason` must be null or a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_host_core_dock_link_lost(
-    d: *mut ShimmerDock,
+pub unsafe extern "C" fn shimmer_host_core_logandstream_dock_link_lost(
+    d: *mut ShimmerLogAndStreamDock,
     reason: *const c_char,
     monotonic_ms: u64,
     wall_ms: u64,
@@ -243,8 +254,8 @@ pub unsafe extern "C" fn shimmer_host_core_dock_link_lost(
 
 /// READ BAT VALUE: a BATTERY, then a DOCK_RESULT.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_dock_read_battery(
-    d: *mut ShimmerDock,
+pub extern "C" fn shimmer_host_core_logandstream_dock_read_battery(
+    d: *mut ShimmerLogAndStreamDock,
     monotonic_ms: u64,
     wall_ms: u64,
 ) -> i32 {
@@ -253,8 +264,8 @@ pub extern "C" fn shimmer_host_core_dock_read_battery(
 
 /// READ CURR_LOCAL_TIME: a REAL_TIME_CLOCK, then a DOCK_RESULT.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_dock_read_real_time_clock(
-    d: *mut ShimmerDock,
+pub extern "C" fn shimmer_host_core_logandstream_dock_read_real_time_clock(
+    d: *mut ShimmerLogAndStreamDock,
     monotonic_ms: u64,
     wall_ms: u64,
 ) -> i32 {
@@ -265,8 +276,8 @@ pub extern "C" fn shimmer_host_core_dock_read_real_time_clock(
 
 /// WRITE RTC_CFG_TIME, the wall clock when it is sent: a DOCK_RESULT.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_dock_set_real_time_clock(
-    d: *mut ShimmerDock,
+pub extern "C" fn shimmer_host_core_logandstream_dock_set_real_time_clock(
+    d: *mut ShimmerLogAndStreamDock,
     monotonic_ms: u64,
     wall_ms: u64,
 ) -> i32 {
@@ -277,8 +288,8 @@ pub extern "C" fn shimmer_host_core_dock_set_real_time_clock(
 
 /// Reads the configuration again: a DOCK_RESULT, the bytes then `dock_configuration`.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_dock_read_configuration(
-    d: *mut ShimmerDock,
+pub extern "C" fn shimmer_host_core_logandstream_dock_read_configuration(
+    d: *mut ShimmerLogAndStreamDock,
     monotonic_ms: u64,
     wall_ms: u64,
 ) -> i32 {
@@ -293,8 +304,8 @@ pub extern "C" fn shimmer_host_core_dock_read_configuration(
 /// # Safety
 /// `data` must point at `len` readable bytes (it may be null if `len` is 0).
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_host_core_dock_write_configuration(
-    d: *mut ShimmerDock,
+pub unsafe extern "C" fn shimmer_host_core_logandstream_dock_write_configuration(
+    d: *mut ShimmerLogAndStreamDock,
     data: *const u8,
     len: u32,
     monotonic_ms: u64,
@@ -314,8 +325,8 @@ pub unsafe extern "C" fn shimmer_host_core_dock_write_configuration(
 /// A write takes the setting as it is when it is called. Sends nothing
 /// (`DockProtocol::set_clock_with_configuration`).
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_dock_set_clock_with_configuration(
-    d: *mut ShimmerDock,
+pub extern "C" fn shimmer_host_core_logandstream_dock_set_clock_with_configuration(
+    d: *mut ShimmerLogAndStreamDock,
     on: i32,
 ) -> i32 {
     dock_input(d, |d| {
@@ -327,7 +338,9 @@ pub extern "C" fn shimmer_host_core_dock_set_clock_with_configuration(
 /// ABI 31: 1 if a configuration write sets the device's clock first, 0 if not, -1 for a null
 /// handle (`DockProtocol::clock_with_configuration`).
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_dock_clock_with_configuration(d: *mut ShimmerDock) -> i32 {
+pub extern "C" fn shimmer_host_core_logandstream_dock_clock_with_configuration(
+    d: *mut ShimmerLogAndStreamDock,
+) -> i32 {
     with(d, -1, |d| i32::from(d.dock.clock_with_configuration()))
 }
 
@@ -335,8 +348,8 @@ pub extern "C" fn shimmer_host_core_dock_clock_with_configuration(d: *mut Shimme
 /// EXPANSION_BOARD_MEMORY, then a DOCK_RESULT. A range outside offsets 0 to 2031, or of no bytes,
 /// fails the protocol; an offset that is not 16 bits is SHIMMER_ERROR_ARGUMENT.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_dock_read_expansion_board_memory(
-    d: *mut ShimmerDock,
+pub extern "C" fn shimmer_host_core_logandstream_dock_read_expansion_board_memory(
+    d: *mut ShimmerLogAndStreamDock,
     offset: u32,
     length: u32,
     monotonic_ms: u64,
@@ -357,8 +370,8 @@ pub extern "C" fn shimmer_host_core_dock_read_expansion_board_memory(
 /// # Safety
 /// `data` must point at `len` readable bytes (it may be null if `len` is 0).
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_host_core_dock_write_expansion_board_memory(
-    d: *mut ShimmerDock,
+pub unsafe extern "C" fn shimmer_host_core_logandstream_dock_write_expansion_board_memory(
+    d: *mut ShimmerLogAndStreamDock,
     offset: u32,
     data: *const u8,
     len: u32,
@@ -376,8 +389,8 @@ pub unsafe extern "C" fn shimmer_host_core_dock_write_expansion_board_memory(
 
 /// READ RADIO_BLUETOOTH BT_FW_VER: a DOCK_RESULT, complete with the module's text.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_dock_read_bluetooth_module_version(
-    d: *mut ShimmerDock,
+pub extern "C" fn shimmer_host_core_logandstream_dock_read_bluetooth_module_version(
+    d: *mut ShimmerLogAndStreamDock,
     monotonic_ms: u64,
     wall_ms: u64,
 ) -> i32 {
@@ -389,8 +402,8 @@ pub extern "C" fn shimmer_host_core_dock_read_bluetooth_module_version(
 /// Runs the factory self-test's suite: FACTORY_TESTING, then a FACTORY_TEST_RESULT with the
 /// report, as over Bluetooth. A suite that is not a byte is SHIMMER_ERROR_ARGUMENT.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_dock_start_factory_test(
-    d: *mut ShimmerDock,
+pub extern "C" fn shimmer_host_core_logandstream_dock_start_factory_test(
+    d: *mut ShimmerLogAndStreamDock,
     suite: u32,
     monotonic_ms: u64,
     wall_ms: u64,
@@ -406,8 +419,8 @@ pub extern "C" fn shimmer_host_core_dock_start_factory_test(
 /// READ RTC_CFG_TIME, the time the device's clock was last set to (ABI 21): a DOCK_RESULT, its
 /// text the time; then `dock_clock_set_time`.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_dock_read_clock_set_time(
-    d: *mut ShimmerDock,
+pub extern "C" fn shimmer_host_core_logandstream_dock_read_clock_set_time(
+    d: *mut ShimmerLogAndStreamDock,
     monotonic_ms: u64,
     wall_ms: u64,
 ) -> i32 {
@@ -419,7 +432,9 @@ pub extern "C" fn shimmer_host_core_dock_read_clock_set_time(
 /// The time the device's clock was last set to, in milliseconds since 1970, as
 /// `dock_read_clock_set_time` last read it; NaN before (ABI 21).
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_dock_clock_set_time(d: *mut ShimmerDock) -> f64 {
+pub extern "C" fn shimmer_host_core_logandstream_dock_clock_set_time(
+    d: *mut ShimmerLogAndStreamDock,
+) -> f64 {
     with(d, f64::NAN, |d| {
         d.dock.clock_set_time().map_or(f64::NAN, |ms| ms as f64)
     })
@@ -433,8 +448,8 @@ pub extern "C" fn shimmer_host_core_dock_clock_set_time(d: *mut ShimmerDock) -> 
 /// # Safety
 /// `data` must point at `len` readable bytes (it may be null if `len` is 0).
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_host_core_dock_write_expansion_board_id(
-    d: *mut ShimmerDock,
+pub unsafe extern "C" fn shimmer_host_core_logandstream_dock_write_expansion_board_id(
+    d: *mut ShimmerLogAndStreamDock,
     offset: u32,
     data: *const u8,
     len: u32,
@@ -452,11 +467,11 @@ pub unsafe extern "C" fn shimmer_host_core_dock_write_expansion_board_id(
 
 /// Has a Shimmer3R reboot into its bootloader `seconds` from now (WRITE ENTER_BOOTLOADER), or
 /// cancels a reboot armed before with 0 (ABI 21): a DOCK_RESULT. A Shimmer3, and a Shimmer3R
-/// before LogAndStream v1.00.027, are not sent it: the DOCK_RESULT is SHIMMER_DOCK_BAD_COMMAND at
+/// before LogAndStream v1.00.027, are not sent it: the DOCK_RESULT is SHIMMER_LOGANDSTREAM_DOCK_BAD_COMMAND at
 /// once, saying why. Seconds that are not a byte are SHIMMER_ERROR_ARGUMENT.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_dock_enter_bootloader(
-    d: *mut ShimmerDock,
+pub extern "C" fn shimmer_host_core_logandstream_dock_enter_bootloader(
+    d: *mut ShimmerLogAndStreamDock,
     seconds: u32,
     monotonic_ms: u64,
     wall_ms: u64,
@@ -472,12 +487,12 @@ pub extern "C" fn shimmer_host_core_dock_enter_bootloader(
 /// Programs the board's identity, its SR number (ABI 24), as Consensys's factory build does over
 /// the dock: the whole 16-byte identity page at offset 0, `[board_id, revision, special_revision,
 /// 0xFF × 13]`, written and read back as dock_write_expansion_board_id writes and reads it. Its
-/// DOCK_RESULT is SHIMMER_DOCK_REQUEST_WRITE_EXPANSION_BOARD_ID's: SHIMMER_DOCK_MALFORMED_REPLY if
-/// the page read back is not the one written, and SHIMMER_DOCK_BAD_ARGUMENT at once, nothing sent,
+/// DOCK_RESULT is SHIMMER_LOGANDSTREAM_DOCK_REQUEST_WRITE_EXPANSION_BOARD_ID's: SHIMMER_LOGANDSTREAM_DOCK_MALFORMED_REPLY if
+/// the page read back is not the one written, and SHIMMER_LOGANDSTREAM_DOCK_BAD_ARGUMENT at once, nothing sent,
 /// for an ID of 0 or 255. A value that is not a byte is SHIMMER_ERROR_ARGUMENT.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_dock_write_expansion_board(
-    d: *mut ShimmerDock,
+pub extern "C" fn shimmer_host_core_logandstream_dock_write_expansion_board(
+    d: *mut ShimmerLogAndStreamDock,
     board_id: u32,
     revision: u32,
     special_revision: u32,
@@ -492,9 +507,11 @@ pub extern "C" fn shimmer_host_core_dock_write_expansion_board(
     })
 }
 
-/// The state, as `shimmer_host_core_state` gives a protocol's; or an error code.
+/// The state, as `shimmer_host_core_logandstream_state` gives a protocol's; or an error code.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_dock_state(d: *mut ShimmerDock) -> i32 {
+pub extern "C" fn shimmer_host_core_logandstream_dock_state(
+    d: *mut ShimmerLogAndStreamDock,
+) -> i32 {
     if d.is_null() {
         return SHIMMER_ERROR_ARGUMENT;
     }
@@ -503,14 +520,18 @@ pub extern "C" fn shimmer_host_core_dock_state(d: *mut ShimmerDock) -> i32 {
 
 /// When to call `dock_tick` next, on the monotonic clock; -1 if nothing is pending.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_dock_next_deadline(d: *mut ShimmerDock) -> i64 {
+pub extern "C" fn shimmer_host_core_logandstream_dock_next_deadline(
+    d: *mut ShimmerLogAndStreamDock,
+) -> i64 {
     with(d, -1, |d| d.dock.next_deadline().map_or(-1, |t| t as i64))
 }
 
 /// The MAC the device answered READ MAC with: 12 upper-case hex digits in the order sent. Null
 /// until then. Valid until the next call to this function.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_dock_mac_address(d: *mut ShimmerDock) -> *const c_char {
+pub extern "C" fn shimmer_host_core_logandstream_dock_mac_address(
+    d: *mut ShimmerLogAndStreamDock,
+) -> *const c_char {
     with(d, ptr::null(), |d| match d.dock.mac_address() {
         Some(mac) => {
             d.current_mac_address = c_string(mac);
@@ -526,8 +547,8 @@ pub extern "C" fn shimmer_host_core_dock_mac_address(d: *mut ShimmerDock) -> *co
 /// # Safety
 /// `len` must point at a writable u32.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_host_core_dock_configuration(
-    d: *mut ShimmerDock,
+pub unsafe extern "C" fn shimmer_host_core_logandstream_dock_configuration(
+    d: *mut ShimmerLogAndStreamDock,
     len: *mut u32,
 ) -> *const u8 {
     if len.is_null() {
@@ -545,10 +566,13 @@ pub unsafe extern "C" fn shimmer_host_core_dock_configuration(
     })
 }
 
-/// A `SHIMMER_DEVICE_` item, as `shimmer_host_core_device` gives a protocol's: -1 before the
+/// A `SHIMMER_DEVICE_` item, as `shimmer_host_core_logandstream_device` gives a protocol's: -1 before the
 /// configuration is read, or for an unknown item.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_dock_device(d: *mut ShimmerDock, item: i32) -> i32 {
+pub extern "C" fn shimmer_host_core_logandstream_dock_device(
+    d: *mut ShimmerLogAndStreamDock,
+    item: i32,
+) -> i32 {
     with(d, -1, |d| {
         let m = d.dock.model();
         if m.config.is_empty() {
@@ -561,9 +585,9 @@ pub extern "C" fn shimmer_host_core_dock_device(d: *mut ShimmerDock, item: i32) 
             SHIMMER_DEVICE_FIRMWARE_MAJOR => major as i32,
             SHIMMER_DEVICE_FIRMWARE_MINOR => minor as i32,
             SHIMMER_DEVICE_FIRMWARE_INTERNAL => internal as i32,
-            SHIMMER_DEVICE_EXPANSION_BOARD_ID => m.expansion_board[0] as i32,
-            SHIMMER_DEVICE_EXPANSION_BOARD_REVISION => m.expansion_board[1] as i32,
-            SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL => m.expansion_board[2] as i32,
+            SHIMMER_LOGANDSTREAM_DEVICE_EXPANSION_BOARD_ID => m.expansion_board[0] as i32,
+            SHIMMER_LOGANDSTREAM_DEVICE_EXPANSION_BOARD_REVISION => m.expansion_board[1] as i32,
+            SHIMMER_LOGANDSTREAM_DEVICE_EXPANSION_BOARD_SPECIAL => m.expansion_board[2] as i32,
             _ => -1,
         }
     })
@@ -571,13 +595,14 @@ pub extern "C" fn shimmer_host_core_dock_device(d: *mut ShimmerDock, item: i32) 
 
 /// The configuration the docked device holds, as last read, to edit, as
 /// `config_new_from_device` gives a protocol's; null before it is read. Free it with
-/// `shimmer_host_core_config_free`.
+/// `shimmer_host_core_logandstream_config_free`.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_config_new_from_dock(
-    d: *mut ShimmerDock,
-) -> *mut ShimmerConfiguration {
+pub extern "C" fn shimmer_host_core_logandstream_config_new_from_dock(
+    d: *mut ShimmerLogAndStreamDock,
+) -> *mut ShimmerLogAndStreamConfiguration {
     with(d, ptr::null_mut(), |d| {
-        Configuration::of(d.dock.model()).map_or(ptr::null_mut(), ShimmerConfiguration::new)
+        Configuration::of(d.dock.model())
+            .map_or(ptr::null_mut(), ShimmerLogAndStreamConfiguration::new)
     })
 }
 
@@ -590,7 +615,9 @@ pub extern "C" fn shimmer_host_core_config_new_from_dock(
 /// `dock_connect` (or `dock_read_configuration`) has read it. It lists them afresh; the other
 /// dock_calibration_ functions read that list.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_dock_calibration_count(d: *mut ShimmerDock) -> u32 {
+pub extern "C" fn shimmer_host_core_logandstream_dock_calibration_count(
+    d: *mut ShimmerLogAndStreamDock,
+) -> u32 {
     with(d, 0, |d| {
         d.calibrations = if d.dock.model().config.is_empty() {
             Vec::new()
@@ -604,8 +631,8 @@ pub extern "C" fn shimmer_host_core_dock_calibration_count(d: *mut ShimmerDock) 
 /// Calibration `i`'s sensor ID, as `calibration_sensor_id` gives a connection's; -1 if out of
 /// range.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_dock_calibration_sensor_id(
-    d: *mut ShimmerDock,
+pub extern "C" fn shimmer_host_core_logandstream_dock_calibration_sensor_id(
+    d: *mut ShimmerLogAndStreamDock,
     i: u32,
 ) -> i32 {
     with(d, -1, |d| {
@@ -617,7 +644,10 @@ pub extern "C" fn shimmer_host_core_dock_calibration_sensor_id(
 
 /// Calibration `i`'s range, as `calibration_range` gives a connection's; -1 if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_dock_calibration_range(d: *mut ShimmerDock, i: u32) -> i32 {
+pub extern "C" fn shimmer_host_core_logandstream_dock_calibration_range(
+    d: *mut ShimmerLogAndStreamDock,
+    i: u32,
+) -> i32 {
     with(d, -1, |d| {
         d.calibrations
             .get(i as usize)
@@ -628,8 +658,8 @@ pub extern "C" fn shimmer_host_core_dock_calibration_range(d: *mut ShimmerDock, 
 /// Calibration `i`'s sensor, as `calibration_sensor_key` names it; null if out of range. Valid
 /// until the next dock_calibration_ text call.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_dock_calibration_sensor_key(
-    d: *mut ShimmerDock,
+pub extern "C" fn shimmer_host_core_logandstream_dock_calibration_sensor_key(
+    d: *mut ShimmerLogAndStreamDock,
     i: u32,
 ) -> *const c_char {
     with(d, ptr::null(), |d| match d.calibrations.get(i as usize) {
@@ -644,8 +674,8 @@ pub extern "C" fn shimmer_host_core_dock_calibration_sensor_key(
 /// Calibration `i`'s range, as `calibration_range_label` labels it; null if out of range. Valid
 /// until the next dock_calibration_ text call.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_dock_calibration_range_label(
-    d: *mut ShimmerDock,
+pub extern "C" fn shimmer_host_core_logandstream_dock_calibration_range_label(
+    d: *mut ShimmerLogAndStreamDock,
     i: u32,
 ) -> *const c_char {
     with(d, ptr::null(), |d| match d.calibrations.get(i as usize) {
@@ -663,8 +693,8 @@ pub extern "C" fn shimmer_host_core_dock_calibration_range_label(
 /// # Safety
 /// `count` must be a valid pointer.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_host_core_dock_calibration_values(
-    d: *mut ShimmerDock,
+pub unsafe extern "C" fn shimmer_host_core_logandstream_dock_calibration_values(
+    d: *mut ShimmerLogAndStreamDock,
     i: u32,
     count: *mut u32,
 ) -> *const f64 {
@@ -686,7 +716,9 @@ pub unsafe extern "C" fn shimmer_host_core_dock_calibration_values(
 /// gives a connection's: found afresh by this call from the configuration's blocks, so 0 before
 /// the configuration is read. The other dock_calibration_warning_ functions read that list.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_dock_calibration_warning_count(d: *mut ShimmerDock) -> u32 {
+pub extern "C" fn shimmer_host_core_logandstream_dock_calibration_warning_count(
+    d: *mut ShimmerLogAndStreamDock,
+) -> u32 {
     with(d, 0, |d| {
         d.calibration_warnings = d.dock.model().calibration_warnings();
         d.calibration_warnings.len() as u32
@@ -695,36 +727,42 @@ pub extern "C" fn shimmer_host_core_dock_calibration_warning_count(d: *mut Shimm
 
 /// Warning `i`'s key, as dock_calibration_warning_count last found them; null if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_dock_calibration_warning_key(
-    d: *mut ShimmerDock,
+pub extern "C" fn shimmer_host_core_logandstream_dock_calibration_warning_key(
+    d: *mut ShimmerLogAndStreamDock,
     i: u32,
 ) -> *const c_char {
-    with(d, ptr::null(), |d| warning_text(&d.calibration_warnings, i, CalibrationWarning::key))
+    with(d, ptr::null(), |d| {
+        warning_text(&d.calibration_warnings, i, CalibrationWarning::key)
+    })
 }
 
 /// Warning `i`'s message, what to tell a person; null if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_dock_calibration_warning(
-    d: *mut ShimmerDock,
+pub extern "C" fn shimmer_host_core_logandstream_dock_calibration_warning(
+    d: *mut ShimmerLogAndStreamDock,
     i: u32,
 ) -> *const c_char {
-    with(d, ptr::null(), |d| warning_text(&d.calibration_warnings, i, CalibrationWarning::message))
+    with(d, ptr::null(), |d| {
+        warning_text(&d.calibration_warnings, i, CalibrationWarning::message)
+    })
 }
 
 /// How many runs of configuration bytes the docked device's firmware rewrites itself on a write,
 /// as `config_rewritten_range_count` gives a connection's. 0 before `dock_connect` has read the
 /// device's versions.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_dock_config_rewritten_range_count(
-    d: *mut ShimmerDock,
+pub extern "C" fn shimmer_host_core_logandstream_dock_config_rewritten_range_count(
+    d: *mut ShimmerLogAndStreamDock,
 ) -> u32 {
-    with(d, 0, |d| d.dock.model().config_rewritten_bytes().len() as u32)
+    with(d, 0, |d| {
+        d.dock.model().config_rewritten_bytes().len() as u32
+    })
 }
 
 /// Run `i`'s first byte's offset in the configuration; -1 if `i` is out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_dock_config_rewritten_range_start(
-    d: *mut ShimmerDock,
+pub extern "C" fn shimmer_host_core_logandstream_dock_config_rewritten_range_start(
+    d: *mut ShimmerLogAndStreamDock,
     i: u32,
 ) -> i32 {
     with(d, -1, |d| dock_rewritten_range(d, i, |r| r.start as i32))
@@ -732,8 +770,8 @@ pub extern "C" fn shimmer_host_core_dock_config_rewritten_range_start(
 
 /// Run `i`'s length in bytes; -1 if `i` is out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_dock_config_rewritten_range_length(
-    d: *mut ShimmerDock,
+pub extern "C" fn shimmer_host_core_logandstream_dock_config_rewritten_range_length(
+    d: *mut ShimmerLogAndStreamDock,
     i: u32,
 ) -> i32 {
     with(d, -1, |d| dock_rewritten_range(d, i, |r| r.length as i32))
@@ -742,15 +780,15 @@ pub extern "C" fn shimmer_host_core_dock_config_rewritten_range_length(
 /// Run `i`'s bits of each byte that are the firmware's (0xFF the whole byte); -1 if `i` is out of
 /// range.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_dock_config_rewritten_range_mask(
-    d: *mut ShimmerDock,
+pub extern "C" fn shimmer_host_core_logandstream_dock_config_rewritten_range_mask(
+    d: *mut ShimmerLogAndStreamDock,
     i: u32,
 ) -> i32 {
     with(d, -1, |d| dock_rewritten_range(d, i, |r| i32::from(r.mask)))
 }
 
 fn dock_rewritten_range(
-    d: &ShimmerDock,
+    d: &ShimmerLogAndStreamDock,
     i: u32,
     f: impl FnOnce(&crate::logandstream::model::RewrittenBytes) -> i32,
 ) -> i32 {
@@ -766,8 +804,8 @@ fn dock_rewritten_range(
 /// # Safety
 /// `len` must be a valid pointer.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_host_core_dock_next_write(
-    d: *mut ShimmerDock,
+pub unsafe extern "C" fn shimmer_host_core_logandstream_dock_next_write(
+    d: *mut ShimmerLogAndStreamDock,
     len: *mut u32,
 ) -> *const u8 {
     if len.is_null() {
@@ -786,13 +824,17 @@ pub unsafe extern "C" fn shimmer_host_core_dock_next_write(
 
 /// Makes the next event current and returns its kind (`SHIMMER_EVENT_...`), or NONE.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_dock_next_event(d: *mut ShimmerDock) -> i32 {
+pub extern "C" fn shimmer_host_core_logandstream_dock_next_event(
+    d: *mut ShimmerLogAndStreamDock,
+) -> i32 {
     with(d, SHIMMER_EVENT_NONE, |d| d.next_event())
 }
 
 /// The current STATE_CHANGED event's new state; -1 otherwise.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_dock_event_state(d: *mut ShimmerDock) -> i32 {
+pub extern "C" fn shimmer_host_core_logandstream_dock_event_state(
+    d: *mut ShimmerLogAndStreamDock,
+) -> i32 {
     with(d, -1, |d| match &d.current {
         Some(DockEvent::StateChanged(s)) => state_code(*s),
         _ => -1,
@@ -802,7 +844,9 @@ pub extern "C" fn shimmer_host_core_dock_event_state(d: *mut ShimmerDock) -> i32
 /// The current event's text: INITIALISED's summary, ERROR's and DISCARDED's message, LINK_LOST's
 /// reason, BATTERY's summary, DOCK_RESULT's text and FACTORY_TEST_RESULT's report. Null for others.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_dock_event_text(d: *mut ShimmerDock) -> *const c_char {
+pub extern "C" fn shimmer_host_core_logandstream_dock_event_text(
+    d: *mut ShimmerLogAndStreamDock,
+) -> *const c_char {
     with(d, ptr::null(), |d| {
         d.current_text.as_ref().map_or(ptr::null(), |t| t.as_ptr())
     })
@@ -815,8 +859,8 @@ pub extern "C" fn shimmer_host_core_dock_event_text(d: *mut ShimmerDock) -> *con
 /// # Safety
 /// `count` must be a valid pointer.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_host_core_dock_event_values(
-    d: *mut ShimmerDock,
+pub unsafe extern "C" fn shimmer_host_core_logandstream_dock_event_values(
+    d: *mut ShimmerLogAndStreamDock,
     count: *mut u32,
 ) -> *const f64 {
     let Some(count) = count.as_mut() else {
@@ -837,8 +881,8 @@ pub unsafe extern "C" fn shimmer_host_core_dock_event_values(
 /// # Safety
 /// `len` must be a valid pointer.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_host_core_dock_event_bytes(
-    d: *mut ShimmerDock,
+pub unsafe extern "C" fn shimmer_host_core_logandstream_dock_event_bytes(
+    d: *mut ShimmerLogAndStreamDock,
     len: *mut u32,
 ) -> *const u8 {
     let Some(len) = len.as_mut() else {
@@ -864,8 +908,8 @@ pub unsafe extern "C" fn shimmer_host_core_dock_event_bytes(
 /// Why this device's firmware has no name record (as `read_names` refuses over Bluetooth); null
 /// if it has one, and before the device is identified. Valid until the next of these name calls.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_dock_names_unsupported(
-    d: *mut ShimmerDock,
+pub extern "C" fn shimmer_host_core_logandstream_dock_names_unsupported(
+    d: *mut ShimmerLogAndStreamDock,
 ) -> *const c_char {
     with(d, ptr::null(), |d| {
         if d.known_hardware().is_none() {
@@ -894,8 +938,8 @@ pub extern "C" fn shimmer_host_core_dock_names_unsupported(
 /// # Safety
 /// `data` must point at `len` readable bytes (it may be null if `len` is 0).
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_host_core_dock_read_names(
-    d: *mut ShimmerDock,
+pub unsafe extern "C" fn shimmer_host_core_logandstream_dock_read_names(
+    d: *mut ShimmerLogAndStreamDock,
     data: *const u8,
     len: u32,
 ) -> i32 {
@@ -913,8 +957,8 @@ pub unsafe extern "C" fn shimmer_host_core_dock_read_names(
 /// A name of the record `dock_read_names` last read (SHIMMER_NAME_*), as far as it could be read;
 /// null before one is read, or for another field. Valid until the next call to it for that field.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_dock_names(
-    d: *mut ShimmerDock,
+pub extern "C" fn shimmer_host_core_logandstream_dock_names(
+    d: *mut ShimmerLogAndStreamDock,
     field: u32,
 ) -> *const c_char {
     with(d, ptr::null(), |d| {
@@ -929,7 +973,9 @@ pub extern "C" fn shimmer_host_core_dock_names(
 /// Why the record `dock_read_names` last read is not valid; null if it is, or before one is read.
 /// Valid until the next call to this function.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_dock_names_problem(d: *mut ShimmerDock) -> *const c_char {
+pub extern "C" fn shimmer_host_core_logandstream_dock_names_problem(
+    d: *mut ShimmerLogAndStreamDock,
+) -> *const c_char {
     with(d, ptr::null(), |d| {
         match d.names.as_ref().and_then(|r| r.problem.as_deref()) {
             Some(why) => {
@@ -949,8 +995,8 @@ pub extern "C" fn shimmer_host_core_dock_names_problem(d: *mut ShimmerDock) -> *
 /// # Safety
 /// The names must be null or NUL-terminated strings, and `len` a valid pointer.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_host_core_dock_build_names(
-    d: *mut ShimmerDock,
+pub unsafe extern "C" fn shimmer_host_core_logandstream_dock_build_names(
+    d: *mut ShimmerLogAndStreamDock,
     bt_classic: *const c_char,
     ble: *const c_char,
     usb_product: *const c_char,
@@ -995,7 +1041,10 @@ pub unsafe extern "C" fn shimmer_host_core_dock_build_names(
 
 /// The most characters of a name this device carries, as `name_limit`; -1 for another field.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_dock_name_limit(d: *mut ShimmerDock, field: u32) -> i32 {
+pub extern "C" fn shimmer_host_core_logandstream_dock_name_limit(
+    d: *mut ShimmerLogAndStreamDock,
+    field: u32,
+) -> i32 {
     with(d, -1, |d| {
         let hardware = d.known_hardware();
         NameField::from_index(field).map_or(-1, |f| names::name_limit(f, hardware) as i32)
@@ -1008,8 +1057,8 @@ pub extern "C" fn shimmer_host_core_dock_name_limit(d: *mut ShimmerDock, field: 
 /// # Safety
 /// `text` must be null or a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_host_core_dock_name_problem(
-    d: *mut ShimmerDock,
+pub unsafe extern "C" fn shimmer_host_core_logandstream_dock_name_problem(
+    d: *mut ShimmerLogAndStreamDock,
     field: u32,
     text: *const c_char,
 ) -> *const c_char {
@@ -1034,8 +1083,8 @@ pub unsafe extern "C" fn shimmer_host_core_dock_name_problem(
 /// # Safety
 /// `text` must be null or a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_host_core_dock_name_preview(
-    d: *mut ShimmerDock,
+pub unsafe extern "C" fn shimmer_host_core_logandstream_dock_name_preview(
+    d: *mut ShimmerLogAndStreamDock,
     field: u32,
     text: *const c_char,
 ) -> *const c_char {
@@ -1053,8 +1102,8 @@ pub unsafe extern "C" fn shimmer_host_core_dock_name_preview(
 /// This hardware's stock name `field` (a Shimmer3's before the device is identified), as
 /// `stock_name`; null for another field. Valid until the next of these name calls.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_dock_stock_name(
-    d: *mut ShimmerDock,
+pub extern "C" fn shimmer_host_core_logandstream_dock_stock_name(
+    d: *mut ShimmerLogAndStreamDock,
     field: u32,
 ) -> *const c_char {
     with(d, ptr::null(), |d| match NameField::from_index(field) {

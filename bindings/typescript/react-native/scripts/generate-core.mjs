@@ -16,18 +16,18 @@ const PREFIX = "shimmer_host_core_";
 const SKIPPED = new Set(["buffer_alloc", "buffer_free"]);
 /** The C ABI's opaque types, as NativeCoreSupport.h's Kind names them. */
 export const KINDS = {
-  ShimmerHostCore: "Protocol",
-  ShimmerConfiguration: "Configuration",
-  ShimmerSdDataFile: "SdDataFile",
+  ShimmerLogAndStream: "Protocol",
+  ShimmerLogAndStreamConfiguration: "Configuration",
+  ShimmerLogAndStreamSdDataFile: "SdDataFile",
   ShimmerVerisenseMessages: "VerisenseMessages",
   ShimmerVerisenseConfig: "VerisenseConfig",
   ShimmerVerisenseStream: "VerisenseStream",
   ShimmerVerisenseFiles: "VerisenseFiles",
   ShimmerVerisenseBlock: "VerisenseBlock",
   ShimmerIf820Update: "If820Update",
-  ShimmerDock: "Dock",
+  ShimmerLogAndStreamDock: "Dock",
   ShimmerSmartDock: "SmartDock",
-  ShimmerSdSession: "SdSession",
+  ShimmerLogAndStreamSdSession: "SdSession",
   ShimmerFactoryTestReport: "FactoryTestReport",
   ShimmerVerisenseSession: "VerisenseSession",
   ShimmerVerisenseConnectRetry: "VerisenseConnectRetry",
@@ -58,7 +58,11 @@ const DOUBLE_ARRAYS = { offset: 3, sensitivity: 3, alignment: 9, spectrum: 86 };
 
 /** `Core`'s name for a C function. */
 export function jsName(cName) {
-  const n = cName.slice(PREFIX.length);
+  // Core's names are those of C ABI 42: a LogAndStream call's without `logandstream_`, and a
+  // base's `smartDock*`.
+  let n = cName.slice(PREFIX.length);
+  if (n.startsWith("logandstream_")) n = n.slice("logandstream_".length);
+  if (n.startsWith("smartdock_")) n = "smart_dock_" + n.slice("smartdock_".length);
   if (n === "new") return "protocolNew";
   if (n === "free") return "protocolFree";
   const [first, ...rest] = n.split("_");

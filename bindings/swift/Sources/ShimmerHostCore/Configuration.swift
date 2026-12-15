@@ -59,7 +59,7 @@ public final class Configuration {
     /// or firmware this library does not support.
     public convenience init(_ data: Data, device: DeviceIdentity) throws {
         let handle = withBytes(data) {
-            shimmer_host_core_config_new(
+            shimmer_host_core_logandstream_config_new(
                 UInt32(clamping: device.hardwareVersion), UInt32(clamping: device.firmwareMajor),
                 UInt32(clamping: device.firmwareMinor), UInt32(clamping: device.firmwareInternal),
                 UInt32(clamping: device.expansionBoardId), UInt32(clamping: device.expansionBoardRevision),
@@ -73,40 +73,40 @@ public final class Configuration {
     }
 
     deinit {
-        shimmer_host_core_config_free(c)
+        shimmer_host_core_logandstream_config_free(c)
     }
 
     /// The bytes as edited so far, to write with `LogAndStreamProtocol.writeConfiguration(_:)`.
     public var bytes: Data {
         var count: UInt32 = 0
-        let bytes = shimmer_host_core_config_bytes(c, &count)
+        let bytes = shimmer_host_core_logandstream_config_bytes(c, &count)
         return data(bytes, count)
     }
 
     /// The sampling rate the bytes hold, in Hz.
     public var samplingRate: Double {
-        shimmer_host_core_config_sampling_rate(c)
+        shimmer_host_core_logandstream_config_sampling_rate(c)
     }
 
     /// Sets the sampling rate as the Java driver does: corrected to one the device's clock divides
     /// to, and every sensor's own rate re-derived from it.
     public func setSamplingRate(_ rateHz: Double) throws {
-        try check(shimmer_host_core_config_set_sampling_rate(c, rateHz))
+        try check(shimmer_host_core_logandstream_config_set_sampling_rate(c, rateHz))
     }
 
     /// The settings this device has, as they stand: read them again after an edit.
     public var settings: [Setting] {
-        (0..<shimmer_host_core_config_setting_count(c)).map { i in
-            let options = (0..<shimmer_host_core_config_setting_option_count(c, i)).map { j in
+        (0..<shimmer_host_core_logandstream_config_setting_count(c)).map { i in
+            let options = (0..<shimmer_host_core_logandstream_config_setting_option_count(c, i)).map { j in
                 SettingOption(
-                    value: shimmer_host_core_config_setting_option_value(c, i, j),
-                    label: string(shimmer_host_core_config_setting_option_label(c, i, j)) ?? "")
+                    value: shimmer_host_core_logandstream_config_setting_option_value(c, i, j),
+                    label: string(shimmer_host_core_logandstream_config_setting_option_label(c, i, j)) ?? "")
             }
             return Setting(
-                key: string(shimmer_host_core_config_setting_key(c, i)) ?? "",
-                label: string(shimmer_host_core_config_setting_label(c, i)) ?? "",
-                isText: shimmer_host_core_config_setting_is_text(c, i) == 1,
-                readOnly: string(shimmer_host_core_config_setting_read_only(c, i)),
+                key: string(shimmer_host_core_logandstream_config_setting_key(c, i)) ?? "",
+                label: string(shimmer_host_core_logandstream_config_setting_label(c, i)) ?? "",
+                isText: shimmer_host_core_logandstream_config_setting_is_text(c, i) == 1,
+                readOnly: string(shimmer_host_core_logandstream_config_setting_read_only(c, i)),
                 options: options)
         }
     }
@@ -115,7 +115,7 @@ public final class Configuration {
     /// this configuration does not have, or a text one.
     public func get(_ key: String) throws -> Int64 {
         var value: Int64 = 0
-        try check(shimmer_host_core_config_get(c, key, &value))
+        try check(shimmer_host_core_logandstream_config_get(c, key, &value))
         return value
     }
 
@@ -123,13 +123,13 @@ public final class Configuration {
     /// for a setting this configuration does not have, one that is read-only, or a value it does
     /// not take.
     public func set(_ key: String, to value: Int64) throws {
-        try check(shimmer_host_core_config_set(c, key, value))
+        try check(shimmer_host_core_logandstream_config_set(c, key, value))
     }
 
     /// A text setting's value. Throws for a setting this configuration does not have, or a number
     /// one.
     public func getText(_ key: String) throws -> String {
-        guard let text = string(shimmer_host_core_config_get_text(c, key)) else {
+        guard let text = string(shimmer_host_core_logandstream_config_get_text(c, key)) else {
             throw LogAndStreamError.refused("no text setting \(key)")
         }
         return text
@@ -137,19 +137,19 @@ public final class Configuration {
 
     /// Sets a text setting as the Java driver sets it. Throws with why, as `set(_:to:)`.
     public func setText(_ key: String, to text: String) throws {
-        try check(shimmer_host_core_config_set_text(c, key, text))
+        try check(shimmer_host_core_logandstream_config_set_text(c, key, text))
     }
 
     /// The sensors this device can turn on, by name (e.g. "gyro", "gsr").
     public var sensors: [String] {
-        (0..<shimmer_host_core_config_sensor_count(c)).map {
-            string(shimmer_host_core_config_sensor_key(c, $0)) ?? ""
+        (0..<shimmer_host_core_logandstream_config_sensor_count(c)).map {
+            string(shimmer_host_core_logandstream_config_sensor_key(c, $0)) ?? ""
         }
     }
 
     /// Whether a sensor is on. Throws for a sensor this device does not have.
     public func sensorEnabled(_ key: String) throws -> Bool {
-        let on = shimmer_host_core_config_sensor_enabled(c, key)
+        let on = shimmer_host_core_logandstream_config_sensor_enabled(c, key)
         if on < 0 {
             throw LogAndStreamError.refused("this device has no sensor \(key)")
         }
@@ -161,9 +161,9 @@ public final class Configuration {
     /// with why for a sensor this device does not have.
     @discardableResult
     public func setSensorEnabled(_ key: String, _ on: Bool) throws -> [String] {
-        try check(shimmer_host_core_config_set_sensor_enabled(c, key, on ? 1 : 0))
-        return (0..<shimmer_host_core_config_note_count(c)).map {
-            string(shimmer_host_core_config_note(c, $0)) ?? ""
+        try check(shimmer_host_core_logandstream_config_set_sensor_enabled(c, key, on ? 1 : 0))
+        return (0..<shimmer_host_core_logandstream_config_note_count(c)).map {
+            string(shimmer_host_core_logandstream_config_note(c, $0)) ?? ""
         }
     }
 
@@ -171,21 +171,21 @@ public final class Configuration {
     /// (the boards that do, and this one, are named), the hardware has no such part, or this release
     /// has no command that writes it. A sensor that conflicts with one that is on can be turned on.
     public func sensorUnavailable(_ key: String) -> String? {
-        string(shimmer_host_core_config_sensor_unavailable(c, key))
+        string(shimmer_host_core_logandstream_config_sensor_unavailable(c, key))
     }
 
     /// The ExG modes this device has, in a picker's order (C ABI 34); none without ExG.
     public var exgModes: [ExgMode] {
-        (0..<shimmer_host_core_config_exg_mode_count(c)).map {
+        (0..<shimmer_host_core_logandstream_config_exg_mode_count(c)).map {
             ExgMode(
-                label: string(shimmer_host_core_config_exg_mode_label(c, $0)) ?? "",
-                sensor: string(shimmer_host_core_config_exg_mode_sensor(c, $0)) ?? "")
+                label: string(shimmer_host_core_logandstream_config_exg_mode_label(c, $0)) ?? "",
+                sensor: string(shimmer_host_core_logandstream_config_exg_mode_sensor(c, $0)) ?? "")
         }
     }
 
     /// The index in `exgModes` of the mode the chips are in; -1 for none.
     public var exgMode: Int {
-        Int(shimmer_host_core_config_exg_mode(c))
+        Int(shimmer_host_core_logandstream_config_exg_mode(c))
     }
 
     /// Puts the ExG chips in mode `i` of `exgModes`, or off for -1, as the Java driver sets them when
@@ -198,9 +198,9 @@ public final class Configuration {
                 ? LogAndStreamError.refusedCall(SHIMMER_ERROR_ARGUMENT)
                 : LogAndStreamError.refused("no ExG mode \(i)")
         }
-        try check(shimmer_host_core_config_set_exg_mode(c, mode))
-        return (0..<shimmer_host_core_config_note_count(c)).map {
-            string(shimmer_host_core_config_note(c, $0)) ?? ""
+        try check(shimmer_host_core_logandstream_config_set_exg_mode(c, mode))
+        return (0..<shimmer_host_core_logandstream_config_note_count(c)).map {
+            string(shimmer_host_core_logandstream_config_note(c, $0)) ?? ""
         }
     }
 
@@ -208,12 +208,12 @@ public final class Configuration {
     /// wide-range accelerometer and the magnetometer, in that order; one that is off or powered down
     /// has no row.
     public var rateRows: [RateRow] {
-        (0..<shimmer_host_core_config_rate_row_count(c)).map { i in
+        (0..<shimmer_host_core_logandstream_config_rate_row_count(c)).map { i in
             var sensor: UnsafePointer<CChar>?
             var hz = 0.0
             var covers: Int32 = 0
-            let rc = shimmer_host_core_config_rate_row(c, i, &sensor, &hz, &covers)
-            precondition(rc == SHIMMER_OK, "shimmer_host_core_config_rate_row failed: \(rc)")
+            let rc = shimmer_host_core_logandstream_config_rate_row(c, i, &sensor, &hz, &covers)
+            precondition(rc == SHIMMER_OK, "shimmer_host_core_logandstream_config_rate_row failed: \(rc)")
             return RateRow(sensor: string(sensor) ?? "", hz: hz, covers: covers != 0)
         }
     }
@@ -221,14 +221,14 @@ public final class Configuration {
     /// Why a setting is held or hidden on this configuration, or nil when it is free (C ABI 34): the
     /// event channel's and the audio ones until the device has said it has them, and "tcxo", always.
     public func settingGate(_ key: String) -> String? {
-        string(shimmer_host_core_config_setting_gate(c, key))
+        string(shimmer_host_core_logandstream_config_setting_gate(c, key))
     }
 
     /// What the bytes as they stand break: sensors on that conflict, a sensor the board lacks, an
     /// IMU slower than the sampling rate. Empty if nothing.
     public var problems: [String] {
-        (0..<shimmer_host_core_config_problem_count(c)).map {
-            string(shimmer_host_core_config_problem(c, $0)) ?? ""
+        (0..<shimmer_host_core_logandstream_config_problem_count(c)).map {
+            string(shimmer_host_core_logandstream_config_problem(c, $0)) ?? ""
         }
     }
 
@@ -246,14 +246,14 @@ public final class Configuration {
     /// (`LogAndStreamProtocol.editConfiguration()`) has them where the device had said so when it
     /// was taken. Ignored for bytes too short to hold the byte.
     public func setEventChannel(_ on: Bool) throws {
-        try check(shimmer_host_core_config_set_event_channel(c, on ? 1 : 0))
+        try check(shimmer_host_core_logandstream_config_set_event_channel(c, on ? 1 : 0))
     }
 
     /// Says whether the firmware these bytes are for records audio, which brings byte 233's
     /// settings in or takes them out, as `setEventChannel(_:)` does byte 232's. Ignored on a
     /// Shimmer3, which has no microphone.
     public func setAudio(_ on: Bool) throws {
-        try check(shimmer_host_core_config_set_audio(c, on ? 1 : 0))
+        try check(shimmer_host_core_logandstream_config_set_audio(c, on ? 1 : 0))
     }
 
     /// Makes on these bytes the checks the connected device's firmware will make when it takes
@@ -265,7 +265,7 @@ public final class Configuration {
     /// many bytes it changed, 0 for none. Call it before `LogAndStreamProtocol.writeConfiguration(_:)`.
     @discardableResult
     public func applyFirmwareRules(of device: LogAndStreamProtocol) throws -> Int {
-        let changed = shimmer_host_core_config_apply_firmware_rules(device.handle, c)
+        let changed = shimmer_host_core_logandstream_config_apply_firmware_rules(device.handle, c)
         try check(changed)
         return Int(changed)
     }
@@ -275,7 +275,7 @@ public final class Configuration {
     /// such a mode, and everyone near the device needs to know. False for a value that is not a
     /// byte.
     public static func audioModeRecordsSpeech(_ value: Int) -> Bool {
-        shimmer_host_core_audio_mode_records_speech(UInt32(clamping: value)) == 1
+        shimmer_host_core_logandstream_audio_mode_records_speech(UInt32(clamping: value)) == 1
     }
 
     // MARK: The button mode in two parts (C ABI 23)
@@ -291,8 +291,8 @@ public final class Configuration {
     /// before). Throws `LogAndStreamError.invalidArgument` for a value that is not a byte.
     public static func splitButtonMode(_ raw: Int) throws -> ButtonModeParts {
         let value = UInt32(exactly: raw) ?? .max
-        let records = try buttonModeAnswer(shimmer_host_core_button_mode_records_presses(value), raw)
-        let code = try buttonModeAnswer(shimmer_host_core_button_mode_logging(value), raw)
+        let records = try buttonModeAnswer(shimmer_host_core_logandstream_button_mode_records_presses(value), raw)
+        let code = try buttonModeAnswer(shimmer_host_core_logandstream_button_mode_logging(value), raw)
         guard let logging = ButtonLogging(rawValue: code) else { throw LogAndStreamError.refusedCall(code) }
         return ButtonModeParts(recordsPresses: records == 1, logging: logging)
     }
@@ -300,14 +300,14 @@ public final class Configuration {
     /// The button mode to set (`set("button_mode", to:)`) for the two settings together; nil where
     /// the firmware has no mode for them (`canRecordPressesWith(_:)` is false).
     public static func joinButtonMode(recordsPresses: Bool, logging: ButtonLogging) -> ButtonMode? {
-        let mode = shimmer_host_core_join_button_mode(recordsPresses ? 1 : 0, logging.rawValue)
+        let mode = shimmer_host_core_logandstream_join_button_mode(recordsPresses ? 1 : 0, logging.rawValue)
         return ButtonMode(rawValue: Int(mode))
     }
 
     /// Whether presses can be recorded while a press does this to logging: for none and for a
     /// double press only, which are the firmware's modes with recording.
     public static func canRecordPressesWith(_ logging: ButtonLogging) -> Bool {
-        shimmer_host_core_can_record_presses_with(logging.rawValue) == 1
+        shimmer_host_core_logandstream_can_record_presses_with(logging.rawValue) == 1
     }
 
     /// A value of byte 232, corrected, with press recording turned on: what a press does to
@@ -317,18 +317,18 @@ public final class Configuration {
     /// is not a byte.
     public static func withPressRecording(_ raw: Int, userButtonEnable: Bool) throws -> Int {
         let value = UInt32(exactly: raw) ?? .max
-        let byte = shimmer_host_core_with_press_recording(value, userButtonEnable ? 1 : 0)
+        let byte = shimmer_host_core_logandstream_with_press_recording(value, userButtonEnable ? 1 : 0)
         return try Int(buttonModeAnswer(byte, raw))
     }
 
     /// The choices of what a press does to logging, with their labels, as a setting offers them:
     /// as before first.
     public static func buttonLoggingOptions() -> [ButtonLoggingOption] {
-        (0..<shimmer_host_core_button_logging_option_count()).compactMap { i -> ButtonLoggingOption? in
-            guard let logging = ButtonLogging(rawValue: shimmer_host_core_button_logging_option_value(i)) else {
+        (0..<shimmer_host_core_logandstream_button_logging_option_count()).compactMap { i -> ButtonLoggingOption? in
+            guard let logging = ButtonLogging(rawValue: shimmer_host_core_logandstream_button_logging_option_value(i)) else {
                 return nil
             }
-            let label = string(shimmer_host_core_button_logging_option_label(i)) ?? ""
+            let label = string(shimmer_host_core_logandstream_button_logging_option_label(i)) ?? ""
             return ButtonLoggingOption(logging: logging, label: label)
         }
     }
@@ -348,7 +348,7 @@ public final class Configuration {
     /// A change's outcome: a refusal throws with the core's reason, read at once.
     private func check(_ code: Int32) throws {
         if code == SHIMMER_ERROR_REFUSED {
-            throw LogAndStreamError.refused(string(shimmer_host_core_config_message(c)) ?? "")
+            throw LogAndStreamError.refused(string(shimmer_host_core_logandstream_config_message(c)) ?? "")
         }
         try ShimmerHostCore.check(code)
     }

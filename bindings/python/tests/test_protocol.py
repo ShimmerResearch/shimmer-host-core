@@ -252,13 +252,18 @@ def test_the_base_codes_are_the_header_s() -> None:
         if len(fields) >= 3 and fields[0] == "#define" and fields[2].lstrip("-").isdigit():
             defined[fields[1]] = int(fields[2])
     for e in BaseRequest:
-        assert defined[f"SHIMMER_BASE_REQUEST_{e.name}"] == e.value
+        assert defined[f"SHIMMER_SMARTDOCK_REQUEST_{e.name}"] == e.value
     for e in BaseOutcome:
-        assert defined[f"SHIMMER_BASE_{e.name}"] == e.value
+        assert defined[f"SHIMMER_SMARTDOCK_{e.name}"] == e.value
     for e in SlotAccess:
-        assert defined[f"SHIMMER_SLOT_{e.name}"] == e.value
-    for name in ("OCCUPANCY", "ACTIVE_SLOT", "BASE_RESTARTED", "BASE_RESULT"):
-        assert defined[f"SHIMMER_EVENT_{name}"] == EventType[name].value
+        assert defined[f"SHIMMER_SMARTDOCK_SLOT_{e.name}"] == e.value
+    for name, c_name in (
+        ("OCCUPANCY", "SMARTDOCK_OCCUPANCY"),
+        ("ACTIVE_SLOT", "SMARTDOCK_ACTIVE_SLOT"),
+        ("BASE_RESTARTED", "SMARTDOCK_RESTARTED"),
+        ("BASE_RESULT", "SMARTDOCK_RESULT"),
+    ):
+        assert defined[f"SHIMMER_EVENT_{c_name}"] == EventType[name].value
 
 
 def test_the_dock_request_codes_are_the_header_s() -> None:
@@ -273,7 +278,7 @@ def test_the_dock_request_codes_are_the_header_s() -> None:
         if len(fields) >= 3 and fields[0] == "#define" and fields[2].lstrip("-").isdigit():
             defined[fields[1]] = int(fields[2])
     for e in DockRequest:
-        assert defined[f"SHIMMER_DOCK_REQUEST_{e.name}"] == e.value
+        assert defined[f"SHIMMER_LOGANDSTREAM_DOCK_REQUEST_{e.name}"] == e.value
     assert DockRequest.ENTER_BOOTLOADER == 10
 
 

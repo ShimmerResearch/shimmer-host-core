@@ -210,7 +210,7 @@ public final class Configuration implements AutoCloseable {
 	 */
 	public Configuration(byte[] bytes, int hardwareVersion, int firmwareMajor, int firmwareMinor, int firmwareInternal,
 			int expansionBoardId, int expansionBoardRevision, int expansionBoardSpecial) {
-		mConfig = mLib.shimmer_host_core_config_new(hardwareVersion, firmwareMajor, firmwareMinor, firmwareInternal,
+		mConfig = mLib.shimmer_host_core_logandstream_config_new(hardwareVersion, firmwareMajor, firmwareMinor, firmwareInternal,
 				expansionBoardId, expansionBoardRevision, expansionBoardSpecial, bytes, bytes.length);
 		if (mConfig == null) {
 			throw new IllegalArgumentException(
@@ -226,13 +226,13 @@ public final class Configuration implements AutoCloseable {
 	/** The bytes as edited so far, to write with {@link LogAndStreamProtocol#writeConfiguration}; a copy. */
 	public byte[] getBytes() {
 		IntByReference len = new IntByReference();
-		Pointer bytes = mLib.shimmer_host_core_config_bytes(config(), len);
+		Pointer bytes = mLib.shimmer_host_core_logandstream_config_bytes(config(), len);
 		return bytes == null ? new byte[0] : bytes.getByteArray(0, len.getValue());
 	}
 
 	/** The sampling rate the bytes hold, in Hz. */
 	public double getSamplingRate() {
-		return mLib.shimmer_host_core_config_sampling_rate(config());
+		return mLib.shimmer_host_core_logandstream_config_sampling_rate(config());
 	}
 
 	/**
@@ -240,25 +240,25 @@ public final class Configuration implements AutoCloseable {
 	 * and every sensor's own rate re-derived from it.
 	 */
 	public void setSamplingRate(double rateHz) {
-		check(mLib.shimmer_host_core_config_set_sampling_rate(config(), rateHz));
+		check(mLib.shimmer_host_core_logandstream_config_set_sampling_rate(config(), rateHz));
 	}
 
 	/** The settings this device has, as they stand: list them again after an edit. */
 	public List<Setting> getSettings() {
 		Pointer c = config();
-		int count = mLib.shimmer_host_core_config_setting_count(c);
+		int count = mLib.shimmer_host_core_logandstream_config_setting_count(c);
 		List<Setting> settings = new ArrayList<Setting>(count);
 		for (int i = 0; i < count; i++) {
-			int optionCount = mLib.shimmer_host_core_config_setting_option_count(c, i);
+			int optionCount = mLib.shimmer_host_core_logandstream_config_setting_option_count(c, i);
 			List<SettingOption> options = new ArrayList<SettingOption>(optionCount);
 			for (int j = 0; j < optionCount; j++) {
-				options.add(new SettingOption(mLib.shimmer_host_core_config_setting_option_value(c, i, j),
-						text(mLib.shimmer_host_core_config_setting_option_label(c, i, j))));
+				options.add(new SettingOption(mLib.shimmer_host_core_logandstream_config_setting_option_value(c, i, j),
+						text(mLib.shimmer_host_core_logandstream_config_setting_option_label(c, i, j))));
 			}
-			settings.add(new Setting(text(mLib.shimmer_host_core_config_setting_key(c, i)),
-					text(mLib.shimmer_host_core_config_setting_label(c, i)),
-					mLib.shimmer_host_core_config_setting_is_text(c, i) == 1,
-					text(mLib.shimmer_host_core_config_setting_read_only(c, i)), Collections.unmodifiableList(options)));
+			settings.add(new Setting(text(mLib.shimmer_host_core_logandstream_config_setting_key(c, i)),
+					text(mLib.shimmer_host_core_logandstream_config_setting_label(c, i)),
+					mLib.shimmer_host_core_logandstream_config_setting_is_text(c, i) == 1,
+					text(mLib.shimmer_host_core_logandstream_config_setting_read_only(c, i)), Collections.unmodifiableList(options)));
 		}
 		return Collections.unmodifiableList(settings);
 	}
@@ -270,7 +270,7 @@ public final class Configuration implements AutoCloseable {
 	 */
 	public long get(String key) {
 		LongByReference value = new LongByReference();
-		check(mLib.shimmer_host_core_config_get(config(), key, value));
+		check(mLib.shimmer_host_core_logandstream_config_get(config(), key, value));
 		return value.getValue();
 	}
 
@@ -281,7 +281,7 @@ public final class Configuration implements AutoCloseable {
 	 *                                  that is read-only, or a value it does not take
 	 */
 	public void set(String key, long value) {
-		check(mLib.shimmer_host_core_config_set(config(), key, value));
+		check(mLib.shimmer_host_core_logandstream_config_set(config(), key, value));
 	}
 
 	/**
@@ -290,7 +290,7 @@ public final class Configuration implements AutoCloseable {
 	 * @throws IllegalArgumentException for a setting this configuration does not have, or a number one
 	 */
 	public String getText(String key) {
-		String text = text(mLib.shimmer_host_core_config_get_text(config(), key));
+		String text = text(mLib.shimmer_host_core_logandstream_config_get_text(config(), key));
 		if (text == null) {
 			throw new IllegalArgumentException("no text setting " + key);
 		}
@@ -303,16 +303,16 @@ public final class Configuration implements AutoCloseable {
 	 * @throws IllegalArgumentException with why, as {@link #set}
 	 */
 	public void setText(String key, String text) {
-		check(mLib.shimmer_host_core_config_set_text(config(), key, text));
+		check(mLib.shimmer_host_core_logandstream_config_set_text(config(), key, text));
 	}
 
 	/** The sensors this device can turn on, by name (e.g. "gyro", "gsr"). */
 	public List<String> getSensors() {
 		Pointer c = config();
-		int count = mLib.shimmer_host_core_config_sensor_count(c);
+		int count = mLib.shimmer_host_core_logandstream_config_sensor_count(c);
 		List<String> sensors = new ArrayList<String>(count);
 		for (int i = 0; i < count; i++) {
-			sensors.add(text(mLib.shimmer_host_core_config_sensor_key(c, i)));
+			sensors.add(text(mLib.shimmer_host_core_logandstream_config_sensor_key(c, i)));
 		}
 		return Collections.unmodifiableList(sensors);
 	}
@@ -323,7 +323,7 @@ public final class Configuration implements AutoCloseable {
 	 * @throws IllegalArgumentException for a sensor this device does not have
 	 */
 	public boolean isSensorEnabled(String key) {
-		int on = mLib.shimmer_host_core_config_sensor_enabled(config(), key);
+		int on = mLib.shimmer_host_core_logandstream_config_sensor_enabled(config(), key);
 		if (on < 0) {
 			throw new IllegalArgumentException("this device has no sensor " + key);
 		}
@@ -338,11 +338,11 @@ public final class Configuration implements AutoCloseable {
 	 */
 	public List<String> setSensorEnabled(String key, boolean on) {
 		Pointer c = config();
-		check(mLib.shimmer_host_core_config_set_sensor_enabled(c, key, on ? 1 : 0));
-		int count = mLib.shimmer_host_core_config_note_count(c);
+		check(mLib.shimmer_host_core_logandstream_config_set_sensor_enabled(c, key, on ? 1 : 0));
+		int count = mLib.shimmer_host_core_logandstream_config_note_count(c);
 		List<String> notes = new ArrayList<String>(count);
 		for (int i = 0; i < count; i++) {
-			notes.add(text(mLib.shimmer_host_core_config_note(c, i)));
+			notes.add(text(mLib.shimmer_host_core_logandstream_config_note(c, i)));
 		}
 		return Collections.unmodifiableList(notes);
 	}
@@ -353,24 +353,24 @@ public final class Configuration implements AutoCloseable {
 	 * sensor that conflicts with one that is on can be turned on.
 	 */
 	public String sensorUnavailable(String key) {
-		return text(mLib.shimmer_host_core_config_sensor_unavailable(config(), key));
+		return text(mLib.shimmer_host_core_logandstream_config_sensor_unavailable(config(), key));
 	}
 
 	/** The ExG modes this device has, in a picker's order; none without ExG. */
 	public List<ExgMode> getExgModes() {
 		Pointer c = config();
-		int count = mLib.shimmer_host_core_config_exg_mode_count(c);
+		int count = mLib.shimmer_host_core_logandstream_config_exg_mode_count(c);
 		List<ExgMode> modes = new ArrayList<ExgMode>(count);
 		for (int i = 0; i < count; i++) {
-			modes.add(new ExgMode(text(mLib.shimmer_host_core_config_exg_mode_label(c, i)),
-					text(mLib.shimmer_host_core_config_exg_mode_sensor(c, i))));
+			modes.add(new ExgMode(text(mLib.shimmer_host_core_logandstream_config_exg_mode_label(c, i)),
+					text(mLib.shimmer_host_core_logandstream_config_exg_mode_sensor(c, i))));
 		}
 		return Collections.unmodifiableList(modes);
 	}
 
 	/** The index in {@link #getExgModes()} of the mode the chips are in; -1 for none. */
 	public int getExgMode() {
-		return mLib.shimmer_host_core_config_exg_mode(config());
+		return mLib.shimmer_host_core_logandstream_config_exg_mode(config());
 	}
 
 	/**
@@ -382,11 +382,11 @@ public final class Configuration implements AutoCloseable {
 	 */
 	public List<String> setExgMode(int index) {
 		Pointer c = config();
-		check(mLib.shimmer_host_core_config_set_exg_mode(c, index));
-		int count = mLib.shimmer_host_core_config_note_count(c);
+		check(mLib.shimmer_host_core_logandstream_config_set_exg_mode(c, index));
+		int count = mLib.shimmer_host_core_logandstream_config_note_count(c);
 		List<String> notes = new ArrayList<String>(count);
 		for (int i = 0; i < count; i++) {
-			notes.add(text(mLib.shimmer_host_core_config_note(c, i)));
+			notes.add(text(mLib.shimmer_host_core_logandstream_config_note(c, i)));
 		}
 		return Collections.unmodifiableList(notes);
 	}
@@ -397,13 +397,13 @@ public final class Configuration implements AutoCloseable {
 	 */
 	public List<RateRow> getRateRows() {
 		Pointer c = config();
-		int count = mLib.shimmer_host_core_config_rate_row_count(c);
+		int count = mLib.shimmer_host_core_logandstream_config_rate_row_count(c);
 		List<RateRow> rows = new ArrayList<RateRow>(count);
 		for (int i = 0; i < count; i++) {
 			PointerByReference sensor = new PointerByReference();
 			DoubleByReference hz = new DoubleByReference();
 			IntByReference covers = new IntByReference();
-			check(mLib.shimmer_host_core_config_rate_row(c, i, sensor, hz, covers));
+			check(mLib.shimmer_host_core_logandstream_config_rate_row(c, i, sensor, hz, covers));
 			rows.add(new RateRow(text(sensor.getValue()), hz.getValue(), covers.getValue() == 1));
 		}
 		return Collections.unmodifiableList(rows);
@@ -414,7 +414,7 @@ public final class Configuration implements AutoCloseable {
 	 * the TCXO cleared by the firmware), or null when it is free.
 	 */
 	public String settingGate(String key) {
-		return text(mLib.shimmer_host_core_config_setting_gate(config(), key));
+		return text(mLib.shimmer_host_core_logandstream_config_setting_gate(config(), key));
 	}
 
 	/**
@@ -423,10 +423,10 @@ public final class Configuration implements AutoCloseable {
 	 */
 	public List<String> getProblems() {
 		Pointer c = config();
-		int count = mLib.shimmer_host_core_config_problem_count(c);
+		int count = mLib.shimmer_host_core_logandstream_config_problem_count(c);
 		List<String> problems = new ArrayList<String>(count);
 		for (int i = 0; i < count; i++) {
-			problems.add(text(mLib.shimmer_host_core_config_problem(c, i)));
+			problems.add(text(mLib.shimmer_host_core_logandstream_config_problem(c, i)));
 		}
 		return Collections.unmodifiableList(problems);
 	}
@@ -437,7 +437,7 @@ public final class Configuration implements AutoCloseable {
 	 * settings again after. Ignored for bytes too short to hold the byte.
 	 */
 	public void setEventChannel(boolean on) {
-		check(mLib.shimmer_host_core_config_set_event_channel(config(), on ? 1 : 0));
+		check(mLib.shimmer_host_core_logandstream_config_set_event_channel(config(), on ? 1 : 0));
 	}
 
 	/**
@@ -446,7 +446,7 @@ public final class Configuration implements AutoCloseable {
 	 * 232's. Ignored on a Shimmer3, which has no microphone.
 	 */
 	public void setAudio(boolean on) {
-		check(mLib.shimmer_host_core_config_set_audio(config(), on ? 1 : 0));
+		check(mLib.shimmer_host_core_logandstream_config_set_audio(config(), on ? 1 : 0));
 	}
 
 	/**
@@ -461,7 +461,7 @@ public final class Configuration implements AutoCloseable {
 	 * @return how many bytes it changed, 0 for none
 	 */
 	public int applyFirmwareRules(LogAndStreamProtocol protocol) {
-		int changed = mLib.shimmer_host_core_config_apply_firmware_rules(protocol.handle(), config());
+		int changed = mLib.shimmer_host_core_logandstream_config_apply_firmware_rules(protocol.handle(), config());
 		check(changed);
 		return changed;
 	}
@@ -474,7 +474,7 @@ public final class Configuration implements AutoCloseable {
 	 * @throws IllegalArgumentException for a value that is not a byte
 	 */
 	public static boolean audioModeRecordsSpeech(int value) {
-		int records = NativeLibrary.Holder.LIB.shimmer_host_core_audio_mode_records_speech(value);
+		int records = NativeLibrary.Holder.LIB.shimmer_host_core_logandstream_audio_mode_records_speech(value);
 		if (records < 0) {
 			throw new IllegalArgumentException("an audio mode is a byte, not " + value);
 		}
@@ -490,8 +490,8 @@ public final class Configuration implements AutoCloseable {
 	 */
 	public static ButtonModeParts splitButtonMode(int raw) {
 		NativeLibrary lib = NativeLibrary.Holder.LIB;
-		int records = lib.shimmer_host_core_button_mode_records_presses(raw);
-		int logging = lib.shimmer_host_core_button_mode_logging(raw);
+		int records = lib.shimmer_host_core_logandstream_button_mode_records_presses(raw);
+		int logging = lib.shimmer_host_core_logandstream_button_mode_logging(raw);
 		if (records < 0 || logging < 0) {
 			throw new IllegalArgumentException("a button mode is a byte, not " + raw);
 		}
@@ -504,7 +504,7 @@ public final class Configuration implements AutoCloseable {
 	 * a double press ({@link #canRecordPressesWith}).
 	 */
 	public static Integer joinButtonMode(boolean recordsPresses, ButtonLogging logging) {
-		int mode = NativeLibrary.Holder.LIB.shimmer_host_core_join_button_mode(recordsPresses ? 1 : 0, logging.code);
+		int mode = NativeLibrary.Holder.LIB.shimmer_host_core_logandstream_join_button_mode(recordsPresses ? 1 : 0, logging.code);
 		if (mode == NativeLibrary.ERROR_REFUSED) {
 			return null;
 		}
@@ -519,7 +519,7 @@ public final class Configuration implements AutoCloseable {
 	 * none and for a double press, which the firmware has a mode for with recording.
 	 */
 	public static boolean canRecordPressesWith(ButtonLogging logging) {
-		int can = NativeLibrary.Holder.LIB.shimmer_host_core_can_record_presses_with(logging.code);
+		int can = NativeLibrary.Holder.LIB.shimmer_host_core_logandstream_can_record_presses_with(logging.code);
 		if (can < 0) {
 			throw new IllegalArgumentException("the shimmer-host-core library refused the call (" + can + ")");
 		}
@@ -534,7 +534,7 @@ public final class Configuration implements AutoCloseable {
 	 * @throws IllegalArgumentException for a value that is not a byte
 	 */
 	public static int withPressRecording(int raw, boolean userButtonEnable) {
-		int value = NativeLibrary.Holder.LIB.shimmer_host_core_with_press_recording(raw, userButtonEnable ? 1 : 0);
+		int value = NativeLibrary.Holder.LIB.shimmer_host_core_logandstream_with_press_recording(raw, userButtonEnable ? 1 : 0);
 		if (value < 0) {
 			throw new IllegalArgumentException("a button mode is a byte, not " + raw);
 		}
@@ -544,11 +544,11 @@ public final class Configuration implements AutoCloseable {
 	/** The choices of what a press does to logging, as before first, with their labels (C ABI 23). */
 	public static List<ButtonLoggingOption> buttonLoggingOptions() {
 		NativeLibrary lib = NativeLibrary.Holder.LIB;
-		int count = lib.shimmer_host_core_button_logging_option_count();
+		int count = lib.shimmer_host_core_logandstream_button_logging_option_count();
 		List<ButtonLoggingOption> options = new ArrayList<ButtonLoggingOption>(count);
 		for (int i = 0; i < count; i++) {
-			options.add(new ButtonLoggingOption(ButtonLogging.of(lib.shimmer_host_core_button_logging_option_value(i)),
-					lib.shimmer_host_core_button_logging_option_label(i).getString(0, "UTF-8")));
+			options.add(new ButtonLoggingOption(ButtonLogging.of(lib.shimmer_host_core_logandstream_button_logging_option_value(i)),
+					lib.shimmer_host_core_logandstream_button_logging_option_label(i).getString(0, "UTF-8")));
 		}
 		return Collections.unmodifiableList(options);
 	}
@@ -557,7 +557,7 @@ public final class Configuration implements AutoCloseable {
 	@Override
 	public void close() {
 		if (mConfig != null) {
-			mLib.shimmer_host_core_config_free(mConfig);
+			mLib.shimmer_host_core_logandstream_config_free(mConfig);
 			mConfig = null;
 		}
 	}
@@ -574,7 +574,7 @@ public final class Configuration implements AutoCloseable {
 	/** A change's outcome: a refusal throws with the core's reason, read at once. */
 	private void check(int code) {
 		if (code == NativeLibrary.ERROR_REFUSED) {
-			throw new IllegalArgumentException(text(mLib.shimmer_host_core_config_message(config())));
+			throw new IllegalArgumentException(text(mLib.shimmer_host_core_logandstream_config_message(config())));
 		}
 		if (code == NativeLibrary.ERROR_INTERNAL) {
 			throw new IllegalStateException("the shimmer-host-core library failed internally; this Configuration can no longer be used");

@@ -96,7 +96,7 @@ namespace ShimmerResearch.HostCore
         {
             if (text == null) throw new ArgumentNullException(nameof(text));
             Library.EnsureLoaded();
-            return Read(Native.shimmer_host_core_factory_test_report_parse(Utf8.Z(text)));
+            return Read(Native.shimmer_host_core_logandstream_factory_test_report_parse(Utf8.Z(text)));
         }
 
         /// <summary>

@@ -202,11 +202,11 @@ public func planStreamResume(
     streamingBefore: Bool, sdLoggingBefore: Bool, streamingAfter: Bool? = nil, sdLoggingAfter: Bool? = nil
 ) -> StreamResumeAction {
     let after = { (known: Bool?) -> Int32 in known.map { $0 ? 1 : 0 } ?? -1 }
-    switch shimmer_host_core_plan_stream_resume(
+    switch shimmer_host_core_logandstream_plan_stream_resume(
         streamingBefore ? 1 : 0, sdLoggingBefore ? 1 : 0, after(streamingAfter), after(sdLoggingAfter))
     {
-    case SHIMMER_STREAM_RESUME_START_STREAMING: return .startStreaming
-    case SHIMMER_STREAM_RESUME_START_STREAMING_AND_LOGGING: return .startStreamingAndLogging
+    case SHIMMER_LOGANDSTREAM_STREAM_RESUME_START_STREAMING: return .startStreaming
+    case SHIMMER_LOGANDSTREAM_STREAM_RESUME_START_STREAMING_AND_LOGGING: return .startStreamingAndLogging
     default: return .none
     }
 }

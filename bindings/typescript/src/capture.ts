@@ -1384,7 +1384,7 @@ export function sdDownloadStoppedText(path: string, doneBytes: number, size: num
  * as it reported them, or null when it can. Each case has its own fix, so each its own sentence:
  * telling a Shimmer3's owner to update to Shimmer3R firmware sends them after a release that cannot
  * be installed on it. The wording is shimmer-capture-web's (its `sdTransferRefusal`); the rule is
- * the library's (`Protocol::sd_refusal`, src/protocol.rs, which also refuses the commands itself:
+ * the library's (`Protocol::sd_refusal`, src/logandstream/protocol.rs, which also refuses the commands itself:
  * only a Shimmer3R on LogAndStream v1.01.011 or later serves them), and a test keeps the two in step.
  * `fw` is null when the sensor did not report one.
  */

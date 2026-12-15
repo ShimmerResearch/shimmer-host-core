@@ -45,20 +45,20 @@ def test_the_reconnect_codes_and_calls_are_the_header_s() -> None:
     # Each enum member is the header's code of the same name, and the header has no other: a swapped
     # pair would replay the traces unchanged only if the trace words were mapped the same wrong way.
     defined = header_defines()
-    assert defined["SHIMMER_HOST_CORE_ABI_VERSION"] == _native.ABI_VERSION == 42
+    assert defined["SHIMMER_HOST_CORE_ABI_VERSION"] == _native.ABI_VERSION == 43
     assert defined["SHIMMER_RECONNECT_ACTION_NONE"] == _native.RECONNECT_ACTION_NONE == 0
     for enum_type, prefix in (
         (ReconnectActionKind, "SHIMMER_RECONNECT_ACTION_"),
         (AbandonReason, "SHIMMER_RECONNECT_ABANDONED_"),
         (ReconnectOutcome, "SHIMMER_RECONNECT_OUTCOME_"),
-        (StreamResumeAction, "SHIMMER_STREAM_RESUME_"),
+        (StreamResumeAction, "SHIMMER_LOGANDSTREAM_STREAM_RESUME_"),
     ):
         named = {k[len(prefix):]: v for k, v in defined.items() if k.startswith(prefix)}
         if enum_type is ReconnectActionKind:
             del named["NONE"]  # no action: the end of the queue, never one returned
         assert {e.name: e.value for e in enum_type} == named, prefix
     # Every reconnect call the header declares, declared to ctypes.
-    calls = set(re.findall(r"\b(shimmer_host_core_(?:reconnector_\w+|plan_stream_resume))\s*\(", HEADER.read_text()))
+    calls = set(re.findall(r"\b(shimmer_host_core_(?:reconnector_\w+|logandstream_plan_stream_resume))\s*\(", HEADER.read_text()))
     assert len(calls) == 11
     assert calls <= set(_native._SIGNATURES)
 

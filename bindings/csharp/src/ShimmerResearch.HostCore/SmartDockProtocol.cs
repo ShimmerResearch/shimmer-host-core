@@ -104,7 +104,7 @@ namespace ShimmerResearch.HostCore
         public SmartDockProtocol()
         {
             Library.EnsureLoaded();
-            _b = Native.shimmer_host_core_smart_dock_new();
+            _b = Native.shimmer_host_core_smartdock_new();
             if (_b.IsInvalid) throw new OutOfMemoryException("the shimmer-host-core library could not make a base");
         }
 
@@ -113,30 +113,30 @@ namespace ShimmerResearch.HostCore
         /// <summary>Call once the command port is open: SDV$ (a Base15's or a Base6's hardware), then
         /// SDQ$; an Occupancy, Ready and Initialised naming the base, or an Error and Failed.</summary>
         public Output Connect(long? monotonicMs = null, long? wallMs = null) =>
-            Call(Native.shimmer_host_core_smart_dock_connect, monotonicMs, wallMs);
+            Call(Native.shimmer_host_core_smartdock_connect, monotonicMs, wallMs);
 
         /// <summary>Bytes read from the command port, in the order they arrived.</summary>
         public Output Receive(byte[] data, long? monotonicMs = null, long? wallMs = null) =>
-            Call((b, m, w) => Native.shimmer_host_core_smart_dock_receive(b, data, (uint)data.Length, m, w), monotonicMs, wallMs);
+            Call((b, m, w) => Native.shimmer_host_core_smartdock_receive(b, data, (uint)data.Length, m, w), monotonicMs, wallMs);
 
         /// <summary>Call when <see cref="NextDeadline"/> is due: a command unanswered, a command to send again, or a slot settled.</summary>
         public Output Tick(long? monotonicMs = null, long? wallMs = null) =>
-            Call(Native.shimmer_host_core_smart_dock_tick, monotonicMs, wallMs);
+            Call(Native.shimmer_host_core_smartdock_tick, monotonicMs, wallMs);
 
         /// <summary>The command port went: every request not yet ended ends unfinished; Disconnected for good.</summary>
         public Output LinkLost(string? reason, long? monotonicMs = null, long? wallMs = null)
         {
             var z = reason == null ? null : Utf8.Z(reason);
-            return Call((b, m, w) => Native.shimmer_host_core_smart_dock_link_lost(b, z, m, w), monotonicMs, wallMs);
+            return Call((b, m, w) => Native.shimmer_host_core_smartdock_link_lost(b, z, m, w), monotonicMs, wallMs);
         }
 
         /// <summary>SDQ$, as SmartDockUart.getQueryConnectedSlots: an Occupancy, then its result.</summary>
         public Output ReadOccupancy(long? monotonicMs = null, long? wallMs = null) =>
-            Call(Native.shimmer_host_core_smart_dock_read_occupancy, monotonicMs, wallMs);
+            Call(Native.shimmer_host_core_smartdock_read_occupancy, monotonicMs, wallMs);
 
         /// <summary>SDP$, as SmartDockUart.getSmartDockActiveSlot: an ActiveSlot, then its result.</summary>
         public Output ReadActiveSlot(long? monotonicMs = null, long? wallMs = null) =>
-            Call(Native.shimmer_host_core_smart_dock_read_active_slot, monotonicMs, wallMs);
+            Call(Native.shimmer_host_core_smartdock_read_active_slot, monotonicMs, wallMs);
 
         /// <summary>
         /// Routes <paramref name="slot"/> (from 1) to the Shimmer's UART, as SmartDockUart.setSmartDockActiveSlot:
@@ -145,11 +145,11 @@ namespace ShimmerResearch.HostCore
         /// have fails the protocol.
         /// </summary>
         public Output SelectSlot(uint slot, SlotAccess access, long? monotonicMs = null, long? wallMs = null) =>
-            Call((b, m, w) => Native.shimmer_host_core_smart_dock_select_slot(b, slot, (int)access, m, w), monotonicMs, wallMs);
+            Call((b, m, w) => Native.shimmer_host_core_smartdock_select_slot(b, slot, (int)access, m, w), monotonicMs, wallMs);
 
         /// <summary>SDD$, routing no slot: an ActiveSlot of none, then its result.</summary>
         public Output DisconnectAllSlots(long? monotonicMs = null, long? wallMs = null) =>
-            Call(Native.shimmer_host_core_smart_dock_disconnect_all_slots, monotonicMs, wallMs);
+            Call(Native.shimmer_host_core_smartdock_disconnect_all_slots, monotonicMs, wallMs);
 
         // --- Queries ---------------------------------------------------------------------------
 
@@ -158,7 +158,7 @@ namespace ShimmerResearch.HostCore
         {
             get
             {
-                var code = Native.shimmer_host_core_smart_dock_state(Handle);
+                var code = Native.shimmer_host_core_smartdock_state(Handle);
                 Library.Check(code, "base");
                 return (State)code;
             }
@@ -169,7 +169,7 @@ namespace ShimmerResearch.HostCore
         {
             get
             {
-                var d = Native.shimmer_host_core_smart_dock_next_deadline(Handle);
+                var d = Native.shimmer_host_core_smartdock_next_deadline(Handle);
                 return d < 0 ? (long?)null : d;
             }
         }
@@ -179,7 +179,7 @@ namespace ShimmerResearch.HostCore
         {
             get
             {
-                var items = Enumerable.Range(0, 5).Select(i => Native.shimmer_host_core_smart_dock_base(Handle, Abi.DeviceHardwareVersion + i)).ToArray();
+                var items = Enumerable.Range(0, 5).Select(i => Native.shimmer_host_core_smartdock_base(Handle, Abi.DeviceHardwareVersion + i)).ToArray();
                 if (items.Min() < 0) return null;
                 return new BaseVersion(items[0], items[1], items[2], items[3], items[4]);
             }
@@ -190,7 +190,7 @@ namespace ShimmerResearch.HostCore
         {
             get
             {
-                var count = Native.shimmer_host_core_smart_dock_slot_count(Handle);
+                var count = Native.shimmer_host_core_smartdock_slot_count(Handle);
                 Library.Check(count, "base");
                 return count;
             }
@@ -223,14 +223,14 @@ namespace ShimmerResearch.HostCore
             List<byte[]>? writes = null;
             while (true)
             {
-                var ptr = Native.shimmer_host_core_smart_dock_next_write(b, out var len);
+                var ptr = Native.shimmer_host_core_smartdock_next_write(b, out var len);
                 if (ptr == null) break;
                 (writes ??= new List<byte[]>()).Add(Utf8.Bytes(ptr, len));
             }
             List<Event>? events = null;
             while (true)
             {
-                var kind = Native.shimmer_host_core_smart_dock_next_event(b);
+                var kind = Native.shimmer_host_core_smartdock_next_event(b);
                 if (kind == Abi.EventNone) break;
                 (events ??= new List<Event>()).Add(ReadEvent(b, kind));
             }
@@ -240,13 +240,13 @@ namespace ShimmerResearch.HostCore
 
         private static unsafe Event ReadEvent(SmartDockHandle b, int kind)
         {
-            double[] Values() { var v = Native.shimmer_host_core_smart_dock_event_values(b, out var n); return Utf8.Doubles(v, n); }
-            string Text() => Utf8.Read(Native.shimmer_host_core_smart_dock_event_text(b)) ?? "";
+            double[] Values() { var v = Native.shimmer_host_core_smartdock_event_values(b, out var n); return Utf8.Doubles(v, n); }
+            string Text() => Utf8.Read(Native.shimmer_host_core_smartdock_event_text(b)) ?? "";
 
             switch (kind)
             {
                 case Abi.EventStateChanged:
-                    return new Event(EventType.StateChanged) { State = (State)Native.shimmer_host_core_smart_dock_event_state(b) };
+                    return new Event(EventType.StateChanged) { State = (State)Native.shimmer_host_core_smartdock_event_state(b) };
                 case Abi.EventOccupancy:
                 {
                     var v = Values();

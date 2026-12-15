@@ -91,7 +91,7 @@ namespace ShimmerResearch.HostCore
             int expansionBoardId, int expansionBoardRevision, int expansionBoardSpecial)
         {
             Library.EnsureLoaded();
-            _c = Native.shimmer_host_core_config_new((uint)hardwareVersion, (uint)firmwareMajor, (uint)firmwareMinor,
+            _c = Native.shimmer_host_core_logandstream_config_new((uint)hardwareVersion, (uint)firmwareMajor, (uint)firmwareMinor,
                 (uint)firmwareInternal, (uint)expansionBoardId, (uint)expansionBoardRevision, (uint)expansionBoardSpecial,
                 data, (uint)data.Length);
             if (_c.IsInvalid)
@@ -110,14 +110,14 @@ namespace ShimmerResearch.HostCore
         /// <summary>The bytes as edited so far, to write with <see cref="LogAndStreamProtocol.WriteConfiguration"/>.</summary>
         public unsafe byte[] Bytes
         {
-            get { var p = Native.shimmer_host_core_config_bytes(Handle, out var n); return Utf8.Bytes(p, n); }
+            get { var p = Native.shimmer_host_core_logandstream_config_bytes(Handle, out var n); return Utf8.Bytes(p, n); }
         }
 
         /// <summary>The sampling rate the bytes hold, in Hz.</summary>
-        public double SamplingRate => Native.shimmer_host_core_config_sampling_rate(Handle);
+        public double SamplingRate => Native.shimmer_host_core_logandstream_config_sampling_rate(Handle);
 
         /// <summary>Sets the sampling rate as the Java driver does: corrected to one the device's clock divides to, and every sensor's own rate re-derived.</summary>
-        public void SetSamplingRate(double rateHz) => Check(Native.shimmer_host_core_config_set_sampling_rate(Handle, rateHz));
+        public void SetSamplingRate(double rateHz) => Check(Native.shimmer_host_core_logandstream_config_set_sampling_rate(Handle, rateHz));
 
         /// <summary>The settings this device has, with their labels, options and why one is read-only.</summary>
         public IReadOnlyList<Setting> Settings
@@ -125,21 +125,21 @@ namespace ShimmerResearch.HostCore
             get
             {
                 var c = Handle;
-                var count = Native.shimmer_host_core_config_setting_count(c);
+                var count = Native.shimmer_host_core_logandstream_config_setting_count(c);
                 var settings = new List<Setting>((int)count);
                 for (uint i = 0; i < count; i++)
                 {
-                    var optionCount = Native.shimmer_host_core_config_setting_option_count(c, i);
+                    var optionCount = Native.shimmer_host_core_logandstream_config_setting_option_count(c, i);
                     var options = new SettingOption[optionCount];
                     for (uint j = 0; j < optionCount; j++)
                         options[j] = new SettingOption(
-                            Native.shimmer_host_core_config_setting_option_value(c, i, j),
-                            Utf8.Read(Native.shimmer_host_core_config_setting_option_label(c, i, j)) ?? "");
+                            Native.shimmer_host_core_logandstream_config_setting_option_value(c, i, j),
+                            Utf8.Read(Native.shimmer_host_core_logandstream_config_setting_option_label(c, i, j)) ?? "");
                     settings.Add(new Setting(
-                        Utf8.Read(Native.shimmer_host_core_config_setting_key(c, i)) ?? "",
-                        Utf8.Read(Native.shimmer_host_core_config_setting_label(c, i)) ?? "",
-                        Native.shimmer_host_core_config_setting_is_text(c, i) == 1,
-                        Utf8.Read(Native.shimmer_host_core_config_setting_read_only(c, i)),
+                        Utf8.Read(Native.shimmer_host_core_logandstream_config_setting_key(c, i)) ?? "",
+                        Utf8.Read(Native.shimmer_host_core_logandstream_config_setting_label(c, i)) ?? "",
+                        Native.shimmer_host_core_logandstream_config_setting_is_text(c, i) == 1,
+                        Utf8.Read(Native.shimmer_host_core_logandstream_config_setting_read_only(c, i)),
                         options));
                 }
                 return settings;
@@ -150,24 +150,24 @@ namespace ShimmerResearch.HostCore
         /// <exception cref="ShimmerRefusedException">A setting this configuration does not have, or a text one.</exception>
         public long Get(string key)
         {
-            Check(Native.shimmer_host_core_config_get(Handle, Utf8.Z(key), out var value));
+            Check(Native.shimmer_host_core_logandstream_config_get(Handle, Utf8.Z(key), out var value));
             return value;
         }
 
         /// <summary>Sets a number setting as the Java driver sets it.</summary>
         /// <exception cref="ShimmerRefusedException">No such setting, a read-only one, or a value it does not take.</exception>
-        public void Set(string key, long value) => Check(Native.shimmer_host_core_config_set(Handle, Utf8.Z(key), value));
+        public void Set(string key, long value) => Check(Native.shimmer_host_core_logandstream_config_set(Handle, Utf8.Z(key), value));
 
         /// <summary>A text setting's value.</summary>
         /// <exception cref="ShimmerRefusedException">A setting this configuration does not have, or a number one.</exception>
         public string GetText(string key) =>
-            Utf8.Read(Native.shimmer_host_core_config_get_text(Handle, Utf8.Z(key)))
+            Utf8.Read(Native.shimmer_host_core_logandstream_config_get_text(Handle, Utf8.Z(key)))
             ?? throw new ShimmerRefusedException($"no text setting {key}");
 
         /// <summary>Sets a text setting as the Java driver sets it.</summary>
         /// <exception cref="ShimmerRefusedException">As <see cref="Set"/>.</exception>
         public void SetText(string key, string text) =>
-            Check(Native.shimmer_host_core_config_set_text(Handle, Utf8.Z(key), Utf8.Z(text)));
+            Check(Native.shimmer_host_core_logandstream_config_set_text(Handle, Utf8.Z(key), Utf8.Z(text)));
 
         /// <summary>The sensors this device can turn on, by name (e.g. "gyro", "gsr").</summary>
         public IReadOnlyList<string> Sensors
@@ -175,9 +175,9 @@ namespace ShimmerResearch.HostCore
             get
             {
                 var c = Handle;
-                var count = Native.shimmer_host_core_config_sensor_count(c);
+                var count = Native.shimmer_host_core_logandstream_config_sensor_count(c);
                 var keys = new string[count];
-                for (uint i = 0; i < count; i++) keys[i] = Utf8.Read(Native.shimmer_host_core_config_sensor_key(c, i)) ?? "";
+                for (uint i = 0; i < count; i++) keys[i] = Utf8.Read(Native.shimmer_host_core_logandstream_config_sensor_key(c, i)) ?? "";
                 return keys;
             }
         }
@@ -186,7 +186,7 @@ namespace ShimmerResearch.HostCore
         /// <exception cref="ShimmerRefusedException">A sensor this device does not have.</exception>
         public bool SensorEnabled(string key)
         {
-            var on = Native.shimmer_host_core_config_sensor_enabled(Handle, Utf8.Z(key));
+            var on = Native.shimmer_host_core_logandstream_config_sensor_enabled(Handle, Utf8.Z(key));
             if (on < 0) throw new ShimmerRefusedException($"this device has no sensor {key}");
             return on == 1;
         }
@@ -199,10 +199,10 @@ namespace ShimmerResearch.HostCore
         public IReadOnlyList<string> SetSensorEnabled(string key, bool on)
         {
             var c = Handle;
-            Check(Native.shimmer_host_core_config_set_sensor_enabled(c, Utf8.Z(key), on ? 1 : 0));
-            var count = Native.shimmer_host_core_config_note_count(c);
+            Check(Native.shimmer_host_core_logandstream_config_set_sensor_enabled(c, Utf8.Z(key), on ? 1 : 0));
+            var count = Native.shimmer_host_core_logandstream_config_note_count(c);
             var notes = new string[count];
-            for (uint i = 0; i < count; i++) notes[i] = Utf8.Read(Native.shimmer_host_core_config_note(c, i)) ?? "";
+            for (uint i = 0; i < count; i++) notes[i] = Utf8.Read(Native.shimmer_host_core_logandstream_config_note(c, i)) ?? "";
             return notes;
         }
 
@@ -212,7 +212,7 @@ namespace ShimmerResearch.HostCore
         /// has no command that writes it. A sensor that conflicts with one that is on can be turned on.
         /// </summary>
         public string? SensorUnavailable(string key) =>
-            Utf8.Read(Native.shimmer_host_core_config_sensor_unavailable(Handle, Utf8.Z(key)));
+            Utf8.Read(Native.shimmer_host_core_logandstream_config_sensor_unavailable(Handle, Utf8.Z(key)));
 
         /// <summary>The ExG modes this device has, in a picker's order (C ABI 34); none without ExG.</summary>
         public IReadOnlyList<ExgMode> ExgModes
@@ -220,17 +220,17 @@ namespace ShimmerResearch.HostCore
             get
             {
                 var c = Handle;
-                var count = Native.shimmer_host_core_config_exg_mode_count(c);
+                var count = Native.shimmer_host_core_logandstream_config_exg_mode_count(c);
                 var modes = new ExgMode[count];
                 for (uint i = 0; i < count; i++)
-                    modes[i] = new ExgMode(Utf8.Read(Native.shimmer_host_core_config_exg_mode_label(c, i)) ?? "",
-                        Utf8.Read(Native.shimmer_host_core_config_exg_mode_sensor(c, i)) ?? "");
+                    modes[i] = new ExgMode(Utf8.Read(Native.shimmer_host_core_logandstream_config_exg_mode_label(c, i)) ?? "",
+                        Utf8.Read(Native.shimmer_host_core_logandstream_config_exg_mode_sensor(c, i)) ?? "");
                 return modes;
             }
         }
 
         /// <summary>The index in <see cref="ExgModes"/> of the mode the chips are in; -1 for none.</summary>
-        public int ExgMode => Native.shimmer_host_core_config_exg_mode(Handle);
+        public int ExgMode => Native.shimmer_host_core_logandstream_config_exg_mode(Handle);
 
         /// <summary>
         /// Puts the ExG chips in mode <paramref name="i"/> of <see cref="ExgModes"/>, or off for -1, as the
@@ -241,10 +241,10 @@ namespace ShimmerResearch.HostCore
         public IReadOnlyList<string> SetExgMode(int i)
         {
             var c = Handle;
-            Check(Native.shimmer_host_core_config_set_exg_mode(c, i));
-            var count = Native.shimmer_host_core_config_note_count(c);
+            Check(Native.shimmer_host_core_logandstream_config_set_exg_mode(c, i));
+            var count = Native.shimmer_host_core_logandstream_config_note_count(c);
             var notes = new string[count];
-            for (uint n = 0; n < count; n++) notes[n] = Utf8.Read(Native.shimmer_host_core_config_note(c, n)) ?? "";
+            for (uint n = 0; n < count; n++) notes[n] = Utf8.Read(Native.shimmer_host_core_logandstream_config_note(c, n)) ?? "";
             return notes;
         }
 
@@ -257,11 +257,11 @@ namespace ShimmerResearch.HostCore
             get
             {
                 var c = Handle;
-                var count = Native.shimmer_host_core_config_rate_row_count(c);
+                var count = Native.shimmer_host_core_logandstream_config_rate_row_count(c);
                 var rows = new RateRow[count];
                 for (uint i = 0; i < count; i++)
                 {
-                    Library.Check(Native.shimmer_host_core_config_rate_row(c, i, out var sensor, out var hz, out var covers), "config_rate_row");
+                    Library.Check(Native.shimmer_host_core_logandstream_config_rate_row(c, i, out var sensor, out var hz, out var covers), "config_rate_row");
                     rows[i] = new RateRow(Utf8.Read(sensor) ?? "", hz, covers != 0);
                 }
                 return rows;
@@ -273,7 +273,7 @@ namespace ShimmerResearch.HostCore
         /// event channel's and the audio ones until the device has said it has them, and "tcxo", always.
         /// </summary>
         public string? SettingGate(string key) =>
-            Utf8.Read(Native.shimmer_host_core_config_setting_gate(Handle, Utf8.Z(key)));
+            Utf8.Read(Native.shimmer_host_core_logandstream_config_setting_gate(Handle, Utf8.Z(key)));
 
         /// <summary>What the bytes as they stand break: sensors on that conflict, a sensor the board lacks, an IMU slower than the sampling rate.</summary>
         public IReadOnlyList<string> Problems
@@ -281,9 +281,9 @@ namespace ShimmerResearch.HostCore
             get
             {
                 var c = Handle;
-                var count = Native.shimmer_host_core_config_problem_count(c);
+                var count = Native.shimmer_host_core_logandstream_config_problem_count(c);
                 var problems = new string[count];
-                for (uint i = 0; i < count; i++) problems[i] = Utf8.Read(Native.shimmer_host_core_config_problem(c, i)) ?? "";
+                for (uint i = 0; i < count; i++) problems[i] = Utf8.Read(Native.shimmer_host_core_logandstream_config_problem(c, i)) ?? "";
                 return problems;
             }
         }
@@ -295,13 +295,13 @@ namespace ShimmerResearch.HostCore
         /// (<see cref="LogAndStreamProtocol.EditConfiguration"/>) has them where the device had said
         /// so. List the settings again after it.
         /// </summary>
-        public void SetEventChannel(bool on) => Check(Native.shimmer_host_core_config_set_event_channel(Handle, on ? 1u : 0u));
+        public void SetEventChannel(bool on) => Check(Native.shimmer_host_core_logandstream_config_set_event_channel(Handle, on ? 1u : 0u));
 
         /// <summary>
         /// The same for audio recording and configuration byte 233's settings (audio_mode,
         /// sound_level); ignored on a Shimmer3, which has no microphone.
         /// </summary>
-        public void SetAudio(bool on) => Check(Native.shimmer_host_core_config_set_audio(Handle, on ? 1u : 0u));
+        public void SetAudio(bool on) => Check(Native.shimmer_host_core_logandstream_config_set_audio(Handle, on ? 1u : 0u));
 
         /// <summary>
         /// Makes on these bytes the checks the connected device's firmware will make when it takes
@@ -317,7 +317,7 @@ namespace ShimmerResearch.HostCore
         public int ApplyFirmwareRules(LogAndStreamProtocol protocol)
         {
             if (protocol == null) throw new ArgumentNullException(nameof(protocol));
-            var changed = Native.shimmer_host_core_config_apply_firmware_rules(protocol.NativeHandle, Handle);
+            var changed = Native.shimmer_host_core_logandstream_config_apply_firmware_rules(protocol.NativeHandle, Handle);
             Library.Check(changed < 0 ? changed : Abi.Ok, "configuration");
             return changed;
         }
@@ -331,7 +331,7 @@ namespace ShimmerResearch.HostCore
         public static bool AudioModeRecordsSpeech(long value)
         {
             Library.EnsureLoaded();
-            var code = Native.shimmer_host_core_audio_mode_records_speech(value < 0 || value > 255 ? 256u : (uint)value);
+            var code = Native.shimmer_host_core_logandstream_audio_mode_records_speech(value < 0 || value > 255 ? 256u : (uint)value);
             Library.Check(code, "value");
             return code == 1;
         }
@@ -348,9 +348,9 @@ namespace ShimmerResearch.HostCore
         {
             Library.EnsureLoaded();
             var value = Byte(raw);
-            var records = Native.shimmer_host_core_button_mode_records_presses(value);
+            var records = Native.shimmer_host_core_logandstream_button_mode_records_presses(value);
             Library.Check(records, "value");
-            var logging = Native.shimmer_host_core_button_mode_logging(value);
+            var logging = Native.shimmer_host_core_logandstream_button_mode_logging(value);
             Library.Check(logging, "value");
             return new ButtonModeParts(records == 1, (ButtonLogging)logging);
         }
@@ -364,7 +364,7 @@ namespace ShimmerResearch.HostCore
         public static ButtonMode? JoinButtonMode(bool recordsPresses, ButtonLogging logging)
         {
             Library.EnsureLoaded();
-            var mode = Native.shimmer_host_core_join_button_mode(recordsPresses ? 1u : 0u, (int)logging);
+            var mode = Native.shimmer_host_core_logandstream_join_button_mode(recordsPresses ? 1u : 0u, (int)logging);
             if (mode == Abi.ErrorRefused) return null;
             Library.Check(mode, "value");
             return (ButtonMode)mode;
@@ -375,7 +375,7 @@ namespace ShimmerResearch.HostCore
         public static bool CanRecordPressesWith(ButtonLogging logging)
         {
             Library.EnsureLoaded();
-            var code = Native.shimmer_host_core_can_record_presses_with((int)logging);
+            var code = Native.shimmer_host_core_logandstream_can_record_presses_with((int)logging);
             Library.Check(code, "value");
             return code == 1;
         }
@@ -389,7 +389,7 @@ namespace ShimmerResearch.HostCore
         public static int WithPressRecording(long raw, bool userButtonEnable)
         {
             Library.EnsureLoaded();
-            var value = Native.shimmer_host_core_with_press_recording(Byte(raw), userButtonEnable ? 1u : 0u);
+            var value = Native.shimmer_host_core_logandstream_with_press_recording(Byte(raw), userButtonEnable ? 1u : 0u);
             Library.Check(value, "value");
             return value;
         }
@@ -398,11 +398,11 @@ namespace ShimmerResearch.HostCore
         public static IReadOnlyList<ButtonLoggingOption> ButtonLoggingOptions()
         {
             Library.EnsureLoaded();
-            var count = Native.shimmer_host_core_button_logging_option_count();
+            var count = Native.shimmer_host_core_logandstream_button_logging_option_count();
             var options = new List<ButtonLoggingOption>((int)count);
             for (uint i = 0; i < count; i++)
-                options.Add(new ButtonLoggingOption((ButtonLogging)Native.shimmer_host_core_button_logging_option_value(i),
-                    Utf8.Read(Native.shimmer_host_core_button_logging_option_label(i)) ?? ""));
+                options.Add(new ButtonLoggingOption((ButtonLogging)Native.shimmer_host_core_logandstream_button_logging_option_value(i),
+                    Utf8.Read(Native.shimmer_host_core_logandstream_button_logging_option_label(i)) ?? ""));
             return options;
         }
 
@@ -425,7 +425,7 @@ namespace ShimmerResearch.HostCore
         private void Check(int code)
         {
             if (code == Abi.ErrorRefused)
-                throw new ShimmerRefusedException(Utf8.Read(Native.shimmer_host_core_config_message(Handle)) ?? "refused");
+                throw new ShimmerRefusedException(Utf8.Read(Native.shimmer_host_core_logandstream_config_message(Handle)) ?? "refused");
             Library.Check(code, "configuration");
         }
     }

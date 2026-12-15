@@ -42,15 +42,15 @@ public final class SdCompanionKind {
 	/** Every kind, in order. */
 	public static List<SdCompanionKind> all() {
 		NativeLibrary lib = NativeLibrary.Holder.LIB;
-		int count = lib.shimmer_host_core_sd_companion_kind_count();
+		int count = lib.shimmer_host_core_logandstream_sd_companion_kind_count();
 		List<SdCompanionKind> kinds = new ArrayList<SdCompanionKind>(count);
 		for (int kind = 0; kind < count; kind++) {
-			int extensionCount = lib.shimmer_host_core_sd_companion_extension_count(kind);
+			int extensionCount = lib.shimmer_host_core_logandstream_sd_companion_extension_count(kind);
 			List<String> extensions = new ArrayList<String>(extensionCount);
 			for (int i = 0; i < extensionCount; i++) {
-				extensions.add(text(lib.shimmer_host_core_sd_companion_extension(kind, i)));
+				extensions.add(text(lib.shimmer_host_core_logandstream_sd_companion_extension(kind, i)));
 			}
-			kinds.add(new SdCompanionKind(kind, text(lib.shimmer_host_core_sd_companion_kind_name(kind)), extensions));
+			kinds.add(new SdCompanionKind(kind, text(lib.shimmer_host_core_logandstream_sd_companion_kind_name(kind)), extensions));
 		}
 		return Collections.unmodifiableList(kinds);
 	}

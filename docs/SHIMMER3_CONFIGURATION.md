@@ -56,7 +56,7 @@ those bytes, at the rate the driver's divider gives.*
 
 ## Editing a configuration
 
-A `Configuration` (`src/logandstream/configure.rs`; a `ShimmerConfiguration` handle in the C ABI) is a device's
+A `Configuration` (`src/logandstream/configure.rs`; a `ShimmerLogAndStreamConfiguration` handle in the C ABI) is a device's
 configuration bytes under edit: a connected device's, or bytes read some other way with the device's
 versions and board. It changes them as the Java driver does. The host then writes them with
 `write_configuration`.

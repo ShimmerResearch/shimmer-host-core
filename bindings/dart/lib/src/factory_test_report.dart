@@ -80,7 +80,7 @@ final class FactoryTestReport {
   /// Reads a report from the text a Shimmer3 or Shimmer3R printed.
   static FactoryTestReport parse(String text) {
     checkAbi();
-    return using((a) => _read(shimmer_host_core_factory_test_report_parse(stringIn(a, text))));
+    return using((a) => _read(shimmer_host_core_logandstream_factory_test_report_parse(stringIn(a, text))));
   }
 
   /// Reads a report from the text a Verisense printed over USB (C ABI 20), into the same fields:

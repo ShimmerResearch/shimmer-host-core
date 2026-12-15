@@ -40,7 +40,7 @@ class FileRecords:
         "channel", "state" and "dropped", as an ``EventRecord``'s, then "describe", what it
         says."""
         data = bytes(data)
-        return _read(_native.lib().shimmer_host_core_event_file_parse(data, len(data)))
+        return _read(_native.lib().shimmer_host_core_logandstream_event_file_parse(data, len(data)))
 
     @staticmethod
     def parse_audio_wav_header(data: bytes, file_length: Optional[int] = None) -> "FileRecords":
@@ -56,7 +56,7 @@ class FileRecords:
         "silence_samples". No ``records``."""
         data = bytes(data)
         return _read(
-            _native.lib().shimmer_host_core_audio_wav_header_parse(data, len(data), file_length or 0)
+            _native.lib().shimmer_host_core_logandstream_audio_wav_header_parse(data, len(data), file_length or 0)
         )
 
     @staticmethod
@@ -71,7 +71,7 @@ class FileRecords:
         of it, its "kind" the text LANDMARK, with "raw", "t1", "dt", "df", "f1", "hash" and
         "record_ticks" (when it occurred)."""
         data = bytes(data)
-        return _read(_native.lib().shimmer_host_core_audio_fingerprint_file_parse(data, len(data)))
+        return _read(_native.lib().shimmer_host_core_logandstream_audio_fingerprint_file_parse(data, len(data)))
 
 
 def _read(r: Optional[int]) -> FileRecords:

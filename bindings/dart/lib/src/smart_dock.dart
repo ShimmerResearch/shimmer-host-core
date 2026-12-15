@@ -12,16 +12,16 @@ import 'types.dart';
 
 final _finalizer = NativeFinalizer(
   Native.addressOf<NativeFunction<Void Function(Pointer<ShimmerSmartDock>)>>(
-    shimmer_host_core_smart_dock_free,
+    shimmer_host_core_smartdock_free,
   ).cast(),
 );
 
 /// What a [SmartDockProtocol] call asked, by the C ABI's fixed codes (SHIMMER_BASE_REQUEST_).
 enum BaseRequest {
-  readOccupancy(SHIMMER_BASE_REQUEST_READ_OCCUPANCY),
-  readActiveSlot(SHIMMER_BASE_REQUEST_READ_ACTIVE_SLOT),
-  selectSlot(SHIMMER_BASE_REQUEST_SELECT_SLOT),
-  disconnectAllSlots(SHIMMER_BASE_REQUEST_DISCONNECT_ALL_SLOTS);
+  readOccupancy(SHIMMER_SMARTDOCK_REQUEST_READ_OCCUPANCY),
+  readActiveSlot(SHIMMER_SMARTDOCK_REQUEST_READ_ACTIVE_SLOT),
+  selectSlot(SHIMMER_SMARTDOCK_REQUEST_SELECT_SLOT),
+  disconnectAllSlots(SHIMMER_SMARTDOCK_REQUEST_DISCONNECT_ALL_SLOTS);
 
   const BaseRequest(this.code);
   final int code;
@@ -31,22 +31,22 @@ enum BaseRequest {
 
 /// How it ended, by the C ABI's fixed codes (SHIMMER_BASE_).
 enum BaseOutcome {
-  complete(SHIMMER_BASE_COMPLETE),
+  complete(SHIMMER_SMARTDOCK_COMPLETE),
 
   /// The base answered `E`.
-  refused(SHIMMER_BASE_REFUSED),
+  refused(SHIMMER_SMARTDOCK_REFUSED),
 
   /// No answer within 1000 ms, or 10000 ms for a slot change.
-  unanswered(SHIMMER_BASE_UNANSWERED),
+  unanswered(SHIMMER_SMARTDOCK_UNANSWERED),
 
   /// The answer does not hold what it holds.
-  malformedReply(SHIMMER_BASE_MALFORMED_REPLY),
+  malformedReply(SHIMMER_SMARTDOCK_MALFORMED_REPLY),
 
   /// A slot change the base answered with another slot, or none.
-  otherSlot(SHIMMER_BASE_OTHER_SLOT),
+  otherSlot(SHIMMER_SMARTDOCK_OTHER_SLOT),
 
   /// The link was lost, or the protocol failed, first.
-  unfinished(SHIMMER_BASE_UNFINISHED);
+  unfinished(SHIMMER_SMARTDOCK_UNFINISHED);
 
   const BaseOutcome(this.code);
   final int code;
@@ -57,8 +57,8 @@ enum BaseOutcome {
 /// How a slot is routed, by the C ABI's fixed codes (SHIMMER_SLOT_): without its SD card, only the
 /// Shimmer's UART; with it, the host sees the card as a USB drive too.
 enum SlotAccess {
-  withoutSdCard(SHIMMER_SLOT_WITHOUT_SD_CARD),
-  withSdCard(SHIMMER_SLOT_WITH_SD_CARD);
+  withoutSdCard(SHIMMER_SMARTDOCK_SLOT_WITHOUT_SD_CARD),
+  withSdCard(SHIMMER_SMARTDOCK_SLOT_WITH_SD_CARD);
 
   const SlotAccess(this.code);
   final int code;
@@ -143,7 +143,7 @@ final class SmartDockProtocol implements Finalizable {
 
   static Pointer<ShimmerSmartDock> _make() {
     checkAbi();
-    final b = shimmer_host_core_smart_dock_new();
+    final b = shimmer_host_core_smartdock_new();
     if (b == nullptr) throw StateError('the shimmer-host-core library could not make a base');
     return b;
   }
@@ -154,7 +154,7 @@ final class SmartDockProtocol implements Finalizable {
   void dispose() {
     if (_b == nullptr) return;
     _finalizer.detach(this);
-    shimmer_host_core_smart_dock_free(_b);
+    shimmer_host_core_smartdock_free(_b);
     _b = nullptr;
   }
 
@@ -168,57 +168,57 @@ final class SmartDockProtocol implements Finalizable {
   /// Call once the port is open: SDV$, the base's version (a Base15's or a Base6's), then SDQ$; an
   /// OCCUPANCY, READY and INITIALISED naming the base, or an ERROR and FAILED.
   Output connect({int? monotonicMs, int? wallMs}) =>
-      _call(monotonicMs, wallMs, (b, m, w) => shimmer_host_core_smart_dock_connect(b, m, w));
+      _call(monotonicMs, wallMs, (b, m, w) => shimmer_host_core_smartdock_connect(b, m, w));
 
   /// Bytes read from the port, in the order they arrived.
   Output receive(List<int> data, {int? monotonicMs, int? wallMs}) => _call(
     monotonicMs,
     wallMs,
-    (b, m, w) => using((a) => shimmer_host_core_smart_dock_receive(b, bytesIn(a, data), data.length, m, w)),
+    (b, m, w) => using((a) => shimmer_host_core_smartdock_receive(b, bytesIn(a, data), data.length, m, w)),
   );
 
   /// Call when [nextDeadline] is due: a command unanswered, a command to send again, or a slot
   /// settled.
   Output tick({int? monotonicMs, int? wallMs}) =>
-      _call(monotonicMs, wallMs, (b, m, w) => shimmer_host_core_smart_dock_tick(b, m, w));
+      _call(monotonicMs, wallMs, (b, m, w) => shimmer_host_core_smartdock_tick(b, m, w));
 
   /// The port went: every request not yet ended ends unfinished; DISCONNECTED for good.
   Output linkLost(String reason, {int? monotonicMs, int? wallMs}) => _call(
     monotonicMs,
     wallMs,
-    (b, m, w) => using((a) => shimmer_host_core_smart_dock_link_lost(b, stringIn(a, reason), m, w)),
+    (b, m, w) => using((a) => shimmer_host_core_smartdock_link_lost(b, stringIn(a, reason), m, w)),
   );
 
   /// SDQ$: an OCCUPANCY, then its result.
   Output readOccupancy({int? monotonicMs, int? wallMs}) =>
-      _call(monotonicMs, wallMs, (b, m, w) => shimmer_host_core_smart_dock_read_occupancy(b, m, w));
+      _call(monotonicMs, wallMs, (b, m, w) => shimmer_host_core_smartdock_read_occupancy(b, m, w));
 
   /// SDP$: an ACTIVE_SLOT, then its result.
   Output readActiveSlot({int? monotonicMs, int? wallMs}) =>
-      _call(monotonicMs, wallMs, (b, m, w) => shimmer_host_core_smart_dock_read_active_slot(b, m, w));
+      _call(monotonicMs, wallMs, (b, m, w) => shimmer_host_core_smartdock_read_active_slot(b, m, w));
 
   /// Routes [slot] (from 1) to the Shimmer's UART, without its SD card (SDP,NN$) or with it
   /// (SDC,NN$). Once the base confirms it and it has settled, an ACTIVE_SLOT and the result. A slot
   /// the base does not have fails the protocol.
   Output selectSlot(int slot, {SlotAccess access = SlotAccess.withoutSdCard, int? monotonicMs, int? wallMs}) =>
-      _call(monotonicMs, wallMs, (b, m, w) => shimmer_host_core_smart_dock_select_slot(b, slot, access.code, m, w));
+      _call(monotonicMs, wallMs, (b, m, w) => shimmer_host_core_smartdock_select_slot(b, slot, access.code, m, w));
 
   /// SDD$, routing no slot: an ACTIVE_SLOT of none, then its result.
   Output disconnectAllSlots({int? monotonicMs, int? wallMs}) =>
-      _call(monotonicMs, wallMs, (b, m, w) => shimmer_host_core_smart_dock_disconnect_all_slots(b, m, w));
+      _call(monotonicMs, wallMs, (b, m, w) => shimmer_host_core_smartdock_disconnect_all_slots(b, m, w));
 
   // Queries
 
   /// DISCONNECTED, CONNECTING, READY or FAILED.
   State get state {
-    final code = shimmer_host_core_smart_dock_state(_handle);
+    final code = shimmer_host_core_smartdock_state(_handle);
     check(code);
     return State.fromCode(code) ?? (throw UnknownState(code));
   }
 
   /// When to call [tick] next, on the monotonic clock; null if nothing is pending.
   int? get nextDeadline {
-    final d = shimmer_host_core_smart_dock_next_deadline(_handle);
+    final d = shimmer_host_core_smartdock_next_deadline(_handle);
     return d < 0 ? null : d;
   }
 
@@ -226,7 +226,7 @@ final class SmartDockProtocol implements Finalizable {
   BaseVersion? get baseVersion {
     final items = [
       for (var item = SHIMMER_DEVICE_HARDWARE_VERSION; item <= SHIMMER_DEVICE_FIRMWARE_INTERNAL; item++)
-        shimmer_host_core_smart_dock_base(_handle, item),
+        shimmer_host_core_smartdock_base(_handle, item),
     ];
     if (items.any((v) => v < 0)) return null;
     return BaseVersion(
@@ -240,7 +240,7 @@ final class SmartDockProtocol implements Finalizable {
 
   /// How many slots the base has: 15 or 6 once identified, else 0.
   int get slotCount {
-    final n = shimmer_host_core_smart_dock_slot_count(_handle);
+    final n = shimmer_host_core_smartdock_slot_count(_handle);
     return n < 0 ? 0 : n;
   }
 
@@ -257,29 +257,29 @@ final class SmartDockProtocol implements Finalizable {
     final count = a<Uint32>();
     final writes = <Uint8List>[];
     for (
-      var w = shimmer_host_core_smart_dock_next_write(b, count);
+      var w = shimmer_host_core_smartdock_next_write(b, count);
       w != nullptr;
-      w = shimmer_host_core_smart_dock_next_write(b, count)
+      w = shimmer_host_core_smartdock_next_write(b, count)
     ) {
       writes.add(bytesOf(w, count.value));
     }
     final events = <Event>[];
     for (
-      var kind = shimmer_host_core_smart_dock_next_event(b);
+      var kind = shimmer_host_core_smartdock_next_event(b);
       kind != SHIMMER_EVENT_NONE;
-      kind = shimmer_host_core_smart_dock_next_event(b)
+      kind = shimmer_host_core_smartdock_next_event(b)
     ) {
       final type = EventType.fromCode(kind) ?? (throw UnknownEvent(kind));
       if (type == EventType.stateChanged) {
-        final code = shimmer_host_core_smart_dock_event_state(b);
+        final code = shimmer_host_core_smartdock_event_state(b);
         events.add(Event(type, state: State.fromCode(code) ?? (throw UnknownState(code))));
         continue;
       }
       events.add(
         Event(
           type,
-          message: string(shimmer_host_core_smart_dock_event_text(b)),
-          values: doublesOf(shimmer_host_core_smart_dock_event_values(b, count), count.value),
+          message: string(shimmer_host_core_smartdock_event_text(b)),
+          values: doublesOf(shimmer_host_core_smartdock_event_values(b, count), count.value),
         ),
       );
     }

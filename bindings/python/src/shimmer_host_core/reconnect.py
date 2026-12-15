@@ -267,7 +267,7 @@ def plan_stream_resume(
     def after(value: Optional[bool]) -> int:
         return -1 if value is None else int(bool(value))
 
-    code = _native.lib().shimmer_host_core_plan_stream_resume(
+    code = _native.lib().shimmer_host_core_logandstream_plan_stream_resume(
         int(bool(streaming_before)), int(bool(sd_logging_before)), after(streaming_after), after(sd_logging_after)
     )
     try:

@@ -186,7 +186,7 @@ Windows with LLVM's libclang (`LIBCLANG`), which also needs the clang options `-
 (LLVM's `lib/clang/<version>`) to find `stdint.h` where Visual Studio's headers are not installed
 (`test-runs/2026-12-11-windows11-laptop-dart-native-regenerated.md`).
 
-The binding is at C ABI 42 (`bindingAbiVersion`), and refuses a library of any other version: each
+The binding is at C ABI 43 (`bindingAbiVersion`), and refuses a library of any other version: each
 class that makes a handle in the core checks it first. Beside `LogAndStreamProtocol`,
 `SdDataFile`, `If820Update` and the Verisense classes, it has:
 

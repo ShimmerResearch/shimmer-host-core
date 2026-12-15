@@ -21,11 +21,11 @@ public struct SrBoard: Equatable, Sendable {
     /// five fourth-generation boards (SR31, SR38, SR47, SR48, SR49); for any other value, a Shimmer3
     /// or a hardware not known, the Shimmer3's sensor boards, never a dock or the Span.
     public static func list(forHardwareVersion hardwareVersion: UInt32) -> [SrBoard] {
-        (0..<shimmer_host_core_sr_board_count(hardwareVersion)).map { i in
+        (0..<shimmer_host_core_logandstream_sr_board_count(hardwareVersion)).map { i in
             SrBoard(
-                id: Int(shimmer_host_core_sr_board_id(hardwareVersion, i)),
-                name: string(shimmer_host_core_sr_board_name(hardwareVersion, i)) ?? "",
-                label: string(shimmer_host_core_sr_board_label(hardwareVersion, i)) ?? ""
+                id: Int(shimmer_host_core_logandstream_sr_board_id(hardwareVersion, i)),
+                name: string(shimmer_host_core_logandstream_sr_board_name(hardwareVersion, i)) ?? "",
+                label: string(shimmer_host_core_logandstream_sr_board_label(hardwareVersion, i)) ?? ""
             )
         }
     }

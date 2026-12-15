@@ -581,7 +581,7 @@ Shimmer3, and `tcxo`, which the firmware clears on every write, always). Every b
 
 A link is not reopened, so a session that ends because its link was lost stays ended. Reconnecting
 means a new link to the same device, and a new session on it. The core says when and what
-(`src/reconnect.rs`, DEV-1484), and from C ABI 33 the C ABI does too: a `ShimmerReconnector`
+(`src/common/reconnect.rs`, DEV-1484), and from C ABI 33 the C ABI does too: a `ShimmerReconnector`
 (`reconnector_*`) and `plan_stream_resume`, in the header's "Reconnecting after a lost link (ABI
 33)". In TypeScript, `ReconnectingSession` does it over `ShimmerSession`, each try on a link from
 the application's factory (`bindings/typescript/README.md`). A session that offers it does this:

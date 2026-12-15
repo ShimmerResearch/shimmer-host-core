@@ -347,7 +347,7 @@ pub extern "C" fn shimmer_host_core_if820_update_step_text(
 /// next of these update calls.
 #[no_mangle]
 pub extern "C" fn shimmer_host_core_if820_unsupported(
-    p: *mut ShimmerHostCore,
+    p: *mut ShimmerLogAndStream,
 ) -> *const c_char {
     with(p, ptr::null(), |p| {
         let model = p.protocol.model();
@@ -374,7 +374,7 @@ pub extern "C" fn shimmer_host_core_if820_unsupported(
 /// `banner` must be null or a NUL-terminated string.
 #[no_mangle]
 pub unsafe extern "C" fn shimmer_host_core_if820_module_version(
-    p: *mut ShimmerHostCore,
+    p: *mut ShimmerLogAndStream,
     banner: *const c_char,
 ) -> *const c_char {
     let Some(banner) = host_str(banner) else {

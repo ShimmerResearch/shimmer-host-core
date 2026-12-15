@@ -58,7 +58,7 @@ BATTERY_V = (3.0, 4.5)
 
 
 # base.resend's two cuts. A base's UART keeps only the last byte it received, so a byte that comes
-# while its main loop is busy is lost (src/smart_dock.rs, the module documentation).
+# while its main loop is busy is lost (src/smartdock/mod.rs, the module documentation).
 
 def without_first_byte(command: bytes) -> bytes:
     """A command short its first byte: the base refuses it, ``E`` at its ``$``."""

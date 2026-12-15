@@ -50,15 +50,15 @@ itself. Every other language uses the C ABI's handle, which its binding wraps.
 
 | Object | Speaks to | Over | Code | C ABI handle |
 |---|---|---|---|---|
-| `LogAndStreamProtocol` | A Shimmer3 or Shimmer3R | Bluetooth Classic, BLE | `src/logandstream/protocol.rs` | `ShimmerHostCore` |
-| `DockProtocol` | A Shimmer3R's USB-C port, or a Shimmer3 in its dock | Serial | `src/logandstream/dock.rs` | `ShimmerDock` |
+| `LogAndStreamProtocol` | A Shimmer3 or Shimmer3R | Bluetooth Classic, BLE | `src/logandstream/protocol.rs` | `ShimmerLogAndStream` |
+| `DockProtocol` | A Shimmer3R's USB-C port, or a Shimmer3 in its dock | Serial | `src/logandstream/dock.rs` | `ShimmerLogAndStreamDock` |
 | `SmartDockProtocol` | A Base6 or Base15's command port | Serial | `src/smartdock/mod.rs` | `ShimmerSmartDock` |
 | `If820Update` | A Shimmer3R's Bluetooth module, updating it | BLE (the module's update service) | `src/if820/mod.rs` | `ShimmerIf820Update` |
 | `VerisenseSession` | A Verisense | BLE | `src/verisense/session.rs` | `ShimmerVerisenseSession` |
 | `SecureDfu` | A Verisense's bootloader, updating its firmware | BLE, USB | `src/verisense/dfu.rs` | `ShimmerVerisenseDfu` |
 | `Reconnector` | Nothing: when to try again after a lost link | The host's clock | `src/common/reconnect.rs` | `ShimmerReconnector` |
-| `SdDataFile`, `SdSession` | The files a Shimmer logs to its SD card | Bytes the host passes in | `src/logandstream/sd_data_file.rs`, `src/logandstream/sd_session.rs` | `ShimmerSdDataFile`, `ShimmerSdSession` |
-| `Configuration` | A Shimmer's configuration bytes, under edit | Nothing | `src/logandstream/configure.rs` | `ShimmerConfiguration` |
+| `SdDataFile`, `SdSession` | The files a Shimmer logs to its SD card | Bytes the host passes in | `src/logandstream/sd_data_file.rs`, `src/logandstream/sd_session.rs` | `ShimmerLogAndStreamSdDataFile`, `ShimmerLogAndStreamSdSession` |
+| `Configuration` | A Shimmer's configuration bytes, under edit | Nothing | `src/logandstream/configure.rs` | `ShimmerLogAndStreamConfiguration` |
 | `RecordedSensor` | A host, an app or a page, answering from the traces with no hardware | Any | `src/recorded/mod.rs` | `ShimmerRecordedSensor` |
 | `SpanProtocol` | A NeuroLynQ Span, and through it the nodes on its channel | Serial | `src/neurolynq/span.rs` | `ShimmerNeuroLynqSpan` |
 | `NodeProtocol` | A NeuroLynQ node over its own link: a docked ShimmerGQ, or a Verisense node over USB, and its storage | Serial | `src/neurolynq/node.rs` | `ShimmerNeuroLynqNode` |
@@ -127,6 +127,13 @@ The [Bluetooth session](SHIMMER3_BLUETOOTH_SESSION.md) page has each command's r
 `include/shimmer_host_core.h` is the one interface every language binds, and `src/ffi.rs` and
 `src/ffi/` implement it.
 
+- **Each name says its family** (C ABI 43): `shimmer_host_core_logandstream_*`,
+  `ShimmerLogAndStream*`, `SHIMMER_LOGANDSTREAM_*` and `SHIMMER_EVENT_LOGANDSTREAM_*` for a
+  Shimmer3 or Shimmer3R; `smartdock`, `verisense`, `neurolynq` and `if820` likewise. What more
+  than one family shares has no family in its name. [C_ABI_RENAMES.md](C_ABI_RENAMES.md) lists
+  what C ABI 43 renamed. The pages here name a LogAndStream call as the header does, without
+  `shimmer_host_core_logandstream_`: `dock_connect` is
+  `shimmer_host_core_logandstream_dock_connect`.
 - **No callbacks and no shared structs.** Writes and events are drained by polling, and each
   event's fields are read with accessors, so a binding needs nothing beyond calling C functions.
 - **Errors are codes and events.** An input call returns `SHIMMER_OK` (0) or a negative code. A

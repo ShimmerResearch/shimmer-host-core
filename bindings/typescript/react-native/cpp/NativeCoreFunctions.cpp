@@ -21,1369 +21,1369 @@ jsi::Value version(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) 
   return text(rt, shimmer_host_core_version());
 }
 
-// ShimmerHostCore *shimmer_host_core_new(void)
+// ShimmerLogAndStream *shimmer_host_core_logandstream_new(void)
 jsi::Value protocolNew(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "protocolNew", a, n, 0);
-  return h.own(Kind::Protocol, shimmer_host_core_new());
+  return h.own(Kind::Protocol, shimmer_host_core_logandstream_new());
 }
 
-// void shimmer_host_core_free(ShimmerHostCore *protocol)
+// void shimmer_host_core_logandstream_free(ShimmerLogAndStream *protocol)
 jsi::Value protocolFree(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "protocolFree", a, n, 1);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  shimmer_host_core_free(protocol_);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  shimmer_host_core_logandstream_free(protocol_);
   h.remove(args.handle(0));
   return jsi::Value::undefined();
 }
 
-// int32_t shimmer_host_core_connect(ShimmerHostCore *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_connect(ShimmerLogAndStream *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value connect(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "connect", a, n, 3);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_connect(protocol_, args.u64(1), args.u64(2)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_connect(protocol_, args.u64(1), args.u64(2)));
 }
 
-// int32_t shimmer_host_core_receive(ShimmerHostCore *protocol, const uint8_t *data, uint32_t len, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_receive(ShimmerLogAndStream *protocol, const uint8_t *data, uint32_t len, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value receive(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "receive", a, n, 4);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
   Bytes data_(args, 1);
-  return number(shimmer_host_core_receive(protocol_, data_.data(), data_.size(), args.u64(2), args.u64(3)));
+  return number(shimmer_host_core_logandstream_receive(protocol_, data_.data(), data_.size(), args.u64(2), args.u64(3)));
 }
 
-// int32_t shimmer_host_core_tick(ShimmerHostCore *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_tick(ShimmerLogAndStream *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value tick(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "tick", a, n, 3);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_tick(protocol_, args.u64(1), args.u64(2)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_tick(protocol_, args.u64(1), args.u64(2)));
 }
 
-// int32_t shimmer_host_core_start_streaming(ShimmerHostCore *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_start_streaming(ShimmerLogAndStream *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value startStreaming(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "startStreaming", a, n, 3);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_start_streaming(protocol_, args.u64(1), args.u64(2)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_start_streaming(protocol_, args.u64(1), args.u64(2)));
 }
 
-// int32_t shimmer_host_core_stop_streaming(ShimmerHostCore *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_stop_streaming(ShimmerLogAndStream *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value stopStreaming(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "stopStreaming", a, n, 3);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_stop_streaming(protocol_, args.u64(1), args.u64(2)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_stop_streaming(protocol_, args.u64(1), args.u64(2)));
 }
 
-// int32_t shimmer_host_core_start_data_rate_test(ShimmerHostCore *protocol, uint32_t duration_ms, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_start_data_rate_test(ShimmerLogAndStream *protocol, uint32_t duration_ms, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value startDataRateTest(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "startDataRateTest", a, n, 4);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_start_data_rate_test(protocol_, args.u32(1), args.u64(2), args.u64(3)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_start_data_rate_test(protocol_, args.u32(1), args.u64(2), args.u64(3)));
 }
 
-// int32_t shimmer_host_core_set_sampling_rate(ShimmerHostCore *protocol, double rate_hz, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_set_sampling_rate(ShimmerLogAndStream *protocol, double rate_hz, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value setSamplingRate(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "setSamplingRate", a, n, 4);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_set_sampling_rate(protocol_, args.f64(1), args.u64(2), args.u64(3)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_set_sampling_rate(protocol_, args.f64(1), args.u64(2), args.u64(3)));
 }
 
-// int32_t shimmer_host_core_read_battery(ShimmerHostCore *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_read_battery(ShimmerLogAndStream *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value readBattery(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "readBattery", a, n, 3);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_read_battery(protocol_, args.u64(1), args.u64(2)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_read_battery(protocol_, args.u64(1), args.u64(2)));
 }
 
-// int32_t shimmer_host_core_read_status(ShimmerHostCore *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_read_status(ShimmerLogAndStream *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value readStatus(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "readStatus", a, n, 3);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_read_status(protocol_, args.u64(1), args.u64(2)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_read_status(protocol_, args.u64(1), args.u64(2)));
 }
 
-// int32_t shimmer_host_core_write_configuration(ShimmerHostCore *protocol, const uint8_t *data, uint32_t len, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_write_configuration(ShimmerLogAndStream *protocol, const uint8_t *data, uint32_t len, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value writeConfiguration(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "writeConfiguration", a, n, 4);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
   Bytes data_(args, 1);
-  return number(shimmer_host_core_write_configuration(protocol_, data_.data(), data_.size(), args.u64(2), args.u64(3)));
+  return number(shimmer_host_core_logandstream_write_configuration(protocol_, data_.data(), data_.size(), args.u64(2), args.u64(3)));
 }
 
-// int32_t shimmer_host_core_write_exg_registers(ShimmerHostCore *protocol, const uint8_t *data, uint32_t len, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_write_exg_registers(ShimmerLogAndStream *protocol, const uint8_t *data, uint32_t len, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value writeExgRegisters(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "writeExgRegisters", a, n, 4);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
   Bytes data_(args, 1);
-  return number(shimmer_host_core_write_exg_registers(protocol_, data_.data(), data_.size(), args.u64(2), args.u64(3)));
+  return number(shimmer_host_core_logandstream_write_exg_registers(protocol_, data_.data(), data_.size(), args.u64(2), args.u64(3)));
 }
 
-// int32_t shimmer_host_core_write_calibration(ShimmerHostCore *protocol, uint32_t sensor_id, uint32_t range, const double *offset, const double *sensitivity, const double *alignment, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_write_calibration(ShimmerLogAndStream *protocol, uint32_t sensor_id, uint32_t range, const double *offset, const double *sensitivity, const double *alignment, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value writeCalibration(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "writeCalibration", a, n, 8);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
   Doubles offset_(args, 3, 3);
   Doubles sensitivity_(args, 4, 3);
   Doubles alignment_(args, 5, 9);
-  return number(shimmer_host_core_write_calibration(protocol_, args.u32(1), args.u32(2), offset_.data(), sensitivity_.data(), alignment_.data(), args.u64(6), args.u64(7)));
+  return number(shimmer_host_core_logandstream_write_calibration(protocol_, args.u32(1), args.u32(2), offset_.data(), sensitivity_.data(), alignment_.data(), args.u64(6), args.u64(7)));
 }
 
-// int32_t shimmer_host_core_read_real_time_clock(ShimmerHostCore *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_read_real_time_clock(ShimmerLogAndStream *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value readRealTimeClock(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "readRealTimeClock", a, n, 3);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_read_real_time_clock(protocol_, args.u64(1), args.u64(2)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_read_real_time_clock(protocol_, args.u64(1), args.u64(2)));
 }
 
-// int32_t shimmer_host_core_set_real_time_clock(ShimmerHostCore *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_set_real_time_clock(ShimmerLogAndStream *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value setRealTimeClock(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "setRealTimeClock", a, n, 3);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_set_real_time_clock(protocol_, args.u64(1), args.u64(2)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_set_real_time_clock(protocol_, args.u64(1), args.u64(2)));
 }
 
-// int32_t shimmer_host_core_set_real_time_clock_at(ShimmerHostCore *protocol, uint64_t at_ms, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_set_real_time_clock_at(ShimmerLogAndStream *protocol, uint64_t at_ms, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value setRealTimeClockAt(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "setRealTimeClockAt", a, n, 4);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_set_real_time_clock_at(protocol_, args.u64(1), args.u64(2), args.u64(3)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_set_real_time_clock_at(protocol_, args.u64(1), args.u64(2), args.u64(3)));
 }
 
-// int32_t shimmer_host_core_set_auto_clock(ShimmerHostCore *protocol, int32_t on)
+// int32_t shimmer_host_core_logandstream_set_auto_clock(ShimmerLogAndStream *protocol, int32_t on)
 jsi::Value setAutoClock(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "setAutoClock", a, n, 2);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_set_auto_clock(protocol_, args.i32(1)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_set_auto_clock(protocol_, args.i32(1)));
 }
 
-// int32_t shimmer_host_core_auto_clock(ShimmerHostCore *protocol)
+// int32_t shimmer_host_core_logandstream_auto_clock(ShimmerLogAndStream *protocol)
 jsi::Value autoClock(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "autoClock", a, n, 1);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_auto_clock(protocol_));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_auto_clock(protocol_));
 }
 
-// int32_t shimmer_host_core_set_keep_alive(ShimmerHostCore *protocol, int32_t on)
+// int32_t shimmer_host_core_logandstream_set_keep_alive(ShimmerLogAndStream *protocol, int32_t on)
 jsi::Value setKeepAlive(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "setKeepAlive", a, n, 2);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_set_keep_alive(protocol_, args.i32(1)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_set_keep_alive(protocol_, args.i32(1)));
 }
 
-// int32_t shimmer_host_core_keep_alive(ShimmerHostCore *protocol)
+// int32_t shimmer_host_core_logandstream_keep_alive(ShimmerLogAndStream *protocol)
 jsi::Value keepAlive(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "keepAlive", a, n, 1);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_keep_alive(protocol_));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_keep_alive(protocol_));
 }
 
-// int32_t shimmer_host_core_set_stream_keep_alive(ShimmerHostCore *protocol, int32_t on)
+// int32_t shimmer_host_core_logandstream_set_stream_keep_alive(ShimmerLogAndStream *protocol, int32_t on)
 jsi::Value setStreamKeepAlive(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "setStreamKeepAlive", a, n, 2);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_set_stream_keep_alive(protocol_, args.i32(1)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_set_stream_keep_alive(protocol_, args.i32(1)));
 }
 
-// int32_t shimmer_host_core_stream_keep_alive(ShimmerHostCore *protocol)
+// int32_t shimmer_host_core_logandstream_stream_keep_alive(ShimmerLogAndStream *protocol)
 jsi::Value streamKeepAlive(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "streamKeepAlive", a, n, 1);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_stream_keep_alive(protocol_));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_stream_keep_alive(protocol_));
 }
 
-// int32_t shimmer_host_core_set_first_stream_quiet(ShimmerHostCore *protocol, int32_t on)
+// int32_t shimmer_host_core_logandstream_set_first_stream_quiet(ShimmerLogAndStream *protocol, int32_t on)
 jsi::Value setFirstStreamQuiet(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "setFirstStreamQuiet", a, n, 2);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_set_first_stream_quiet(protocol_, args.i32(1)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_set_first_stream_quiet(protocol_, args.i32(1)));
 }
 
-// int32_t shimmer_host_core_first_stream_quiet(ShimmerHostCore *protocol)
+// int32_t shimmer_host_core_logandstream_first_stream_quiet(ShimmerLogAndStream *protocol)
 jsi::Value firstStreamQuiet(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "firstStreamQuiet", a, n, 1);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_first_stream_quiet(protocol_));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_first_stream_quiet(protocol_));
 }
 
-// int32_t shimmer_host_core_set_sensor_clock_time(ShimmerHostCore *protocol, int32_t on)
+// int32_t shimmer_host_core_logandstream_set_sensor_clock_time(ShimmerLogAndStream *protocol, int32_t on)
 jsi::Value setSensorClockTime(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "setSensorClockTime", a, n, 2);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_set_sensor_clock_time(protocol_, args.i32(1)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_set_sensor_clock_time(protocol_, args.i32(1)));
 }
 
-// int32_t shimmer_host_core_sensor_clock_time(ShimmerHostCore *protocol)
+// int32_t shimmer_host_core_logandstream_sensor_clock_time(ShimmerLogAndStream *protocol)
 jsi::Value sensorClockTime(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sensorClockTime", a, n, 1);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_sensor_clock_time(protocol_));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_sensor_clock_time(protocol_));
 }
 
-// const double *shimmer_host_core_timeline_values(ShimmerHostCore *protocol, uint32_t *count)
+// const double *shimmer_host_core_logandstream_timeline_values(ShimmerLogAndStream *protocol, uint32_t *count)
 jsi::Value timelineValues(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "timelineValues", a, n, 1);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
   uint32_t outLen = 0;
-  const double* out = shimmer_host_core_timeline_values(protocol_, &outLen);
+  const double* out = shimmer_host_core_logandstream_timeline_values(protocol_, &outLen);
   return doubles(rt, out, outLen);
 }
 
-// int32_t shimmer_host_core_start_logging(ShimmerHostCore *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_start_logging(ShimmerLogAndStream *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value startLogging(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "startLogging", a, n, 3);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_start_logging(protocol_, args.u64(1), args.u64(2)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_start_logging(protocol_, args.u64(1), args.u64(2)));
 }
 
-// int32_t shimmer_host_core_stop_logging(ShimmerHostCore *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_stop_logging(ShimmerLogAndStream *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value stopLogging(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "stopLogging", a, n, 3);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_stop_logging(protocol_, args.u64(1), args.u64(2)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_stop_logging(protocol_, args.u64(1), args.u64(2)));
 }
 
-// int32_t shimmer_host_core_start_streaming_and_logging(ShimmerHostCore *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_start_streaming_and_logging(ShimmerLogAndStream *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value startStreamingAndLogging(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "startStreamingAndLogging", a, n, 3);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_start_streaming_and_logging(protocol_, args.u64(1), args.u64(2)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_start_streaming_and_logging(protocol_, args.u64(1), args.u64(2)));
 }
 
-// int32_t shimmer_host_core_stop_streaming_and_logging(ShimmerHostCore *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_stop_streaming_and_logging(ShimmerLogAndStream *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value stopStreamingAndLogging(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "stopStreamingAndLogging", a, n, 3);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_stop_streaming_and_logging(protocol_, args.u64(1), args.u64(2)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_stop_streaming_and_logging(protocol_, args.u64(1), args.u64(2)));
 }
 
-// int32_t shimmer_host_core_start_factory_test(ShimmerHostCore *protocol, uint32_t suite, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_start_factory_test(ShimmerLogAndStream *protocol, uint32_t suite, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value startFactoryTest(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "startFactoryTest", a, n, 4);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_start_factory_test(protocol_, args.u32(1), args.u64(2), args.u64(3)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_start_factory_test(protocol_, args.u32(1), args.u64(2), args.u64(3)));
 }
 
-// int32_t shimmer_host_core_read_bluetooth_module_version(ShimmerHostCore *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_read_bluetooth_module_version(ShimmerLogAndStream *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value readBluetoothModuleVersion(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "readBluetoothModuleVersion", a, n, 3);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_read_bluetooth_module_version(protocol_, args.u64(1), args.u64(2)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_read_bluetooth_module_version(protocol_, args.u64(1), args.u64(2)));
 }
 
-// int32_t shimmer_host_core_toggle_led(ShimmerHostCore *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_toggle_led(ShimmerLogAndStream *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value toggleLed(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "toggleLed", a, n, 3);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_toggle_led(protocol_, args.u64(1), args.u64(2)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_toggle_led(protocol_, args.u64(1), args.u64(2)));
 }
 
-// int32_t shimmer_host_core_update_sd_log_config(ShimmerHostCore *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_update_sd_log_config(ShimmerLogAndStream *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value updateSdLogConfig(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "updateSdLogConfig", a, n, 3);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_update_sd_log_config(protocol_, args.u64(1), args.u64(2)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_update_sd_log_config(protocol_, args.u64(1), args.u64(2)));
 }
 
-// int32_t shimmer_host_core_set_crc_mode(ShimmerHostCore *protocol, uint32_t mode, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_set_crc_mode(ShimmerLogAndStream *protocol, uint32_t mode, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value setCrcMode(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "setCrcMode", a, n, 4);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_set_crc_mode(protocol_, args.u32(1), args.u64(2), args.u64(3)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_set_crc_mode(protocol_, args.u32(1), args.u64(2), args.u64(3)));
 }
 
-// int32_t shimmer_host_core_update_calibration_dump(ShimmerHostCore *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_update_calibration_dump(ShimmerLogAndStream *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value updateCalibrationDump(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "updateCalibrationDump", a, n, 3);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_update_calibration_dump(protocol_, args.u64(1), args.u64(2)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_update_calibration_dump(protocol_, args.u64(1), args.u64(2)));
 }
 
-// int32_t shimmer_host_core_inquire(ShimmerHostCore *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_inquire(ShimmerLogAndStream *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value inquire(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "inquire", a, n, 3);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_inquire(protocol_, args.u64(1), args.u64(2)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_inquire(protocol_, args.u64(1), args.u64(2)));
 }
 
-// int32_t shimmer_host_core_read_calibration_dump(ShimmerHostCore *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_read_calibration_dump(ShimmerLogAndStream *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value readCalibrationDump(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "readCalibrationDump", a, n, 3);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_read_calibration_dump(protocol_, args.u64(1), args.u64(2)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_read_calibration_dump(protocol_, args.u64(1), args.u64(2)));
 }
 
-// int32_t shimmer_host_core_write_calibration_dump(ShimmerHostCore *protocol, const uint8_t *data, uint32_t len, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_write_calibration_dump(ShimmerLogAndStream *protocol, const uint8_t *data, uint32_t len, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value writeCalibrationDump(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "writeCalibrationDump", a, n, 4);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
   Bytes data_(args, 1);
-  return number(shimmer_host_core_write_calibration_dump(protocol_, data_.data(), data_.size(), args.u64(2), args.u64(3)));
+  return number(shimmer_host_core_logandstream_write_calibration_dump(protocol_, data_.data(), data_.size(), args.u64(2), args.u64(3)));
 }
 
-// int32_t shimmer_host_core_read_configuration(ShimmerHostCore *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_read_configuration(ShimmerLogAndStream *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value readConfiguration(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "readConfiguration", a, n, 3);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_read_configuration(protocol_, args.u64(1), args.u64(2)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_read_configuration(protocol_, args.u64(1), args.u64(2)));
 }
 
-// int32_t shimmer_host_core_write_running_settings(ShimmerHostCore *protocol, double rate_hz, const uint8_t *sensors, uint32_t sensors_len, int32_t gsr_range, int32_t internal_exp_power, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_write_running_settings(ShimmerLogAndStream *protocol, double rate_hz, const uint8_t *sensors, uint32_t sensors_len, int32_t gsr_range, int32_t internal_exp_power, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value writeRunningSettings(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "writeRunningSettings", a, n, 7);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
   Bytes sensors_(args, 2);
-  return number(shimmer_host_core_write_running_settings(protocol_, args.f64(1), sensors_.data(), sensors_.size(), args.i32(3), args.i32(4), args.u64(5), args.u64(6)));
+  return number(shimmer_host_core_logandstream_write_running_settings(protocol_, args.f64(1), sensors_.data(), sensors_.size(), args.i32(3), args.i32(4), args.u64(5), args.u64(6)));
 }
 
-// int32_t shimmer_host_core_read_configuration_memory(ShimmerHostCore *protocol, uint32_t offset, uint32_t length, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_read_configuration_memory(ShimmerLogAndStream *protocol, uint32_t offset, uint32_t length, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value readConfigurationMemory(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "readConfigurationMemory", a, n, 5);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_read_configuration_memory(protocol_, args.u32(1), args.u32(2), args.u64(3), args.u64(4)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_read_configuration_memory(protocol_, args.u32(1), args.u32(2), args.u64(3), args.u64(4)));
 }
 
-// int32_t shimmer_host_core_write_configuration_memory(ShimmerHostCore *protocol, uint32_t offset, const uint8_t *data, uint32_t len, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_write_configuration_memory(ShimmerLogAndStream *protocol, uint32_t offset, const uint8_t *data, uint32_t len, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value writeConfigurationMemory(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "writeConfigurationMemory", a, n, 5);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
   Bytes data_(args, 2);
-  return number(shimmer_host_core_write_configuration_memory(protocol_, args.u32(1), data_.data(), data_.size(), args.u64(3), args.u64(4)));
+  return number(shimmer_host_core_logandstream_write_configuration_memory(protocol_, args.u32(1), data_.data(), data_.size(), args.u64(3), args.u64(4)));
 }
 
-// int32_t shimmer_host_core_read_expansion_board_memory(ShimmerHostCore *protocol, uint32_t offset, uint32_t length, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_read_expansion_board_memory(ShimmerLogAndStream *protocol, uint32_t offset, uint32_t length, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value readExpansionBoardMemory(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "readExpansionBoardMemory", a, n, 5);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_read_expansion_board_memory(protocol_, args.u32(1), args.u32(2), args.u64(3), args.u64(4)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_read_expansion_board_memory(protocol_, args.u32(1), args.u32(2), args.u64(3), args.u64(4)));
 }
 
-// int32_t shimmer_host_core_write_expansion_board_memory(ShimmerHostCore *protocol, uint32_t offset, const uint8_t *data, uint32_t len, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_write_expansion_board_memory(ShimmerLogAndStream *protocol, uint32_t offset, const uint8_t *data, uint32_t len, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value writeExpansionBoardMemory(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "writeExpansionBoardMemory", a, n, 5);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
   Bytes data_(args, 2);
-  return number(shimmer_host_core_write_expansion_board_memory(protocol_, args.u32(1), data_.data(), data_.size(), args.u64(3), args.u64(4)));
+  return number(shimmer_host_core_logandstream_write_expansion_board_memory(protocol_, args.u32(1), data_.data(), data_.size(), args.u64(3), args.u64(4)));
 }
 
-// int32_t shimmer_host_core_write_expansion_board(ShimmerHostCore *protocol, uint32_t board_id, uint32_t revision, uint32_t special_revision, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_write_expansion_board(ShimmerLogAndStream *protocol, uint32_t board_id, uint32_t revision, uint32_t special_revision, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value writeExpansionBoard(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "writeExpansionBoard", a, n, 6);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_write_expansion_board(protocol_, args.u32(1), args.u32(2), args.u32(3), args.u64(4), args.u64(5)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_write_expansion_board(protocol_, args.u32(1), args.u32(2), args.u32(3), args.u64(4), args.u64(5)));
 }
 
-// int32_t shimmer_host_core_configure(ShimmerHostCore *protocol, const uint8_t *data, uint32_t len, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_configure(ShimmerLogAndStream *protocol, const uint8_t *data, uint32_t len, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value configure(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "configure", a, n, 4);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
   Bytes data_(args, 1);
-  return number(shimmer_host_core_configure(protocol_, data_.data(), data_.size(), args.u64(2), args.u64(3)));
+  return number(shimmer_host_core_logandstream_configure(protocol_, data_.data(), data_.size(), args.u64(2), args.u64(3)));
 }
 
-// int32_t shimmer_host_core_sd_free_space(ShimmerHostCore *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_sd_free_space(ShimmerLogAndStream *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value sdFreeSpace(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdFreeSpace", a, n, 3);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_sd_free_space(protocol_, args.u64(1), args.u64(2)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_sd_free_space(protocol_, args.u64(1), args.u64(2)));
 }
 
-// int32_t shimmer_host_core_sd_list_directory(ShimmerHostCore *protocol, const char *path, uint32_t start, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_sd_list_directory(ShimmerLogAndStream *protocol, const char *path, uint32_t start, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value sdListDirectory(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdListDirectory", a, n, 5);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
   std::string path_ = args.text(1);
-  return number(shimmer_host_core_sd_list_directory(protocol_, path_.c_str(), args.u32(2), args.u64(3), args.u64(4)));
+  return number(shimmer_host_core_logandstream_sd_list_directory(protocol_, path_.c_str(), args.u32(2), args.u64(3), args.u64(4)));
 }
 
-// int32_t shimmer_host_core_sd_file_info(ShimmerHostCore *protocol, const char *path, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_sd_file_info(ShimmerLogAndStream *protocol, const char *path, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value sdFileInfo(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdFileInfo", a, n, 4);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
   std::string path_ = args.text(1);
-  return number(shimmer_host_core_sd_file_info(protocol_, path_.c_str(), args.u64(2), args.u64(3)));
+  return number(shimmer_host_core_logandstream_sd_file_info(protocol_, path_.c_str(), args.u64(2), args.u64(3)));
 }
 
-// int32_t shimmer_host_core_sd_delete(ShimmerHostCore *protocol, const char *path, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_sd_delete(ShimmerLogAndStream *protocol, const char *path, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value sdDelete(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdDelete", a, n, 4);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
   std::string path_ = args.text(1);
-  return number(shimmer_host_core_sd_delete(protocol_, path_.c_str(), args.u64(2), args.u64(3)));
+  return number(shimmer_host_core_logandstream_sd_delete(protocol_, path_.c_str(), args.u64(2), args.u64(3)));
 }
 
-// int32_t shimmer_host_core_sd_download(ShimmerHostCore *protocol, const char *path, uint64_t offset, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_sd_download(ShimmerLogAndStream *protocol, const char *path, uint64_t offset, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value sdDownload(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdDownload", a, n, 5);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
   std::string path_ = args.text(1);
-  return number(shimmer_host_core_sd_download(protocol_, path_.c_str(), args.u64(2), args.u64(3), args.u64(4)));
+  return number(shimmer_host_core_logandstream_sd_download(protocol_, path_.c_str(), args.u64(2), args.u64(3), args.u64(4)));
 }
 
-// int32_t shimmer_host_core_sd_abort(ShimmerHostCore *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_sd_abort(ShimmerLogAndStream *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value sdAbort(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdAbort", a, n, 3);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_sd_abort(protocol_, args.u64(1), args.u64(2)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_sd_abort(protocol_, args.u64(1), args.u64(2)));
 }
 
-// int32_t shimmer_host_core_read_names(ShimmerHostCore *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_read_names(ShimmerLogAndStream *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value readNames(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "readNames", a, n, 3);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_read_names(protocol_, args.u64(1), args.u64(2)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_read_names(protocol_, args.u64(1), args.u64(2)));
 }
 
-// int32_t shimmer_host_core_write_names(ShimmerHostCore *protocol, const char *bt_classic, const char *ble, const char *usb_product, const char *usb_manufacturer, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_write_names(ShimmerLogAndStream *protocol, const char *bt_classic, const char *ble, const char *usb_product, const char *usb_manufacturer, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value writeNames(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "writeNames", a, n, 7);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
   std::string bt_classic_ = args.text(1);
   std::string ble_ = args.text(2);
   std::string usb_product_ = args.text(3);
   std::string usb_manufacturer_ = args.text(4);
-  return number(shimmer_host_core_write_names(protocol_, bt_classic_.c_str(), ble_.c_str(), usb_product_.c_str(), usb_manufacturer_.c_str(), args.u64(5), args.u64(6)));
+  return number(shimmer_host_core_logandstream_write_names(protocol_, bt_classic_.c_str(), ble_.c_str(), usb_product_.c_str(), usb_manufacturer_.c_str(), args.u64(5), args.u64(6)));
 }
 
-// int32_t shimmer_host_core_restore_stock_names(ShimmerHostCore *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_restore_stock_names(ShimmerLogAndStream *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value restoreStockNames(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "restoreStockNames", a, n, 3);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_restore_stock_names(protocol_, args.u64(1), args.u64(2)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_restore_stock_names(protocol_, args.u64(1), args.u64(2)));
 }
 
-// int32_t shimmer_host_core_set_reboot_on_disconnect(ShimmerHostCore *protocol, uint32_t arm, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_set_reboot_on_disconnect(ShimmerLogAndStream *protocol, uint32_t arm, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value setRebootOnDisconnect(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "setRebootOnDisconnect", a, n, 4);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_set_reboot_on_disconnect(protocol_, args.u32(1), args.u64(2), args.u64(3)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_set_reboot_on_disconnect(protocol_, args.u32(1), args.u64(2), args.u64(3)));
 }
 
-// int32_t shimmer_host_core_link_lost(ShimmerHostCore *protocol, const char *reason, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_link_lost(ShimmerLogAndStream *protocol, const char *reason, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value linkLost(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "linkLost", a, n, 4);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
   std::string reason_ = args.text(1);
-  return number(shimmer_host_core_link_lost(protocol_, reason_.c_str(), args.u64(2), args.u64(3)));
+  return number(shimmer_host_core_logandstream_link_lost(protocol_, reason_.c_str(), args.u64(2), args.u64(3)));
 }
 
-// int32_t shimmer_host_core_state(ShimmerHostCore *protocol)
+// int32_t shimmer_host_core_logandstream_state(ShimmerLogAndStream *protocol)
 jsi::Value state(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "state", a, n, 1);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_state(protocol_));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_state(protocol_));
 }
 
-// int64_t shimmer_host_core_next_deadline(ShimmerHostCore *protocol)
+// int64_t shimmer_host_core_logandstream_next_deadline(ShimmerLogAndStream *protocol)
 jsi::Value nextDeadline(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "nextDeadline", a, n, 1);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_next_deadline(protocol_));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_next_deadline(protocol_));
 }
 
-// double shimmer_host_core_sampling_rate(ShimmerHostCore *protocol)
+// double shimmer_host_core_logandstream_sampling_rate(ShimmerLogAndStream *protocol)
 jsi::Value samplingRate(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "samplingRate", a, n, 1);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_sampling_rate(protocol_));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_sampling_rate(protocol_));
 }
 
-// uint32_t shimmer_host_core_channel_count(ShimmerHostCore *protocol)
+// uint32_t shimmer_host_core_logandstream_channel_count(ShimmerLogAndStream *protocol)
 jsi::Value channelCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "channelCount", a, n, 1);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_channel_count(protocol_));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_channel_count(protocol_));
 }
 
-// int32_t shimmer_host_core_crc_mode(ShimmerHostCore *protocol)
+// int32_t shimmer_host_core_logandstream_crc_mode(ShimmerLogAndStream *protocol)
 jsi::Value crcMode(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "crcMode", a, n, 1);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_crc_mode(protocol_));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_crc_mode(protocol_));
 }
 
-// uint64_t shimmer_host_core_crc_failures(ShimmerHostCore *protocol)
+// uint64_t shimmer_host_core_logandstream_crc_failures(ShimmerLogAndStream *protocol)
 jsi::Value crcFailures(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "crcFailures", a, n, 1);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_crc_failures(protocol_));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_crc_failures(protocol_));
 }
 
-// int32_t shimmer_host_core_set_handshake_crc_mode(ShimmerHostCore *protocol, uint32_t mode)
+// int32_t shimmer_host_core_logandstream_set_handshake_crc_mode(ShimmerLogAndStream *protocol, uint32_t mode)
 jsi::Value setHandshakeCrcMode(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "setHandshakeCrcMode", a, n, 2);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_set_handshake_crc_mode(protocol_, args.u32(1)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_set_handshake_crc_mode(protocol_, args.u32(1)));
 }
 
-// int32_t shimmer_host_core_handshake_crc_mode(ShimmerHostCore *protocol)
+// int32_t shimmer_host_core_logandstream_handshake_crc_mode(ShimmerLogAndStream *protocol)
 jsi::Value handshakeCrcMode(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "handshakeCrcMode", a, n, 1);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_handshake_crc_mode(protocol_));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_handshake_crc_mode(protocol_));
 }
 
-// const uint8_t *shimmer_host_core_memory_read(ShimmerHostCore *protocol, uint32_t *len)
+// const uint8_t *shimmer_host_core_logandstream_memory_read(ShimmerLogAndStream *protocol, uint32_t *len)
 jsi::Value memoryRead(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "memoryRead", a, n, 1);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
   uint32_t outLen = 0;
-  const uint8_t* out = shimmer_host_core_memory_read(protocol_, &outLen);
+  const uint8_t* out = shimmer_host_core_logandstream_memory_read(protocol_, &outLen);
   return bytes(rt, out, outLen);
 }
 
-// const double *shimmer_host_core_memory_read_values(ShimmerHostCore *protocol, uint32_t *count)
+// const double *shimmer_host_core_logandstream_memory_read_values(ShimmerLogAndStream *protocol, uint32_t *count)
 jsi::Value memoryReadValues(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "memoryReadValues", a, n, 1);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
   uint32_t outLen = 0;
-  const double* out = shimmer_host_core_memory_read_values(protocol_, &outLen);
+  const double* out = shimmer_host_core_logandstream_memory_read_values(protocol_, &outLen);
   return doubles(rt, out, outLen);
 }
 
-// const char *shimmer_host_core_channel_name(ShimmerHostCore *protocol, uint32_t i)
+// const char *shimmer_host_core_logandstream_channel_name(ShimmerLogAndStream *protocol, uint32_t i)
 jsi::Value channelName(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "channelName", a, n, 2);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return text(rt, shimmer_host_core_channel_name(protocol_, args.u32(1)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return text(rt, shimmer_host_core_logandstream_channel_name(protocol_, args.u32(1)));
 }
 
-// const char *shimmer_host_core_channel_units(ShimmerHostCore *protocol, uint32_t i)
+// const char *shimmer_host_core_logandstream_channel_units(ShimmerLogAndStream *protocol, uint32_t i)
 jsi::Value channelUnits(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "channelUnits", a, n, 2);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return text(rt, shimmer_host_core_channel_units(protocol_, args.u32(1)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return text(rt, shimmer_host_core_logandstream_channel_units(protocol_, args.u32(1)));
 }
 
-// int32_t shimmer_host_core_channel_format(ShimmerHostCore *protocol, uint32_t i)
+// int32_t shimmer_host_core_logandstream_channel_format(ShimmerLogAndStream *protocol, uint32_t i)
 jsi::Value channelFormat(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "channelFormat", a, n, 2);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_channel_format(protocol_, args.u32(1)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_channel_format(protocol_, args.u32(1)));
 }
 
-// const uint8_t *shimmer_host_core_configuration(ShimmerHostCore *protocol, uint32_t *len)
+// const uint8_t *shimmer_host_core_logandstream_configuration(ShimmerLogAndStream *protocol, uint32_t *len)
 jsi::Value configuration(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "configuration", a, n, 1);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
   uint32_t outLen = 0;
-  const uint8_t* out = shimmer_host_core_configuration(protocol_, &outLen);
+  const uint8_t* out = shimmer_host_core_logandstream_configuration(protocol_, &outLen);
   return bytes(rt, out, outLen);
 }
 
-// const uint8_t *shimmer_host_core_calibration_dump(ShimmerHostCore *protocol, uint32_t *len)
+// const uint8_t *shimmer_host_core_logandstream_calibration_dump(ShimmerLogAndStream *protocol, uint32_t *len)
 jsi::Value calibrationDump(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "calibrationDump", a, n, 1);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
   uint32_t outLen = 0;
-  const uint8_t* out = shimmer_host_core_calibration_dump(protocol_, &outLen);
+  const uint8_t* out = shimmer_host_core_logandstream_calibration_dump(protocol_, &outLen);
   return bytes(rt, out, outLen);
 }
 
-// const uint8_t *shimmer_host_core_inquiry_response(ShimmerHostCore *protocol, uint32_t *len)
+// const uint8_t *shimmer_host_core_logandstream_inquiry_response(ShimmerLogAndStream *protocol, uint32_t *len)
 jsi::Value inquiryResponse(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "inquiryResponse", a, n, 1);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
   uint32_t outLen = 0;
-  const uint8_t* out = shimmer_host_core_inquiry_response(protocol_, &outLen);
+  const uint8_t* out = shimmer_host_core_logandstream_inquiry_response(protocol_, &outLen);
   return bytes(rt, out, outLen);
 }
 
-// const uint8_t *shimmer_host_core_inquiry_channel_ids(ShimmerHostCore *protocol, uint32_t *len)
+// const uint8_t *shimmer_host_core_logandstream_inquiry_channel_ids(ShimmerLogAndStream *protocol, uint32_t *len)
 jsi::Value inquiryChannelIds(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "inquiryChannelIds", a, n, 1);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
   uint32_t outLen = 0;
-  const uint8_t* out = shimmer_host_core_inquiry_channel_ids(protocol_, &outLen);
+  const uint8_t* out = shimmer_host_core_logandstream_inquiry_channel_ids(protocol_, &outLen);
   return bytes(rt, out, outLen);
 }
 
-// const uint8_t *shimmer_host_core_status_bytes(ShimmerHostCore *protocol, uint32_t *len)
+// const uint8_t *shimmer_host_core_logandstream_status_bytes(ShimmerLogAndStream *protocol, uint32_t *len)
 jsi::Value statusBytes(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "statusBytes", a, n, 1);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
   uint32_t outLen = 0;
-  const uint8_t* out = shimmer_host_core_status_bytes(protocol_, &outLen);
+  const uint8_t* out = shimmer_host_core_logandstream_status_bytes(protocol_, &outLen);
   return bytes(rt, out, outLen);
 }
 
-// int32_t shimmer_host_core_status_pushed(ShimmerHostCore *protocol)
+// int32_t shimmer_host_core_logandstream_status_pushed(ShimmerLogAndStream *protocol)
 jsi::Value statusPushed(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "statusPushed", a, n, 1);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_status_pushed(protocol_));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_status_pushed(protocol_));
 }
 
-// uint32_t shimmer_host_core_config_rewritten_range_count(ShimmerHostCore *protocol)
+// uint32_t shimmer_host_core_logandstream_config_rewritten_range_count(ShimmerLogAndStream *protocol)
 jsi::Value configRewrittenRangeCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "configRewrittenRangeCount", a, n, 1);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_config_rewritten_range_count(protocol_));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_config_rewritten_range_count(protocol_));
 }
 
-// int32_t shimmer_host_core_config_rewritten_range_start(ShimmerHostCore *protocol, uint32_t i)
+// int32_t shimmer_host_core_logandstream_config_rewritten_range_start(ShimmerLogAndStream *protocol, uint32_t i)
 jsi::Value configRewrittenRangeStart(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "configRewrittenRangeStart", a, n, 2);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_config_rewritten_range_start(protocol_, args.u32(1)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_config_rewritten_range_start(protocol_, args.u32(1)));
 }
 
-// int32_t shimmer_host_core_config_rewritten_range_length(ShimmerHostCore *protocol, uint32_t i)
+// int32_t shimmer_host_core_logandstream_config_rewritten_range_length(ShimmerLogAndStream *protocol, uint32_t i)
 jsi::Value configRewrittenRangeLength(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "configRewrittenRangeLength", a, n, 2);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_config_rewritten_range_length(protocol_, args.u32(1)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_config_rewritten_range_length(protocol_, args.u32(1)));
 }
 
-// int32_t shimmer_host_core_config_rewritten_range_mask(ShimmerHostCore *protocol, uint32_t i)
+// int32_t shimmer_host_core_logandstream_config_rewritten_range_mask(ShimmerLogAndStream *protocol, uint32_t i)
 jsi::Value configRewrittenRangeMask(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "configRewrittenRangeMask", a, n, 2);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_config_rewritten_range_mask(protocol_, args.u32(1)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_config_rewritten_range_mask(protocol_, args.u32(1)));
 }
 
-// int32_t shimmer_host_core_device(ShimmerHostCore *protocol, int32_t item)
+// int32_t shimmer_host_core_logandstream_device(ShimmerLogAndStream *protocol, int32_t item)
 jsi::Value device(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "device", a, n, 2);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_device(protocol_, args.i32(1)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_device(protocol_, args.i32(1)));
 }
 
-// const char *shimmer_host_core_mac_address(ShimmerHostCore *protocol)
+// const char *shimmer_host_core_logandstream_mac_address(ShimmerLogAndStream *protocol)
 jsi::Value macAddress(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "macAddress", a, n, 1);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return text(rt, shimmer_host_core_mac_address(protocol_));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return text(rt, shimmer_host_core_logandstream_mac_address(protocol_));
 }
 
-// uint32_t shimmer_host_core_calibration_count(ShimmerHostCore *protocol)
+// uint32_t shimmer_host_core_logandstream_calibration_count(ShimmerLogAndStream *protocol)
 jsi::Value calibrationCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "calibrationCount", a, n, 1);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_calibration_count(protocol_));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_calibration_count(protocol_));
 }
 
-// int32_t shimmer_host_core_calibration_sensor_id(ShimmerHostCore *protocol, uint32_t i)
+// int32_t shimmer_host_core_logandstream_calibration_sensor_id(ShimmerLogAndStream *protocol, uint32_t i)
 jsi::Value calibrationSensorId(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "calibrationSensorId", a, n, 2);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_calibration_sensor_id(protocol_, args.u32(1)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_calibration_sensor_id(protocol_, args.u32(1)));
 }
 
-// int32_t shimmer_host_core_calibration_range(ShimmerHostCore *protocol, uint32_t i)
+// int32_t shimmer_host_core_logandstream_calibration_range(ShimmerLogAndStream *protocol, uint32_t i)
 jsi::Value calibrationRange(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "calibrationRange", a, n, 2);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_calibration_range(protocol_, args.u32(1)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_calibration_range(protocol_, args.u32(1)));
 }
 
-// const char *shimmer_host_core_calibration_sensor_key(ShimmerHostCore *protocol, uint32_t i)
+// const char *shimmer_host_core_logandstream_calibration_sensor_key(ShimmerLogAndStream *protocol, uint32_t i)
 jsi::Value calibrationSensorKey(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "calibrationSensorKey", a, n, 2);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return text(rt, shimmer_host_core_calibration_sensor_key(protocol_, args.u32(1)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return text(rt, shimmer_host_core_logandstream_calibration_sensor_key(protocol_, args.u32(1)));
 }
 
-// const char *shimmer_host_core_calibration_range_label(ShimmerHostCore *protocol, uint32_t i)
+// const char *shimmer_host_core_logandstream_calibration_range_label(ShimmerLogAndStream *protocol, uint32_t i)
 jsi::Value calibrationRangeLabel(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "calibrationRangeLabel", a, n, 2);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return text(rt, shimmer_host_core_calibration_range_label(protocol_, args.u32(1)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return text(rt, shimmer_host_core_logandstream_calibration_range_label(protocol_, args.u32(1)));
 }
 
-// const double *shimmer_host_core_calibration_values(ShimmerHostCore *protocol, uint32_t i, uint32_t *count)
+// const double *shimmer_host_core_logandstream_calibration_values(ShimmerLogAndStream *protocol, uint32_t i, uint32_t *count)
 jsi::Value calibrationValues(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "calibrationValues", a, n, 2);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
   uint32_t outLen = 0;
-  const double* out = shimmer_host_core_calibration_values(protocol_, args.u32(1), &outLen);
+  const double* out = shimmer_host_core_logandstream_calibration_values(protocol_, args.u32(1), &outLen);
   return doubles(rt, out, outLen);
 }
 
-// uint32_t shimmer_host_core_calibration_warning_count(ShimmerHostCore *protocol)
+// uint32_t shimmer_host_core_logandstream_calibration_warning_count(ShimmerLogAndStream *protocol)
 jsi::Value calibrationWarningCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "calibrationWarningCount", a, n, 1);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_calibration_warning_count(protocol_));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_calibration_warning_count(protocol_));
 }
 
-// const char *shimmer_host_core_calibration_warning_key(ShimmerHostCore *protocol, uint32_t i)
+// const char *shimmer_host_core_logandstream_calibration_warning_key(ShimmerLogAndStream *protocol, uint32_t i)
 jsi::Value calibrationWarningKey(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "calibrationWarningKey", a, n, 2);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return text(rt, shimmer_host_core_calibration_warning_key(protocol_, args.u32(1)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return text(rt, shimmer_host_core_logandstream_calibration_warning_key(protocol_, args.u32(1)));
 }
 
-// const char *shimmer_host_core_calibration_warning(ShimmerHostCore *protocol, uint32_t i)
+// const char *shimmer_host_core_logandstream_calibration_warning(ShimmerLogAndStream *protocol, uint32_t i)
 jsi::Value calibrationWarning(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "calibrationWarning", a, n, 2);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return text(rt, shimmer_host_core_calibration_warning(protocol_, args.u32(1)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return text(rt, shimmer_host_core_logandstream_calibration_warning(protocol_, args.u32(1)));
 }
 
-// uint32_t shimmer_host_core_sd_entry_count(ShimmerHostCore *protocol)
+// uint32_t shimmer_host_core_logandstream_sd_entry_count(ShimmerLogAndStream *protocol)
 jsi::Value sdEntryCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdEntryCount", a, n, 1);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_sd_entry_count(protocol_));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_sd_entry_count(protocol_));
 }
 
-// const char *shimmer_host_core_sd_entry_name(ShimmerHostCore *protocol, uint32_t i)
+// const char *shimmer_host_core_logandstream_sd_entry_name(ShimmerLogAndStream *protocol, uint32_t i)
 jsi::Value sdEntryName(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdEntryName", a, n, 2);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return text(rt, shimmer_host_core_sd_entry_name(protocol_, args.u32(1)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return text(rt, shimmer_host_core_logandstream_sd_entry_name(protocol_, args.u32(1)));
 }
 
-// const double *shimmer_host_core_sd_entry_values(ShimmerHostCore *protocol, uint32_t i, uint32_t *count)
+// const double *shimmer_host_core_logandstream_sd_entry_values(ShimmerLogAndStream *protocol, uint32_t i, uint32_t *count)
 jsi::Value sdEntryValues(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdEntryValues", a, n, 2);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
   uint32_t outLen = 0;
-  const double* out = shimmer_host_core_sd_entry_values(protocol_, args.u32(1), &outLen);
+  const double* out = shimmer_host_core_logandstream_sd_entry_values(protocol_, args.u32(1), &outLen);
   return doubles(rt, out, outLen);
 }
 
-// const char *shimmer_host_core_sd_backup_path(ShimmerHostCore *protocol, const char *card_path, const char *import_stamp)
+// const char *shimmer_host_core_logandstream_sd_backup_path(ShimmerLogAndStream *protocol, const char *card_path, const char *import_stamp)
 jsi::Value sdBackupPath(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdBackupPath", a, n, 3);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
   std::string card_path_ = args.text(1);
   std::string import_stamp_ = args.text(2);
-  return text(rt, shimmer_host_core_sd_backup_path(protocol_, card_path_.c_str(), import_stamp_.c_str()));
+  return text(rt, shimmer_host_core_logandstream_sd_backup_path(protocol_, card_path_.c_str(), import_stamp_.c_str()));
 }
 
-// const char *shimmer_host_core_names(ShimmerHostCore *protocol, uint32_t field)
+// const char *shimmer_host_core_logandstream_names(ShimmerLogAndStream *protocol, uint32_t field)
 jsi::Value names(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "names", a, n, 2);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return text(rt, shimmer_host_core_names(protocol_, args.u32(1)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return text(rt, shimmer_host_core_logandstream_names(protocol_, args.u32(1)));
 }
 
-// int32_t shimmer_host_core_names_valid(ShimmerHostCore *protocol)
+// int32_t shimmer_host_core_logandstream_names_valid(ShimmerLogAndStream *protocol)
 jsi::Value namesValid(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "namesValid", a, n, 1);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_names_valid(protocol_));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_names_valid(protocol_));
 }
 
-// int32_t shimmer_host_core_name_limit(ShimmerHostCore *protocol, uint32_t field)
+// int32_t shimmer_host_core_logandstream_name_limit(ShimmerLogAndStream *protocol, uint32_t field)
 jsi::Value nameLimit(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "nameLimit", a, n, 2);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_name_limit(protocol_, args.u32(1)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_name_limit(protocol_, args.u32(1)));
 }
 
-// const char *shimmer_host_core_name_problem(ShimmerHostCore *protocol, uint32_t field, const char *text)
+// const char *shimmer_host_core_logandstream_name_problem(ShimmerLogAndStream *protocol, uint32_t field, const char *text)
 jsi::Value nameProblem(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "nameProblem", a, n, 3);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
   std::string text_ = args.text(2);
-  return text(rt, shimmer_host_core_name_problem(protocol_, args.u32(1), text_.c_str()));
+  return text(rt, shimmer_host_core_logandstream_name_problem(protocol_, args.u32(1), text_.c_str()));
 }
 
-// const char *shimmer_host_core_name_preview(ShimmerHostCore *protocol, uint32_t field, const char *text)
+// const char *shimmer_host_core_logandstream_name_preview(ShimmerLogAndStream *protocol, uint32_t field, const char *text)
 jsi::Value namePreview(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "namePreview", a, n, 3);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
   std::string text_ = args.text(2);
-  return text(rt, shimmer_host_core_name_preview(protocol_, args.u32(1), text_.c_str()));
+  return text(rt, shimmer_host_core_logandstream_name_preview(protocol_, args.u32(1), text_.c_str()));
 }
 
-// const char *shimmer_host_core_stock_name(ShimmerHostCore *protocol, uint32_t field)
+// const char *shimmer_host_core_logandstream_stock_name(ShimmerLogAndStream *protocol, uint32_t field)
 jsi::Value stockName(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "stockName", a, n, 2);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return text(rt, shimmer_host_core_stock_name(protocol_, args.u32(1)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return text(rt, shimmer_host_core_logandstream_stock_name(protocol_, args.u32(1)));
 }
 
-// const uint8_t *shimmer_host_core_next_write(ShimmerHostCore *protocol, uint32_t *len)
+// const uint8_t *shimmer_host_core_logandstream_next_write(ShimmerLogAndStream *protocol, uint32_t *len)
 jsi::Value nextWrite(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "nextWrite", a, n, 1);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
   uint32_t outLen = 0;
-  const uint8_t* out = shimmer_host_core_next_write(protocol_, &outLen);
+  const uint8_t* out = shimmer_host_core_logandstream_next_write(protocol_, &outLen);
   return bytes(rt, out, outLen);
 }
 
-// int32_t shimmer_host_core_next_event(ShimmerHostCore *protocol)
+// int32_t shimmer_host_core_logandstream_next_event(ShimmerLogAndStream *protocol)
 jsi::Value nextEvent(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "nextEvent", a, n, 1);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_next_event(protocol_));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_next_event(protocol_));
 }
 
-// int32_t shimmer_host_core_event_state(ShimmerHostCore *protocol)
+// int32_t shimmer_host_core_logandstream_event_state(ShimmerLogAndStream *protocol)
 jsi::Value eventState(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "eventState", a, n, 1);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_event_state(protocol_));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_event_state(protocol_));
 }
 
-// const char *shimmer_host_core_event_text(ShimmerHostCore *protocol)
+// const char *shimmer_host_core_logandstream_event_text(ShimmerLogAndStream *protocol)
 jsi::Value eventText(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "eventText", a, n, 1);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return text(rt, shimmer_host_core_event_text(protocol_));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return text(rt, shimmer_host_core_logandstream_event_text(protocol_));
 }
 
-// const double *shimmer_host_core_event_values(ShimmerHostCore *protocol, uint32_t *count)
+// const double *shimmer_host_core_logandstream_event_values(ShimmerLogAndStream *protocol, uint32_t *count)
 jsi::Value eventValues(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "eventValues", a, n, 1);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
   uint32_t outLen = 0;
-  const double* out = shimmer_host_core_event_values(protocol_, &outLen);
+  const double* out = shimmer_host_core_logandstream_event_values(protocol_, &outLen);
   return doubles(rt, out, outLen);
 }
 
-// const uint8_t *shimmer_host_core_event_packet(ShimmerHostCore *protocol, uint32_t *len)
+// const uint8_t *shimmer_host_core_logandstream_event_packet(ShimmerLogAndStream *protocol, uint32_t *len)
 jsi::Value eventPacket(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "eventPacket", a, n, 1);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
   uint32_t outLen = 0;
-  const uint8_t* out = shimmer_host_core_event_packet(protocol_, &outLen);
+  const uint8_t* out = shimmer_host_core_logandstream_event_packet(protocol_, &outLen);
   return bytes(rt, out, outLen);
 }
 
-// ShimmerConfiguration *shimmer_host_core_config_new_from_device(ShimmerHostCore *protocol)
+// ShimmerLogAndStreamConfiguration *shimmer_host_core_logandstream_config_new_from_device(ShimmerLogAndStream *protocol)
 jsi::Value configNewFromDevice(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "configNewFromDevice", a, n, 1);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return h.own(Kind::Configuration, shimmer_host_core_config_new_from_device(protocol_));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return h.own(Kind::Configuration, shimmer_host_core_logandstream_config_new_from_device(protocol_));
 }
 
-// ShimmerConfiguration *shimmer_host_core_config_new_from_older_device( ShimmerHostCore *protocol)
+// ShimmerLogAndStreamConfiguration *shimmer_host_core_logandstream_config_new_from_older_device( ShimmerLogAndStream *protocol)
 jsi::Value configNewFromOlderDevice(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "configNewFromOlderDevice", a, n, 1);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return h.own(Kind::Configuration, shimmer_host_core_config_new_from_older_device(protocol_));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return h.own(Kind::Configuration, shimmer_host_core_logandstream_config_new_from_older_device(protocol_));
 }
 
-// ShimmerConfiguration *shimmer_host_core_config_new(uint32_t hardware, uint32_t firmware_major, uint32_t firmware_minor, uint32_t firmware_internal, uint32_t board_id, uint32_t board_revision, uint32_t board_special, const uint8_t *data, uint32_t len)
+// ShimmerLogAndStreamConfiguration *shimmer_host_core_logandstream_config_new(uint32_t hardware, uint32_t firmware_major, uint32_t firmware_minor, uint32_t firmware_internal, uint32_t board_id, uint32_t board_revision, uint32_t board_special, const uint8_t *data, uint32_t len)
 jsi::Value configNew(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "configNew", a, n, 8);
   Bytes data_(args, 7);
-  return h.own(Kind::Configuration, shimmer_host_core_config_new(args.u32(0), args.u32(1), args.u32(2), args.u32(3), args.u32(4), args.u32(5), args.u32(6), data_.data(), data_.size()));
+  return h.own(Kind::Configuration, shimmer_host_core_logandstream_config_new(args.u32(0), args.u32(1), args.u32(2), args.u32(3), args.u32(4), args.u32(5), args.u32(6), data_.data(), data_.size()));
 }
 
-// void shimmer_host_core_config_free(ShimmerConfiguration *config)
+// void shimmer_host_core_logandstream_config_free(ShimmerLogAndStreamConfiguration *config)
 jsi::Value configFree(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "configFree", a, n, 1);
-  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
-  shimmer_host_core_config_free(config_);
+  auto* config_ = static_cast<ShimmerLogAndStreamConfiguration*>(h.get(args, 0, Kind::Configuration));
+  shimmer_host_core_logandstream_config_free(config_);
   h.remove(args.handle(0));
   return jsi::Value::undefined();
 }
 
-// const uint8_t *shimmer_host_core_config_bytes(ShimmerConfiguration *config, uint32_t *len)
+// const uint8_t *shimmer_host_core_logandstream_config_bytes(ShimmerLogAndStreamConfiguration *config, uint32_t *len)
 jsi::Value configBytes(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "configBytes", a, n, 1);
-  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
+  auto* config_ = static_cast<ShimmerLogAndStreamConfiguration*>(h.get(args, 0, Kind::Configuration));
   uint32_t outLen = 0;
-  const uint8_t* out = shimmer_host_core_config_bytes(config_, &outLen);
+  const uint8_t* out = shimmer_host_core_logandstream_config_bytes(config_, &outLen);
   return bytes(rt, out, outLen);
 }
 
-// double shimmer_host_core_config_sampling_rate(ShimmerConfiguration *config)
+// double shimmer_host_core_logandstream_config_sampling_rate(ShimmerLogAndStreamConfiguration *config)
 jsi::Value configSamplingRate(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "configSamplingRate", a, n, 1);
-  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
-  return number(shimmer_host_core_config_sampling_rate(config_));
+  auto* config_ = static_cast<ShimmerLogAndStreamConfiguration*>(h.get(args, 0, Kind::Configuration));
+  return number(shimmer_host_core_logandstream_config_sampling_rate(config_));
 }
 
-// int32_t shimmer_host_core_config_set_sampling_rate(ShimmerConfiguration *config, double rate_hz)
+// int32_t shimmer_host_core_logandstream_config_set_sampling_rate(ShimmerLogAndStreamConfiguration *config, double rate_hz)
 jsi::Value configSetSamplingRate(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "configSetSamplingRate", a, n, 2);
-  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
-  return number(shimmer_host_core_config_set_sampling_rate(config_, args.f64(1)));
+  auto* config_ = static_cast<ShimmerLogAndStreamConfiguration*>(h.get(args, 0, Kind::Configuration));
+  return number(shimmer_host_core_logandstream_config_set_sampling_rate(config_, args.f64(1)));
 }
 
-// uint32_t shimmer_host_core_config_setting_count(ShimmerConfiguration *config)
+// uint32_t shimmer_host_core_logandstream_config_setting_count(ShimmerLogAndStreamConfiguration *config)
 jsi::Value configSettingCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "configSettingCount", a, n, 1);
-  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
-  return number(shimmer_host_core_config_setting_count(config_));
+  auto* config_ = static_cast<ShimmerLogAndStreamConfiguration*>(h.get(args, 0, Kind::Configuration));
+  return number(shimmer_host_core_logandstream_config_setting_count(config_));
 }
 
-// const char *shimmer_host_core_config_setting_key(ShimmerConfiguration *config, uint32_t i)
+// const char *shimmer_host_core_logandstream_config_setting_key(ShimmerLogAndStreamConfiguration *config, uint32_t i)
 jsi::Value configSettingKey(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "configSettingKey", a, n, 2);
-  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
-  return text(rt, shimmer_host_core_config_setting_key(config_, args.u32(1)));
+  auto* config_ = static_cast<ShimmerLogAndStreamConfiguration*>(h.get(args, 0, Kind::Configuration));
+  return text(rt, shimmer_host_core_logandstream_config_setting_key(config_, args.u32(1)));
 }
 
-// const char *shimmer_host_core_config_setting_label(ShimmerConfiguration *config, uint32_t i)
+// const char *shimmer_host_core_logandstream_config_setting_label(ShimmerLogAndStreamConfiguration *config, uint32_t i)
 jsi::Value configSettingLabel(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "configSettingLabel", a, n, 2);
-  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
-  return text(rt, shimmer_host_core_config_setting_label(config_, args.u32(1)));
+  auto* config_ = static_cast<ShimmerLogAndStreamConfiguration*>(h.get(args, 0, Kind::Configuration));
+  return text(rt, shimmer_host_core_logandstream_config_setting_label(config_, args.u32(1)));
 }
 
-// int32_t shimmer_host_core_config_setting_is_text(ShimmerConfiguration *config, uint32_t i)
+// int32_t shimmer_host_core_logandstream_config_setting_is_text(ShimmerLogAndStreamConfiguration *config, uint32_t i)
 jsi::Value configSettingIsText(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "configSettingIsText", a, n, 2);
-  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
-  return number(shimmer_host_core_config_setting_is_text(config_, args.u32(1)));
+  auto* config_ = static_cast<ShimmerLogAndStreamConfiguration*>(h.get(args, 0, Kind::Configuration));
+  return number(shimmer_host_core_logandstream_config_setting_is_text(config_, args.u32(1)));
 }
 
-// const char *shimmer_host_core_config_setting_read_only(ShimmerConfiguration *config, uint32_t i)
+// const char *shimmer_host_core_logandstream_config_setting_read_only(ShimmerLogAndStreamConfiguration *config, uint32_t i)
 jsi::Value configSettingReadOnly(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "configSettingReadOnly", a, n, 2);
-  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
-  return text(rt, shimmer_host_core_config_setting_read_only(config_, args.u32(1)));
+  auto* config_ = static_cast<ShimmerLogAndStreamConfiguration*>(h.get(args, 0, Kind::Configuration));
+  return text(rt, shimmer_host_core_logandstream_config_setting_read_only(config_, args.u32(1)));
 }
 
-// uint32_t shimmer_host_core_config_setting_option_count(ShimmerConfiguration *config, uint32_t i)
+// uint32_t shimmer_host_core_logandstream_config_setting_option_count(ShimmerLogAndStreamConfiguration *config, uint32_t i)
 jsi::Value configSettingOptionCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "configSettingOptionCount", a, n, 2);
-  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
-  return number(shimmer_host_core_config_setting_option_count(config_, args.u32(1)));
+  auto* config_ = static_cast<ShimmerLogAndStreamConfiguration*>(h.get(args, 0, Kind::Configuration));
+  return number(shimmer_host_core_logandstream_config_setting_option_count(config_, args.u32(1)));
 }
 
-// int64_t shimmer_host_core_config_setting_option_value(ShimmerConfiguration *config, uint32_t i, uint32_t j)
+// int64_t shimmer_host_core_logandstream_config_setting_option_value(ShimmerLogAndStreamConfiguration *config, uint32_t i, uint32_t j)
 jsi::Value configSettingOptionValue(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "configSettingOptionValue", a, n, 3);
-  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
-  return number(shimmer_host_core_config_setting_option_value(config_, args.u32(1), args.u32(2)));
+  auto* config_ = static_cast<ShimmerLogAndStreamConfiguration*>(h.get(args, 0, Kind::Configuration));
+  return number(shimmer_host_core_logandstream_config_setting_option_value(config_, args.u32(1), args.u32(2)));
 }
 
-// const char *shimmer_host_core_config_setting_option_label(ShimmerConfiguration *config, uint32_t i, uint32_t j)
+// const char *shimmer_host_core_logandstream_config_setting_option_label(ShimmerLogAndStreamConfiguration *config, uint32_t i, uint32_t j)
 jsi::Value configSettingOptionLabel(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "configSettingOptionLabel", a, n, 3);
-  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
-  return text(rt, shimmer_host_core_config_setting_option_label(config_, args.u32(1), args.u32(2)));
+  auto* config_ = static_cast<ShimmerLogAndStreamConfiguration*>(h.get(args, 0, Kind::Configuration));
+  return text(rt, shimmer_host_core_logandstream_config_setting_option_label(config_, args.u32(1), args.u32(2)));
 }
 
-// int32_t shimmer_host_core_config_get(ShimmerConfiguration *config, const char *key, int64_t *value)
+// int32_t shimmer_host_core_logandstream_config_get(ShimmerLogAndStreamConfiguration *config, const char *key, int64_t *value)
 jsi::Value configGet(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "configGet", a, n, 2);
-  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
+  auto* config_ = static_cast<ShimmerLogAndStreamConfiguration*>(h.get(args, 0, Kind::Configuration));
   std::string key_ = args.text(1);
   int64_t outValue = 0;
-  int32_t code = shimmer_host_core_config_get(config_, key_.c_str(), &outValue);
+  int32_t code = shimmer_host_core_logandstream_config_get(config_, key_.c_str(), &outValue);
   return pair(rt, code, outValue);
 }
 
-// int32_t shimmer_host_core_config_set(ShimmerConfiguration *config, const char *key, int64_t value)
+// int32_t shimmer_host_core_logandstream_config_set(ShimmerLogAndStreamConfiguration *config, const char *key, int64_t value)
 jsi::Value configSet(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "configSet", a, n, 3);
-  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
+  auto* config_ = static_cast<ShimmerLogAndStreamConfiguration*>(h.get(args, 0, Kind::Configuration));
   std::string key_ = args.text(1);
-  return number(shimmer_host_core_config_set(config_, key_.c_str(), args.i64(2)));
+  return number(shimmer_host_core_logandstream_config_set(config_, key_.c_str(), args.i64(2)));
 }
 
-// const char *shimmer_host_core_config_get_text(ShimmerConfiguration *config, const char *key)
+// const char *shimmer_host_core_logandstream_config_get_text(ShimmerLogAndStreamConfiguration *config, const char *key)
 jsi::Value configGetText(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "configGetText", a, n, 2);
-  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
+  auto* config_ = static_cast<ShimmerLogAndStreamConfiguration*>(h.get(args, 0, Kind::Configuration));
   std::string key_ = args.text(1);
-  return text(rt, shimmer_host_core_config_get_text(config_, key_.c_str()));
+  return text(rt, shimmer_host_core_logandstream_config_get_text(config_, key_.c_str()));
 }
 
-// int32_t shimmer_host_core_config_set_text(ShimmerConfiguration *config, const char *key, const char *text)
+// int32_t shimmer_host_core_logandstream_config_set_text(ShimmerLogAndStreamConfiguration *config, const char *key, const char *text)
 jsi::Value configSetText(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "configSetText", a, n, 3);
-  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
+  auto* config_ = static_cast<ShimmerLogAndStreamConfiguration*>(h.get(args, 0, Kind::Configuration));
   std::string key_ = args.text(1);
   std::string text_ = args.text(2);
-  return number(shimmer_host_core_config_set_text(config_, key_.c_str(), text_.c_str()));
+  return number(shimmer_host_core_logandstream_config_set_text(config_, key_.c_str(), text_.c_str()));
 }
 
-// uint32_t shimmer_host_core_config_sensor_count(ShimmerConfiguration *config)
+// uint32_t shimmer_host_core_logandstream_config_sensor_count(ShimmerLogAndStreamConfiguration *config)
 jsi::Value configSensorCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "configSensorCount", a, n, 1);
-  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
-  return number(shimmer_host_core_config_sensor_count(config_));
+  auto* config_ = static_cast<ShimmerLogAndStreamConfiguration*>(h.get(args, 0, Kind::Configuration));
+  return number(shimmer_host_core_logandstream_config_sensor_count(config_));
 }
 
-// const char *shimmer_host_core_config_sensor_key(ShimmerConfiguration *config, uint32_t i)
+// const char *shimmer_host_core_logandstream_config_sensor_key(ShimmerLogAndStreamConfiguration *config, uint32_t i)
 jsi::Value configSensorKey(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "configSensorKey", a, n, 2);
-  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
-  return text(rt, shimmer_host_core_config_sensor_key(config_, args.u32(1)));
+  auto* config_ = static_cast<ShimmerLogAndStreamConfiguration*>(h.get(args, 0, Kind::Configuration));
+  return text(rt, shimmer_host_core_logandstream_config_sensor_key(config_, args.u32(1)));
 }
 
-// int32_t shimmer_host_core_config_sensor_enabled(ShimmerConfiguration *config, const char *key)
+// int32_t shimmer_host_core_logandstream_config_sensor_enabled(ShimmerLogAndStreamConfiguration *config, const char *key)
 jsi::Value configSensorEnabled(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "configSensorEnabled", a, n, 2);
-  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
+  auto* config_ = static_cast<ShimmerLogAndStreamConfiguration*>(h.get(args, 0, Kind::Configuration));
   std::string key_ = args.text(1);
-  return number(shimmer_host_core_config_sensor_enabled(config_, key_.c_str()));
+  return number(shimmer_host_core_logandstream_config_sensor_enabled(config_, key_.c_str()));
 }
 
-// int32_t shimmer_host_core_config_set_sensor_enabled(ShimmerConfiguration *config, const char *key, int32_t on)
+// int32_t shimmer_host_core_logandstream_config_set_sensor_enabled(ShimmerLogAndStreamConfiguration *config, const char *key, int32_t on)
 jsi::Value configSetSensorEnabled(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "configSetSensorEnabled", a, n, 3);
-  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
+  auto* config_ = static_cast<ShimmerLogAndStreamConfiguration*>(h.get(args, 0, Kind::Configuration));
   std::string key_ = args.text(1);
-  return number(shimmer_host_core_config_set_sensor_enabled(config_, key_.c_str(), args.i32(2)));
+  return number(shimmer_host_core_logandstream_config_set_sensor_enabled(config_, key_.c_str(), args.i32(2)));
 }
 
-// uint32_t shimmer_host_core_config_note_count(ShimmerConfiguration *config)
+// uint32_t shimmer_host_core_logandstream_config_note_count(ShimmerLogAndStreamConfiguration *config)
 jsi::Value configNoteCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "configNoteCount", a, n, 1);
-  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
-  return number(shimmer_host_core_config_note_count(config_));
+  auto* config_ = static_cast<ShimmerLogAndStreamConfiguration*>(h.get(args, 0, Kind::Configuration));
+  return number(shimmer_host_core_logandstream_config_note_count(config_));
 }
 
-// const char *shimmer_host_core_config_note(ShimmerConfiguration *config, uint32_t i)
+// const char *shimmer_host_core_logandstream_config_note(ShimmerLogAndStreamConfiguration *config, uint32_t i)
 jsi::Value configNote(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "configNote", a, n, 2);
-  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
-  return text(rt, shimmer_host_core_config_note(config_, args.u32(1)));
+  auto* config_ = static_cast<ShimmerLogAndStreamConfiguration*>(h.get(args, 0, Kind::Configuration));
+  return text(rt, shimmer_host_core_logandstream_config_note(config_, args.u32(1)));
 }
 
-// uint32_t shimmer_host_core_config_problem_count(ShimmerConfiguration *config)
+// uint32_t shimmer_host_core_logandstream_config_problem_count(ShimmerLogAndStreamConfiguration *config)
 jsi::Value configProblemCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "configProblemCount", a, n, 1);
-  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
-  return number(shimmer_host_core_config_problem_count(config_));
+  auto* config_ = static_cast<ShimmerLogAndStreamConfiguration*>(h.get(args, 0, Kind::Configuration));
+  return number(shimmer_host_core_logandstream_config_problem_count(config_));
 }
 
-// const char *shimmer_host_core_config_problem(ShimmerConfiguration *config, uint32_t i)
+// const char *shimmer_host_core_logandstream_config_problem(ShimmerLogAndStreamConfiguration *config, uint32_t i)
 jsi::Value configProblem(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "configProblem", a, n, 2);
-  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
-  return text(rt, shimmer_host_core_config_problem(config_, args.u32(1)));
+  auto* config_ = static_cast<ShimmerLogAndStreamConfiguration*>(h.get(args, 0, Kind::Configuration));
+  return text(rt, shimmer_host_core_logandstream_config_problem(config_, args.u32(1)));
 }
 
-// const char *shimmer_host_core_config_message(ShimmerConfiguration *config)
+// const char *shimmer_host_core_logandstream_config_message(ShimmerLogAndStreamConfiguration *config)
 jsi::Value configMessage(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "configMessage", a, n, 1);
-  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
-  return text(rt, shimmer_host_core_config_message(config_));
+  auto* config_ = static_cast<ShimmerLogAndStreamConfiguration*>(h.get(args, 0, Kind::Configuration));
+  return text(rt, shimmer_host_core_logandstream_config_message(config_));
 }
 
-// const char *shimmer_host_core_config_sensor_unavailable(ShimmerConfiguration *config, const char *key)
+// const char *shimmer_host_core_logandstream_config_sensor_unavailable(ShimmerLogAndStreamConfiguration *config, const char *key)
 jsi::Value configSensorUnavailable(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "configSensorUnavailable", a, n, 2);
-  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
+  auto* config_ = static_cast<ShimmerLogAndStreamConfiguration*>(h.get(args, 0, Kind::Configuration));
   std::string key_ = args.text(1);
-  return text(rt, shimmer_host_core_config_sensor_unavailable(config_, key_.c_str()));
+  return text(rt, shimmer_host_core_logandstream_config_sensor_unavailable(config_, key_.c_str()));
 }
 
-// uint32_t shimmer_host_core_config_exg_mode_count(ShimmerConfiguration *config)
+// uint32_t shimmer_host_core_logandstream_config_exg_mode_count(ShimmerLogAndStreamConfiguration *config)
 jsi::Value configExgModeCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "configExgModeCount", a, n, 1);
-  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
-  return number(shimmer_host_core_config_exg_mode_count(config_));
+  auto* config_ = static_cast<ShimmerLogAndStreamConfiguration*>(h.get(args, 0, Kind::Configuration));
+  return number(shimmer_host_core_logandstream_config_exg_mode_count(config_));
 }
 
-// const char *shimmer_host_core_config_exg_mode_label(ShimmerConfiguration *config, uint32_t i)
+// const char *shimmer_host_core_logandstream_config_exg_mode_label(ShimmerLogAndStreamConfiguration *config, uint32_t i)
 jsi::Value configExgModeLabel(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "configExgModeLabel", a, n, 2);
-  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
-  return text(rt, shimmer_host_core_config_exg_mode_label(config_, args.u32(1)));
+  auto* config_ = static_cast<ShimmerLogAndStreamConfiguration*>(h.get(args, 0, Kind::Configuration));
+  return text(rt, shimmer_host_core_logandstream_config_exg_mode_label(config_, args.u32(1)));
 }
 
-// const char *shimmer_host_core_config_exg_mode_sensor(ShimmerConfiguration *config, uint32_t i)
+// const char *shimmer_host_core_logandstream_config_exg_mode_sensor(ShimmerLogAndStreamConfiguration *config, uint32_t i)
 jsi::Value configExgModeSensor(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "configExgModeSensor", a, n, 2);
-  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
-  return text(rt, shimmer_host_core_config_exg_mode_sensor(config_, args.u32(1)));
+  auto* config_ = static_cast<ShimmerLogAndStreamConfiguration*>(h.get(args, 0, Kind::Configuration));
+  return text(rt, shimmer_host_core_logandstream_config_exg_mode_sensor(config_, args.u32(1)));
 }
 
-// int32_t shimmer_host_core_config_exg_mode(ShimmerConfiguration *config)
+// int32_t shimmer_host_core_logandstream_config_exg_mode(ShimmerLogAndStreamConfiguration *config)
 jsi::Value configExgMode(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "configExgMode", a, n, 1);
-  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
-  return number(shimmer_host_core_config_exg_mode(config_));
+  auto* config_ = static_cast<ShimmerLogAndStreamConfiguration*>(h.get(args, 0, Kind::Configuration));
+  return number(shimmer_host_core_logandstream_config_exg_mode(config_));
 }
 
-// int32_t shimmer_host_core_config_set_exg_mode(ShimmerConfiguration *config, int32_t i)
+// int32_t shimmer_host_core_logandstream_config_set_exg_mode(ShimmerLogAndStreamConfiguration *config, int32_t i)
 jsi::Value configSetExgMode(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "configSetExgMode", a, n, 2);
-  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
-  return number(shimmer_host_core_config_set_exg_mode(config_, args.i32(1)));
+  auto* config_ = static_cast<ShimmerLogAndStreamConfiguration*>(h.get(args, 0, Kind::Configuration));
+  return number(shimmer_host_core_logandstream_config_set_exg_mode(config_, args.i32(1)));
 }
 
-// uint32_t shimmer_host_core_config_rate_row_count(ShimmerConfiguration *config)
+// uint32_t shimmer_host_core_logandstream_config_rate_row_count(ShimmerLogAndStreamConfiguration *config)
 jsi::Value configRateRowCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "configRateRowCount", a, n, 1);
-  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
-  return number(shimmer_host_core_config_rate_row_count(config_));
+  auto* config_ = static_cast<ShimmerLogAndStreamConfiguration*>(h.get(args, 0, Kind::Configuration));
+  return number(shimmer_host_core_logandstream_config_rate_row_count(config_));
 }
 
-// int32_t shimmer_host_core_config_rate_row(ShimmerConfiguration *config, uint32_t i, const char **sensor, double *hz, int32_t *covers)
+// int32_t shimmer_host_core_logandstream_config_rate_row(ShimmerLogAndStreamConfiguration *config, uint32_t i, const char **sensor, double *hz, int32_t *covers)
 jsi::Value configRateRow(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "configRateRow", a, n, 2);
-  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
+  auto* config_ = static_cast<ShimmerLogAndStreamConfiguration*>(h.get(args, 0, Kind::Configuration));
   const char* out_sensor = nullptr;
   double out_hz = 0;
   int32_t out_covers = 0;
-  int32_t code = shimmer_host_core_config_rate_row(config_, args.u32(1), &out_sensor, &out_hz, &out_covers);
+  int32_t code = shimmer_host_core_logandstream_config_rate_row(config_, args.u32(1), &out_sensor, &out_hz, &out_covers);
   return outputs(rt, code, out_sensor, out_hz, out_covers);
 }
 
-// const char *shimmer_host_core_config_setting_gate(ShimmerConfiguration *config, const char *key)
+// const char *shimmer_host_core_logandstream_config_setting_gate(ShimmerLogAndStreamConfiguration *config, const char *key)
 jsi::Value configSettingGate(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "configSettingGate", a, n, 2);
-  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
+  auto* config_ = static_cast<ShimmerLogAndStreamConfiguration*>(h.get(args, 0, Kind::Configuration));
   std::string key_ = args.text(1);
-  return text(rt, shimmer_host_core_config_setting_gate(config_, key_.c_str()));
+  return text(rt, shimmer_host_core_logandstream_config_setting_gate(config_, key_.c_str()));
 }
 
-// ShimmerSdDataFile *shimmer_host_core_sd_data_file_new(void)
+// ShimmerLogAndStreamSdDataFile *shimmer_host_core_logandstream_sd_data_file_new(void)
 jsi::Value sdDataFileNew(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdDataFileNew", a, n, 0);
-  return h.own(Kind::SdDataFile, shimmer_host_core_sd_data_file_new());
+  return h.own(Kind::SdDataFile, shimmer_host_core_logandstream_sd_data_file_new());
 }
 
-// void shimmer_host_core_sd_data_file_free(ShimmerSdDataFile *file)
+// void shimmer_host_core_logandstream_sd_data_file_free(ShimmerLogAndStreamSdDataFile *file)
 jsi::Value sdDataFileFree(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdDataFileFree", a, n, 1);
-  auto* file_ = static_cast<ShimmerSdDataFile*>(h.get(args, 0, Kind::SdDataFile));
-  shimmer_host_core_sd_data_file_free(file_);
+  auto* file_ = static_cast<ShimmerLogAndStreamSdDataFile*>(h.get(args, 0, Kind::SdDataFile));
+  shimmer_host_core_logandstream_sd_data_file_free(file_);
   h.remove(args.handle(0));
   return jsi::Value::undefined();
 }
 
-// int32_t shimmer_host_core_sd_data_file_receive(ShimmerSdDataFile *file, const uint8_t *data, uint32_t len)
+// int32_t shimmer_host_core_logandstream_sd_data_file_receive(ShimmerLogAndStreamSdDataFile *file, const uint8_t *data, uint32_t len)
 jsi::Value sdDataFileReceive(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdDataFileReceive", a, n, 2);
-  auto* file_ = static_cast<ShimmerSdDataFile*>(h.get(args, 0, Kind::SdDataFile));
+  auto* file_ = static_cast<ShimmerLogAndStreamSdDataFile*>(h.get(args, 0, Kind::SdDataFile));
   Bytes data_(args, 1);
-  return number(shimmer_host_core_sd_data_file_receive(file_, data_.data(), data_.size()));
+  return number(shimmer_host_core_logandstream_sd_data_file_receive(file_, data_.data(), data_.size()));
 }
 
-// int32_t shimmer_host_core_sd_data_file_finish(ShimmerSdDataFile *file)
+// int32_t shimmer_host_core_logandstream_sd_data_file_finish(ShimmerLogAndStreamSdDataFile *file)
 jsi::Value sdDataFileFinish(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdDataFileFinish", a, n, 1);
-  auto* file_ = static_cast<ShimmerSdDataFile*>(h.get(args, 0, Kind::SdDataFile));
-  return number(shimmer_host_core_sd_data_file_finish(file_));
+  auto* file_ = static_cast<ShimmerLogAndStreamSdDataFile*>(h.get(args, 0, Kind::SdDataFile));
+  return number(shimmer_host_core_logandstream_sd_data_file_finish(file_));
 }
 
-// double shimmer_host_core_sd_data_file_sampling_rate(ShimmerSdDataFile *file)
+// double shimmer_host_core_logandstream_sd_data_file_sampling_rate(ShimmerLogAndStreamSdDataFile *file)
 jsi::Value sdDataFileSamplingRate(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdDataFileSamplingRate", a, n, 1);
-  auto* file_ = static_cast<ShimmerSdDataFile*>(h.get(args, 0, Kind::SdDataFile));
-  return number(shimmer_host_core_sd_data_file_sampling_rate(file_));
+  auto* file_ = static_cast<ShimmerLogAndStreamSdDataFile*>(h.get(args, 0, Kind::SdDataFile));
+  return number(shimmer_host_core_logandstream_sd_data_file_sampling_rate(file_));
 }
 
-// uint32_t shimmer_host_core_sd_data_file_records(ShimmerSdDataFile *file)
+// uint32_t shimmer_host_core_logandstream_sd_data_file_records(ShimmerLogAndStreamSdDataFile *file)
 jsi::Value sdDataFileRecords(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdDataFileRecords", a, n, 1);
-  auto* file_ = static_cast<ShimmerSdDataFile*>(h.get(args, 0, Kind::SdDataFile));
-  return number(shimmer_host_core_sd_data_file_records(file_));
+  auto* file_ = static_cast<ShimmerLogAndStreamSdDataFile*>(h.get(args, 0, Kind::SdDataFile));
+  return number(shimmer_host_core_logandstream_sd_data_file_records(file_));
 }
 
-// uint32_t shimmer_host_core_sd_data_file_dropped_records(ShimmerSdDataFile *file)
+// uint32_t shimmer_host_core_logandstream_sd_data_file_dropped_records(ShimmerLogAndStreamSdDataFile *file)
 jsi::Value sdDataFileDroppedRecords(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdDataFileDroppedRecords", a, n, 1);
-  auto* file_ = static_cast<ShimmerSdDataFile*>(h.get(args, 0, Kind::SdDataFile));
-  return number(shimmer_host_core_sd_data_file_dropped_records(file_));
+  auto* file_ = static_cast<ShimmerLogAndStreamSdDataFile*>(h.get(args, 0, Kind::SdDataFile));
+  return number(shimmer_host_core_logandstream_sd_data_file_dropped_records(file_));
 }
 
-// uint32_t shimmer_host_core_sd_data_file_channel_count(ShimmerSdDataFile *file)
+// uint32_t shimmer_host_core_logandstream_sd_data_file_channel_count(ShimmerLogAndStreamSdDataFile *file)
 jsi::Value sdDataFileChannelCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdDataFileChannelCount", a, n, 1);
-  auto* file_ = static_cast<ShimmerSdDataFile*>(h.get(args, 0, Kind::SdDataFile));
-  return number(shimmer_host_core_sd_data_file_channel_count(file_));
+  auto* file_ = static_cast<ShimmerLogAndStreamSdDataFile*>(h.get(args, 0, Kind::SdDataFile));
+  return number(shimmer_host_core_logandstream_sd_data_file_channel_count(file_));
 }
 
-// const char *shimmer_host_core_sd_data_file_channel_name(ShimmerSdDataFile *file, uint32_t i)
+// const char *shimmer_host_core_logandstream_sd_data_file_channel_name(ShimmerLogAndStreamSdDataFile *file, uint32_t i)
 jsi::Value sdDataFileChannelName(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdDataFileChannelName", a, n, 2);
-  auto* file_ = static_cast<ShimmerSdDataFile*>(h.get(args, 0, Kind::SdDataFile));
-  return text(rt, shimmer_host_core_sd_data_file_channel_name(file_, args.u32(1)));
+  auto* file_ = static_cast<ShimmerLogAndStreamSdDataFile*>(h.get(args, 0, Kind::SdDataFile));
+  return text(rt, shimmer_host_core_logandstream_sd_data_file_channel_name(file_, args.u32(1)));
 }
 
-// const char *shimmer_host_core_sd_data_file_channel_units(ShimmerSdDataFile *file, uint32_t i)
+// const char *shimmer_host_core_logandstream_sd_data_file_channel_units(ShimmerLogAndStreamSdDataFile *file, uint32_t i)
 jsi::Value sdDataFileChannelUnits(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdDataFileChannelUnits", a, n, 2);
-  auto* file_ = static_cast<ShimmerSdDataFile*>(h.get(args, 0, Kind::SdDataFile));
-  return text(rt, shimmer_host_core_sd_data_file_channel_units(file_, args.u32(1)));
+  auto* file_ = static_cast<ShimmerLogAndStreamSdDataFile*>(h.get(args, 0, Kind::SdDataFile));
+  return text(rt, shimmer_host_core_logandstream_sd_data_file_channel_units(file_, args.u32(1)));
 }
 
-// int32_t shimmer_host_core_sd_data_file_channel_format(ShimmerSdDataFile *file, uint32_t i)
+// int32_t shimmer_host_core_logandstream_sd_data_file_channel_format(ShimmerLogAndStreamSdDataFile *file, uint32_t i)
 jsi::Value sdDataFileChannelFormat(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdDataFileChannelFormat", a, n, 2);
-  auto* file_ = static_cast<ShimmerSdDataFile*>(h.get(args, 0, Kind::SdDataFile));
-  return number(shimmer_host_core_sd_data_file_channel_format(file_, args.u32(1)));
+  auto* file_ = static_cast<ShimmerLogAndStreamSdDataFile*>(h.get(args, 0, Kind::SdDataFile));
+  return number(shimmer_host_core_logandstream_sd_data_file_channel_format(file_, args.u32(1)));
 }
 
-// int32_t shimmer_host_core_sd_data_file_next_event(ShimmerSdDataFile *file)
+// int32_t shimmer_host_core_logandstream_sd_data_file_next_event(ShimmerLogAndStreamSdDataFile *file)
 jsi::Value sdDataFileNextEvent(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdDataFileNextEvent", a, n, 1);
-  auto* file_ = static_cast<ShimmerSdDataFile*>(h.get(args, 0, Kind::SdDataFile));
-  return number(shimmer_host_core_sd_data_file_next_event(file_));
+  auto* file_ = static_cast<ShimmerLogAndStreamSdDataFile*>(h.get(args, 0, Kind::SdDataFile));
+  return number(shimmer_host_core_logandstream_sd_data_file_next_event(file_));
 }
 
-// const char *shimmer_host_core_sd_data_file_event_text(ShimmerSdDataFile *file)
+// const char *shimmer_host_core_logandstream_sd_data_file_event_text(ShimmerLogAndStreamSdDataFile *file)
 jsi::Value sdDataFileEventText(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdDataFileEventText", a, n, 1);
-  auto* file_ = static_cast<ShimmerSdDataFile*>(h.get(args, 0, Kind::SdDataFile));
-  return text(rt, shimmer_host_core_sd_data_file_event_text(file_));
+  auto* file_ = static_cast<ShimmerLogAndStreamSdDataFile*>(h.get(args, 0, Kind::SdDataFile));
+  return text(rt, shimmer_host_core_logandstream_sd_data_file_event_text(file_));
 }
 
-// const double *shimmer_host_core_sd_data_file_event_values(ShimmerSdDataFile *file, uint32_t *count)
+// const double *shimmer_host_core_logandstream_sd_data_file_event_values(ShimmerLogAndStreamSdDataFile *file, uint32_t *count)
 jsi::Value sdDataFileEventValues(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdDataFileEventValues", a, n, 1);
-  auto* file_ = static_cast<ShimmerSdDataFile*>(h.get(args, 0, Kind::SdDataFile));
+  auto* file_ = static_cast<ShimmerLogAndStreamSdDataFile*>(h.get(args, 0, Kind::SdDataFile));
   uint32_t outLen = 0;
-  const double* out = shimmer_host_core_sd_data_file_event_values(file_, &outLen);
+  const double* out = shimmer_host_core_logandstream_sd_data_file_event_values(file_, &outLen);
   return doubles(rt, out, outLen);
 }
 
-// const uint8_t *shimmer_host_core_sd_data_file_event_packet(ShimmerSdDataFile *file, uint32_t *len)
+// const uint8_t *shimmer_host_core_logandstream_sd_data_file_event_packet(ShimmerLogAndStreamSdDataFile *file, uint32_t *len)
 jsi::Value sdDataFileEventPacket(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdDataFileEventPacket", a, n, 1);
-  auto* file_ = static_cast<ShimmerSdDataFile*>(h.get(args, 0, Kind::SdDataFile));
+  auto* file_ = static_cast<ShimmerLogAndStreamSdDataFile*>(h.get(args, 0, Kind::SdDataFile));
   uint32_t outLen = 0;
-  const uint8_t* out = shimmer_host_core_sd_data_file_event_packet(file_, &outLen);
+  const uint8_t* out = shimmer_host_core_logandstream_sd_data_file_event_packet(file_, &outLen);
   return bytes(rt, out, outLen);
 }
 
-// ShimmerSdSession *shimmer_host_core_sd_session_new(void)
+// ShimmerLogAndStreamSdSession *shimmer_host_core_logandstream_sd_session_new(void)
 jsi::Value sdSessionNew(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdSessionNew", a, n, 0);
-  return h.own(Kind::SdSession, shimmer_host_core_sd_session_new());
+  return h.own(Kind::SdSession, shimmer_host_core_logandstream_sd_session_new());
 }
 
-// void shimmer_host_core_sd_session_free(ShimmerSdSession *session)
+// void shimmer_host_core_logandstream_sd_session_free(ShimmerLogAndStreamSdSession *session)
 jsi::Value sdSessionFree(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdSessionFree", a, n, 1);
-  auto* session_ = static_cast<ShimmerSdSession*>(h.get(args, 0, Kind::SdSession));
-  shimmer_host_core_sd_session_free(session_);
+  auto* session_ = static_cast<ShimmerLogAndStreamSdSession*>(h.get(args, 0, Kind::SdSession));
+  shimmer_host_core_logandstream_sd_session_free(session_);
   h.remove(args.handle(0));
   return jsi::Value::undefined();
 }
 
-// int32_t shimmer_host_core_sd_session_choose_files(ShimmerSdSession *session, const char *names)
+// int32_t shimmer_host_core_logandstream_sd_session_choose_files(ShimmerLogAndStreamSdSession *session, const char *names)
 jsi::Value sdSessionChooseFiles(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdSessionChooseFiles", a, n, 2);
-  auto* session_ = static_cast<ShimmerSdSession*>(h.get(args, 0, Kind::SdSession));
+  auto* session_ = static_cast<ShimmerLogAndStreamSdSession*>(h.get(args, 0, Kind::SdSession));
   std::string names_ = args.text(1);
-  return number(shimmer_host_core_sd_session_choose_files(session_, names_.c_str()));
+  return number(shimmer_host_core_logandstream_sd_session_choose_files(session_, names_.c_str()));
 }
 
-// const char *shimmer_host_core_sd_session_file_name(ShimmerSdSession *session, uint32_t i)
+// const char *shimmer_host_core_logandstream_sd_session_file_name(ShimmerLogAndStreamSdSession *session, uint32_t i)
 jsi::Value sdSessionFileName(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdSessionFileName", a, n, 2);
-  auto* session_ = static_cast<ShimmerSdSession*>(h.get(args, 0, Kind::SdSession));
-  return text(rt, shimmer_host_core_sd_session_file_name(session_, args.u32(1)));
+  auto* session_ = static_cast<ShimmerLogAndStreamSdSession*>(h.get(args, 0, Kind::SdSession));
+  return text(rt, shimmer_host_core_logandstream_sd_session_file_name(session_, args.u32(1)));
 }
 
-// const char *shimmer_host_core_sd_session_refusal(ShimmerSdSession *session)
+// const char *shimmer_host_core_logandstream_sd_session_refusal(ShimmerLogAndStreamSdSession *session)
 jsi::Value sdSessionRefusal(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdSessionRefusal", a, n, 1);
-  auto* session_ = static_cast<ShimmerSdSession*>(h.get(args, 0, Kind::SdSession));
-  return text(rt, shimmer_host_core_sd_session_refusal(session_));
+  auto* session_ = static_cast<ShimmerLogAndStreamSdSession*>(h.get(args, 0, Kind::SdSession));
+  return text(rt, shimmer_host_core_logandstream_sd_session_refusal(session_));
 }
 
-// int32_t shimmer_host_core_sd_session_start_file(ShimmerSdSession *session, const char *name)
+// int32_t shimmer_host_core_logandstream_sd_session_start_file(ShimmerLogAndStreamSdSession *session, const char *name)
 jsi::Value sdSessionStartFile(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdSessionStartFile", a, n, 2);
-  auto* session_ = static_cast<ShimmerSdSession*>(h.get(args, 0, Kind::SdSession));
+  auto* session_ = static_cast<ShimmerLogAndStreamSdSession*>(h.get(args, 0, Kind::SdSession));
   std::string name_ = args.text(1);
-  return number(shimmer_host_core_sd_session_start_file(session_, name_.c_str()));
+  return number(shimmer_host_core_logandstream_sd_session_start_file(session_, name_.c_str()));
 }
 
-// int32_t shimmer_host_core_sd_session_receive(ShimmerSdSession *session, const uint8_t *data, uint32_t len)
+// int32_t shimmer_host_core_logandstream_sd_session_receive(ShimmerLogAndStreamSdSession *session, const uint8_t *data, uint32_t len)
 jsi::Value sdSessionReceive(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdSessionReceive", a, n, 2);
-  auto* session_ = static_cast<ShimmerSdSession*>(h.get(args, 0, Kind::SdSession));
+  auto* session_ = static_cast<ShimmerLogAndStreamSdSession*>(h.get(args, 0, Kind::SdSession));
   Bytes data_(args, 1);
-  return number(shimmer_host_core_sd_session_receive(session_, data_.data(), data_.size()));
+  return number(shimmer_host_core_logandstream_sd_session_receive(session_, data_.data(), data_.size()));
 }
 
-// int32_t shimmer_host_core_sd_session_finish_file(ShimmerSdSession *session)
+// int32_t shimmer_host_core_logandstream_sd_session_finish_file(ShimmerLogAndStreamSdSession *session)
 jsi::Value sdSessionFinishFile(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdSessionFinishFile", a, n, 1);
-  auto* session_ = static_cast<ShimmerSdSession*>(h.get(args, 0, Kind::SdSession));
-  return number(shimmer_host_core_sd_session_finish_file(session_));
+  auto* session_ = static_cast<ShimmerLogAndStreamSdSession*>(h.get(args, 0, Kind::SdSession));
+  return number(shimmer_host_core_logandstream_sd_session_finish_file(session_));
 }
 
-// int32_t shimmer_host_core_sd_session_finish(ShimmerSdSession *session)
+// int32_t shimmer_host_core_logandstream_sd_session_finish(ShimmerLogAndStreamSdSession *session)
 jsi::Value sdSessionFinish(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdSessionFinish", a, n, 1);
-  auto* session_ = static_cast<ShimmerSdSession*>(h.get(args, 0, Kind::SdSession));
-  return number(shimmer_host_core_sd_session_finish(session_));
+  auto* session_ = static_cast<ShimmerLogAndStreamSdSession*>(h.get(args, 0, Kind::SdSession));
+  return number(shimmer_host_core_logandstream_sd_session_finish(session_));
 }
 
-// double shimmer_host_core_sd_session_sampling_rate(ShimmerSdSession *session)
+// double shimmer_host_core_logandstream_sd_session_sampling_rate(ShimmerLogAndStreamSdSession *session)
 jsi::Value sdSessionSamplingRate(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdSessionSamplingRate", a, n, 1);
-  auto* session_ = static_cast<ShimmerSdSession*>(h.get(args, 0, Kind::SdSession));
-  return number(shimmer_host_core_sd_session_sampling_rate(session_));
+  auto* session_ = static_cast<ShimmerLogAndStreamSdSession*>(h.get(args, 0, Kind::SdSession));
+  return number(shimmer_host_core_logandstream_sd_session_sampling_rate(session_));
 }
 
-// uint32_t shimmer_host_core_sd_session_records(ShimmerSdSession *session)
+// uint32_t shimmer_host_core_logandstream_sd_session_records(ShimmerLogAndStreamSdSession *session)
 jsi::Value sdSessionRecords(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdSessionRecords", a, n, 1);
-  auto* session_ = static_cast<ShimmerSdSession*>(h.get(args, 0, Kind::SdSession));
-  return number(shimmer_host_core_sd_session_records(session_));
+  auto* session_ = static_cast<ShimmerLogAndStreamSdSession*>(h.get(args, 0, Kind::SdSession));
+  return number(shimmer_host_core_logandstream_sd_session_records(session_));
 }
 
-// uint32_t shimmer_host_core_sd_session_dropped_records(ShimmerSdSession *session)
+// uint32_t shimmer_host_core_logandstream_sd_session_dropped_records(ShimmerLogAndStreamSdSession *session)
 jsi::Value sdSessionDroppedRecords(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdSessionDroppedRecords", a, n, 1);
-  auto* session_ = static_cast<ShimmerSdSession*>(h.get(args, 0, Kind::SdSession));
-  return number(shimmer_host_core_sd_session_dropped_records(session_));
+  auto* session_ = static_cast<ShimmerLogAndStreamSdSession*>(h.get(args, 0, Kind::SdSession));
+  return number(shimmer_host_core_logandstream_sd_session_dropped_records(session_));
 }
 
-// uint32_t shimmer_host_core_sd_session_channel_count(ShimmerSdSession *session)
+// uint32_t shimmer_host_core_logandstream_sd_session_channel_count(ShimmerLogAndStreamSdSession *session)
 jsi::Value sdSessionChannelCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdSessionChannelCount", a, n, 1);
-  auto* session_ = static_cast<ShimmerSdSession*>(h.get(args, 0, Kind::SdSession));
-  return number(shimmer_host_core_sd_session_channel_count(session_));
+  auto* session_ = static_cast<ShimmerLogAndStreamSdSession*>(h.get(args, 0, Kind::SdSession));
+  return number(shimmer_host_core_logandstream_sd_session_channel_count(session_));
 }
 
-// const char *shimmer_host_core_sd_session_channel_name(ShimmerSdSession *session, uint32_t i)
+// const char *shimmer_host_core_logandstream_sd_session_channel_name(ShimmerLogAndStreamSdSession *session, uint32_t i)
 jsi::Value sdSessionChannelName(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdSessionChannelName", a, n, 2);
-  auto* session_ = static_cast<ShimmerSdSession*>(h.get(args, 0, Kind::SdSession));
-  return text(rt, shimmer_host_core_sd_session_channel_name(session_, args.u32(1)));
+  auto* session_ = static_cast<ShimmerLogAndStreamSdSession*>(h.get(args, 0, Kind::SdSession));
+  return text(rt, shimmer_host_core_logandstream_sd_session_channel_name(session_, args.u32(1)));
 }
 
-// const char *shimmer_host_core_sd_session_channel_units(ShimmerSdSession *session, uint32_t i)
+// const char *shimmer_host_core_logandstream_sd_session_channel_units(ShimmerLogAndStreamSdSession *session, uint32_t i)
 jsi::Value sdSessionChannelUnits(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdSessionChannelUnits", a, n, 2);
-  auto* session_ = static_cast<ShimmerSdSession*>(h.get(args, 0, Kind::SdSession));
-  return text(rt, shimmer_host_core_sd_session_channel_units(session_, args.u32(1)));
+  auto* session_ = static_cast<ShimmerLogAndStreamSdSession*>(h.get(args, 0, Kind::SdSession));
+  return text(rt, shimmer_host_core_logandstream_sd_session_channel_units(session_, args.u32(1)));
 }
 
-// int32_t shimmer_host_core_sd_session_channel_format(ShimmerSdSession *session, uint32_t i)
+// int32_t shimmer_host_core_logandstream_sd_session_channel_format(ShimmerLogAndStreamSdSession *session, uint32_t i)
 jsi::Value sdSessionChannelFormat(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdSessionChannelFormat", a, n, 2);
-  auto* session_ = static_cast<ShimmerSdSession*>(h.get(args, 0, Kind::SdSession));
-  return number(shimmer_host_core_sd_session_channel_format(session_, args.u32(1)));
+  auto* session_ = static_cast<ShimmerLogAndStreamSdSession*>(h.get(args, 0, Kind::SdSession));
+  return number(shimmer_host_core_logandstream_sd_session_channel_format(session_, args.u32(1)));
 }
 
-// int32_t shimmer_host_core_sd_session_next_event(ShimmerSdSession *session)
+// int32_t shimmer_host_core_logandstream_sd_session_next_event(ShimmerLogAndStreamSdSession *session)
 jsi::Value sdSessionNextEvent(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdSessionNextEvent", a, n, 1);
-  auto* session_ = static_cast<ShimmerSdSession*>(h.get(args, 0, Kind::SdSession));
-  return number(shimmer_host_core_sd_session_next_event(session_));
+  auto* session_ = static_cast<ShimmerLogAndStreamSdSession*>(h.get(args, 0, Kind::SdSession));
+  return number(shimmer_host_core_logandstream_sd_session_next_event(session_));
 }
 
-// const char *shimmer_host_core_sd_session_event_text(ShimmerSdSession *session)
+// const char *shimmer_host_core_logandstream_sd_session_event_text(ShimmerLogAndStreamSdSession *session)
 jsi::Value sdSessionEventText(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdSessionEventText", a, n, 1);
-  auto* session_ = static_cast<ShimmerSdSession*>(h.get(args, 0, Kind::SdSession));
-  return text(rt, shimmer_host_core_sd_session_event_text(session_));
+  auto* session_ = static_cast<ShimmerLogAndStreamSdSession*>(h.get(args, 0, Kind::SdSession));
+  return text(rt, shimmer_host_core_logandstream_sd_session_event_text(session_));
 }
 
-// const double *shimmer_host_core_sd_session_event_values(ShimmerSdSession *session, uint32_t *count)
+// const double *shimmer_host_core_logandstream_sd_session_event_values(ShimmerLogAndStreamSdSession *session, uint32_t *count)
 jsi::Value sdSessionEventValues(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdSessionEventValues", a, n, 1);
-  auto* session_ = static_cast<ShimmerSdSession*>(h.get(args, 0, Kind::SdSession));
+  auto* session_ = static_cast<ShimmerLogAndStreamSdSession*>(h.get(args, 0, Kind::SdSession));
   uint32_t outLen = 0;
-  const double* out = shimmer_host_core_sd_session_event_values(session_, &outLen);
+  const double* out = shimmer_host_core_logandstream_sd_session_event_values(session_, &outLen);
   return doubles(rt, out, outLen);
 }
 
-// const uint8_t *shimmer_host_core_sd_session_event_packet(ShimmerSdSession *session, uint32_t *len)
+// const uint8_t *shimmer_host_core_logandstream_sd_session_event_packet(ShimmerLogAndStreamSdSession *session, uint32_t *len)
 jsi::Value sdSessionEventPacket(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdSessionEventPacket", a, n, 1);
-  auto* session_ = static_cast<ShimmerSdSession*>(h.get(args, 0, Kind::SdSession));
+  auto* session_ = static_cast<ShimmerLogAndStreamSdSession*>(h.get(args, 0, Kind::SdSession));
   uint32_t outLen = 0;
-  const uint8_t* out = shimmer_host_core_sd_session_event_packet(session_, &outLen);
+  const uint8_t* out = shimmer_host_core_logandstream_sd_session_event_packet(session_, &outLen);
   return bytes(rt, out, outLen);
 }
 
-// ShimmerFactoryTestReport *shimmer_host_core_factory_test_report_parse(const char *text)
+// ShimmerFactoryTestReport *shimmer_host_core_logandstream_factory_test_report_parse(const char *text)
 jsi::Value factoryTestReportParse(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "factoryTestReportParse", a, n, 1);
   std::string text_ = args.text(0);
-  return h.own(Kind::FactoryTestReport, shimmer_host_core_factory_test_report_parse(text_.c_str()));
+  return h.own(Kind::FactoryTestReport, shimmer_host_core_logandstream_factory_test_report_parse(text_.c_str()));
 }
 
 // void shimmer_host_core_factory_test_report_free(ShimmerFactoryTestReport *report)
@@ -2024,17 +2024,17 @@ jsi::Value if820UpdateStepText(jsi::Runtime& rt, Handles& h, const jsi::Value* a
   return text(rt, shimmer_host_core_if820_update_step_text(update_));
 }
 
-// const char *shimmer_host_core_if820_unsupported(ShimmerHostCore *protocol)
+// const char *shimmer_host_core_if820_unsupported(ShimmerLogAndStream *protocol)
 jsi::Value if820Unsupported(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "if820Unsupported", a, n, 1);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
   return text(rt, shimmer_host_core_if820_unsupported(protocol_));
 }
 
-// const char *shimmer_host_core_if820_module_version(ShimmerHostCore *protocol, const char *banner)
+// const char *shimmer_host_core_if820_module_version(ShimmerLogAndStream *protocol, const char *banner)
 jsi::Value if820ModuleVersion(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "if820ModuleVersion", a, n, 2);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
   std::string banner_ = args.text(1);
   return text(rt, shimmer_host_core_if820_module_version(protocol_, banner_.c_str()));
 }
@@ -2120,11 +2120,11 @@ jsi::Value reconnectorActionValues(jsi::Runtime& rt, Handles& h, const jsi::Valu
   return doubles(rt, out, outLen);
 }
 
-// int32_t shimmer_host_core_plan_stream_resume(int32_t streaming_before, int32_t sd_logging_before, int32_t streaming_after, int32_t sd_logging_after)
+// int32_t shimmer_host_core_logandstream_plan_stream_resume(int32_t streaming_before, int32_t sd_logging_before, int32_t streaming_after, int32_t sd_logging_after)
 jsi::Value planStreamResume(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "planStreamResume", a, n, 4);
   (void)h;
-  return number(shimmer_host_core_plan_stream_resume(args.i32(0), args.i32(1), args.i32(2), args.i32(3)));
+  return number(shimmer_host_core_logandstream_plan_stream_resume(args.i32(0), args.i32(1), args.i32(2), args.i32(3)));
 }
 
 // uint32_t shimmer_host_core_verisense_block_field_count(ShimmerVerisenseBlock *block)
@@ -2210,560 +2210,560 @@ jsi::Value verisenseBlockRaw(jsi::Runtime& rt, Handles& h, const jsi::Value* a, 
   return doubles(rt, out, outLen);
 }
 
-// ShimmerDock *shimmer_host_core_dock_new(void)
+// ShimmerLogAndStreamDock *shimmer_host_core_logandstream_dock_new(void)
 jsi::Value dockNew(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockNew", a, n, 0);
-  return h.own(Kind::Dock, shimmer_host_core_dock_new());
+  return h.own(Kind::Dock, shimmer_host_core_logandstream_dock_new());
 }
 
-// void shimmer_host_core_dock_free(ShimmerDock *dock)
+// void shimmer_host_core_logandstream_dock_free(ShimmerLogAndStreamDock *dock)
 jsi::Value dockFree(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockFree", a, n, 1);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
-  shimmer_host_core_dock_free(dock_);
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
+  shimmer_host_core_logandstream_dock_free(dock_);
   h.remove(args.handle(0));
   return jsi::Value::undefined();
 }
 
-// int32_t shimmer_host_core_dock_connect(ShimmerDock *dock, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_dock_connect(ShimmerLogAndStreamDock *dock, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value dockConnect(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockConnect", a, n, 3);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
-  return number(shimmer_host_core_dock_connect(dock_, args.u64(1), args.u64(2)));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_host_core_logandstream_dock_connect(dock_, args.u64(1), args.u64(2)));
 }
 
-// int32_t shimmer_host_core_dock_receive(ShimmerDock *dock, const uint8_t *data, uint32_t len, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_dock_receive(ShimmerLogAndStreamDock *dock, const uint8_t *data, uint32_t len, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value dockReceive(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockReceive", a, n, 4);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
   Bytes data_(args, 1);
-  return number(shimmer_host_core_dock_receive(dock_, data_.data(), data_.size(), args.u64(2), args.u64(3)));
+  return number(shimmer_host_core_logandstream_dock_receive(dock_, data_.data(), data_.size(), args.u64(2), args.u64(3)));
 }
 
-// int32_t shimmer_host_core_dock_tick(ShimmerDock *dock, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_dock_tick(ShimmerLogAndStreamDock *dock, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value dockTick(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockTick", a, n, 3);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
-  return number(shimmer_host_core_dock_tick(dock_, args.u64(1), args.u64(2)));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_host_core_logandstream_dock_tick(dock_, args.u64(1), args.u64(2)));
 }
 
-// int32_t shimmer_host_core_dock_link_lost(ShimmerDock *dock, const char *reason, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_dock_link_lost(ShimmerLogAndStreamDock *dock, const char *reason, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value dockLinkLost(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockLinkLost", a, n, 4);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
   std::string reason_ = args.text(1);
-  return number(shimmer_host_core_dock_link_lost(dock_, reason_.c_str(), args.u64(2), args.u64(3)));
+  return number(shimmer_host_core_logandstream_dock_link_lost(dock_, reason_.c_str(), args.u64(2), args.u64(3)));
 }
 
-// int32_t shimmer_host_core_dock_read_battery(ShimmerDock *dock, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_dock_read_battery(ShimmerLogAndStreamDock *dock, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value dockReadBattery(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockReadBattery", a, n, 3);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
-  return number(shimmer_host_core_dock_read_battery(dock_, args.u64(1), args.u64(2)));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_host_core_logandstream_dock_read_battery(dock_, args.u64(1), args.u64(2)));
 }
 
-// int32_t shimmer_host_core_dock_read_real_time_clock(ShimmerDock *dock, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_dock_read_real_time_clock(ShimmerLogAndStreamDock *dock, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value dockReadRealTimeClock(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockReadRealTimeClock", a, n, 3);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
-  return number(shimmer_host_core_dock_read_real_time_clock(dock_, args.u64(1), args.u64(2)));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_host_core_logandstream_dock_read_real_time_clock(dock_, args.u64(1), args.u64(2)));
 }
 
-// int32_t shimmer_host_core_dock_set_real_time_clock(ShimmerDock *dock, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_dock_set_real_time_clock(ShimmerLogAndStreamDock *dock, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value dockSetRealTimeClock(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockSetRealTimeClock", a, n, 3);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
-  return number(shimmer_host_core_dock_set_real_time_clock(dock_, args.u64(1), args.u64(2)));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_host_core_logandstream_dock_set_real_time_clock(dock_, args.u64(1), args.u64(2)));
 }
 
-// int32_t shimmer_host_core_dock_read_configuration(ShimmerDock *dock, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_dock_read_configuration(ShimmerLogAndStreamDock *dock, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value dockReadConfiguration(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockReadConfiguration", a, n, 3);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
-  return number(shimmer_host_core_dock_read_configuration(dock_, args.u64(1), args.u64(2)));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_host_core_logandstream_dock_read_configuration(dock_, args.u64(1), args.u64(2)));
 }
 
-// int32_t shimmer_host_core_dock_write_configuration(ShimmerDock *dock, const uint8_t *data, uint32_t len, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_dock_write_configuration(ShimmerLogAndStreamDock *dock, const uint8_t *data, uint32_t len, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value dockWriteConfiguration(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockWriteConfiguration", a, n, 4);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
   Bytes data_(args, 1);
-  return number(shimmer_host_core_dock_write_configuration(dock_, data_.data(), data_.size(), args.u64(2), args.u64(3)));
+  return number(shimmer_host_core_logandstream_dock_write_configuration(dock_, data_.data(), data_.size(), args.u64(2), args.u64(3)));
 }
 
-// int32_t shimmer_host_core_dock_set_clock_with_configuration(ShimmerDock *dock, int32_t on)
+// int32_t shimmer_host_core_logandstream_dock_set_clock_with_configuration(ShimmerLogAndStreamDock *dock, int32_t on)
 jsi::Value dockSetClockWithConfiguration(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockSetClockWithConfiguration", a, n, 2);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
-  return number(shimmer_host_core_dock_set_clock_with_configuration(dock_, args.i32(1)));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_host_core_logandstream_dock_set_clock_with_configuration(dock_, args.i32(1)));
 }
 
-// int32_t shimmer_host_core_dock_clock_with_configuration(ShimmerDock *dock)
+// int32_t shimmer_host_core_logandstream_dock_clock_with_configuration(ShimmerLogAndStreamDock *dock)
 jsi::Value dockClockWithConfiguration(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockClockWithConfiguration", a, n, 1);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
-  return number(shimmer_host_core_dock_clock_with_configuration(dock_));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_host_core_logandstream_dock_clock_with_configuration(dock_));
 }
 
-// int32_t shimmer_host_core_dock_read_expansion_board_memory(ShimmerDock *dock, uint32_t offset, uint32_t length, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_dock_read_expansion_board_memory(ShimmerLogAndStreamDock *dock, uint32_t offset, uint32_t length, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value dockReadExpansionBoardMemory(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockReadExpansionBoardMemory", a, n, 5);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
-  return number(shimmer_host_core_dock_read_expansion_board_memory(dock_, args.u32(1), args.u32(2), args.u64(3), args.u64(4)));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_host_core_logandstream_dock_read_expansion_board_memory(dock_, args.u32(1), args.u32(2), args.u64(3), args.u64(4)));
 }
 
-// int32_t shimmer_host_core_dock_write_expansion_board_memory(ShimmerDock *dock, uint32_t offset, const uint8_t *data, uint32_t len, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_dock_write_expansion_board_memory(ShimmerLogAndStreamDock *dock, uint32_t offset, const uint8_t *data, uint32_t len, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value dockWriteExpansionBoardMemory(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockWriteExpansionBoardMemory", a, n, 5);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
   Bytes data_(args, 2);
-  return number(shimmer_host_core_dock_write_expansion_board_memory(dock_, args.u32(1), data_.data(), data_.size(), args.u64(3), args.u64(4)));
+  return number(shimmer_host_core_logandstream_dock_write_expansion_board_memory(dock_, args.u32(1), data_.data(), data_.size(), args.u64(3), args.u64(4)));
 }
 
-// int32_t shimmer_host_core_dock_read_bluetooth_module_version(ShimmerDock *dock, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_dock_read_bluetooth_module_version(ShimmerLogAndStreamDock *dock, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value dockReadBluetoothModuleVersion(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockReadBluetoothModuleVersion", a, n, 3);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
-  return number(shimmer_host_core_dock_read_bluetooth_module_version(dock_, args.u64(1), args.u64(2)));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_host_core_logandstream_dock_read_bluetooth_module_version(dock_, args.u64(1), args.u64(2)));
 }
 
-// int32_t shimmer_host_core_dock_start_factory_test(ShimmerDock *dock, uint32_t suite, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_dock_start_factory_test(ShimmerLogAndStreamDock *dock, uint32_t suite, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value dockStartFactoryTest(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockStartFactoryTest", a, n, 4);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
-  return number(shimmer_host_core_dock_start_factory_test(dock_, args.u32(1), args.u64(2), args.u64(3)));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_host_core_logandstream_dock_start_factory_test(dock_, args.u32(1), args.u64(2), args.u64(3)));
 }
 
-// int32_t shimmer_host_core_dock_read_clock_set_time(ShimmerDock *dock, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_dock_read_clock_set_time(ShimmerLogAndStreamDock *dock, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value dockReadClockSetTime(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockReadClockSetTime", a, n, 3);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
-  return number(shimmer_host_core_dock_read_clock_set_time(dock_, args.u64(1), args.u64(2)));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_host_core_logandstream_dock_read_clock_set_time(dock_, args.u64(1), args.u64(2)));
 }
 
-// int32_t shimmer_host_core_dock_write_expansion_board_id(ShimmerDock *dock, uint32_t offset, const uint8_t *data, uint32_t len, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_dock_write_expansion_board_id(ShimmerLogAndStreamDock *dock, uint32_t offset, const uint8_t *data, uint32_t len, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value dockWriteExpansionBoardId(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockWriteExpansionBoardId", a, n, 5);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
   Bytes data_(args, 2);
-  return number(shimmer_host_core_dock_write_expansion_board_id(dock_, args.u32(1), data_.data(), data_.size(), args.u64(3), args.u64(4)));
+  return number(shimmer_host_core_logandstream_dock_write_expansion_board_id(dock_, args.u32(1), data_.data(), data_.size(), args.u64(3), args.u64(4)));
 }
 
-// int32_t shimmer_host_core_dock_enter_bootloader(ShimmerDock *dock, uint32_t seconds, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_dock_enter_bootloader(ShimmerLogAndStreamDock *dock, uint32_t seconds, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value dockEnterBootloader(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockEnterBootloader", a, n, 4);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
-  return number(shimmer_host_core_dock_enter_bootloader(dock_, args.u32(1), args.u64(2), args.u64(3)));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_host_core_logandstream_dock_enter_bootloader(dock_, args.u32(1), args.u64(2), args.u64(3)));
 }
 
-// int32_t shimmer_host_core_dock_write_expansion_board(ShimmerDock *dock, uint32_t board_id, uint32_t revision, uint32_t special_revision, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_dock_write_expansion_board(ShimmerLogAndStreamDock *dock, uint32_t board_id, uint32_t revision, uint32_t special_revision, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value dockWriteExpansionBoard(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockWriteExpansionBoard", a, n, 6);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
-  return number(shimmer_host_core_dock_write_expansion_board(dock_, args.u32(1), args.u32(2), args.u32(3), args.u64(4), args.u64(5)));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_host_core_logandstream_dock_write_expansion_board(dock_, args.u32(1), args.u32(2), args.u32(3), args.u64(4), args.u64(5)));
 }
 
-// int32_t shimmer_host_core_dock_state(ShimmerDock *dock)
+// int32_t shimmer_host_core_logandstream_dock_state(ShimmerLogAndStreamDock *dock)
 jsi::Value dockState(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockState", a, n, 1);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
-  return number(shimmer_host_core_dock_state(dock_));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_host_core_logandstream_dock_state(dock_));
 }
 
-// int64_t shimmer_host_core_dock_next_deadline(ShimmerDock *dock)
+// int64_t shimmer_host_core_logandstream_dock_next_deadline(ShimmerLogAndStreamDock *dock)
 jsi::Value dockNextDeadline(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockNextDeadline", a, n, 1);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
-  return number(shimmer_host_core_dock_next_deadline(dock_));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_host_core_logandstream_dock_next_deadline(dock_));
 }
 
-// const char *shimmer_host_core_dock_mac_address(ShimmerDock *dock)
+// const char *shimmer_host_core_logandstream_dock_mac_address(ShimmerLogAndStreamDock *dock)
 jsi::Value dockMacAddress(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockMacAddress", a, n, 1);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
-  return text(rt, shimmer_host_core_dock_mac_address(dock_));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
+  return text(rt, shimmer_host_core_logandstream_dock_mac_address(dock_));
 }
 
-// double shimmer_host_core_dock_clock_set_time(ShimmerDock *dock)
+// double shimmer_host_core_logandstream_dock_clock_set_time(ShimmerLogAndStreamDock *dock)
 jsi::Value dockClockSetTime(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockClockSetTime", a, n, 1);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
-  return number(shimmer_host_core_dock_clock_set_time(dock_));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_host_core_logandstream_dock_clock_set_time(dock_));
 }
 
-// const uint8_t *shimmer_host_core_dock_configuration(ShimmerDock *dock, uint32_t *len)
+// const uint8_t *shimmer_host_core_logandstream_dock_configuration(ShimmerLogAndStreamDock *dock, uint32_t *len)
 jsi::Value dockConfiguration(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockConfiguration", a, n, 1);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
   uint32_t outLen = 0;
-  const uint8_t* out = shimmer_host_core_dock_configuration(dock_, &outLen);
+  const uint8_t* out = shimmer_host_core_logandstream_dock_configuration(dock_, &outLen);
   return bytes(rt, out, outLen);
 }
 
-// int32_t shimmer_host_core_dock_device(ShimmerDock *dock, int32_t item)
+// int32_t shimmer_host_core_logandstream_dock_device(ShimmerLogAndStreamDock *dock, int32_t item)
 jsi::Value dockDevice(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockDevice", a, n, 2);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
-  return number(shimmer_host_core_dock_device(dock_, args.i32(1)));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_host_core_logandstream_dock_device(dock_, args.i32(1)));
 }
 
-// ShimmerConfiguration *shimmer_host_core_config_new_from_dock(ShimmerDock *dock)
+// ShimmerLogAndStreamConfiguration *shimmer_host_core_logandstream_config_new_from_dock(ShimmerLogAndStreamDock *dock)
 jsi::Value configNewFromDock(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "configNewFromDock", a, n, 1);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
-  return h.own(Kind::Configuration, shimmer_host_core_config_new_from_dock(dock_));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
+  return h.own(Kind::Configuration, shimmer_host_core_logandstream_config_new_from_dock(dock_));
 }
 
-// const uint8_t *shimmer_host_core_dock_next_write(ShimmerDock *dock, uint32_t *len)
+// const uint8_t *shimmer_host_core_logandstream_dock_next_write(ShimmerLogAndStreamDock *dock, uint32_t *len)
 jsi::Value dockNextWrite(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockNextWrite", a, n, 1);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
   uint32_t outLen = 0;
-  const uint8_t* out = shimmer_host_core_dock_next_write(dock_, &outLen);
+  const uint8_t* out = shimmer_host_core_logandstream_dock_next_write(dock_, &outLen);
   return bytes(rt, out, outLen);
 }
 
-// int32_t shimmer_host_core_dock_next_event(ShimmerDock *dock)
+// int32_t shimmer_host_core_logandstream_dock_next_event(ShimmerLogAndStreamDock *dock)
 jsi::Value dockNextEvent(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockNextEvent", a, n, 1);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
-  return number(shimmer_host_core_dock_next_event(dock_));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_host_core_logandstream_dock_next_event(dock_));
 }
 
-// int32_t shimmer_host_core_dock_event_state(ShimmerDock *dock)
+// int32_t shimmer_host_core_logandstream_dock_event_state(ShimmerLogAndStreamDock *dock)
 jsi::Value dockEventState(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockEventState", a, n, 1);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
-  return number(shimmer_host_core_dock_event_state(dock_));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_host_core_logandstream_dock_event_state(dock_));
 }
 
-// const char *shimmer_host_core_dock_event_text(ShimmerDock *dock)
+// const char *shimmer_host_core_logandstream_dock_event_text(ShimmerLogAndStreamDock *dock)
 jsi::Value dockEventText(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockEventText", a, n, 1);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
-  return text(rt, shimmer_host_core_dock_event_text(dock_));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
+  return text(rt, shimmer_host_core_logandstream_dock_event_text(dock_));
 }
 
-// const double *shimmer_host_core_dock_event_values(ShimmerDock *dock, uint32_t *count)
+// const double *shimmer_host_core_logandstream_dock_event_values(ShimmerLogAndStreamDock *dock, uint32_t *count)
 jsi::Value dockEventValues(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockEventValues", a, n, 1);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
   uint32_t outLen = 0;
-  const double* out = shimmer_host_core_dock_event_values(dock_, &outLen);
+  const double* out = shimmer_host_core_logandstream_dock_event_values(dock_, &outLen);
   return doubles(rt, out, outLen);
 }
 
-// const uint8_t *shimmer_host_core_dock_event_bytes(ShimmerDock *dock, uint32_t *len)
+// const uint8_t *shimmer_host_core_logandstream_dock_event_bytes(ShimmerLogAndStreamDock *dock, uint32_t *len)
 jsi::Value dockEventBytes(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockEventBytes", a, n, 1);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
   uint32_t outLen = 0;
-  const uint8_t* out = shimmer_host_core_dock_event_bytes(dock_, &outLen);
+  const uint8_t* out = shimmer_host_core_logandstream_dock_event_bytes(dock_, &outLen);
   return bytes(rt, out, outLen);
 }
 
-// const char *shimmer_host_core_dock_names_unsupported(ShimmerDock *dock)
+// const char *shimmer_host_core_logandstream_dock_names_unsupported(ShimmerLogAndStreamDock *dock)
 jsi::Value dockNamesUnsupported(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockNamesUnsupported", a, n, 1);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
-  return text(rt, shimmer_host_core_dock_names_unsupported(dock_));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
+  return text(rt, shimmer_host_core_logandstream_dock_names_unsupported(dock_));
 }
 
-// int32_t shimmer_host_core_dock_read_names(ShimmerDock *dock, const uint8_t *data, uint32_t len)
+// int32_t shimmer_host_core_logandstream_dock_read_names(ShimmerLogAndStreamDock *dock, const uint8_t *data, uint32_t len)
 jsi::Value dockReadNames(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockReadNames", a, n, 2);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
   Bytes data_(args, 1);
-  return number(shimmer_host_core_dock_read_names(dock_, data_.data(), data_.size()));
+  return number(shimmer_host_core_logandstream_dock_read_names(dock_, data_.data(), data_.size()));
 }
 
-// const char *shimmer_host_core_dock_names(ShimmerDock *dock, uint32_t field)
+// const char *shimmer_host_core_logandstream_dock_names(ShimmerLogAndStreamDock *dock, uint32_t field)
 jsi::Value dockNames(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockNames", a, n, 2);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
-  return text(rt, shimmer_host_core_dock_names(dock_, args.u32(1)));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
+  return text(rt, shimmer_host_core_logandstream_dock_names(dock_, args.u32(1)));
 }
 
-// const char *shimmer_host_core_dock_names_problem(ShimmerDock *dock)
+// const char *shimmer_host_core_logandstream_dock_names_problem(ShimmerLogAndStreamDock *dock)
 jsi::Value dockNamesProblem(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockNamesProblem", a, n, 1);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
-  return text(rt, shimmer_host_core_dock_names_problem(dock_));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
+  return text(rt, shimmer_host_core_logandstream_dock_names_problem(dock_));
 }
 
-// const uint8_t *shimmer_host_core_dock_build_names(ShimmerDock *dock, const char *bt_classic, const char *ble, const char *usb_product, const char *usb_manufacturer, uint32_t *len)
+// const uint8_t *shimmer_host_core_logandstream_dock_build_names(ShimmerLogAndStreamDock *dock, const char *bt_classic, const char *ble, const char *usb_product, const char *usb_manufacturer, uint32_t *len)
 jsi::Value dockBuildNames(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockBuildNames", a, n, 5);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
   std::string bt_classic_ = args.text(1);
   std::string ble_ = args.text(2);
   std::string usb_product_ = args.text(3);
   std::string usb_manufacturer_ = args.text(4);
   uint32_t outLen = 0;
-  const uint8_t* out = shimmer_host_core_dock_build_names(dock_, bt_classic_.c_str(), ble_.c_str(), usb_product_.c_str(), usb_manufacturer_.c_str(), &outLen);
+  const uint8_t* out = shimmer_host_core_logandstream_dock_build_names(dock_, bt_classic_.c_str(), ble_.c_str(), usb_product_.c_str(), usb_manufacturer_.c_str(), &outLen);
   return bytes(rt, out, outLen);
 }
 
-// int32_t shimmer_host_core_dock_name_limit(ShimmerDock *dock, uint32_t field)
+// int32_t shimmer_host_core_logandstream_dock_name_limit(ShimmerLogAndStreamDock *dock, uint32_t field)
 jsi::Value dockNameLimit(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockNameLimit", a, n, 2);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
-  return number(shimmer_host_core_dock_name_limit(dock_, args.u32(1)));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_host_core_logandstream_dock_name_limit(dock_, args.u32(1)));
 }
 
-// const char *shimmer_host_core_dock_name_problem(ShimmerDock *dock, uint32_t field, const char *text)
+// const char *shimmer_host_core_logandstream_dock_name_problem(ShimmerLogAndStreamDock *dock, uint32_t field, const char *text)
 jsi::Value dockNameProblem(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockNameProblem", a, n, 3);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
   std::string text_ = args.text(2);
-  return text(rt, shimmer_host_core_dock_name_problem(dock_, args.u32(1), text_.c_str()));
+  return text(rt, shimmer_host_core_logandstream_dock_name_problem(dock_, args.u32(1), text_.c_str()));
 }
 
-// const char *shimmer_host_core_dock_name_preview(ShimmerDock *dock, uint32_t field, const char *text)
+// const char *shimmer_host_core_logandstream_dock_name_preview(ShimmerLogAndStreamDock *dock, uint32_t field, const char *text)
 jsi::Value dockNamePreview(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockNamePreview", a, n, 3);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
   std::string text_ = args.text(2);
-  return text(rt, shimmer_host_core_dock_name_preview(dock_, args.u32(1), text_.c_str()));
+  return text(rt, shimmer_host_core_logandstream_dock_name_preview(dock_, args.u32(1), text_.c_str()));
 }
 
-// const char *shimmer_host_core_dock_stock_name(ShimmerDock *dock, uint32_t field)
+// const char *shimmer_host_core_logandstream_dock_stock_name(ShimmerLogAndStreamDock *dock, uint32_t field)
 jsi::Value dockStockName(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockStockName", a, n, 2);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
-  return text(rt, shimmer_host_core_dock_stock_name(dock_, args.u32(1)));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
+  return text(rt, shimmer_host_core_logandstream_dock_stock_name(dock_, args.u32(1)));
 }
 
-// uint32_t shimmer_host_core_dock_calibration_count(ShimmerDock *dock)
+// uint32_t shimmer_host_core_logandstream_dock_calibration_count(ShimmerLogAndStreamDock *dock)
 jsi::Value dockCalibrationCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockCalibrationCount", a, n, 1);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
-  return number(shimmer_host_core_dock_calibration_count(dock_));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_host_core_logandstream_dock_calibration_count(dock_));
 }
 
-// int32_t shimmer_host_core_dock_calibration_sensor_id(ShimmerDock *dock, uint32_t i)
+// int32_t shimmer_host_core_logandstream_dock_calibration_sensor_id(ShimmerLogAndStreamDock *dock, uint32_t i)
 jsi::Value dockCalibrationSensorId(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockCalibrationSensorId", a, n, 2);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
-  return number(shimmer_host_core_dock_calibration_sensor_id(dock_, args.u32(1)));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_host_core_logandstream_dock_calibration_sensor_id(dock_, args.u32(1)));
 }
 
-// int32_t shimmer_host_core_dock_calibration_range(ShimmerDock *dock, uint32_t i)
+// int32_t shimmer_host_core_logandstream_dock_calibration_range(ShimmerLogAndStreamDock *dock, uint32_t i)
 jsi::Value dockCalibrationRange(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockCalibrationRange", a, n, 2);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
-  return number(shimmer_host_core_dock_calibration_range(dock_, args.u32(1)));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_host_core_logandstream_dock_calibration_range(dock_, args.u32(1)));
 }
 
-// const char *shimmer_host_core_dock_calibration_sensor_key(ShimmerDock *dock, uint32_t i)
+// const char *shimmer_host_core_logandstream_dock_calibration_sensor_key(ShimmerLogAndStreamDock *dock, uint32_t i)
 jsi::Value dockCalibrationSensorKey(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockCalibrationSensorKey", a, n, 2);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
-  return text(rt, shimmer_host_core_dock_calibration_sensor_key(dock_, args.u32(1)));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
+  return text(rt, shimmer_host_core_logandstream_dock_calibration_sensor_key(dock_, args.u32(1)));
 }
 
-// const char *shimmer_host_core_dock_calibration_range_label(ShimmerDock *dock, uint32_t i)
+// const char *shimmer_host_core_logandstream_dock_calibration_range_label(ShimmerLogAndStreamDock *dock, uint32_t i)
 jsi::Value dockCalibrationRangeLabel(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockCalibrationRangeLabel", a, n, 2);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
-  return text(rt, shimmer_host_core_dock_calibration_range_label(dock_, args.u32(1)));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
+  return text(rt, shimmer_host_core_logandstream_dock_calibration_range_label(dock_, args.u32(1)));
 }
 
-// const double *shimmer_host_core_dock_calibration_values(ShimmerDock *dock, uint32_t i, uint32_t *count)
+// const double *shimmer_host_core_logandstream_dock_calibration_values(ShimmerLogAndStreamDock *dock, uint32_t i, uint32_t *count)
 jsi::Value dockCalibrationValues(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockCalibrationValues", a, n, 2);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
   uint32_t outLen = 0;
-  const double* out = shimmer_host_core_dock_calibration_values(dock_, args.u32(1), &outLen);
+  const double* out = shimmer_host_core_logandstream_dock_calibration_values(dock_, args.u32(1), &outLen);
   return doubles(rt, out, outLen);
 }
 
-// uint32_t shimmer_host_core_dock_calibration_warning_count(ShimmerDock *dock)
+// uint32_t shimmer_host_core_logandstream_dock_calibration_warning_count(ShimmerLogAndStreamDock *dock)
 jsi::Value dockCalibrationWarningCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockCalibrationWarningCount", a, n, 1);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
-  return number(shimmer_host_core_dock_calibration_warning_count(dock_));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_host_core_logandstream_dock_calibration_warning_count(dock_));
 }
 
-// const char *shimmer_host_core_dock_calibration_warning_key(ShimmerDock *dock, uint32_t i)
+// const char *shimmer_host_core_logandstream_dock_calibration_warning_key(ShimmerLogAndStreamDock *dock, uint32_t i)
 jsi::Value dockCalibrationWarningKey(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockCalibrationWarningKey", a, n, 2);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
-  return text(rt, shimmer_host_core_dock_calibration_warning_key(dock_, args.u32(1)));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
+  return text(rt, shimmer_host_core_logandstream_dock_calibration_warning_key(dock_, args.u32(1)));
 }
 
-// const char *shimmer_host_core_dock_calibration_warning(ShimmerDock *dock, uint32_t i)
+// const char *shimmer_host_core_logandstream_dock_calibration_warning(ShimmerLogAndStreamDock *dock, uint32_t i)
 jsi::Value dockCalibrationWarning(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockCalibrationWarning", a, n, 2);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
-  return text(rt, shimmer_host_core_dock_calibration_warning(dock_, args.u32(1)));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
+  return text(rt, shimmer_host_core_logandstream_dock_calibration_warning(dock_, args.u32(1)));
 }
 
-// uint32_t shimmer_host_core_dock_config_rewritten_range_count(ShimmerDock *dock)
+// uint32_t shimmer_host_core_logandstream_dock_config_rewritten_range_count(ShimmerLogAndStreamDock *dock)
 jsi::Value dockConfigRewrittenRangeCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockConfigRewrittenRangeCount", a, n, 1);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
-  return number(shimmer_host_core_dock_config_rewritten_range_count(dock_));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_host_core_logandstream_dock_config_rewritten_range_count(dock_));
 }
 
-// int32_t shimmer_host_core_dock_config_rewritten_range_start(ShimmerDock *dock, uint32_t i)
+// int32_t shimmer_host_core_logandstream_dock_config_rewritten_range_start(ShimmerLogAndStreamDock *dock, uint32_t i)
 jsi::Value dockConfigRewrittenRangeStart(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockConfigRewrittenRangeStart", a, n, 2);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
-  return number(shimmer_host_core_dock_config_rewritten_range_start(dock_, args.u32(1)));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_host_core_logandstream_dock_config_rewritten_range_start(dock_, args.u32(1)));
 }
 
-// int32_t shimmer_host_core_dock_config_rewritten_range_length(ShimmerDock *dock, uint32_t i)
+// int32_t shimmer_host_core_logandstream_dock_config_rewritten_range_length(ShimmerLogAndStreamDock *dock, uint32_t i)
 jsi::Value dockConfigRewrittenRangeLength(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockConfigRewrittenRangeLength", a, n, 2);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
-  return number(shimmer_host_core_dock_config_rewritten_range_length(dock_, args.u32(1)));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_host_core_logandstream_dock_config_rewritten_range_length(dock_, args.u32(1)));
 }
 
-// int32_t shimmer_host_core_dock_config_rewritten_range_mask(ShimmerDock *dock, uint32_t i)
+// int32_t shimmer_host_core_logandstream_dock_config_rewritten_range_mask(ShimmerLogAndStreamDock *dock, uint32_t i)
 jsi::Value dockConfigRewrittenRangeMask(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "dockConfigRewrittenRangeMask", a, n, 2);
-  auto* dock_ = static_cast<ShimmerDock*>(h.get(args, 0, Kind::Dock));
-  return number(shimmer_host_core_dock_config_rewritten_range_mask(dock_, args.u32(1)));
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_host_core_logandstream_dock_config_rewritten_range_mask(dock_, args.u32(1)));
 }
 
-// ShimmerSmartDock *shimmer_host_core_smart_dock_new(void)
+// ShimmerSmartDock *shimmer_host_core_smartdock_new(void)
 jsi::Value smartDockNew(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "smartDockNew", a, n, 0);
-  return h.own(Kind::SmartDock, shimmer_host_core_smart_dock_new());
+  return h.own(Kind::SmartDock, shimmer_host_core_smartdock_new());
 }
 
-// void shimmer_host_core_smart_dock_free(ShimmerSmartDock *base)
+// void shimmer_host_core_smartdock_free(ShimmerSmartDock *base)
 jsi::Value smartDockFree(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "smartDockFree", a, n, 1);
   auto* base_ = static_cast<ShimmerSmartDock*>(h.get(args, 0, Kind::SmartDock));
-  shimmer_host_core_smart_dock_free(base_);
+  shimmer_host_core_smartdock_free(base_);
   h.remove(args.handle(0));
   return jsi::Value::undefined();
 }
 
-// int32_t shimmer_host_core_smart_dock_connect(ShimmerSmartDock *base, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_smartdock_connect(ShimmerSmartDock *base, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value smartDockConnect(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "smartDockConnect", a, n, 3);
   auto* base_ = static_cast<ShimmerSmartDock*>(h.get(args, 0, Kind::SmartDock));
-  return number(shimmer_host_core_smart_dock_connect(base_, args.u64(1), args.u64(2)));
+  return number(shimmer_host_core_smartdock_connect(base_, args.u64(1), args.u64(2)));
 }
 
-// int32_t shimmer_host_core_smart_dock_receive(ShimmerSmartDock *base, const uint8_t *data, uint32_t len, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_smartdock_receive(ShimmerSmartDock *base, const uint8_t *data, uint32_t len, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value smartDockReceive(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "smartDockReceive", a, n, 4);
   auto* base_ = static_cast<ShimmerSmartDock*>(h.get(args, 0, Kind::SmartDock));
   Bytes data_(args, 1);
-  return number(shimmer_host_core_smart_dock_receive(base_, data_.data(), data_.size(), args.u64(2), args.u64(3)));
+  return number(shimmer_host_core_smartdock_receive(base_, data_.data(), data_.size(), args.u64(2), args.u64(3)));
 }
 
-// int32_t shimmer_host_core_smart_dock_tick(ShimmerSmartDock *base, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_smartdock_tick(ShimmerSmartDock *base, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value smartDockTick(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "smartDockTick", a, n, 3);
   auto* base_ = static_cast<ShimmerSmartDock*>(h.get(args, 0, Kind::SmartDock));
-  return number(shimmer_host_core_smart_dock_tick(base_, args.u64(1), args.u64(2)));
+  return number(shimmer_host_core_smartdock_tick(base_, args.u64(1), args.u64(2)));
 }
 
-// int32_t shimmer_host_core_smart_dock_link_lost(ShimmerSmartDock *base, const char *reason, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_smartdock_link_lost(ShimmerSmartDock *base, const char *reason, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value smartDockLinkLost(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "smartDockLinkLost", a, n, 4);
   auto* base_ = static_cast<ShimmerSmartDock*>(h.get(args, 0, Kind::SmartDock));
   std::string reason_ = args.text(1);
-  return number(shimmer_host_core_smart_dock_link_lost(base_, reason_.c_str(), args.u64(2), args.u64(3)));
+  return number(shimmer_host_core_smartdock_link_lost(base_, reason_.c_str(), args.u64(2), args.u64(3)));
 }
 
-// int32_t shimmer_host_core_smart_dock_read_occupancy(ShimmerSmartDock *base, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_smartdock_read_occupancy(ShimmerSmartDock *base, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value smartDockReadOccupancy(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "smartDockReadOccupancy", a, n, 3);
   auto* base_ = static_cast<ShimmerSmartDock*>(h.get(args, 0, Kind::SmartDock));
-  return number(shimmer_host_core_smart_dock_read_occupancy(base_, args.u64(1), args.u64(2)));
+  return number(shimmer_host_core_smartdock_read_occupancy(base_, args.u64(1), args.u64(2)));
 }
 
-// int32_t shimmer_host_core_smart_dock_read_active_slot(ShimmerSmartDock *base, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_smartdock_read_active_slot(ShimmerSmartDock *base, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value smartDockReadActiveSlot(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "smartDockReadActiveSlot", a, n, 3);
   auto* base_ = static_cast<ShimmerSmartDock*>(h.get(args, 0, Kind::SmartDock));
-  return number(shimmer_host_core_smart_dock_read_active_slot(base_, args.u64(1), args.u64(2)));
+  return number(shimmer_host_core_smartdock_read_active_slot(base_, args.u64(1), args.u64(2)));
 }
 
-// int32_t shimmer_host_core_smart_dock_select_slot(ShimmerSmartDock *base, uint32_t slot, int32_t access, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_smartdock_select_slot(ShimmerSmartDock *base, uint32_t slot, int32_t access, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value smartDockSelectSlot(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "smartDockSelectSlot", a, n, 5);
   auto* base_ = static_cast<ShimmerSmartDock*>(h.get(args, 0, Kind::SmartDock));
-  return number(shimmer_host_core_smart_dock_select_slot(base_, args.u32(1), args.i32(2), args.u64(3), args.u64(4)));
+  return number(shimmer_host_core_smartdock_select_slot(base_, args.u32(1), args.i32(2), args.u64(3), args.u64(4)));
 }
 
-// int32_t shimmer_host_core_smart_dock_disconnect_all_slots(ShimmerSmartDock *base, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_smartdock_disconnect_all_slots(ShimmerSmartDock *base, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value smartDockDisconnectAllSlots(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "smartDockDisconnectAllSlots", a, n, 3);
   auto* base_ = static_cast<ShimmerSmartDock*>(h.get(args, 0, Kind::SmartDock));
-  return number(shimmer_host_core_smart_dock_disconnect_all_slots(base_, args.u64(1), args.u64(2)));
+  return number(shimmer_host_core_smartdock_disconnect_all_slots(base_, args.u64(1), args.u64(2)));
 }
 
-// int32_t shimmer_host_core_smart_dock_state(ShimmerSmartDock *base)
+// int32_t shimmer_host_core_smartdock_state(ShimmerSmartDock *base)
 jsi::Value smartDockState(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "smartDockState", a, n, 1);
   auto* base_ = static_cast<ShimmerSmartDock*>(h.get(args, 0, Kind::SmartDock));
-  return number(shimmer_host_core_smart_dock_state(base_));
+  return number(shimmer_host_core_smartdock_state(base_));
 }
 
-// int64_t shimmer_host_core_smart_dock_next_deadline(ShimmerSmartDock *base)
+// int64_t shimmer_host_core_smartdock_next_deadline(ShimmerSmartDock *base)
 jsi::Value smartDockNextDeadline(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "smartDockNextDeadline", a, n, 1);
   auto* base_ = static_cast<ShimmerSmartDock*>(h.get(args, 0, Kind::SmartDock));
-  return number(shimmer_host_core_smart_dock_next_deadline(base_));
+  return number(shimmer_host_core_smartdock_next_deadline(base_));
 }
 
-// int32_t shimmer_host_core_smart_dock_base(ShimmerSmartDock *base, int32_t item)
+// int32_t shimmer_host_core_smartdock_base(ShimmerSmartDock *base, int32_t item)
 jsi::Value smartDockBase(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "smartDockBase", a, n, 2);
   auto* base_ = static_cast<ShimmerSmartDock*>(h.get(args, 0, Kind::SmartDock));
-  return number(shimmer_host_core_smart_dock_base(base_, args.i32(1)));
+  return number(shimmer_host_core_smartdock_base(base_, args.i32(1)));
 }
 
-// int32_t shimmer_host_core_smart_dock_slot_count(ShimmerSmartDock *base)
+// int32_t shimmer_host_core_smartdock_slot_count(ShimmerSmartDock *base)
 jsi::Value smartDockSlotCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "smartDockSlotCount", a, n, 1);
   auto* base_ = static_cast<ShimmerSmartDock*>(h.get(args, 0, Kind::SmartDock));
-  return number(shimmer_host_core_smart_dock_slot_count(base_));
+  return number(shimmer_host_core_smartdock_slot_count(base_));
 }
 
-// const uint8_t *shimmer_host_core_smart_dock_next_write(ShimmerSmartDock *base, uint32_t *len)
+// const uint8_t *shimmer_host_core_smartdock_next_write(ShimmerSmartDock *base, uint32_t *len)
 jsi::Value smartDockNextWrite(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "smartDockNextWrite", a, n, 1);
   auto* base_ = static_cast<ShimmerSmartDock*>(h.get(args, 0, Kind::SmartDock));
   uint32_t outLen = 0;
-  const uint8_t* out = shimmer_host_core_smart_dock_next_write(base_, &outLen);
+  const uint8_t* out = shimmer_host_core_smartdock_next_write(base_, &outLen);
   return bytes(rt, out, outLen);
 }
 
-// int32_t shimmer_host_core_smart_dock_next_event(ShimmerSmartDock *base)
+// int32_t shimmer_host_core_smartdock_next_event(ShimmerSmartDock *base)
 jsi::Value smartDockNextEvent(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "smartDockNextEvent", a, n, 1);
   auto* base_ = static_cast<ShimmerSmartDock*>(h.get(args, 0, Kind::SmartDock));
-  return number(shimmer_host_core_smart_dock_next_event(base_));
+  return number(shimmer_host_core_smartdock_next_event(base_));
 }
 
-// int32_t shimmer_host_core_smart_dock_event_state(ShimmerSmartDock *base)
+// int32_t shimmer_host_core_smartdock_event_state(ShimmerSmartDock *base)
 jsi::Value smartDockEventState(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "smartDockEventState", a, n, 1);
   auto* base_ = static_cast<ShimmerSmartDock*>(h.get(args, 0, Kind::SmartDock));
-  return number(shimmer_host_core_smart_dock_event_state(base_));
+  return number(shimmer_host_core_smartdock_event_state(base_));
 }
 
-// const char *shimmer_host_core_smart_dock_event_text(ShimmerSmartDock *base)
+// const char *shimmer_host_core_smartdock_event_text(ShimmerSmartDock *base)
 jsi::Value smartDockEventText(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "smartDockEventText", a, n, 1);
   auto* base_ = static_cast<ShimmerSmartDock*>(h.get(args, 0, Kind::SmartDock));
-  return text(rt, shimmer_host_core_smart_dock_event_text(base_));
+  return text(rt, shimmer_host_core_smartdock_event_text(base_));
 }
 
-// const double *shimmer_host_core_smart_dock_event_values(ShimmerSmartDock *base, uint32_t *count)
+// const double *shimmer_host_core_smartdock_event_values(ShimmerSmartDock *base, uint32_t *count)
 jsi::Value smartDockEventValues(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "smartDockEventValues", a, n, 1);
   auto* base_ = static_cast<ShimmerSmartDock*>(h.get(args, 0, Kind::SmartDock));
   uint32_t outLen = 0;
-  const double* out = shimmer_host_core_smart_dock_event_values(base_, &outLen);
+  const double* out = shimmer_host_core_smartdock_event_values(base_, &outLen);
   return doubles(rt, out, outLen);
 }
 
@@ -3299,103 +3299,103 @@ jsi::Value verisenseFactoryTestReportParse(jsi::Runtime& rt, Handles& h, const j
   return h.own(Kind::FactoryTestReport, shimmer_host_core_verisense_factory_test_report_parse(text_.c_str()));
 }
 
-// int32_t shimmer_host_core_probe_event_channel(ShimmerHostCore *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_probe_event_channel(ShimmerLogAndStream *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value probeEventChannel(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "probeEventChannel", a, n, 3);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_probe_event_channel(protocol_, args.u64(1), args.u64(2)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_probe_event_channel(protocol_, args.u64(1), args.u64(2)));
 }
 
-// int32_t shimmer_host_core_set_event_stream(ShimmerHostCore *protocol, uint32_t enabled, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_set_event_stream(ShimmerLogAndStream *protocol, uint32_t enabled, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value setEventStream(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "setEventStream", a, n, 4);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_set_event_stream(protocol_, args.u32(1), args.u64(2), args.u64(3)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_set_event_stream(protocol_, args.u32(1), args.u64(2), args.u64(3)));
 }
 
-// int32_t shimmer_host_core_read_event_channel_status(ShimmerHostCore *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_read_event_channel_status(ShimmerLogAndStream *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value readEventChannelStatus(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "readEventChannelStatus", a, n, 3);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_read_event_channel_status(protocol_, args.u64(1), args.u64(2)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_read_event_channel_status(protocol_, args.u64(1), args.u64(2)));
 }
 
-// int32_t shimmer_host_core_probe_audio(ShimmerHostCore *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_probe_audio(ShimmerLogAndStream *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value probeAudio(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "probeAudio", a, n, 3);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_probe_audio(protocol_, args.u64(1), args.u64(2)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_probe_audio(protocol_, args.u64(1), args.u64(2)));
 }
 
-// int32_t shimmer_host_core_read_audio_status(ShimmerHostCore *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
+// int32_t shimmer_host_core_logandstream_read_audio_status(ShimmerLogAndStream *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value readAudioStatus(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "readAudioStatus", a, n, 3);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_read_audio_status(protocol_, args.u64(1), args.u64(2)));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_read_audio_status(protocol_, args.u64(1), args.u64(2)));
 }
 
-// int32_t shimmer_host_core_event_channel(ShimmerHostCore *protocol)
+// int32_t shimmer_host_core_logandstream_event_channel(ShimmerLogAndStream *protocol)
 jsi::Value eventChannel(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "eventChannel", a, n, 1);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_event_channel(protocol_));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_event_channel(protocol_));
 }
 
-// int32_t shimmer_host_core_audio(ShimmerHostCore *protocol)
+// int32_t shimmer_host_core_logandstream_audio(ShimmerLogAndStream *protocol)
 jsi::Value audio(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "audio", a, n, 1);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  return number(shimmer_host_core_audio(protocol_));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_audio(protocol_));
 }
 
-// int32_t shimmer_host_core_config_set_event_channel(ShimmerConfiguration *config, uint32_t on)
+// int32_t shimmer_host_core_logandstream_config_set_event_channel(ShimmerLogAndStreamConfiguration *config, uint32_t on)
 jsi::Value configSetEventChannel(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "configSetEventChannel", a, n, 2);
-  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
-  return number(shimmer_host_core_config_set_event_channel(config_, args.u32(1)));
+  auto* config_ = static_cast<ShimmerLogAndStreamConfiguration*>(h.get(args, 0, Kind::Configuration));
+  return number(shimmer_host_core_logandstream_config_set_event_channel(config_, args.u32(1)));
 }
 
-// int32_t shimmer_host_core_config_set_audio(ShimmerConfiguration *config, uint32_t on)
+// int32_t shimmer_host_core_logandstream_config_set_audio(ShimmerLogAndStreamConfiguration *config, uint32_t on)
 jsi::Value configSetAudio(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "configSetAudio", a, n, 2);
-  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 0, Kind::Configuration));
-  return number(shimmer_host_core_config_set_audio(config_, args.u32(1)));
+  auto* config_ = static_cast<ShimmerLogAndStreamConfiguration*>(h.get(args, 0, Kind::Configuration));
+  return number(shimmer_host_core_logandstream_config_set_audio(config_, args.u32(1)));
 }
 
-// int32_t shimmer_host_core_config_apply_firmware_rules(ShimmerHostCore *protocol, ShimmerConfiguration *config)
+// int32_t shimmer_host_core_logandstream_config_apply_firmware_rules(ShimmerLogAndStream *protocol, ShimmerLogAndStreamConfiguration *config)
 jsi::Value configApplyFirmwareRules(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "configApplyFirmwareRules", a, n, 2);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
-  auto* config_ = static_cast<ShimmerConfiguration*>(h.get(args, 1, Kind::Configuration));
-  return number(shimmer_host_core_config_apply_firmware_rules(protocol_, config_));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  auto* config_ = static_cast<ShimmerLogAndStreamConfiguration*>(h.get(args, 1, Kind::Configuration));
+  return number(shimmer_host_core_logandstream_config_apply_firmware_rules(protocol_, config_));
 }
 
-// int32_t shimmer_host_core_audio_mode_records_speech(uint32_t value)
+// int32_t shimmer_host_core_logandstream_audio_mode_records_speech(uint32_t value)
 jsi::Value audioModeRecordsSpeech(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "audioModeRecordsSpeech", a, n, 1);
   (void)h;
-  return number(shimmer_host_core_audio_mode_records_speech(args.u32(0)));
+  return number(shimmer_host_core_logandstream_audio_mode_records_speech(args.u32(0)));
 }
 
-// ShimmerFileRecords *shimmer_host_core_event_file_parse(const uint8_t *data, uint32_t len)
+// ShimmerFileRecords *shimmer_host_core_logandstream_event_file_parse(const uint8_t *data, uint32_t len)
 jsi::Value eventFileParse(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "eventFileParse", a, n, 1);
   Bytes data_(args, 0);
-  return h.own(Kind::FileRecords, shimmer_host_core_event_file_parse(data_.data(), data_.size()));
+  return h.own(Kind::FileRecords, shimmer_host_core_logandstream_event_file_parse(data_.data(), data_.size()));
 }
 
-// ShimmerFileRecords *shimmer_host_core_audio_wav_header_parse(const uint8_t *data, uint32_t len, uint64_t file_length)
+// ShimmerFileRecords *shimmer_host_core_logandstream_audio_wav_header_parse(const uint8_t *data, uint32_t len, uint64_t file_length)
 jsi::Value audioWavHeaderParse(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "audioWavHeaderParse", a, n, 2);
   Bytes data_(args, 0);
-  return h.own(Kind::FileRecords, shimmer_host_core_audio_wav_header_parse(data_.data(), data_.size(), args.u64(1)));
+  return h.own(Kind::FileRecords, shimmer_host_core_logandstream_audio_wav_header_parse(data_.data(), data_.size(), args.u64(1)));
 }
 
-// ShimmerFileRecords *shimmer_host_core_audio_fingerprint_file_parse(const uint8_t *data, uint32_t len)
+// ShimmerFileRecords *shimmer_host_core_logandstream_audio_fingerprint_file_parse(const uint8_t *data, uint32_t len)
 jsi::Value audioFingerprintFileParse(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "audioFingerprintFileParse", a, n, 1);
   Bytes data_(args, 0);
-  return h.own(Kind::FileRecords, shimmer_host_core_audio_fingerprint_file_parse(data_.data(), data_.size()));
+  return h.own(Kind::FileRecords, shimmer_host_core_logandstream_audio_fingerprint_file_parse(data_.data(), data_.size()));
 }
 
 // void shimmer_host_core_file_records_free(ShimmerFileRecords *records)
@@ -3449,97 +3449,97 @@ jsi::Value fileRecordsFieldText(jsi::Runtime& rt, Handles& h, const jsi::Value* 
   return text(rt, shimmer_host_core_file_records_field_text(records_, args.u32(1), args.u32(2)));
 }
 
-// uint32_t shimmer_host_core_sd_companion_kind_count(void)
+// uint32_t shimmer_host_core_logandstream_sd_companion_kind_count(void)
 jsi::Value sdCompanionKindCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdCompanionKindCount", a, n, 0);
   (void)h;
-  return number(shimmer_host_core_sd_companion_kind_count());
+  return number(shimmer_host_core_logandstream_sd_companion_kind_count());
 }
 
-// const char *shimmer_host_core_sd_companion_kind_name(uint32_t kind)
+// const char *shimmer_host_core_logandstream_sd_companion_kind_name(uint32_t kind)
 jsi::Value sdCompanionKindName(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdCompanionKindName", a, n, 1);
   (void)h;
-  return text(rt, shimmer_host_core_sd_companion_kind_name(args.u32(0)));
+  return text(rt, shimmer_host_core_logandstream_sd_companion_kind_name(args.u32(0)));
 }
 
-// uint32_t shimmer_host_core_sd_companion_extension_count(uint32_t kind)
+// uint32_t shimmer_host_core_logandstream_sd_companion_extension_count(uint32_t kind)
 jsi::Value sdCompanionExtensionCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdCompanionExtensionCount", a, n, 1);
   (void)h;
-  return number(shimmer_host_core_sd_companion_extension_count(args.u32(0)));
+  return number(shimmer_host_core_logandstream_sd_companion_extension_count(args.u32(0)));
 }
 
-// const char *shimmer_host_core_sd_companion_extension(uint32_t kind, uint32_t i)
+// const char *shimmer_host_core_logandstream_sd_companion_extension(uint32_t kind, uint32_t i)
 jsi::Value sdCompanionExtension(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdCompanionExtension", a, n, 2);
   (void)h;
-  return text(rt, shimmer_host_core_sd_companion_extension(args.u32(0), args.u32(1)));
+  return text(rt, shimmer_host_core_logandstream_sd_companion_extension(args.u32(0), args.u32(1)));
 }
 
-// const char *shimmer_host_core_sd_companion_path(ShimmerHostCore *protocol, const char *data_path, uint32_t kind, int32_t extension)
+// const char *shimmer_host_core_logandstream_sd_companion_path(ShimmerLogAndStream *protocol, const char *data_path, uint32_t kind, int32_t extension)
 jsi::Value sdCompanionPath(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdCompanionPath", a, n, 4);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
   std::string data_path_ = args.text(1);
-  return text(rt, shimmer_host_core_sd_companion_path(protocol_, data_path_.c_str(), args.u32(2), args.i32(3)));
+  return text(rt, shimmer_host_core_logandstream_sd_companion_path(protocol_, data_path_.c_str(), args.u32(2), args.i32(3)));
 }
 
-// const char *shimmer_host_core_sd_data_path_for_companion(ShimmerHostCore *protocol, const char *path)
+// const char *shimmer_host_core_logandstream_sd_data_path_for_companion(ShimmerLogAndStream *protocol, const char *path)
 jsi::Value sdDataPathForCompanion(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdDataPathForCompanion", a, n, 2);
-  auto* protocol_ = static_cast<ShimmerHostCore*>(h.get(args, 0, Kind::Protocol));
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
   std::string path_ = args.text(1);
-  return text(rt, shimmer_host_core_sd_data_path_for_companion(protocol_, path_.c_str()));
+  return text(rt, shimmer_host_core_logandstream_sd_data_path_for_companion(protocol_, path_.c_str()));
 }
 
-// int32_t shimmer_host_core_sd_data_file_button_log_mode(ShimmerSdDataFile *file)
+// int32_t shimmer_host_core_logandstream_sd_data_file_button_log_mode(ShimmerLogAndStreamSdDataFile *file)
 jsi::Value sdDataFileButtonLogMode(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdDataFileButtonLogMode", a, n, 1);
-  auto* file_ = static_cast<ShimmerSdDataFile*>(h.get(args, 0, Kind::SdDataFile));
-  return number(shimmer_host_core_sd_data_file_button_log_mode(file_));
+  auto* file_ = static_cast<ShimmerLogAndStreamSdDataFile*>(h.get(args, 0, Kind::SdDataFile));
+  return number(shimmer_host_core_logandstream_sd_data_file_button_log_mode(file_));
 }
 
-// int32_t shimmer_host_core_sd_data_file_audio_mode(ShimmerSdDataFile *file)
+// int32_t shimmer_host_core_logandstream_sd_data_file_audio_mode(ShimmerLogAndStreamSdDataFile *file)
 jsi::Value sdDataFileAudioMode(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdDataFileAudioMode", a, n, 1);
-  auto* file_ = static_cast<ShimmerSdDataFile*>(h.get(args, 0, Kind::SdDataFile));
-  return number(shimmer_host_core_sd_data_file_audio_mode(file_));
+  auto* file_ = static_cast<ShimmerLogAndStreamSdDataFile*>(h.get(args, 0, Kind::SdDataFile));
+  return number(shimmer_host_core_logandstream_sd_data_file_audio_mode(file_));
 }
 
-// uint32_t shimmer_host_core_sd_data_file_calibration_warning_count(ShimmerSdDataFile *file)
+// uint32_t shimmer_host_core_logandstream_sd_data_file_calibration_warning_count(ShimmerLogAndStreamSdDataFile *file)
 jsi::Value sdDataFileCalibrationWarningCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdDataFileCalibrationWarningCount", a, n, 1);
-  auto* file_ = static_cast<ShimmerSdDataFile*>(h.get(args, 0, Kind::SdDataFile));
-  return number(shimmer_host_core_sd_data_file_calibration_warning_count(file_));
+  auto* file_ = static_cast<ShimmerLogAndStreamSdDataFile*>(h.get(args, 0, Kind::SdDataFile));
+  return number(shimmer_host_core_logandstream_sd_data_file_calibration_warning_count(file_));
 }
 
-// const char *shimmer_host_core_sd_data_file_calibration_warning_key(ShimmerSdDataFile *file, uint32_t i)
+// const char *shimmer_host_core_logandstream_sd_data_file_calibration_warning_key(ShimmerLogAndStreamSdDataFile *file, uint32_t i)
 jsi::Value sdDataFileCalibrationWarningKey(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdDataFileCalibrationWarningKey", a, n, 2);
-  auto* file_ = static_cast<ShimmerSdDataFile*>(h.get(args, 0, Kind::SdDataFile));
-  return text(rt, shimmer_host_core_sd_data_file_calibration_warning_key(file_, args.u32(1)));
+  auto* file_ = static_cast<ShimmerLogAndStreamSdDataFile*>(h.get(args, 0, Kind::SdDataFile));
+  return text(rt, shimmer_host_core_logandstream_sd_data_file_calibration_warning_key(file_, args.u32(1)));
 }
 
-// const char *shimmer_host_core_sd_data_file_calibration_warning(ShimmerSdDataFile *file, uint32_t i)
+// const char *shimmer_host_core_logandstream_sd_data_file_calibration_warning(ShimmerLogAndStreamSdDataFile *file, uint32_t i)
 jsi::Value sdDataFileCalibrationWarning(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdDataFileCalibrationWarning", a, n, 2);
-  auto* file_ = static_cast<ShimmerSdDataFile*>(h.get(args, 0, Kind::SdDataFile));
-  return text(rt, shimmer_host_core_sd_data_file_calibration_warning(file_, args.u32(1)));
+  auto* file_ = static_cast<ShimmerLogAndStreamSdDataFile*>(h.get(args, 0, Kind::SdDataFile));
+  return text(rt, shimmer_host_core_logandstream_sd_data_file_calibration_warning(file_, args.u32(1)));
 }
 
-// int32_t shimmer_host_core_sd_session_button_log_mode(ShimmerSdSession *session)
+// int32_t shimmer_host_core_logandstream_sd_session_button_log_mode(ShimmerLogAndStreamSdSession *session)
 jsi::Value sdSessionButtonLogMode(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdSessionButtonLogMode", a, n, 1);
-  auto* session_ = static_cast<ShimmerSdSession*>(h.get(args, 0, Kind::SdSession));
-  return number(shimmer_host_core_sd_session_button_log_mode(session_));
+  auto* session_ = static_cast<ShimmerLogAndStreamSdSession*>(h.get(args, 0, Kind::SdSession));
+  return number(shimmer_host_core_logandstream_sd_session_button_log_mode(session_));
 }
 
-// int32_t shimmer_host_core_sd_session_audio_mode(ShimmerSdSession *session)
+// int32_t shimmer_host_core_logandstream_sd_session_audio_mode(ShimmerLogAndStreamSdSession *session)
 jsi::Value sdSessionAudioMode(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "sdSessionAudioMode", a, n, 1);
-  auto* session_ = static_cast<ShimmerSdSession*>(h.get(args, 0, Kind::SdSession));
-  return number(shimmer_host_core_sd_session_audio_mode(session_));
+  auto* session_ = static_cast<ShimmerLogAndStreamSdSession*>(h.get(args, 0, Kind::SdSession));
+  return number(shimmer_host_core_logandstream_sd_session_audio_mode(session_));
 }
 
 // int32_t shimmer_host_core_verisense_session_read_calibration(ShimmerVerisenseSession *session, uint64_t monotonic_ms)
@@ -3578,88 +3578,88 @@ jsi::Value verisenseSessionRunFactoryTestReport(jsi::Runtime& rt, Handles& h, co
   return number(shimmer_host_core_verisense_session_run_factory_test_report(session_, args.u32(1), args.u32(2), args.u32(3), args.u32(4), args.u64(5), args.u64(6)));
 }
 
-// int32_t shimmer_host_core_button_mode_records_presses(uint32_t raw)
+// int32_t shimmer_host_core_logandstream_button_mode_records_presses(uint32_t raw)
 jsi::Value buttonModeRecordsPresses(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "buttonModeRecordsPresses", a, n, 1);
   (void)h;
-  return number(shimmer_host_core_button_mode_records_presses(args.u32(0)));
+  return number(shimmer_host_core_logandstream_button_mode_records_presses(args.u32(0)));
 }
 
-// int32_t shimmer_host_core_button_mode_logging(uint32_t raw)
+// int32_t shimmer_host_core_logandstream_button_mode_logging(uint32_t raw)
 jsi::Value buttonModeLogging(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "buttonModeLogging", a, n, 1);
   (void)h;
-  return number(shimmer_host_core_button_mode_logging(args.u32(0)));
+  return number(shimmer_host_core_logandstream_button_mode_logging(args.u32(0)));
 }
 
-// int32_t shimmer_host_core_join_button_mode(uint32_t records_presses, int32_t logging)
+// int32_t shimmer_host_core_logandstream_join_button_mode(uint32_t records_presses, int32_t logging)
 jsi::Value joinButtonMode(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "joinButtonMode", a, n, 2);
   (void)h;
-  return number(shimmer_host_core_join_button_mode(args.u32(0), args.i32(1)));
+  return number(shimmer_host_core_logandstream_join_button_mode(args.u32(0), args.i32(1)));
 }
 
-// int32_t shimmer_host_core_can_record_presses_with(int32_t logging)
+// int32_t shimmer_host_core_logandstream_can_record_presses_with(int32_t logging)
 jsi::Value canRecordPressesWith(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "canRecordPressesWith", a, n, 1);
   (void)h;
-  return number(shimmer_host_core_can_record_presses_with(args.i32(0)));
+  return number(shimmer_host_core_logandstream_can_record_presses_with(args.i32(0)));
 }
 
-// int32_t shimmer_host_core_with_press_recording(uint32_t raw, uint32_t user_button_enable)
+// int32_t shimmer_host_core_logandstream_with_press_recording(uint32_t raw, uint32_t user_button_enable)
 jsi::Value withPressRecording(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "withPressRecording", a, n, 2);
   (void)h;
-  return number(shimmer_host_core_with_press_recording(args.u32(0), args.u32(1)));
+  return number(shimmer_host_core_logandstream_with_press_recording(args.u32(0), args.u32(1)));
 }
 
-// uint32_t shimmer_host_core_button_logging_option_count(void)
+// uint32_t shimmer_host_core_logandstream_button_logging_option_count(void)
 jsi::Value buttonLoggingOptionCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "buttonLoggingOptionCount", a, n, 0);
   (void)h;
-  return number(shimmer_host_core_button_logging_option_count());
+  return number(shimmer_host_core_logandstream_button_logging_option_count());
 }
 
-// int32_t shimmer_host_core_button_logging_option_value(uint32_t i)
+// int32_t shimmer_host_core_logandstream_button_logging_option_value(uint32_t i)
 jsi::Value buttonLoggingOptionValue(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "buttonLoggingOptionValue", a, n, 1);
   (void)h;
-  return number(shimmer_host_core_button_logging_option_value(args.u32(0)));
+  return number(shimmer_host_core_logandstream_button_logging_option_value(args.u32(0)));
 }
 
-// const char *shimmer_host_core_button_logging_option_label(uint32_t i)
+// const char *shimmer_host_core_logandstream_button_logging_option_label(uint32_t i)
 jsi::Value buttonLoggingOptionLabel(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "buttonLoggingOptionLabel", a, n, 1);
   (void)h;
-  return text(rt, shimmer_host_core_button_logging_option_label(args.u32(0)));
+  return text(rt, shimmer_host_core_logandstream_button_logging_option_label(args.u32(0)));
 }
 
-// uint32_t shimmer_host_core_sr_board_count(uint32_t hardware)
+// uint32_t shimmer_host_core_logandstream_sr_board_count(uint32_t hardware)
 jsi::Value srBoardCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "srBoardCount", a, n, 1);
   (void)h;
-  return number(shimmer_host_core_sr_board_count(args.u32(0)));
+  return number(shimmer_host_core_logandstream_sr_board_count(args.u32(0)));
 }
 
-// int32_t shimmer_host_core_sr_board_id(uint32_t hardware, uint32_t i)
+// int32_t shimmer_host_core_logandstream_sr_board_id(uint32_t hardware, uint32_t i)
 jsi::Value srBoardId(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "srBoardId", a, n, 2);
   (void)h;
-  return number(shimmer_host_core_sr_board_id(args.u32(0), args.u32(1)));
+  return number(shimmer_host_core_logandstream_sr_board_id(args.u32(0), args.u32(1)));
 }
 
-// const char *shimmer_host_core_sr_board_name(uint32_t hardware, uint32_t i)
+// const char *shimmer_host_core_logandstream_sr_board_name(uint32_t hardware, uint32_t i)
 jsi::Value srBoardName(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "srBoardName", a, n, 2);
   (void)h;
-  return text(rt, shimmer_host_core_sr_board_name(args.u32(0), args.u32(1)));
+  return text(rt, shimmer_host_core_logandstream_sr_board_name(args.u32(0), args.u32(1)));
 }
 
-// const char *shimmer_host_core_sr_board_label(uint32_t hardware, uint32_t i)
+// const char *shimmer_host_core_logandstream_sr_board_label(uint32_t hardware, uint32_t i)
 jsi::Value srBoardLabel(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "srBoardLabel", a, n, 2);
   (void)h;
-  return text(rt, shimmer_host_core_sr_board_label(args.u32(0), args.u32(1)));
+  return text(rt, shimmer_host_core_logandstream_sr_board_label(args.u32(0), args.u32(1)));
 }
 
 // const char *shimmer_host_core_verisense_pairing_pin(ShimmerVerisenseMessages *messages, const char *unique_id)
@@ -5692,13 +5692,13 @@ const size_t kCoreFunctionCount = 674;
 void freeOwned(Kind kind, void* ptr) {
   switch (kind) {
     case Kind::Protocol:
-      shimmer_host_core_free(static_cast<ShimmerHostCore*>(ptr));
+      shimmer_host_core_logandstream_free(static_cast<ShimmerLogAndStream*>(ptr));
       return;
     case Kind::Configuration:
-      shimmer_host_core_config_free(static_cast<ShimmerConfiguration*>(ptr));
+      shimmer_host_core_logandstream_config_free(static_cast<ShimmerLogAndStreamConfiguration*>(ptr));
       return;
     case Kind::SdDataFile:
-      shimmer_host_core_sd_data_file_free(static_cast<ShimmerSdDataFile*>(ptr));
+      shimmer_host_core_logandstream_sd_data_file_free(static_cast<ShimmerLogAndStreamSdDataFile*>(ptr));
       return;
     case Kind::VerisenseMessages:
       shimmer_host_core_verisense_free(static_cast<ShimmerVerisenseMessages*>(ptr));
@@ -5718,13 +5718,13 @@ void freeOwned(Kind kind, void* ptr) {
       shimmer_host_core_if820_update_free(static_cast<ShimmerIf820Update*>(ptr));
       return;
     case Kind::Dock:
-      shimmer_host_core_dock_free(static_cast<ShimmerDock*>(ptr));
+      shimmer_host_core_logandstream_dock_free(static_cast<ShimmerLogAndStreamDock*>(ptr));
       return;
     case Kind::SmartDock:
-      shimmer_host_core_smart_dock_free(static_cast<ShimmerSmartDock*>(ptr));
+      shimmer_host_core_smartdock_free(static_cast<ShimmerSmartDock*>(ptr));
       return;
     case Kind::SdSession:
-      shimmer_host_core_sd_session_free(static_cast<ShimmerSdSession*>(ptr));
+      shimmer_host_core_logandstream_sd_session_free(static_cast<ShimmerLogAndStreamSdSession*>(ptr));
       return;
     case Kind::FactoryTestReport:
       shimmer_host_core_factory_test_report_free(static_cast<ShimmerFactoryTestReport*>(ptr));

@@ -32,14 +32,14 @@ public final class SdSession {
     public private(set) var channels: [Channel] = []
 
     public init() {
-        guard let s = shimmer_host_core_sd_session_new() else {
+        guard let s = shimmer_host_core_logandstream_sd_session_new() else {
             preconditionFailure("the shimmer-host-core library could not make an SD session reader")
         }
         self.s = s
     }
 
     deinit {
-        shimmer_host_core_sd_session_free(s)
+        shimmer_host_core_logandstream_sd_session_free(s)
     }
 
     /// A session's data files from the names in its folder, in the order to read them, which is by
@@ -52,65 +52,65 @@ public final class SdSession {
             throw LogAndStreamError.invalidArgument("\"\(name)\" holds a line feed, which no file name does")
         }
         let session = SdSession()
-        let rc = shimmer_host_core_sd_session_choose_files(session.s, names.joined(separator: "\n"))
+        let rc = shimmer_host_core_logandstream_sd_session_choose_files(session.s, names.joined(separator: "\n"))
         if rc == SHIMMER_ERROR_REFUSED {
-            throw LogAndStreamError.refused(string(shimmer_host_core_sd_session_refusal(session.s)) ?? "")
+            throw LogAndStreamError.refused(string(shimmer_host_core_logandstream_sd_session_refusal(session.s)) ?? "")
         }
         try check(rc)
-        return (0..<UInt32(rc)).map { string(shimmer_host_core_sd_session_file_name(session.s, $0)) ?? "" }
+        return (0..<UInt32(rc)).map { string(shimmer_host_core_logandstream_sd_session_file_name(session.s, $0)) ?? "" }
     }
 
     /// Starts the session's next file, `name` the name it was chosen by, which what the events say
     /// about the file names. A file still open is finished first, and its last events returned.
     public func startFile(_ name: String) throws -> [Event] {
-        try check(shimmer_host_core_sd_session_start_file(s, name))
+        try check(shimmer_host_core_logandstream_sd_session_start_file(s, name))
         return try drain()
     }
 
     /// The open file's next bytes, in order.
     public func receive(_ data: Data) throws -> [Event] {
-        try check(withBytes(data) { shimmer_host_core_sd_session_receive(s, $0, $1) })
+        try check(withBytes(data) { shimmer_host_core_logandstream_sd_session_receive(s, $0, $1) })
         return try drain()
     }
 
     /// The end of the open file: reports what was left over.
     public func finishFile() throws -> [Event] {
-        try check(shimmer_host_core_sd_session_finish_file(s))
+        try check(shimmer_host_core_logandstream_sd_session_finish_file(s))
         return try drain()
     }
 
     /// The end of the session: finishes the open file, then an ERROR if no file held a sample.
     public func finish() throws -> [Event] {
-        try check(shimmer_host_core_sd_session_finish(s))
+        try check(shimmer_host_core_logandstream_sd_session_finish(s))
         return try drain()
     }
 
     /// The sampling rate in Hz, from the headers; NaN before.
     public var samplingRate: Double {
-        shimmer_host_core_sd_session_sampling_rate(s)
+        shimmer_host_core_logandstream_sd_session_sampling_rate(s)
     }
 
     /// Records read in the session's files so far, including those dropped.
     public var records: Int {
-        Int(shimmer_host_core_sd_session_records(s))
+        Int(shimmer_host_core_logandstream_sd_session_records(s))
     }
 
     /// Records dropped because the firmware never stamped them, in all the session's files.
     public var droppedRecords: Int {
-        Int(shimmer_host_core_sd_session_dropped_records(s))
+        Int(shimmer_host_core_logandstream_sd_session_dropped_records(s))
     }
 
     /// The header's byte 225 (C ABI 22), as `SdDataFile.buttonLogMode`, of the session's last file
     /// whose header was accepted. Nil before one is.
     public var buttonLogMode: Int? {
-        let mode = shimmer_host_core_sd_session_button_log_mode(s)
+        let mode = shimmer_host_core_logandstream_sd_session_button_log_mode(s)
         return mode < 0 ? nil : Int(mode)
     }
 
     /// A Shimmer3R header's byte 226 (C ABI 22), as `SdDataFile.audioMode`, of the session's last
     /// file whose header was accepted. Nil before one is, and for a Shimmer3.
     public var audioMode: Int? {
-        let mode = shimmer_host_core_sd_session_audio_mode(s)
+        let mode = shimmer_host_core_logandstream_sd_session_audio_mode(s)
         return mode < 0 ? nil : Int(mode)
     }
 
@@ -125,18 +125,18 @@ public final class SdSession {
     private func drain() throws -> [Event] {
         var events: [Event] = []
         var count: UInt32 = 0
-        while case let kind = shimmer_host_core_sd_session_next_event(s), kind != SHIMMER_EVENT_NONE {
+        while case let kind = shimmer_host_core_logandstream_sd_session_next_event(s), kind != SHIMMER_EVENT_NONE {
             switch EventType(rawValue: kind) {
             case .sample:
-                let values = doubles(shimmer_host_core_sd_session_event_values(s, &count), count)
-                let record = data(shimmer_host_core_sd_session_event_packet(s, &count), count)
+                let values = doubles(shimmer_host_core_logandstream_sd_session_event_values(s, &count), count)
+                let record = data(shimmer_host_core_logandstream_sd_session_event_packet(s, &count), count)
                 events.append(Event(type: .sample, values: values, packet: record))
             case .initialised:
                 channels = try readChannels(
-                    count: shimmer_host_core_sd_session_channel_count(s),
-                    name: { shimmer_host_core_sd_session_channel_name(self.s, $0) },
-                    units: { shimmer_host_core_sd_session_channel_units(self.s, $0) },
-                    format: { shimmer_host_core_sd_session_channel_format(self.s, $0) })
+                    count: shimmer_host_core_logandstream_sd_session_channel_count(s),
+                    name: { shimmer_host_core_logandstream_sd_session_channel_name(self.s, $0) },
+                    units: { shimmer_host_core_logandstream_sd_session_channel_units(self.s, $0) },
+                    format: { shimmer_host_core_logandstream_sd_session_channel_format(self.s, $0) })
                 events.append(Event(type: .initialised, message: text()))
             case .discarded:
                 events.append(Event(type: .discarded, message: text()))
@@ -150,6 +150,6 @@ public final class SdSession {
     }
 
     private func text() -> String {
-        string(shimmer_host_core_sd_session_event_text(s)) ?? ""
+        string(shimmer_host_core_logandstream_sd_session_event_text(s)) ?? ""
     }
 }

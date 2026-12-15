@@ -31,7 +31,7 @@ namespace ShimmerResearch.HostCore
         public SdSession()
         {
             Library.EnsureLoaded();
-            _s = Native.shimmer_host_core_sd_session_new();
+            _s = Native.shimmer_host_core_logandstream_sd_session_new();
             if (_s.IsInvalid) throw new OutOfMemoryException("the shimmer-host-core library could not make an SD session reader");
         }
 
@@ -44,15 +44,15 @@ namespace ShimmerResearch.HostCore
         public static IReadOnlyList<string> ChooseFiles(IEnumerable<string> names)
         {
             Library.EnsureLoaded();
-            using var s = Native.shimmer_host_core_sd_session_new();
+            using var s = Native.shimmer_host_core_logandstream_sd_session_new();
             if (s.IsInvalid) throw new OutOfMemoryException("the shimmer-host-core library could not make an SD session reader");
-            var rc = Native.shimmer_host_core_sd_session_choose_files(s, Utf8.Z(string.Join("\n", names)));
+            var rc = Native.shimmer_host_core_logandstream_sd_session_choose_files(s, Utf8.Z(string.Join("\n", names)));
             if (rc == Abi.ErrorRefused)
-                throw new ArgumentException(Utf8.Read(Native.shimmer_host_core_sd_session_refusal(s)) ?? "");
+                throw new ArgumentException(Utf8.Read(Native.shimmer_host_core_logandstream_sd_session_refusal(s)) ?? "");
             Library.Check(rc < 0 ? rc : Abi.Ok, "SD session");
             var files = new string[rc];
             for (var i = 0; i < rc; i++)
-                files[i] = Utf8.Read(Native.shimmer_host_core_sd_session_file_name(s, (uint)i)) ?? "";
+                files[i] = Utf8.Read(Native.shimmer_host_core_logandstream_sd_session_file_name(s, (uint)i)) ?? "";
             return files;
         }
 
@@ -60,7 +60,7 @@ namespace ShimmerResearch.HostCore
         public IReadOnlyList<Event> StartFile(string name)
         {
             var s = Handle;
-            Library.Check(Native.shimmer_host_core_sd_session_start_file(s, Utf8.Z(name)), "SD session");
+            Library.Check(Native.shimmer_host_core_logandstream_sd_session_start_file(s, Utf8.Z(name)), "SD session");
             return Drain(s);
         }
 
@@ -68,7 +68,7 @@ namespace ShimmerResearch.HostCore
         public IReadOnlyList<Event> Receive(byte[] data)
         {
             var s = Handle;
-            Library.Check(Native.shimmer_host_core_sd_session_receive(s, data, (uint)data.Length), "SD session");
+            Library.Check(Native.shimmer_host_core_logandstream_sd_session_receive(s, data, (uint)data.Length), "SD session");
             return Drain(s);
         }
 
@@ -76,7 +76,7 @@ namespace ShimmerResearch.HostCore
         public IReadOnlyList<Event> FinishFile()
         {
             var s = Handle;
-            Library.Check(Native.shimmer_host_core_sd_session_finish_file(s), "SD session");
+            Library.Check(Native.shimmer_host_core_logandstream_sd_session_finish_file(s), "SD session");
             return Drain(s);
         }
 
@@ -84,31 +84,31 @@ namespace ShimmerResearch.HostCore
         public IReadOnlyList<Event> Finish()
         {
             var s = Handle;
-            Library.Check(Native.shimmer_host_core_sd_session_finish(s), "SD session");
+            Library.Check(Native.shimmer_host_core_logandstream_sd_session_finish(s), "SD session");
             return Drain(s);
         }
 
         /// <summary>The sampling rate in Hz, from the headers; NaN before.</summary>
-        public double SamplingRate => Native.shimmer_host_core_sd_session_sampling_rate(Handle);
+        public double SamplingRate => Native.shimmer_host_core_logandstream_sd_session_sampling_rate(Handle);
 
         /// <summary>Records read in the session's files so far, including those dropped.</summary>
-        public long Records => Native.shimmer_host_core_sd_session_records(Handle);
+        public long Records => Native.shimmer_host_core_logandstream_sd_session_records(Handle);
 
         /// <summary>Records dropped because the firmware never stamped them, in all the session's files.</summary>
-        public long DroppedRecords => Native.shimmer_host_core_sd_session_dropped_records(Handle);
+        public long DroppedRecords => Native.shimmer_host_core_logandstream_sd_session_dropped_records(Handle);
 
         /// <summary>
         /// The header's byte 225 (C ABI 22) of the session's last file whose header was accepted:
         /// configuration byte 232, the event channel's settings, as the firmware acted on it, raw;
         /// 0xFF from firmware before the field. Null until a header is read.
         /// </summary>
-        public int? ButtonLogMode => SdDataFile.HeaderByte(Native.shimmer_host_core_sd_session_button_log_mode(Handle));
+        public int? ButtonLogMode => SdDataFile.HeaderByte(Native.shimmer_host_core_logandstream_sd_session_button_log_mode(Handle));
 
         /// <summary>
         /// A Shimmer3R header's byte 226 (C ABI 22), of the same file: configuration byte 233, audio
         /// recording's settings. Null until a header is read, and for a Shimmer3.
         /// </summary>
-        public int? AudioMode => SdDataFile.HeaderByte(Native.shimmer_host_core_sd_session_audio_mode(Handle));
+        public int? AudioMode => SdDataFile.HeaderByte(Native.shimmer_host_core_logandstream_sd_session_audio_mode(Handle));
 
         /// <summary>The columns of every sample, the same in every file: known from the Initialised event on. Empty before.</summary>
         public IReadOnlyList<Channel> Channels => _channels;
@@ -134,17 +134,17 @@ namespace ShimmerResearch.HostCore
             var events = new List<Event>();
             while (true)
             {
-                var kind = Native.shimmer_host_core_sd_session_next_event(s);
+                var kind = Native.shimmer_host_core_logandstream_sd_session_next_event(s);
                 if (kind == Abi.EventNone) break;
                 if (kind == Abi.EventSample)
                 {
-                    var v = Native.shimmer_host_core_sd_session_event_values(s, out var count);
+                    var v = Native.shimmer_host_core_logandstream_sd_session_event_values(s, out var count);
                     var values = Utf8.Doubles(v, count);
-                    var r = Native.shimmer_host_core_sd_session_event_packet(s, out var len);
+                    var r = Native.shimmer_host_core_logandstream_sd_session_event_packet(s, out var len);
                     events.Add(new Event(EventType.Sample) { Values = values, Packet = Utf8.Bytes(r, len) });
                     continue;
                 }
-                var text = Utf8.Read(Native.shimmer_host_core_sd_session_event_text(s)) ?? "";
+                var text = Utf8.Read(Native.shimmer_host_core_logandstream_sd_session_event_text(s)) ?? "";
                 switch (kind)
                 {
                     case Abi.EventInitialised:
@@ -166,11 +166,11 @@ namespace ShimmerResearch.HostCore
 
         private static IReadOnlyList<Channel> ReadChannels(SdSessionHandle s)
         {
-            var count = Native.shimmer_host_core_sd_session_channel_count(s);
+            var count = Native.shimmer_host_core_logandstream_sd_session_channel_count(s);
             return Enumerable.Range(0, (int)count).Select(i => new Channel(
-                Utf8.Read(Native.shimmer_host_core_sd_session_channel_name(s, (uint)i)) ?? "",
-                (Format)Native.shimmer_host_core_sd_session_channel_format(s, (uint)i),
-                Utf8.Read(Native.shimmer_host_core_sd_session_channel_units(s, (uint)i)) ?? "")).ToArray();
+                Utf8.Read(Native.shimmer_host_core_logandstream_sd_session_channel_name(s, (uint)i)) ?? "",
+                (Format)Native.shimmer_host_core_logandstream_sd_session_channel_format(s, (uint)i),
+                Utf8.Read(Native.shimmer_host_core_logandstream_sd_session_channel_units(s, (uint)i)) ?? "")).ToArray();
         }
     }
 }

@@ -38,7 +38,7 @@ The C ABI has two handles:
   v1.04.023. It joins notifications into messages, with what it skipped, until a reset. It reads
   every payload the same way, as records of named fields, numbers and text (`verisense::fields`),
   so no binding needs a type of its own per payload.
-- **An operational configuration handle.** It edits the configuration as `ShimmerConfiguration`
+- **An operational configuration handle.** It edits the configuration as `ShimmerLogAndStreamConfiguration`
   edits a LogAndStream one, padded to the 92-byte layout.
 
 Each binding wraps them in its own idiom: `VerisenseMessages`, `VerisensePayload` and

@@ -154,6 +154,6 @@ through `configure`:
 The trace `older_shimmer3_v0_5_3_commands_refused` records the rate and the registers written this
 way, and whole configuration bytes that change what no command carries refused unsent.
 
-*Added in C ABI 21, in every binding: `shimmer_host_core_configure`, and
+*Added in C ABI 21, in every binding: `shimmer_host_core_logandstream_configure`, and
 `config_new_from_older_device` for the settings to edit. Tests: `tests/older_firmware_*.rs`,
 against a device scripted after the firmware. Not yet run on such a device.*

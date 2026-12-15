@@ -95,14 +95,14 @@ public final class SmartDockProtocol {
     private let b: OpaquePointer
 
     public init() {
-        guard let b = shimmer_host_core_smart_dock_new() else {
+        guard let b = shimmer_host_core_smartdock_new() else {
             preconditionFailure("the shimmer-host-core library could not make a base")
         }
         self.b = b
     }
 
     deinit {
-        shimmer_host_core_smart_dock_free(b)
+        shimmer_host_core_smartdock_free(b)
     }
 
     // MARK: Calls from the host
@@ -110,35 +110,35 @@ public final class SmartDockProtocol {
     /// Call once the port is open: SDV$, the base's version (a Base15's or a Base6's), then SDQ$;
     /// an OCCUPANCY, READY and INITIALISED naming the base, or an ERROR and FAILED.
     public func connect(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
-        try call(monotonicMs, wallMs) { shimmer_host_core_smart_dock_connect($0, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_smartdock_connect($0, $1, $2) }
     }
 
     /// Bytes read from the port, in the order they arrived.
     public func receive(_ data: Data, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
         try call(monotonicMs, wallMs) { b, m, w in
-            withBytes(data) { shimmer_host_core_smart_dock_receive(b, $0, $1, m, w) }
+            withBytes(data) { shimmer_host_core_smartdock_receive(b, $0, $1, m, w) }
         }
     }
 
     /// Call when `nextDeadline` is due: a command unanswered, a command to send again, or a slot
     /// settled.
     public func tick(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
-        try call(monotonicMs, wallMs) { shimmer_host_core_smart_dock_tick($0, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_smartdock_tick($0, $1, $2) }
     }
 
     /// The port went: every request not yet ended ends unfinished; DISCONNECTED for good.
     public func linkLost(reason: String, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
-        try call(monotonicMs, wallMs) { shimmer_host_core_smart_dock_link_lost($0, reason, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_smartdock_link_lost($0, reason, $1, $2) }
     }
 
     /// SDQ$: an OCCUPANCY, then its result.
     public func readOccupancy(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
-        try call(monotonicMs, wallMs) { shimmer_host_core_smart_dock_read_occupancy($0, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_smartdock_read_occupancy($0, $1, $2) }
     }
 
     /// SDP$: an ACTIVE_SLOT, then its result.
     public func readActiveSlot(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
-        try call(monotonicMs, wallMs) { shimmer_host_core_smart_dock_read_active_slot($0, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_smartdock_read_active_slot($0, $1, $2) }
     }
 
     /// Routes `slot` (from 1) to the Shimmer's UART, without its SD card (SDP,NN$) or with it
@@ -148,13 +148,13 @@ public final class SmartDockProtocol {
         _ slot: UInt32, access: SlotAccess = .withoutSdCard, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil
     ) throws -> Output {
         try call(monotonicMs, wallMs) {
-            shimmer_host_core_smart_dock_select_slot($0, slot, access.rawValue, $1, $2)
+            shimmer_host_core_smartdock_select_slot($0, slot, access.rawValue, $1, $2)
         }
     }
 
     /// SDD$, routing no slot: an ACTIVE_SLOT of none, then its result.
     public func disconnectAllSlots(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
-        try call(monotonicMs, wallMs) { shimmer_host_core_smart_dock_disconnect_all_slots($0, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_smartdock_disconnect_all_slots($0, $1, $2) }
     }
 
     // MARK: Queries
@@ -162,7 +162,7 @@ public final class SmartDockProtocol {
     /// DISCONNECTED, CONNECTING, READY or FAILED.
     public var state: State {
         get throws {
-            let code = shimmer_host_core_smart_dock_state(b)
+            let code = shimmer_host_core_smartdock_state(b)
             try check(code)
             guard let state = State(rawValue: code) else { throw LogAndStreamError.unknownState(code) }
             return state
@@ -171,14 +171,14 @@ public final class SmartDockProtocol {
 
     /// When to call `tick()` next, on the monotonic clock; nil if nothing is pending.
     public var nextDeadline: UInt64? {
-        let deadline = shimmer_host_core_smart_dock_next_deadline(b)
+        let deadline = shimmer_host_core_smartdock_next_deadline(b)
         return deadline < 0 ? nil : UInt64(deadline)
     }
 
     /// The base's version as SDV$ gave it; nil before.
     public var baseVersion: BaseVersion? {
         let items = (Int32(SHIMMER_DEVICE_HARDWARE_VERSION)...Int32(SHIMMER_DEVICE_FIRMWARE_INTERNAL))
-            .map { Int(shimmer_host_core_smart_dock_base(b, $0)) }
+            .map { Int(shimmer_host_core_smartdock_base(b, $0)) }
         guard items.allSatisfy({ $0 >= 0 }) else { return nil }
         return BaseVersion(
             hardware: items[0], firmwareIdentifier: items[1], major: items[2], minor: items[3],
@@ -187,7 +187,7 @@ public final class SmartDockProtocol {
 
     /// How many slots the base has: 15 or 6 once identified, else 0.
     public var slotCount: Int {
-        Int(max(0, shimmer_host_core_smart_dock_slot_count(b)))
+        Int(max(0, shimmer_host_core_smartdock_slot_count(b)))
     }
 
     // MARK: Internals
@@ -202,11 +202,11 @@ public final class SmartDockProtocol {
     private func drain() throws -> Output {
         var count: UInt32 = 0
         var writes: [Data] = []
-        while let write = shimmer_host_core_smart_dock_next_write(b, &count) {
+        while let write = shimmer_host_core_smartdock_next_write(b, &count) {
             writes.append(data(write, count))
         }
         var events: [Event] = []
-        while case let kind = shimmer_host_core_smart_dock_next_event(b), kind != SHIMMER_EVENT_NONE {
+        while case let kind = shimmer_host_core_smartdock_next_event(b), kind != SHIMMER_EVENT_NONE {
             events.append(try event(kind))
         }
         return Output(writes: writes, events: events)
@@ -215,12 +215,12 @@ public final class SmartDockProtocol {
     private func event(_ kind: Int32) throws -> Event {
         guard let type = EventType(rawValue: kind) else { throw LogAndStreamError.unknownEvent(kind) }
         if type == .stateChanged {
-            let code = shimmer_host_core_smart_dock_event_state(b)
+            let code = shimmer_host_core_smartdock_event_state(b)
             guard let state = State(rawValue: code) else { throw LogAndStreamError.unknownState(code) }
             return Event(type: type, state: state)
         }
         var count: UInt32 = 0
-        let values = doubles(shimmer_host_core_smart_dock_event_values(b, &count), count)
-        return Event(type: type, message: string(shimmer_host_core_smart_dock_event_text(b)), values: values)
+        let values = doubles(shimmer_host_core_smartdock_event_values(b, &count), count)
+        return Event(type: type, message: string(shimmer_host_core_smartdock_event_text(b)), values: values)
     }
 }

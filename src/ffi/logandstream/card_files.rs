@@ -14,36 +14,36 @@ use crate::ffi::*;
 /// ABI 22: how `probe_event_channel` or `set_event_stream` ended; each ends with exactly one.
 /// `event_values`, two: complete (1 if the device acknowledged it, else 0) and enabled (1 for an
 /// opt-in, 0 for an opt-out and for the probe). `event_text` says what happened, or why not.
-pub const SHIMMER_EVENT_EVENT_STREAM_RESULT: i32 = 30;
+pub const SHIMMER_EVENT_LOGANDSTREAM_EVENT_STREAM_RESULT: i32 = 30;
 /// ABI 22: one of the event channel's records, once the link has opted in. `event_values`, seven,
 /// as `EventRecord::values`: the type, the flags, the sequence number, the ticks, the channel, the
 /// state and the dropped count. `event_text` says what the record is ("Button pressed").
-pub const SHIMMER_EVENT_EVENT_RECORD: i32 = 31;
+pub const SHIMMER_EVENT_LOGANDSTREAM_EVENT_RECORD: i32 = 31;
 /// ABI 22: the event channel's status, from `read_event_channel_status`. `event_values`, ten, as
 /// `EventChannelStatus::values`: the inputs enabled, streaming, file open, file error, TTL armed,
 /// TTL throttled, the inputs' state, the next sequence number, the edges dropped this session and
 /// the records lost on the link. `event_text` is its summary.
-pub const SHIMMER_EVENT_EVENT_CHANNEL_STATUS: i32 = 32;
+pub const SHIMMER_EVENT_LOGANDSTREAM_EVENT_CHANNEL_STATUS: i32 = 32;
 /// ABI 22: how `probe_audio` ended; it ends with exactly one. `event_values`, one: 1 if the
 /// firmware records audio, 0 if not, -1 if the probe could not finish. `event_text` says what
 /// happened.
-pub const SHIMMER_EVENT_AUDIO_SUPPORT: i32 = 33;
+pub const SHIMMER_EVENT_LOGANDSTREAM_AUDIO_SUPPORT: i32 = 33;
 /// ABI 22: the audio recorder's status, from `read_audio_status`. `event_values`, twelve, as
 /// `AudioStatus::values`: the version, the mode, the state, the fault, the seconds recorded, the
 /// silence samples, the escape drains, the write errors, the ADF errors, those that were
 /// saturation, the fingerprint chunks and those skipped. `event_text` is its summary.
-pub const SHIMMER_EVENT_AUDIO_STATUS: i32 = 34;
+pub const SHIMMER_EVENT_LOGANDSTREAM_AUDIO_STATUS: i32 = 34;
 
 /// `sd_companion_path`'s `extension` for none: a folder's companion folder, or the file of a kind
 /// whose files have no extension.
-pub const SHIMMER_SD_COMPANION_NO_EXTENSION: i32 = -1;
+pub const SHIMMER_LOGANDSTREAM_SD_COMPANION_NO_EXTENSION: i32 = -1;
 
 /// Asks the device whether its firmware has the event channel, from READY (probe_event_channel):
 /// an opt-out, which changes nothing. An EVENT_STREAM_RESULT; `event_channel` then holds the
 /// answer. Firmware older than SET_FEATURE is not asked, and has none.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_probe_event_channel(
-    p: *mut ShimmerHostCore,
+pub extern "C" fn shimmer_host_core_logandstream_probe_event_channel(
+    p: *mut ShimmerLogAndStream,
     monotonic_ms: u64,
     wall_ms: u64,
 ) -> i32 {
@@ -57,8 +57,8 @@ pub extern "C" fn shimmer_host_core_probe_event_channel(
 /// inputs' state at the opt-in first, in any state but the data-rate test and the factory test.
 /// It lasts for this link only.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_set_event_stream(
-    p: *mut ShimmerHostCore,
+pub extern "C" fn shimmer_host_core_logandstream_set_event_stream(
+    p: *mut ShimmerLogAndStream,
     enabled: u32,
     monotonic_ms: u64,
     wall_ms: u64,
@@ -72,8 +72,8 @@ pub extern "C" fn shimmer_host_core_set_event_stream(
 /// EVENT_CHANNEL_STATUS. Sent only once the device has said it has the event channel; otherwise a
 /// DISCARDED says so, and nothing is sent.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_read_event_channel_status(
-    p: *mut ShimmerHostCore,
+pub extern "C" fn shimmer_host_core_logandstream_read_event_channel_status(
+    p: *mut ShimmerLogAndStream,
     monotonic_ms: u64,
     wall_ms: u64,
 ) -> i32 {
@@ -87,8 +87,8 @@ pub extern "C" fn shimmer_host_core_read_event_channel_status(
 /// sent anything (GET_AUDIO_STATUS, silence for a second meaning no, and not failing the
 /// protocol): the version answers for every other.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_probe_audio(
-    p: *mut ShimmerHostCore,
+pub extern "C" fn shimmer_host_core_logandstream_probe_audio(
+    p: *mut ShimmerLogAndStream,
     monotonic_ms: u64,
     wall_ms: u64,
 ) -> i32 {
@@ -98,8 +98,8 @@ pub extern "C" fn shimmer_host_core_probe_audio(
 /// Reads the audio recorder's status, from READY (read_audio_status): an AUDIO_STATUS. Sent only
 /// once the device has said it records audio; otherwise a DISCARDED says so, and nothing is sent.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_read_audio_status(
-    p: *mut ShimmerHostCore,
+pub extern "C" fn shimmer_host_core_logandstream_read_audio_status(
+    p: *mut ShimmerLogAndStream,
     monotonic_ms: u64,
     wall_ms: u64,
 ) -> i32 {
@@ -110,14 +110,14 @@ pub extern "C" fn shimmer_host_core_read_audio_status(
 /// `probe_event_channel` or `set_event_stream`: 1 yes, 0 no, -1 not known yet (and for a null
 /// handle).
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_event_channel(p: *mut ShimmerHostCore) -> i32 {
+pub extern "C" fn shimmer_host_core_logandstream_event_channel(p: *mut ShimmerLogAndStream) -> i32 {
     with(p, -1, |p| p.protocol.event_channel().map_or(-1, i32::from))
 }
 
 /// Whether the firmware records audio and has configuration byte 233, as `probe_audio` found: 1
 /// yes, 0 no, -1 not known yet (and for a null handle).
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_audio(p: *mut ShimmerHostCore) -> i32 {
+pub extern "C" fn shimmer_host_core_logandstream_audio(p: *mut ShimmerLogAndStream) -> i32 {
     with(p, -1, |p| p.protocol.audio().map_or(-1, i32::from))
 }
 
@@ -133,8 +133,8 @@ pub extern "C" fn shimmer_host_core_audio(p: *mut ShimmerHostCore) -> i32 {
 /// non-zero), which brings byte 232's settings in or takes them out: list the settings again
 /// afterwards. Ignored for bytes too short to hold byte 232.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_config_set_event_channel(
-    c: *mut ShimmerConfiguration,
+pub extern "C" fn shimmer_host_core_logandstream_config_set_event_channel(
+    c: *mut ShimmerLogAndStreamConfiguration,
     on: u32,
 ) -> i32 {
     if c.is_null() {
@@ -150,8 +150,8 @@ pub extern "C" fn shimmer_host_core_config_set_event_channel(
 /// which brings byte 233's settings in or takes them out: list the settings again afterwards.
 /// Ignored on a Shimmer3, which has no microphone, and for bytes too short to hold byte 233.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_config_set_audio(
-    c: *mut ShimmerConfiguration,
+pub extern "C" fn shimmer_host_core_logandstream_config_set_audio(
+    c: *mut ShimmerLogAndStreamConfiguration,
     on: u32,
 ) -> i32 {
     if c.is_null() {
@@ -170,9 +170,9 @@ pub extern "C" fn shimmer_host_core_config_set_audio(
 /// before `write_configuration`. How many bytes it changed, 0 for none; SHIMMER_ERROR_ARGUMENT for
 /// a null handle.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_config_apply_firmware_rules(
-    p: *mut ShimmerHostCore,
-    c: *mut ShimmerConfiguration,
+pub extern "C" fn shimmer_host_core_logandstream_config_apply_firmware_rules(
+    p: *mut ShimmerLogAndStream,
+    c: *mut ShimmerLogAndStreamConfiguration,
 ) -> i32 {
     if p.is_null() || c.is_null() {
         return SHIMMER_ERROR_ARGUMENT;
@@ -190,7 +190,7 @@ pub extern "C" fn shimmer_host_core_config_apply_firmware_rules(
 /// writes, else 0. A whole byte is read by its bits 0-1. SHIMMER_ERROR_ARGUMENT for a value that
 /// is not a byte.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_audio_mode_records_speech(value: u32) -> i32 {
+pub extern "C" fn shimmer_host_core_logandstream_audio_mode_records_speech(value: u32) -> i32 {
     match u8::try_from(value) {
         Ok(value) => i32::from(audio::mode_records_speech(value)),
         Err(_) => SHIMMER_ERROR_ARGUMENT,
@@ -241,7 +241,7 @@ fn file_records(read: impl FnOnce() -> Result<Vec<Record>, String>) -> *mut Shim
 /// # Safety
 /// `data` must point at `len` readable bytes (it may be null if `len` is 0).
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_host_core_event_file_parse(
+pub unsafe extern "C" fn shimmer_host_core_logandstream_event_file_parse(
     data: *const u8,
     len: u32,
 ) -> *mut ShimmerFileRecords {
@@ -260,7 +260,7 @@ pub unsafe extern "C" fn shimmer_host_core_event_file_parse(
 /// # Safety
 /// `data` must point at `len` readable bytes (it may be null if `len` is 0).
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_host_core_audio_wav_header_parse(
+pub unsafe extern "C" fn shimmer_host_core_logandstream_audio_wav_header_parse(
     data: *const u8,
     len: u32,
     file_length: u64,
@@ -286,7 +286,7 @@ pub unsafe extern "C" fn shimmer_host_core_audio_wav_header_parse(
 /// # Safety
 /// `data` must point at `len` readable bytes (it may be null if `len` is 0).
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_host_core_audio_fingerprint_file_parse(
+pub unsafe extern "C" fn shimmer_host_core_logandstream_audio_fingerprint_file_parse(
     data: *const u8,
     len: u32,
 ) -> *mut ShimmerFileRecords {
@@ -297,7 +297,7 @@ pub unsafe extern "C" fn shimmer_host_core_audio_fingerprint_file_parse(
 }
 
 /// # Safety
-/// `r` must come from `shimmer_host_core_event_file_parse`, `_audio_wav_header_parse` or
+/// `r` must come from `shimmer_host_core_logandstream_event_file_parse`, `_audio_wav_header_parse` or
 /// `_audio_fingerprint_file_parse` and not be used afterwards. Null is ignored.
 #[no_mangle]
 pub unsafe extern "C" fn shimmer_host_core_file_records_free(r: *mut ShimmerFileRecords) {
@@ -395,14 +395,16 @@ fn companion_names() -> &'static [(CString, Vec<CString>)] {
 
 /// How many kinds of file the firmware writes beside a data file.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_sd_companion_kind_count() -> u32 {
+pub extern "C" fn shimmer_host_core_logandstream_sd_companion_kind_count() -> u32 {
     COMPANION_KINDS.len() as u32
 }
 
 /// Kind `kind`'s name, the root of its tree on the card ("events", "audio"), where `data` is the
 /// data files'; null if out of range. It lasts as long as the library.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_sd_companion_kind_name(kind: u32) -> *const c_char {
+pub extern "C" fn shimmer_host_core_logandstream_sd_companion_kind_name(
+    kind: u32,
+) -> *const c_char {
     companion_names()
         .get(kind as usize)
         .map_or(ptr::null(), |(root, _)| root.as_ptr())
@@ -411,7 +413,7 @@ pub extern "C" fn shimmer_host_core_sd_companion_kind_name(kind: u32) -> *const 
 /// How many extensions kind `kind`'s files have, one file for each beside a data file: 0 for a
 /// kind whose one file has the data file's own name (the event file), and if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_sd_companion_extension_count(kind: u32) -> u32 {
+pub extern "C" fn shimmer_host_core_logandstream_sd_companion_extension_count(kind: u32) -> u32 {
     COMPANION_KINDS
         .get(kind as usize)
         .map_or(0, |k| k.extensions.len() as u32)
@@ -420,7 +422,10 @@ pub extern "C" fn shimmer_host_core_sd_companion_extension_count(kind: u32) -> u
 /// Extension `i` of kind `kind`, with its dot, as the firmware writes it (".WAV"); null if out
 /// of range. It lasts as long as the library.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_sd_companion_extension(kind: u32, i: u32) -> *const c_char {
+pub extern "C" fn shimmer_host_core_logandstream_sd_companion_extension(
+    kind: u32,
+    i: u32,
+) -> *const c_char {
     companion_names()
         .get(kind as usize)
         .and_then(|(_, extensions)| extensions.get(i as usize))
@@ -430,15 +435,15 @@ pub extern "C" fn shimmer_host_core_sd_companion_extension(kind: u32, i: u32) ->
 /// The path of kind `kind`'s companion to a data path (`sd_transfer::companion_path`): a folder's
 /// companion folder (`data/T_1/S-000` is `events/T_1/S-000`), or a data file's companion file,
 /// with the kind's extension `extension` where its files have one (`data/T_1/S-000/001` is
-/// `audio/T_1/S-000/001.WAV`); SHIMMER_SD_COMPANION_NO_EXTENSION (-1) for a folder, and for a
+/// `audio/T_1/S-000/001.WAV`); SHIMMER_LOGANDSTREAM_SD_COMPANION_NO_EXTENSION (-1) for a folder, and for a
 /// kind without extensions. Null when `data_path` is not under `data/`, for a kind or an
 /// extension out of range, and for a null string. Valid until the next call to this function.
 ///
 /// # Safety
 /// `data_path` must be null or a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_host_core_sd_companion_path(
-    p: *mut ShimmerHostCore,
+pub unsafe extern "C" fn shimmer_host_core_logandstream_sd_companion_path(
+    p: *mut ShimmerLogAndStream,
     data_path: *const c_char,
     kind: u32,
     extension: i32,
@@ -449,7 +454,7 @@ pub unsafe extern "C" fn shimmer_host_core_sd_companion_path(
     with(p, None, |p| {
         let kind = COMPANION_KINDS.get(kind as usize)?;
         let extension = match extension {
-            SHIMMER_SD_COMPANION_NO_EXTENSION => "",
+            SHIMMER_LOGANDSTREAM_SD_COMPANION_NO_EXTENSION => "",
             i => *kind.extensions.get(usize::try_from(i).ok()?)?,
         };
         let path = sd_transfer::companion_path(data_path, kind, extension)?;
@@ -467,8 +472,8 @@ pub unsafe extern "C" fn shimmer_host_core_sd_companion_path(
 /// # Safety
 /// `path` must be null or a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_host_core_sd_data_path_for_companion(
-    p: *mut ShimmerHostCore,
+pub unsafe extern "C" fn shimmer_host_core_logandstream_sd_data_path_for_companion(
+    p: *mut ShimmerLogAndStream,
     path: *const c_char,
 ) -> *const c_char {
     let Some(path) = host_str(path) else {
@@ -485,8 +490,8 @@ pub unsafe extern "C" fn shimmer_host_core_sd_data_path_for_companion(
 /// An SD header's byte 225, configuration byte 232 as the firmware acted on it for this file,
 /// raw (firmware before the field leaves 0xFF); -1 until the header is read.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_sd_data_file_button_log_mode(
-    f: *mut ShimmerSdDataFile,
+pub extern "C" fn shimmer_host_core_logandstream_sd_data_file_button_log_mode(
+    f: *mut ShimmerLogAndStreamSdDataFile,
 ) -> i32 {
     with(f, -1, |f| {
         f.file.model().sd_button_log_mode().map_or(-1, i32::from)
@@ -497,7 +502,9 @@ pub extern "C" fn shimmer_host_core_sd_data_file_button_log_mode(
 /// file, raw (firmware before the field leaves 0xFF); -1 until the header is read, and for a
 /// Shimmer3, whose header has none.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_sd_data_file_audio_mode(f: *mut ShimmerSdDataFile) -> i32 {
+pub extern "C" fn shimmer_host_core_logandstream_sd_data_file_audio_mode(
+    f: *mut ShimmerLogAndStreamSdDataFile,
+) -> i32 {
     with(f, -1, |f| {
         f.file.model().sd_audio_mode().map_or(-1, i32::from)
     })
@@ -507,8 +514,8 @@ pub extern "C" fn shimmer_host_core_sd_data_file_audio_mode(f: *mut ShimmerSdDat
 /// (ABI 30). 0 until the header is read. Found afresh; the other sd_data_file_calibration_warning_
 /// functions read that list.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_sd_data_file_calibration_warning_count(
-    f: *mut ShimmerSdDataFile,
+pub extern "C" fn shimmer_host_core_logandstream_sd_data_file_calibration_warning_count(
+    f: *mut ShimmerLogAndStreamSdDataFile,
 ) -> u32 {
     with(f, 0, |f| {
         f.calibration_warnings = f.file.model().calibration_warnings();
@@ -518,26 +525,32 @@ pub extern "C" fn shimmer_host_core_sd_data_file_calibration_warning_count(
 
 /// `calibration_warning_key`, of an SD data file; null if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_sd_data_file_calibration_warning_key(
-    f: *mut ShimmerSdDataFile,
+pub extern "C" fn shimmer_host_core_logandstream_sd_data_file_calibration_warning_key(
+    f: *mut ShimmerLogAndStreamSdDataFile,
     i: u32,
 ) -> *const c_char {
-    with(f, ptr::null(), |f| warning_text(&f.calibration_warnings, i, CalibrationWarning::key))
+    with(f, ptr::null(), |f| {
+        warning_text(&f.calibration_warnings, i, CalibrationWarning::key)
+    })
 }
 
 /// `calibration_warning`, of an SD data file: warning `i`'s message; null if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_sd_data_file_calibration_warning(
-    f: *mut ShimmerSdDataFile,
+pub extern "C" fn shimmer_host_core_logandstream_sd_data_file_calibration_warning(
+    f: *mut ShimmerLogAndStreamSdDataFile,
     i: u32,
 ) -> *const c_char {
-    with(f, ptr::null(), |f| warning_text(&f.calibration_warnings, i, CalibrationWarning::message))
+    with(f, ptr::null(), |f| {
+        warning_text(&f.calibration_warnings, i, CalibrationWarning::message)
+    })
 }
 
 /// `sd_data_file_button_log_mode`, of the session's last file whose header was accepted; -1
 /// before one is.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_sd_session_button_log_mode(s: *mut ShimmerSdSession) -> i32 {
+pub extern "C" fn shimmer_host_core_logandstream_sd_session_button_log_mode(
+    s: *mut ShimmerLogAndStreamSdSession,
+) -> i32 {
     with(s, -1, |s| {
         s.session.model().sd_button_log_mode().map_or(-1, i32::from)
     })
@@ -546,7 +559,9 @@ pub extern "C" fn shimmer_host_core_sd_session_button_log_mode(s: *mut ShimmerSd
 /// `sd_data_file_audio_mode`, of the session's last file whose header was accepted; -1 before
 /// one is, and for a Shimmer3.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_sd_session_audio_mode(s: *mut ShimmerSdSession) -> i32 {
+pub extern "C" fn shimmer_host_core_logandstream_sd_session_audio_mode(
+    s: *mut ShimmerLogAndStreamSdSession,
+) -> i32 {
     with(s, -1, |s| {
         s.session.model().sd_audio_mode().map_or(-1, i32::from)
     })
@@ -562,29 +577,29 @@ pub extern "C" fn shimmer_host_core_sd_session_audio_mode(s: *mut ShimmerSdSessi
 
 /// ABI 23: what a press does to logging (`ButtonLogging`), in the order `BUTTON_LOGGING_OPTIONS`
 /// offers them. As before: Start Logging On Button Press (byte 217 bit 5) decides (mode 0).
-pub const SHIMMER_BUTTON_LOGGING_AS_BEFORE: i32 = 0;
+pub const SHIMMER_LOGANDSTREAM_BUTTON_LOGGING_AS_BEFORE: i32 = 0;
 /// A press never starts or stops logging (modes 1 and 5).
-pub const SHIMMER_BUTTON_LOGGING_NONE: i32 = 1;
+pub const SHIMMER_LOGANDSTREAM_BUTTON_LOGGING_NONE: i32 = 1;
 /// A press starts and stops logging (mode 2).
-pub const SHIMMER_BUTTON_LOGGING_SINGLE_PRESS: i32 = 2;
+pub const SHIMMER_LOGANDSTREAM_BUTTON_LOGGING_SINGLE_PRESS: i32 = 2;
 /// A double press starts and stops logging (modes 3 and 4).
-pub const SHIMMER_BUTTON_LOGGING_DOUBLE_PRESS: i32 = 3;
+pub const SHIMMER_LOGANDSTREAM_BUTTON_LOGGING_DOUBLE_PRESS: i32 = 3;
 
 fn button_logging_code(logging: ButtonLogging) -> i32 {
     match logging {
-        ButtonLogging::AsBefore => SHIMMER_BUTTON_LOGGING_AS_BEFORE,
-        ButtonLogging::None => SHIMMER_BUTTON_LOGGING_NONE,
-        ButtonLogging::SinglePress => SHIMMER_BUTTON_LOGGING_SINGLE_PRESS,
-        ButtonLogging::DoublePress => SHIMMER_BUTTON_LOGGING_DOUBLE_PRESS,
+        ButtonLogging::AsBefore => SHIMMER_LOGANDSTREAM_BUTTON_LOGGING_AS_BEFORE,
+        ButtonLogging::None => SHIMMER_LOGANDSTREAM_BUTTON_LOGGING_NONE,
+        ButtonLogging::SinglePress => SHIMMER_LOGANDSTREAM_BUTTON_LOGGING_SINGLE_PRESS,
+        ButtonLogging::DoublePress => SHIMMER_LOGANDSTREAM_BUTTON_LOGGING_DOUBLE_PRESS,
     }
 }
 
 fn button_logging(code: i32) -> Option<ButtonLogging> {
     Some(match code {
-        SHIMMER_BUTTON_LOGGING_AS_BEFORE => ButtonLogging::AsBefore,
-        SHIMMER_BUTTON_LOGGING_NONE => ButtonLogging::None,
-        SHIMMER_BUTTON_LOGGING_SINGLE_PRESS => ButtonLogging::SinglePress,
-        SHIMMER_BUTTON_LOGGING_DOUBLE_PRESS => ButtonLogging::DoublePress,
+        SHIMMER_LOGANDSTREAM_BUTTON_LOGGING_AS_BEFORE => ButtonLogging::AsBefore,
+        SHIMMER_LOGANDSTREAM_BUTTON_LOGGING_NONE => ButtonLogging::None,
+        SHIMMER_LOGANDSTREAM_BUTTON_LOGGING_SINGLE_PRESS => ButtonLogging::SinglePress,
+        SHIMMER_LOGANDSTREAM_BUTTON_LOGGING_DOUBLE_PRESS => ButtonLogging::DoublePress,
         _ => return None,
     })
 }
@@ -593,7 +608,7 @@ fn button_logging(code: i32) -> Option<ButtonLogging> {
 /// release, as the firmware reads the byte, corrected first: 1 or 0; SHIMMER_ERROR_ARGUMENT for a
 /// value that is not a byte. With `button_mode_logging`, `split_button_mode`.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_button_mode_records_presses(raw: u32) -> i32 {
+pub extern "C" fn shimmer_host_core_logandstream_button_mode_records_presses(raw: u32) -> i32 {
     u8::try_from(raw).map_or(SHIMMER_ERROR_ARGUMENT, |raw| {
         i32::from(event_channel::split_button_mode(raw).records_presses)
     })
@@ -603,7 +618,7 @@ pub extern "C" fn shimmer_host_core_button_mode_records_presses(raw: u32) -> i32
 /// reserved mode, or a byte with bit 7 set, is as before. SHIMMER_ERROR_ARGUMENT for a value that
 /// is not a byte.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_button_mode_logging(raw: u32) -> i32 {
+pub extern "C" fn shimmer_host_core_logandstream_button_mode_logging(raw: u32) -> i32 {
     u8::try_from(raw).map_or(SHIMMER_ERROR_ARGUMENT, |raw| {
         button_logging_code(event_channel::split_button_mode(raw).logging)
     })
@@ -614,7 +629,10 @@ pub extern "C" fn shimmer_host_core_button_mode_logging(raw: u32) -> i32 {
 /// SHIMMER_ERROR_REFUSED where the firmware has no mode for them together
 /// (`can_record_presses_with`); SHIMMER_ERROR_ARGUMENT for a `logging` that is not one.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_join_button_mode(records_presses: u32, logging: i32) -> i32 {
+pub extern "C" fn shimmer_host_core_logandstream_join_button_mode(
+    records_presses: u32,
+    logging: i32,
+) -> i32 {
     let Some(logging) = button_logging(logging) else {
         return SHIMMER_ERROR_ARGUMENT;
     };
@@ -629,7 +647,7 @@ pub extern "C" fn shimmer_host_core_join_button_mode(records_presses: u32, loggi
 /// 1 for none and for a double press, else 0 (`can_record_presses_with`); SHIMMER_ERROR_ARGUMENT
 /// for a `logging` that is not one.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_can_record_presses_with(logging: i32) -> i32 {
+pub extern "C" fn shimmer_host_core_logandstream_can_record_presses_with(logging: i32) -> i32 {
     button_logging(logging).map_or(SHIMMER_ERROR_ARGUMENT, |logging| {
         i32::from(event_channel::can_record_presses_with(logging))
     })
@@ -640,12 +658,15 @@ pub extern "C" fn shimmer_host_core_can_record_presses_with(logging: i32) -> i32
 /// by `user_button_enable` (byte 217 bit 5, non-zero for on). The byte; SHIMMER_ERROR_ARGUMENT for
 /// a value that is not a byte.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_with_press_recording(
+pub extern "C" fn shimmer_host_core_logandstream_with_press_recording(
     raw: u32,
     user_button_enable: u32,
 ) -> i32 {
     u8::try_from(raw).map_or(SHIMMER_ERROR_ARGUMENT, |raw| {
-        i32::from(event_channel::with_press_recording(raw, user_button_enable != 0))
+        i32::from(event_channel::with_press_recording(
+            raw,
+            user_button_enable != 0,
+        ))
     })
 }
 
@@ -662,13 +683,13 @@ fn button_logging_labels() -> &'static [CString] {
 
 /// How many choices of what a press does to logging a setting offers (`BUTTON_LOGGING_OPTIONS`).
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_button_logging_option_count() -> u32 {
+pub extern "C" fn shimmer_host_core_logandstream_button_logging_option_count() -> u32 {
     BUTTON_LOGGING_OPTIONS.len() as u32
 }
 
 /// Choice `i`'s `SHIMMER_BUTTON_LOGGING_*`, as before first; -1 out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_button_logging_option_value(i: u32) -> i32 {
+pub extern "C" fn shimmer_host_core_logandstream_button_logging_option_value(i: u32) -> i32 {
     BUTTON_LOGGING_OPTIONS
         .get(i as usize)
         .map_or(-1, |(logging, _)| button_logging_code(*logging))
@@ -676,7 +697,9 @@ pub extern "C" fn shimmer_host_core_button_logging_option_value(i: u32) -> i32 {
 
 /// Choice `i`'s label; null out of range. It lasts as long as the library.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_button_logging_option_label(i: u32) -> *const c_char {
+pub extern "C" fn shimmer_host_core_logandstream_button_logging_option_label(
+    i: u32,
+) -> *const c_char {
     button_logging_labels()
         .get(i as usize)
         .map_or(ptr::null(), |label| label.as_ptr())

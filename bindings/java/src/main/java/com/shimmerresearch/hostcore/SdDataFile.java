@@ -32,7 +32,7 @@ public final class SdDataFile implements AutoCloseable {
 	private List<Channel> mChannels = Collections.emptyList();
 
 	public SdDataFile() {
-		mFile = mLib.shimmer_host_core_sd_data_file_new();
+		mFile = mLib.shimmer_host_core_logandstream_sd_data_file_new();
 	}
 
 	/** The file's next bytes, in order. */
@@ -45,29 +45,29 @@ public final class SdDataFile implements AutoCloseable {
 		if (length < 0 || length > bytes.length) {
 			throw new IndexOutOfBoundsException("length " + length + " of " + bytes.length + " bytes");
 		}
-		check(mLib.shimmer_host_core_sd_data_file_receive(file(), bytes, length));
+		check(mLib.shimmer_host_core_logandstream_sd_data_file_receive(file(), bytes, length));
 		return drain();
 	}
 
 	/** The end of the file: reports what was left over. */
 	public List<Event> finish() throws SdDataFileException {
-		check(mLib.shimmer_host_core_sd_data_file_finish(file()));
+		check(mLib.shimmer_host_core_logandstream_sd_data_file_finish(file()));
 		return drain();
 	}
 
 	/** The sampling rate in Hz, from the header; NaN before. */
 	public double getSamplingRate() {
-		return mLib.shimmer_host_core_sd_data_file_sampling_rate(file());
+		return mLib.shimmer_host_core_logandstream_sd_data_file_sampling_rate(file());
 	}
 
 	/** Records read so far, including those dropped. */
 	public long getRecords() {
-		return mLib.shimmer_host_core_sd_data_file_records(file()) & 0xFFFFFFFFL;
+		return mLib.shimmer_host_core_logandstream_sd_data_file_records(file()) & 0xFFFFFFFFL;
 	}
 
 	/** Records dropped because the firmware never stamped them. */
 	public long getDroppedRecords() {
-		return mLib.shimmer_host_core_sd_data_file_dropped_records(file()) & 0xFFFFFFFFL;
+		return mLib.shimmer_host_core_logandstream_sd_data_file_dropped_records(file()) & 0xFFFFFFFFL;
 	}
 
 	/**
@@ -76,7 +76,7 @@ public final class SdDataFile implements AutoCloseable {
 	 * header is read.
 	 */
 	public Integer getButtonLogMode() {
-		int mode = mLib.shimmer_host_core_sd_data_file_button_log_mode(file());
+		int mode = mLib.shimmer_host_core_logandstream_sd_data_file_button_log_mode(file());
 		return mode < 0 ? null : Integer.valueOf(mode);
 	}
 
@@ -85,7 +85,7 @@ public final class SdDataFile implements AutoCloseable {
 	 * firmware acted on it for this file, raw. Null until the header is read, and for a Shimmer3.
 	 */
 	public Integer getAudioMode() {
-		int mode = mLib.shimmer_host_core_sd_data_file_audio_mode(file());
+		int mode = mLib.shimmer_host_core_logandstream_sd_data_file_audio_mode(file());
 		return mode < 0 ? null : Integer.valueOf(mode);
 	}
 
@@ -96,9 +96,9 @@ public final class SdDataFile implements AutoCloseable {
 	 */
 	public List<CalibrationWarning> getCalibrationWarnings() {
 		Pointer f = file();
-		return CalibrationWarning.list(mLib.shimmer_host_core_sd_data_file_calibration_warning_count(f),
-				i -> mLib.shimmer_host_core_sd_data_file_calibration_warning_key(f, i),
-				i -> mLib.shimmer_host_core_sd_data_file_calibration_warning(f, i));
+		return CalibrationWarning.list(mLib.shimmer_host_core_logandstream_sd_data_file_calibration_warning_count(f),
+				i -> mLib.shimmer_host_core_logandstream_sd_data_file_calibration_warning_key(f, i),
+				i -> mLib.shimmer_host_core_logandstream_sd_data_file_calibration_warning(f, i));
 	}
 
 	/**
@@ -124,7 +124,7 @@ public final class SdDataFile implements AutoCloseable {
 	@Override
 	public void close() {
 		if (mFile != null) {
-			mLib.shimmer_host_core_sd_data_file_free(mFile);
+			mLib.shimmer_host_core_logandstream_sd_data_file_free(mFile);
 			mFile = null;
 		}
 	}
@@ -153,22 +153,22 @@ public final class SdDataFile implements AutoCloseable {
 		IntByReference len = new IntByReference();
 		List<Event> events = new ArrayList<Event>();
 		String error = null;
-		for (int kind = mLib.shimmer_host_core_sd_data_file_next_event(f); kind != NativeLibrary.EVENT_NONE; kind = mLib.shimmer_host_core_sd_data_file_next_event(f)) {
+		for (int kind = mLib.shimmer_host_core_logandstream_sd_data_file_next_event(f); kind != NativeLibrary.EVENT_NONE; kind = mLib.shimmer_host_core_logandstream_sd_data_file_next_event(f)) {
 			switch (kind) {
 			case NativeLibrary.EVENT_INITIALISED:
 				mChannels = readChannels(f);
-				events.add(new Event(Event.Type.INITIALISED, null, text(mLib.shimmer_host_core_sd_data_file_event_text(f)), null, null));
+				events.add(new Event(Event.Type.INITIALISED, null, text(mLib.shimmer_host_core_logandstream_sd_data_file_event_text(f)), null, null));
 				break;
 			case NativeLibrary.EVENT_SAMPLE:
-				double[] values = mLib.shimmer_host_core_sd_data_file_event_values(f, len).getDoubleArray(0, len.getValue());
-				byte[] record = mLib.shimmer_host_core_sd_data_file_event_packet(f, len).getByteArray(0, len.getValue());
+				double[] values = mLib.shimmer_host_core_logandstream_sd_data_file_event_values(f, len).getDoubleArray(0, len.getValue());
+				byte[] record = mLib.shimmer_host_core_logandstream_sd_data_file_event_packet(f, len).getByteArray(0, len.getValue());
 				events.add(new Event(Event.Type.SAMPLE, null, null, values, record));
 				break;
 			case NativeLibrary.EVENT_DISCARDED:
-				events.add(new Event(Event.Type.DISCARDED, null, text(mLib.shimmer_host_core_sd_data_file_event_text(f)), null, null));
+				events.add(new Event(Event.Type.DISCARDED, null, text(mLib.shimmer_host_core_logandstream_sd_data_file_event_text(f)), null, null));
 				break;
 			case NativeLibrary.EVENT_ERROR:
-				error = text(mLib.shimmer_host_core_sd_data_file_event_text(f));
+				error = text(mLib.shimmer_host_core_logandstream_sd_data_file_event_text(f));
 				break;
 			default:
 				throw new IllegalStateException("unknown event kind " + kind + " from the shimmer-host-core library");
@@ -181,13 +181,13 @@ public final class SdDataFile implements AutoCloseable {
 	}
 
 	private List<Channel> readChannels(Pointer f) {
-		int count = mLib.shimmer_host_core_sd_data_file_channel_count(f);
+		int count = mLib.shimmer_host_core_logandstream_sd_data_file_channel_count(f);
 		List<Channel> channels = new ArrayList<Channel>(count);
 		for (int i = 0; i < count; i++) {
-			Channel.Format format = mLib.shimmer_host_core_sd_data_file_channel_format(f, i) == 0 ? Channel.Format.CALIBRATED
+			Channel.Format format = mLib.shimmer_host_core_logandstream_sd_data_file_channel_format(f, i) == 0 ? Channel.Format.CALIBRATED
 					: Channel.Format.RAW;
-			channels.add(new Channel(text(mLib.shimmer_host_core_sd_data_file_channel_name(f, i)), format,
-					text(mLib.shimmer_host_core_sd_data_file_channel_units(f, i))));
+			channels.add(new Channel(text(mLib.shimmer_host_core_logandstream_sd_data_file_channel_name(f, i)), format,
+					text(mLib.shimmer_host_core_logandstream_sd_data_file_channel_units(f, i))));
 		}
 		return Collections.unmodifiableList(channels);
 	}

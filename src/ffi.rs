@@ -4,7 +4,7 @@
 //!
 //! Three kinds of handle: a protocol, one per Bluetooth link; an SD data file reader, one per
 //! file; and a configuration under edit, whose bytes a protocol then writes. The host feeds each with the input calls, and after each call drains what it produced:
-//! for a protocol every write (`shimmer_host_core_next_write`), then for both every event
+//! for a protocol every write (`shimmer_host_core_logandstream_next_write`), then for both every event
 //! (`next_event` and the `event_` accessors). Nothing calls back into the host, and nothing here
 //! blocks or keeps time. A handle is not thread-safe: one thread at a time.
 //!
@@ -164,7 +164,7 @@ use crate::verisense::{FirmwareVersion, HardwareVersion};
 /// write_configuration_memory, read_expansion_board_memory, write_expansion_board_memory,
 /// memory_read, memory_read_values), the dock's clock set time, board identity and bootloader entry
 /// (dock_read_clock_set_time, dock_clock_set_time, dock_write_expansion_board_id,
-/// dock_enter_bootloader, SHIMMER_DOCK_REQUEST_READ_CLOCK_SET_TIME to _ENTER_BOOTLOADER), and a
+/// dock_enter_bootloader, SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_CLOCK_SET_TIME to _ENTER_BOOTLOADER), and a
 /// Shimmer3 before LogAndStream v0.5.4 configured by its single-setting commands (configure,
 /// config_new_from_older_device), which set_sampling_rate, write_configuration and
 /// write_exg_registers then use on it. 22: the event channel (probe_event_channel,
@@ -239,7 +239,7 @@ use crate::verisense::{FirmwareVersion, HardwareVersion};
 /// downloaded (neurolynq_node_storage_refusal); and a trial's plan (the slot arithmetic,
 /// neurolynq_slot_fit_*, neurolynq_spectrum_survey_*, neurolynq_trial_plan_*) and the port probe
 /// (neurolynq_usb_port_kind, neurolynq_port_probe_*).
-pub const ABI_VERSION: u32 = 42;
+pub const ABI_VERSION: u32 = 43;
 
 pub const SHIMMER_OK: i32 = 0;
 /// A null handle or pointer.
@@ -247,7 +247,7 @@ pub const SHIMMER_ERROR_ARGUMENT: i32 = -1;
 /// A bug in the core: this handle can no longer be used.
 pub const SHIMMER_ERROR_INTERNAL: i32 = -2;
 /// A configuration change refused: no such setting or sensor, a read-only setting, a value it
-/// does not take. `shimmer_host_core_config_message` says why. From ABI 11, also a Verisense
+/// does not take. `shimmer_host_core_logandstream_config_message` says why. From ABI 11, also a Verisense
 /// request or payload refused (`verisense_refusal` says why), and a Verisense operational
 /// configuration change refused (`verisense_config_refusal`); from ABI 12, a streamed data payload
 /// refused (`verisense_stream_refusal`).
@@ -256,35 +256,35 @@ pub const SHIMMER_ERROR_REFUSED: i32 = -3;
 pub const SHIMMER_EVENT_NONE: i32 = 0;
 pub const SHIMMER_EVENT_STATE_CHANGED: i32 = 1;
 pub const SHIMMER_EVENT_INITIALISED: i32 = 2;
-pub const SHIMMER_EVENT_SAMPLE: i32 = 3;
+pub const SHIMMER_EVENT_LOGANDSTREAM_SAMPLE: i32 = 3;
 pub const SHIMMER_EVENT_ERROR: i32 = 4;
 pub const SHIMMER_EVENT_DISCARDED: i32 = 5;
 pub const SHIMMER_EVENT_LINK_LOST: i32 = 6;
-pub const SHIMMER_EVENT_DATA_RATE_PROGRESS: i32 = 7;
-pub const SHIMMER_EVENT_DATA_RATE_RESULT: i32 = 8;
-pub const SHIMMER_EVENT_CONFIGURATION_RESULT: i32 = 9;
+pub const SHIMMER_EVENT_LOGANDSTREAM_DATA_RATE_PROGRESS: i32 = 7;
+pub const SHIMMER_EVENT_LOGANDSTREAM_DATA_RATE_RESULT: i32 = 8;
+pub const SHIMMER_EVENT_LOGANDSTREAM_CONFIGURATION_RESULT: i32 = 9;
 pub const SHIMMER_EVENT_BATTERY: i32 = 10;
-pub const SHIMMER_EVENT_STATUS: i32 = 11;
+pub const SHIMMER_EVENT_LOGANDSTREAM_STATUS: i32 = 11;
 pub const SHIMMER_EVENT_REAL_TIME_CLOCK: i32 = 12;
-pub const SHIMMER_EVENT_LOGGING_RESULT: i32 = 13;
-pub const SHIMMER_EVENT_FACTORY_TEST_RESULT: i32 = 14;
-pub const SHIMMER_EVENT_COMMAND_RESULT: i32 = 15;
-pub const SHIMMER_EVENT_SD_RESULT: i32 = 16;
-pub const SHIMMER_EVENT_SD_DATA: i32 = 17;
-pub const SHIMMER_EVENT_NAMES_RESULT: i32 = 18;
+pub const SHIMMER_EVENT_LOGANDSTREAM_LOGGING_RESULT: i32 = 13;
+pub const SHIMMER_EVENT_LOGANDSTREAM_FACTORY_TEST_RESULT: i32 = 14;
+pub const SHIMMER_EVENT_LOGANDSTREAM_COMMAND_RESULT: i32 = 15;
+pub const SHIMMER_EVENT_LOGANDSTREAM_SD_RESULT: i32 = 16;
+pub const SHIMMER_EVENT_LOGANDSTREAM_SD_DATA: i32 = 17;
+pub const SHIMMER_EVENT_LOGANDSTREAM_NAMES_RESULT: i32 = 18;
 /// ABI 27: the factory test's report as it comes (`Event::FactoryTestReportText`): `event_text`
 /// the next part, no values. The parts, joined in order, are the FACTORY_TEST_RESULT's text.
-pub const SHIMMER_EVENT_FACTORY_TEST_REPORT_TEXT: i32 = 42;
+pub const SHIMMER_EVENT_LOGANDSTREAM_FACTORY_TEST_REPORT_TEXT: i32 = 42;
 
-/// What `shimmer_host_core_device` returns.
+/// What `shimmer_host_core_logandstream_device` returns.
 pub const SHIMMER_DEVICE_HARDWARE_VERSION: i32 = 1;
 pub const SHIMMER_DEVICE_FIRMWARE_IDENTIFIER: i32 = 2;
 pub const SHIMMER_DEVICE_FIRMWARE_MAJOR: i32 = 3;
 pub const SHIMMER_DEVICE_FIRMWARE_MINOR: i32 = 4;
 pub const SHIMMER_DEVICE_FIRMWARE_INTERNAL: i32 = 5;
-pub const SHIMMER_DEVICE_EXPANSION_BOARD_ID: i32 = 6;
-pub const SHIMMER_DEVICE_EXPANSION_BOARD_REVISION: i32 = 7;
-pub const SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL: i32 = 8;
+pub const SHIMMER_LOGANDSTREAM_DEVICE_EXPANSION_BOARD_ID: i32 = 6;
+pub const SHIMMER_LOGANDSTREAM_DEVICE_EXPANSION_BOARD_REVISION: i32 = 7;
+pub const SHIMMER_LOGANDSTREAM_DEVICE_EXPANSION_BOARD_SPECIAL: i32 = 8;
 
 /// The requests `shimmer_host_core_verisense_request` builds, each as the
 /// `verisense::message` function of the same name.
@@ -472,28 +472,32 @@ impl Events {
             None => SHIMMER_EVENT_NONE,
             Some(Event::StateChanged(_)) => SHIMMER_EVENT_STATE_CHANGED,
             Some(Event::Initialised(_)) => SHIMMER_EVENT_INITIALISED,
-            Some(Event::Sample(_)) => SHIMMER_EVENT_SAMPLE,
+            Some(Event::Sample(_)) => SHIMMER_EVENT_LOGANDSTREAM_SAMPLE,
             Some(Event::Error(_)) => SHIMMER_EVENT_ERROR,
             Some(Event::Discarded(_)) => SHIMMER_EVENT_DISCARDED,
             Some(Event::LinkLost(_)) => SHIMMER_EVENT_LINK_LOST,
-            Some(Event::DataRateProgress(_)) => SHIMMER_EVENT_DATA_RATE_PROGRESS,
-            Some(Event::DataRateResult { .. }) => SHIMMER_EVENT_DATA_RATE_RESULT,
-            Some(Event::ConfigurationResult { .. }) => SHIMMER_EVENT_CONFIGURATION_RESULT,
+            Some(Event::DataRateProgress(_)) => SHIMMER_EVENT_LOGANDSTREAM_DATA_RATE_PROGRESS,
+            Some(Event::DataRateResult { .. }) => SHIMMER_EVENT_LOGANDSTREAM_DATA_RATE_RESULT,
+            Some(Event::ConfigurationResult { .. }) => {
+                SHIMMER_EVENT_LOGANDSTREAM_CONFIGURATION_RESULT
+            }
             Some(Event::Battery(_)) => SHIMMER_EVENT_BATTERY,
-            Some(Event::Status(_)) => SHIMMER_EVENT_STATUS,
+            Some(Event::Status(_)) => SHIMMER_EVENT_LOGANDSTREAM_STATUS,
             Some(Event::RealTimeClock(_)) => SHIMMER_EVENT_REAL_TIME_CLOCK,
-            Some(Event::LoggingResult { .. }) => SHIMMER_EVENT_LOGGING_RESULT,
-            Some(Event::FactoryTestResult(_)) => SHIMMER_EVENT_FACTORY_TEST_RESULT,
-            Some(Event::FactoryTestReportText(_)) => SHIMMER_EVENT_FACTORY_TEST_REPORT_TEXT,
-            Some(Event::CommandResult { .. }) => SHIMMER_EVENT_COMMAND_RESULT,
-            Some(Event::SdResult(_)) => SHIMMER_EVENT_SD_RESULT,
-            Some(Event::SdData { .. }) => SHIMMER_EVENT_SD_DATA,
-            Some(Event::NamesResult { .. }) => SHIMMER_EVENT_NAMES_RESULT,
-            Some(Event::EventStreamResult { .. }) => SHIMMER_EVENT_EVENT_STREAM_RESULT,
-            Some(Event::EventRecord(_)) => SHIMMER_EVENT_EVENT_RECORD,
-            Some(Event::EventChannelStatus(_)) => SHIMMER_EVENT_EVENT_CHANNEL_STATUS,
-            Some(Event::AudioSupport { .. }) => SHIMMER_EVENT_AUDIO_SUPPORT,
-            Some(Event::AudioStatus(_)) => SHIMMER_EVENT_AUDIO_STATUS,
+            Some(Event::LoggingResult { .. }) => SHIMMER_EVENT_LOGANDSTREAM_LOGGING_RESULT,
+            Some(Event::FactoryTestResult(_)) => SHIMMER_EVENT_LOGANDSTREAM_FACTORY_TEST_RESULT,
+            Some(Event::FactoryTestReportText(_)) => {
+                SHIMMER_EVENT_LOGANDSTREAM_FACTORY_TEST_REPORT_TEXT
+            }
+            Some(Event::CommandResult { .. }) => SHIMMER_EVENT_LOGANDSTREAM_COMMAND_RESULT,
+            Some(Event::SdResult(_)) => SHIMMER_EVENT_LOGANDSTREAM_SD_RESULT,
+            Some(Event::SdData { .. }) => SHIMMER_EVENT_LOGANDSTREAM_SD_DATA,
+            Some(Event::NamesResult { .. }) => SHIMMER_EVENT_LOGANDSTREAM_NAMES_RESULT,
+            Some(Event::EventStreamResult { .. }) => SHIMMER_EVENT_LOGANDSTREAM_EVENT_STREAM_RESULT,
+            Some(Event::EventRecord(_)) => SHIMMER_EVENT_LOGANDSTREAM_EVENT_RECORD,
+            Some(Event::EventChannelStatus(_)) => SHIMMER_EVENT_LOGANDSTREAM_EVENT_CHANNEL_STATUS,
+            Some(Event::AudioSupport { .. }) => SHIMMER_EVENT_LOGANDSTREAM_AUDIO_SUPPORT,
+            Some(Event::AudioStatus(_)) => SHIMMER_EVENT_LOGANDSTREAM_AUDIO_STATUS,
         }
     }
 
@@ -599,7 +603,7 @@ fn format_code(channels: &[Channel], i: u32) -> i32 {
 }
 
 /// One link's protocol, and what it has produced but the host has not yet drained.
-pub struct ShimmerHostCore {
+pub struct ShimmerLogAndStream {
     protocol: LogAndStreamProtocol,
     writes: VecDeque<Vec<u8>>,
     current_write: Vec<u8>,
@@ -637,7 +641,7 @@ pub struct ShimmerHostCore {
 }
 
 /// One SD data file's reader, and the events it has produced but the host has not yet drained.
-pub struct ShimmerSdDataFile {
+pub struct ShimmerLogAndStreamSdDataFile {
     file: SdDataFile,
     events: Events,
     poisoned: bool,
@@ -650,13 +654,13 @@ trait Handle {
     fn poisoned(&mut self) -> &mut bool;
 }
 
-impl Handle for ShimmerHostCore {
+impl Handle for ShimmerLogAndStream {
     fn poisoned(&mut self) -> &mut bool {
         &mut self.poisoned
     }
 }
 
-impl Handle for ShimmerSdDataFile {
+impl Handle for ShimmerLogAndStreamSdDataFile {
     fn poisoned(&mut self) -> &mut bool {
         &mut self.poisoned
     }
@@ -665,7 +669,7 @@ impl Handle for ShimmerSdDataFile {
 /// A configuration under edit, and the strings it has returned: the settings' and sensors' fixed
 /// names and labels, each kept while the handle lives; why the last change was refused; the notes
 /// the last sensor change made; the problems last asked for; the last text read.
-pub struct ShimmerConfiguration {
+pub struct ShimmerLogAndStreamConfiguration {
     config: Configuration,
     names: HashMap<&'static str, CString>,
     message: CString,
@@ -677,15 +681,15 @@ pub struct ShimmerConfiguration {
     poisoned: bool,
 }
 
-impl Handle for ShimmerConfiguration {
+impl Handle for ShimmerLogAndStreamConfiguration {
     fn poisoned(&mut self) -> &mut bool {
         &mut self.poisoned
     }
 }
 
-impl ShimmerConfiguration {
-    fn new(config: Configuration) -> *mut ShimmerConfiguration {
-        Box::into_raw(Box::new(ShimmerConfiguration {
+impl ShimmerLogAndStreamConfiguration {
+    fn new(config: Configuration) -> *mut ShimmerLogAndStreamConfiguration {
+        Box::into_raw(Box::new(ShimmerLogAndStreamConfiguration {
             config,
             names: HashMap::new(),
             message: CString::default(),
@@ -750,7 +754,7 @@ fn state_code(state: State) -> i32 {
     }
 }
 
-impl ShimmerHostCore {
+impl ShimmerLogAndStream {
     fn queue(&mut self, out: Output) {
         self.writes.extend(out.writes);
         self.events.extend(out.events, self.protocol.channels());
@@ -777,7 +781,7 @@ fn with<H: Handle, R>(p: *mut H, on_error: R, f: impl FnOnce(&mut H) -> R) -> R 
 }
 
 /// For the input calls: queues the output, and reports what happened.
-fn input(p: *mut ShimmerHostCore, f: impl FnOnce(&mut LogAndStreamProtocol) -> Output) -> i32 {
+fn input(p: *mut ShimmerLogAndStream, f: impl FnOnce(&mut LogAndStreamProtocol) -> Output) -> i32 {
     if p.is_null() {
         return SHIMMER_ERROR_ARGUMENT;
     }
@@ -789,7 +793,10 @@ fn input(p: *mut ShimmerHostCore, f: impl FnOnce(&mut LogAndStreamProtocol) -> O
 }
 
 /// For an SD data file's input calls: queues the events, and reports what happened.
-fn file_input(p: *mut ShimmerSdDataFile, f: impl FnOnce(&mut SdDataFile) -> Vec<Event>) -> i32 {
+fn file_input(
+    p: *mut ShimmerLogAndStreamSdDataFile,
+    f: impl FnOnce(&mut SdDataFile) -> Vec<Event>,
+) -> i32 {
     if p.is_null() {
         return SHIMMER_ERROR_ARGUMENT;
     }

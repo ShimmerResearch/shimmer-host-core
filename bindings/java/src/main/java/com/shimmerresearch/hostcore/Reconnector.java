@@ -89,7 +89,7 @@ public final class Reconnector implements AutoCloseable {
 	 */
 	public static StreamResumeAction planStreamResume(boolean streamingBefore, boolean sdLoggingBefore,
 			Boolean streamingAfter, Boolean sdLoggingAfter) {
-		int code = NativeLibrary.Holder.LIB.shimmer_host_core_plan_stream_resume(streamingBefore ? 1 : 0,
+		int code = NativeLibrary.Holder.LIB.shimmer_host_core_logandstream_plan_stream_resume(streamingBefore ? 1 : 0,
 				sdLoggingBefore ? 1 : 0, known(streamingAfter), known(sdLoggingAfter));
 		if (code < 0 || code >= StreamResumeAction.values().length) {
 			throw new IllegalStateException("unknown stream resume " + code + " from the shimmer-host-core library");

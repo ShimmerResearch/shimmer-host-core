@@ -18,7 +18,7 @@ def audio_mode_records_speech(value: int) -> bool:
     (modes 2 and 3, by its bits 0-1). Raw audio records speech: ask the user before writing a mode
     that keeps it, and everyone near the device needs to know. Raises ValueError for a value that
     is not a byte."""
-    keeps = _native.lib().shimmer_host_core_audio_mode_records_speech(value)
+    keeps = _native.lib().shimmer_host_core_logandstream_audio_mode_records_speech(value)
     if keeps < 0:
         raise ValueError(f"an audio mode is a byte, not {value}")
     return keeps == 1
@@ -92,8 +92,8 @@ def split_button_mode(value: int) -> ButtonModeParts:
     firmware reads it, corrected first: a reserved mode, or a byte with bit 7 set, is as before.
     Raises ValueError for a value that is not a byte."""
     lib, raw = _native.lib(), _button_mode_byte(value)
-    records = _button_checked(value, lib.shimmer_host_core_button_mode_records_presses(raw))
-    logging = _button_checked(value, lib.shimmer_host_core_button_mode_logging(raw))
+    records = _button_checked(value, lib.shimmer_host_core_logandstream_button_mode_records_presses(raw))
+    logging = _button_checked(value, lib.shimmer_host_core_logandstream_button_mode_logging(raw))
     return ButtonModeParts(records == 1, ButtonLogging(logging))
 
 
@@ -101,7 +101,7 @@ def join_button_mode(records_presses: bool, logging: ButtonLogging) -> Optional[
     """The button mode to set for the two parts; None where the firmware has no mode for them
     together: presses are recorded only with no press or a double press
     (``can_record_presses_with``). Raises ValueError for a ``logging`` that is not one."""
-    mode = _native.lib().shimmer_host_core_join_button_mode(1 if records_presses else 0, int(logging))
+    mode = _native.lib().shimmer_host_core_logandstream_join_button_mode(1 if records_presses else 0, int(logging))
     if mode == _native.ERROR_REFUSED:
         return None
     if mode < 0:
@@ -112,7 +112,7 @@ def join_button_mode(records_presses: bool, logging: ButtonLogging) -> Optional[
 def can_record_presses_with(logging: ButtonLogging) -> bool:
     """Whether presses can be recorded while a press does ``logging``: for none and for a double
     press. Raises ValueError for a ``logging`` that is not one."""
-    can = _native.lib().shimmer_host_core_can_record_presses_with(int(logging))
+    can = _native.lib().shimmer_host_core_logandstream_can_record_presses_with(int(logging))
     if can < 0:
         raise ValueError(f"what a press does to logging is a ButtonLogging, not {logging}")
     return can == 1
@@ -125,7 +125,7 @@ def with_press_recording(value: int, user_button_enable: bool) -> int:
     Raises ValueError for a value that is not a byte."""
     raw = _button_mode_byte(value)
     return _button_checked(
-        value, _native.lib().shimmer_host_core_with_press_recording(raw, 1 if user_button_enable else 0)
+        value, _native.lib().shimmer_host_core_logandstream_with_press_recording(raw, 1 if user_button_enable else 0)
     )
 
 
@@ -135,10 +135,10 @@ def button_logging_options() -> tuple[ButtonLoggingOption, ...]:
     lib = _native.lib()
     return tuple(
         ButtonLoggingOption(
-            ButtonLogging(lib.shimmer_host_core_button_logging_option_value(i)),
-            lib.shimmer_host_core_button_logging_option_label(i).decode("utf-8"),
+            ButtonLogging(lib.shimmer_host_core_logandstream_button_logging_option_value(i)),
+            lib.shimmer_host_core_logandstream_button_logging_option_label(i).decode("utf-8"),
         )
-        for i in range(lib.shimmer_host_core_button_logging_option_count())
+        for i in range(lib.shimmer_host_core_logandstream_button_logging_option_count())
     )
 
 
@@ -235,7 +235,7 @@ class Configuration:
         library does not support."""
         self._lib = _native.lib()
         data = bytes(data)
-        self._c = self._lib.shimmer_host_core_config_new(
+        self._c = self._lib.shimmer_host_core_logandstream_config_new(
             hardware_version,
             firmware_major,
             firmware_minor,
@@ -263,38 +263,38 @@ class Configuration:
     def bytes(self) -> bytes:
         """The bytes as edited so far, to write with ``LogAndStreamProtocol.write_configuration``."""
         n = ctypes.c_uint32()
-        ptr = self._lib.shimmer_host_core_config_bytes(self._config(), ctypes.byref(n))
+        ptr = self._lib.shimmer_host_core_logandstream_config_bytes(self._config(), ctypes.byref(n))
         return ctypes.string_at(ptr, n.value) if ptr else b""
 
     @property
     def sampling_rate(self) -> float:
         """The sampling rate the bytes hold, in Hz."""
-        return self._lib.shimmer_host_core_config_sampling_rate(self._config())
+        return self._lib.shimmer_host_core_logandstream_config_sampling_rate(self._config())
 
     def set_sampling_rate(self, rate_hz: float) -> None:
         """Sets the sampling rate as the Java driver does: corrected to one the device's clock
         divides to, and every sensor's own rate re-derived from it."""
-        self._check(self._lib.shimmer_host_core_config_set_sampling_rate(self._config(), rate_hz))
+        self._check(self._lib.shimmer_host_core_logandstream_config_set_sampling_rate(self._config(), rate_hz))
 
     @property
     def settings(self) -> tuple[Setting, ...]:
         """The settings this device has, as they stand: read them again after an edit."""
         lib, c = self._lib, self._config()
         settings = []
-        for i in range(lib.shimmer_host_core_config_setting_count(c)):
-            read_only = lib.shimmer_host_core_config_setting_read_only(c, i)
+        for i in range(lib.shimmer_host_core_logandstream_config_setting_count(c)):
+            read_only = lib.shimmer_host_core_logandstream_config_setting_read_only(c, i)
             options = tuple(
                 SettingOption(
-                    lib.shimmer_host_core_config_setting_option_value(c, i, j),
-                    lib.shimmer_host_core_config_setting_option_label(c, i, j).decode("utf-8"),
+                    lib.shimmer_host_core_logandstream_config_setting_option_value(c, i, j),
+                    lib.shimmer_host_core_logandstream_config_setting_option_label(c, i, j).decode("utf-8"),
                 )
-                for j in range(lib.shimmer_host_core_config_setting_option_count(c, i))
+                for j in range(lib.shimmer_host_core_logandstream_config_setting_option_count(c, i))
             )
             settings.append(
                 Setting(
-                    key=lib.shimmer_host_core_config_setting_key(c, i).decode("utf-8"),
-                    label=lib.shimmer_host_core_config_setting_label(c, i).decode("utf-8"),
-                    is_text=lib.shimmer_host_core_config_setting_is_text(c, i) == 1,
+                    key=lib.shimmer_host_core_logandstream_config_setting_key(c, i).decode("utf-8"),
+                    label=lib.shimmer_host_core_logandstream_config_setting_label(c, i).decode("utf-8"),
+                    is_text=lib.shimmer_host_core_logandstream_config_setting_is_text(c, i) == 1,
                     read_only=None if read_only is None else read_only.decode("utf-8"),
                     options=options,
                 )
@@ -306,7 +306,7 @@ class Configuration:
         a setting this configuration does not have, or a text one."""
         value = ctypes.c_int64()
         self._check(
-            self._lib.shimmer_host_core_config_get(self._config(), key.encode("utf-8"), ctypes.byref(value))
+            self._lib.shimmer_host_core_logandstream_config_get(self._config(), key.encode("utf-8"), ctypes.byref(value))
         )
         return value.value
 
@@ -314,12 +314,12 @@ class Configuration:
         """Sets a number setting as the Java driver sets it. Raises ValueError with why for a
         setting this configuration does not have, one that is read-only, or a value it does not
         take."""
-        self._check(self._lib.shimmer_host_core_config_set(self._config(), key.encode("utf-8"), value))
+        self._check(self._lib.shimmer_host_core_logandstream_config_set(self._config(), key.encode("utf-8"), value))
 
     def get_text(self, key: str) -> str:
         """A text setting's value. Raises ValueError for a setting this configuration does not
         have, or a number one."""
-        text = self._lib.shimmer_host_core_config_get_text(self._config(), key.encode("utf-8"))
+        text = self._lib.shimmer_host_core_logandstream_config_get_text(self._config(), key.encode("utf-8"))
         if text is None:
             raise ValueError(f"no text setting {key}")
         return text.decode("utf-8")
@@ -328,7 +328,7 @@ class Configuration:
         """Sets a text setting as the Java driver sets it. Raises ValueError with why, as
         ``set``."""
         self._check(
-            self._lib.shimmer_host_core_config_set_text(
+            self._lib.shimmer_host_core_logandstream_config_set_text(
                 self._config(), key.encode("utf-8"), text.encode("utf-8")
             )
         )
@@ -338,13 +338,13 @@ class Configuration:
         """The sensors this device can turn on, by name (e.g. "gyro", "gsr")."""
         lib, c = self._lib, self._config()
         return tuple(
-            lib.shimmer_host_core_config_sensor_key(c, i).decode("utf-8")
-            for i in range(lib.shimmer_host_core_config_sensor_count(c))
+            lib.shimmer_host_core_logandstream_config_sensor_key(c, i).decode("utf-8")
+            for i in range(lib.shimmer_host_core_logandstream_config_sensor_count(c))
         )
 
     def sensor_enabled(self, key: str) -> bool:
         """Whether a sensor is on. Raises ValueError for a sensor this device does not have."""
-        on = self._lib.shimmer_host_core_config_sensor_enabled(self._config(), key.encode("utf-8"))
+        on = self._lib.shimmer_host_core_logandstream_config_sensor_enabled(self._config(), key.encode("utf-8"))
         if on < 0:
             raise ValueError(f"this device has no sensor {key}")
         return on == 1
@@ -354,10 +354,10 @@ class Configuration:
         conflicting sensor turned off, the expansion power), one note each. Raises ValueError with
         why for a sensor this device does not have."""
         lib, c = self._lib, self._config()
-        self._check(lib.shimmer_host_core_config_set_sensor_enabled(c, key.encode("utf-8"), 1 if on else 0))
+        self._check(lib.shimmer_host_core_logandstream_config_set_sensor_enabled(c, key.encode("utf-8"), 1 if on else 0))
         return [
-            lib.shimmer_host_core_config_note(c, i).decode("utf-8")
-            for i in range(lib.shimmer_host_core_config_note_count(c))
+            lib.shimmer_host_core_logandstream_config_note(c, i).decode("utf-8")
+            for i in range(lib.shimmer_host_core_logandstream_config_note_count(c))
         ]
 
     @property
@@ -366,15 +366,15 @@ class Configuration:
         an IMU slower than the sampling rate. Empty if nothing."""
         lib, c = self._lib, self._config()
         return tuple(
-            lib.shimmer_host_core_config_problem(c, i).decode("utf-8")
-            for i in range(lib.shimmer_host_core_config_problem_count(c))
+            lib.shimmer_host_core_logandstream_config_problem(c, i).decode("utf-8")
+            for i in range(lib.shimmer_host_core_logandstream_config_problem_count(c))
         )
 
     def sensor_unavailable(self, key: str) -> Optional[str]:
         """Why a sensor cannot be turned on (the board lacks it, with the boards that have it and
         this one named; the hardware has no such part; this firmware cannot write it), or None when
         it can. A sensor that conflicts with one that is on can be turned on."""
-        why = self._lib.shimmer_host_core_config_sensor_unavailable(self._config(), key.encode("utf-8"))
+        why = self._lib.shimmer_host_core_logandstream_config_sensor_unavailable(self._config(), key.encode("utf-8"))
         return why.decode("utf-8") if why is not None else None
 
     @property
@@ -383,26 +383,26 @@ class Configuration:
         lib, c = self._lib, self._config()
         return tuple(
             ExgMode(
-                lib.shimmer_host_core_config_exg_mode_label(c, i).decode("utf-8"),
-                lib.shimmer_host_core_config_exg_mode_sensor(c, i).decode("utf-8"),
+                lib.shimmer_host_core_logandstream_config_exg_mode_label(c, i).decode("utf-8"),
+                lib.shimmer_host_core_logandstream_config_exg_mode_sensor(c, i).decode("utf-8"),
             )
-            for i in range(lib.shimmer_host_core_config_exg_mode_count(c))
+            for i in range(lib.shimmer_host_core_logandstream_config_exg_mode_count(c))
         )
 
     @property
     def exg_mode(self) -> int:
         """The index in ``exg_modes`` of the mode the chips are in; -1 for none."""
-        return self._lib.shimmer_host_core_config_exg_mode(self._config())
+        return self._lib.shimmer_host_core_logandstream_config_exg_mode(self._config())
 
     def set_exg_mode(self, index: int) -> list[str]:
         """Puts the ExG chips in mode ``index`` of ``exg_modes``, or off for -1: the mode's registers
         as the Java driver sets them, the other modes off with it. What else that changed, one note
         each. Raises ValueError with why for an index the device does not have."""
         lib, c = self._lib, self._config()
-        self._check(lib.shimmer_host_core_config_set_exg_mode(c, index))
+        self._check(lib.shimmer_host_core_logandstream_config_set_exg_mode(c, index))
         return [
-            lib.shimmer_host_core_config_note(c, i).decode("utf-8")
-            for i in range(lib.shimmer_host_core_config_note_count(c))
+            lib.shimmer_host_core_logandstream_config_note(c, i).decode("utf-8")
+            for i in range(lib.shimmer_host_core_logandstream_config_note_count(c))
         ]
 
     @property
@@ -411,10 +411,10 @@ class Configuration:
         accelerometer and the magnetometer, as their settings hold them."""
         lib, c = self._lib, self._config()
         rows = []
-        for i in range(lib.shimmer_host_core_config_rate_row_count(c)):
+        for i in range(lib.shimmer_host_core_logandstream_config_rate_row_count(c)):
             sensor, hz, covers = ctypes.c_char_p(), ctypes.c_double(), ctypes.c_int32()
             self._check(
-                lib.shimmer_host_core_config_rate_row(
+                lib.shimmer_host_core_logandstream_config_rate_row(
                     c, i, ctypes.byref(sensor), ctypes.byref(hz), ctypes.byref(covers)
                 )
             )
@@ -424,7 +424,7 @@ class Configuration:
     def setting_gate(self, key: str) -> Optional[str]:
         """Why a setting is held or hidden (no event channel or audio yet, no microphone on a
         Shimmer3, the TCXO cleared by the firmware), or None when it is free."""
-        why = self._lib.shimmer_host_core_config_setting_gate(self._config(), key.encode("utf-8"))
+        why = self._lib.shimmer_host_core_logandstream_config_setting_gate(self._config(), key.encode("utf-8"))
         return why.decode("utf-8") if why is not None else None
 
     def set_event_channel(self, on: bool) -> None:
@@ -433,14 +433,14 @@ class Configuration:
         them out: list ``settings`` again after it. For bytes read some other way (this
         constructor, ``DockProtocol.edit_configuration``); a connected device's have them where the
         device had said so. Ignored for bytes too short to hold the byte."""
-        self._check(self._lib.shimmer_host_core_config_set_event_channel(self._config(), 1 if on else 0))
+        self._check(self._lib.shimmer_host_core_logandstream_config_set_event_channel(self._config(), 1 if on else 0))
 
     def set_audio(self, on: bool) -> None:
         """Says whether the firmware these bytes are for records audio, which brings configuration
         byte 233's settings in ("audio_mode", "sound_level") or takes them out: list ``settings``
         again after it. As ``set_event_channel``. Ignored on a Shimmer3, which has no
         microphone."""
-        self._check(self._lib.shimmer_host_core_config_set_audio(self._config(), 1 if on else 0))
+        self._check(self._lib.shimmer_host_core_logandstream_config_set_audio(self._config(), 1 if on else 0))
 
     def apply_firmware_rules(self, protocol: "LogAndStreamProtocol") -> int:
         """Makes on these bytes the checks the device ``protocol`` is connected to will make when
@@ -450,14 +450,14 @@ class Configuration:
         Press held at the button mode's nearest equivalent (and on an SR48-6-0 board no press
         recording and no TTL input); where it has said it records audio, byte 233 is corrected.
         Call it before ``LogAndStreamProtocol.write_configuration``."""
-        changed = self._lib.shimmer_host_core_config_apply_firmware_rules(protocol._protocol(), self._config())
+        changed = self._lib.shimmer_host_core_logandstream_config_apply_firmware_rules(protocol._protocol(), self._config())
         self._check(changed)
         return changed
 
     def close(self) -> None:
         """Frees the core's configuration. Further calls raise; closing again does nothing."""
         if self._c:
-            self._lib.shimmer_host_core_config_free(self._c)
+            self._lib.shimmer_host_core_logandstream_config_free(self._c)
             self._c = None
 
     def __enter__(self) -> "Configuration":
@@ -480,7 +480,7 @@ class Configuration:
     def _check(self, code: int) -> None:
         """A change's outcome: a refusal raises with the core's reason, read at once."""
         if code == _native.ERROR_REFUSED:
-            raise ValueError(self._lib.shimmer_host_core_config_message(self._config()).decode("utf-8"))
+            raise ValueError(self._lib.shimmer_host_core_logandstream_config_message(self._config()).decode("utf-8"))
         if code == _native.ERROR_INTERNAL:
             raise RuntimeError(
                 "the shimmer-host-core library failed internally; this Configuration can no longer be used"

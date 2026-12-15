@@ -758,8 +758,9 @@ def _calibration_warnings(
 
 
 def _calibrations(lib, handle: int, prefix: str) -> list:
-    """The calibrations a handle lists, through its ``<prefix>calibration_`` calls (``""`` a
-    protocol's, ``"dock_"`` a dock's): the count lists them afresh, and the rest read that list."""
+    """The calibrations a handle lists, through its ``<prefix>calibration_`` calls
+    (``"logandstream_"`` a protocol's, ``"logandstream_dock_"`` a dock's): the count lists them
+    afresh, and the rest read that list."""
     call = lambda name: getattr(lib, f"shimmer_host_core_{prefix}calibration_{name}")
     text = lambda b: "" if b is None else b.decode("utf-8")
     out = []
@@ -785,7 +786,8 @@ def _calibrations(lib, handle: int, prefix: str) -> list:
 
 def _rewritten_ranges(lib, handle: int, prefix: str) -> tuple:
     """The configuration bytes the firmware rewrites, through a handle's
-    ``<prefix>config_rewritten_range_`` calls (``""`` a protocol's, ``"dock_"`` a dock's)."""
+    ``<prefix>config_rewritten_range_`` calls (``"logandstream_"`` a protocol's,
+    ``"logandstream_dock_"`` a dock's)."""
     call = lambda name: getattr(lib, f"shimmer_host_core_{prefix}config_rewritten_range_{name}")
     return tuple(
         RewrittenRange(call("start")(handle, i), call("length")(handle, i), call("mask")(handle, i))
@@ -1008,13 +1010,13 @@ def sd_companion_kinds() -> tuple:
     lib = _native.lib()
     return tuple(
         SdCompanionKind(
-            lib.shimmer_host_core_sd_companion_kind_name(kind).decode("utf-8"),
+            lib.shimmer_host_core_logandstream_sd_companion_kind_name(kind).decode("utf-8"),
             tuple(
-                lib.shimmer_host_core_sd_companion_extension(kind, i).decode("utf-8")
-                for i in range(lib.shimmer_host_core_sd_companion_extension_count(kind))
+                lib.shimmer_host_core_logandstream_sd_companion_extension(kind, i).decode("utf-8")
+                for i in range(lib.shimmer_host_core_logandstream_sd_companion_extension_count(kind))
             ),
         )
-        for kind in range(lib.shimmer_host_core_sd_companion_kind_count())
+        for kind in range(lib.shimmer_host_core_logandstream_sd_companion_kind_count())
     )
 
 
@@ -1167,11 +1169,11 @@ def sr_boards(hardware_version: int) -> tuple:
     hardware = hardware_version & 0xFFFFFFFF
     return tuple(
         SrBoard(
-            lib.shimmer_host_core_sr_board_id(hardware, i),
-            lib.shimmer_host_core_sr_board_name(hardware, i).decode("utf-8"),
-            lib.shimmer_host_core_sr_board_label(hardware, i).decode("utf-8"),
+            lib.shimmer_host_core_logandstream_sr_board_id(hardware, i),
+            lib.shimmer_host_core_logandstream_sr_board_name(hardware, i).decode("utf-8"),
+            lib.shimmer_host_core_logandstream_sr_board_label(hardware, i).decode("utf-8"),
         )
-        for i in range(lib.shimmer_host_core_sr_board_count(hardware))
+        for i in range(lib.shimmer_host_core_logandstream_sr_board_count(hardware))
     )
 
 
@@ -1205,7 +1207,7 @@ class LogAndStreamProtocol:
 
     def __init__(self) -> None:
         self._lib = _native.lib()
-        self._p = self._lib.shimmer_host_core_new()
+        self._p = self._lib.shimmer_host_core_logandstream_new()
         self._channels: tuple[Channel, ...] = ()
         self._len = ctypes.c_uint32()
 
@@ -1213,7 +1215,7 @@ class LogAndStreamProtocol:
 
     def connect(self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None) -> Output:
         """Call once the link is open. The handshake starts from ``tick()`` once it is quiet."""
-        return self._call(self._lib.shimmer_host_core_connect, monotonic_ms, wall_ms)
+        return self._call(self._lib.shimmer_host_core_logandstream_connect, monotonic_ms, wall_ms)
 
     def receive(
         self, data: bytes, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
@@ -1221,24 +1223,24 @@ class LogAndStreamProtocol:
         """Bytes received from the device, in the order they arrived."""
         data = bytes(data)
         return self._call(
-            lambda p, m, w: self._lib.shimmer_host_core_receive(p, data, len(data), m, w),
+            lambda p, m, w: self._lib.shimmer_host_core_logandstream_receive(p, data, len(data), m, w),
             monotonic_ms,
             wall_ms,
         )
 
     def tick(self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None) -> Output:
         """Starts the handshake once the link is quiet, and fires a command timeout if one is due."""
-        return self._call(self._lib.shimmer_host_core_tick, monotonic_ms, wall_ms)
+        return self._call(self._lib.shimmer_host_core_logandstream_tick, monotonic_ms, wall_ms)
 
     def start_streaming(
         self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
     ) -> Output:
-        return self._call(self._lib.shimmer_host_core_start_streaming, monotonic_ms, wall_ms)
+        return self._call(self._lib.shimmer_host_core_logandstream_start_streaming, monotonic_ms, wall_ms)
 
     def stop_streaming(
         self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
     ) -> Output:
-        return self._call(self._lib.shimmer_host_core_stop_streaming, monotonic_ms, wall_ms)
+        return self._call(self._lib.shimmer_host_core_logandstream_stop_streaming, monotonic_ms, wall_ms)
 
     def start_data_rate_test(
         self, duration_ms: int, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
@@ -1249,7 +1251,7 @@ class LogAndStreamProtocol:
         then exactly one DATA_RATE_RESULT, and the state is READY again. The device refuses the
         test while it is logging to its SD card: a result that is not complete."""
         return self._call(
-            lambda p, m, w: self._lib.shimmer_host_core_start_data_rate_test(p, duration_ms, m, w),
+            lambda p, m, w: self._lib.shimmer_host_core_logandstream_start_data_rate_test(p, duration_ms, m, w),
             monotonic_ms,
             wall_ms,
         )
@@ -1265,7 +1267,7 @@ class LogAndStreamProtocol:
         device refuses a configuration while it is logging to its SD card: a result that is not
         complete."""
         return self._call(
-            lambda p, m, w: self._lib.shimmer_host_core_set_sampling_rate(p, rate_hz, m, w),
+            lambda p, m, w: self._lib.shimmer_host_core_logandstream_set_sampling_rate(p, rate_hz, m, w),
             monotonic_ms,
             wall_ms,
         )
@@ -1280,7 +1282,7 @@ class LogAndStreamProtocol:
         take does."""
         data = bytes(data)
         return self._call(
-            lambda p, m, w: self._lib.shimmer_host_core_write_configuration(p, data, len(data), m, w),
+            lambda p, m, w: self._lib.shimmer_host_core_logandstream_write_configuration(p, data, len(data), m, w),
             monotonic_ms,
             wall_ms,
         )
@@ -1295,7 +1297,7 @@ class LogAndStreamProtocol:
         the protocol, as an argument a call does not take does."""
         registers = bytes(registers)
         return self._call(
-            lambda p, m, w: self._lib.shimmer_host_core_write_exg_registers(p, registers, len(registers), m, w),
+            lambda p, m, w: self._lib.shimmer_host_core_logandstream_write_exg_registers(p, registers, len(registers), m, w),
             monotonic_ms,
             wall_ms,
         )
@@ -1322,7 +1324,7 @@ class LogAndStreamProtocol:
             _doubles(alignment, 9, "alignment"),
         )
         return self._call(
-            lambda p, m, w: self._lib.shimmer_host_core_write_calibration(p, sensor_id, range, *values, m, w),
+            lambda p, m, w: self._lib.shimmer_host_core_logandstream_write_calibration(p, sensor_id, range, *values, m, w),
             monotonic_ms,
             wall_ms,
         )
@@ -1332,14 +1334,14 @@ class LogAndStreamProtocol:
     ) -> Output:
         """Reads the device's clock, from READY, as the Java driver's readRealTimeClock: a
         REAL_TIME_CLOCK event when the reply comes."""
-        return self._call(self._lib.shimmer_host_core_read_real_time_clock, monotonic_ms, wall_ms)
+        return self._call(self._lib.shimmer_host_core_logandstream_read_real_time_clock, monotonic_ms, wall_ms)
 
     def set_real_time_clock(
         self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
     ) -> Output:
         """Sets the device's clock to the wall clock, from READY, as the handshake does for a device
         not logging (the Java driver's writeRealTimeClock)."""
-        return self._call(self._lib.shimmer_host_core_set_real_time_clock, monotonic_ms, wall_ms)
+        return self._call(self._lib.shimmer_host_core_logandstream_set_real_time_clock, monotonic_ms, wall_ms)
 
     def set_real_time_clock_at(
         self, at_ms: int, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
@@ -1352,7 +1354,7 @@ class LogAndStreamProtocol:
         if isinstance(at_ms, bool) or not isinstance(at_ms, int) or not 0 <= at_ms < 1 << 64:
             raise ValueError(f"set_real_time_clock_at({at_ms!r}): a time is whole milliseconds since the Unix epoch, from 0")
         return self._call(
-            lambda p, m, w: self._lib.shimmer_host_core_set_real_time_clock_at(p, at_ms, m, w),
+            lambda p, m, w: self._lib.shimmer_host_core_logandstream_set_real_time_clock_at(p, at_ms, m, w),
             monotonic_ms,
             wall_ms,
         )
@@ -1362,34 +1364,34 @@ class LogAndStreamProtocol:
         """Whether the protocol sets the device's clock on its own (C ABI 27), as the Java driver
         does: at the handshake (unless the device is logging) and before a logging start from READY.
         True unless turned off."""
-        return self._lib.shimmer_host_core_auto_clock(self._protocol()) == 1
+        return self._lib.shimmer_host_core_logandstream_auto_clock(self._protocol()) == 1
 
     def set_auto_clock(self, on: bool) -> None:
         """Turns the protocol's own clock setting off (False) or back on (C ABI 27). Off, the
         device's clock is set only by ``set_real_time_clock`` and ``set_real_time_clock_at``. It sends
         nothing, can change at any time, and takes effect at the next handshake or logging start:
         before ``connect``, for the handshake to leave the clock alone."""
-        self._check(self._lib.shimmer_host_core_set_auto_clock(self._protocol(), 1 if on else 0))
+        self._check(self._lib.shimmer_host_core_logandstream_set_auto_clock(self._protocol(), 1 if on else 0))
 
     @property
     def keep_alive(self) -> bool:
         """Whether the protocol keeps a quiet READY link awake (C ABI 38), as the Java driver's
         status timer does: GET_STATUS once the link has carried nothing for 5 s, never while the
         device logs to its SD card. True unless turned off."""
-        return self._lib.shimmer_host_core_keep_alive(self._protocol()) == 1
+        return self._lib.shimmer_host_core_logandstream_keep_alive(self._protocol()) == 1
 
     def set_keep_alive(self, on: bool) -> None:
         """Turns the keep-alive off (False) or back on (C ABI 38). A byte stream (Bluetooth
         Classic, USB) slows when it is left quiet, and its next command could miss its time; BLE
         does not, so a BLE link turns it off. A status asked for (``read_status``) is read either
         way. It sends nothing, and can change at any time."""
-        self._check(self._lib.shimmer_host_core_set_keep_alive(self._protocol(), 1 if on else 0))
+        self._check(self._lib.shimmer_host_core_logandstream_set_keep_alive(self._protocol(), 1 if on else 0))
 
     @property
     def stream_keep_alive(self) -> bool:
         """Whether the protocol writes to the device every 2 s while streaming (C ABI 39), so
         that the link never goes quiet from the host's side. False unless turned on."""
-        return self._lib.shimmer_host_core_stream_keep_alive(self._protocol()) == 1
+        return self._lib.shimmer_host_core_logandstream_stream_keep_alive(self._protocol()) == 1
 
     def set_stream_keep_alive(self, on: bool) -> None:
         """Turns the streaming keep-alive on (True) or off (C ABI 39). Android puts a Bluetooth
@@ -1398,14 +1400,14 @@ class LogAndStreamProtocol:
         link, and BLE has no sniff mode. It writes DUMMY_COMMAND where the firmware takes it
         unanswered, otherwise a status read. It sends nothing, and can change at any time."""
         self._check(
-            self._lib.shimmer_host_core_set_stream_keep_alive(self._protocol(), 1 if on else 0)
+            self._lib.shimmer_host_core_logandstream_set_stream_keep_alive(self._protocol(), 1 if on else 0)
         )
 
     @property
     def first_stream_quiet(self) -> bool:
         """Whether the first command after a Shimmer3R's handshake waits until the host has written
         nothing to the device for 2.5 s (C ABI 40). False unless turned on."""
-        return self._lib.shimmer_host_core_first_stream_quiet(self._protocol()) == 1
+        return self._lib.shimmer_host_core_logandstream_first_stream_quiet(self._protocol()) == 1
 
     def set_first_stream_quiet(self, on: bool) -> None:
         """Turns the first command's wait on (True) or off (C ABI 40); a host turns it on for a BLE
@@ -1419,7 +1421,7 @@ class LogAndStreamProtocol:
         quiet spell, and a Shimmer3 is never held. The name is the first case it covered, a
         stream's start. It sends nothing, and can change at any time."""
         self._check(
-            self._lib.shimmer_host_core_set_first_stream_quiet(self._protocol(), 1 if on else 0)
+            self._lib.shimmer_host_core_logandstream_set_first_stream_quiet(self._protocol(), 1 if on else 0)
         )
 
     @property
@@ -1427,7 +1429,7 @@ class LogAndStreamProtocol:
         """Whether a Bluetooth stream gets the RealTime channel (C ABI 32): each sample's time on the
         device's clock, calibrated, in milliseconds since the Unix epoch, last of the channels.
         False unless turned on."""
-        return self._lib.shimmer_host_core_sensor_clock_time(self._protocol()) == 1
+        return self._lib.shimmer_host_core_logandstream_sensor_clock_time(self._protocol()) == 1
 
     def set_sensor_clock_time(self, on: bool) -> None:
         """Gives a stream the RealTime channel (True) or not (False, the default) (C ABI 32), as
@@ -1436,7 +1438,7 @@ class LogAndStreamProtocol:
         handshake's INITIALISED, and after a configuration write or an inquiry): before
         ``connect``. The last clock read before the stream (``read_real_time_clock``) anchors it;
         ``timeline`` says how."""
-        self._check(self._lib.shimmer_host_core_set_sensor_clock_time(self._protocol(), 1 if on else 0))
+        self._check(self._lib.shimmer_host_core_logandstream_set_sensor_clock_time(self._protocol(), 1 if on else 0))
 
     @property
     def timeline(self) -> Optional[Timeline]:
@@ -1446,7 +1448,7 @@ class LogAndStreamProtocol:
         than half the counter's period has its hidden wraps added back from the host's clock
         (``Timeline.recovered_wraps``); Timestamp is left as the Java driver computes it."""
         n = ctypes.c_uint32()
-        ptr = self._lib.shimmer_host_core_timeline_values(self._protocol(), ctypes.byref(n))
+        ptr = self._lib.shimmer_host_core_logandstream_timeline_values(self._protocol(), ctypes.byref(n))
         if not ptr:
             return None
         return Timeline.from_values([ptr[k] for k in range(n.value)])
@@ -1461,14 +1463,14 @@ class LogAndStreamProtocol:
         ends with one LOGGING_RESULT; an acknowledged start does not say the device logs (it does
         only if it can: an SD card in and usable, not docked), so read its status (``read_status``).
         A start the device does not acknowledge ends not complete, and the link is kept."""
-        return self._call(self._lib.shimmer_host_core_start_logging, monotonic_ms, wall_ms)
+        return self._call(self._lib.shimmer_host_core_logandstream_start_logging, monotonic_ms, wall_ms)
 
     def stop_logging(
         self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
     ) -> Output:
         """Stops logging to the device's SD card, from READY or while streaming, as the Java driver's
         stopSDLogging (STOP_LOGGING_ONLY); it ends as ``start_logging`` ends."""
-        return self._call(self._lib.shimmer_host_core_stop_logging, monotonic_ms, wall_ms)
+        return self._call(self._lib.shimmer_host_core_logandstream_stop_logging, monotonic_ms, wall_ms)
 
     def start_streaming_and_logging(
         self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
@@ -1479,7 +1481,7 @@ class LogAndStreamProtocol:
         logging too. The firmware logs only if it can (an SD card in and usable, not docked), so read
         its status (``read_status``) to know whether it does."""
         return self._call(
-            self._lib.shimmer_host_core_start_streaming_and_logging, monotonic_ms, wall_ms
+            self._lib.shimmer_host_core_logandstream_start_streaming_and_logging, monotonic_ms, wall_ms
         )
 
     def stop_streaming_and_logging(
@@ -1490,7 +1492,7 @@ class LogAndStreamProtocol:
         ``stop_streaming`` goes; from READY it stops logging alone, and ends as ``stop_logging``
         ends, with one LOGGING_RESULT."""
         return self._call(
-            self._lib.shimmer_host_core_stop_streaming_and_logging, monotonic_ms, wall_ms
+            self._lib.shimmer_host_core_logandstream_stop_streaming_and_logging, monotonic_ms, wall_ms
         )
 
     def start_factory_test(
@@ -1508,7 +1510,7 @@ class LogAndStreamProtocol:
         (above 3, or the LED states on a Shimmer3R before LogAndStream v1.00.031) fails the protocol.
         ``FactoryTestReport.parse`` reads the result's report test by test."""
         return self._call(
-            lambda p, m, w: self._lib.shimmer_host_core_start_factory_test(p, suite, m, w),
+            lambda p, m, w: self._lib.shimmer_host_core_logandstream_start_factory_test(p, suite, m, w),
             monotonic_ms,
             wall_ms,
         )
@@ -1521,7 +1523,7 @@ class LogAndStreamProtocol:
         module's own text, whole (an RN4678's ends in CR LF), or empty if the firmware has none.
         Unanswered, the protocol fails."""
         return self._call(
-            self._lib.shimmer_host_core_read_bluetooth_module_version, monotonic_ms, wall_ms
+            self._lib.shimmer_host_core_logandstream_read_bluetooth_module_version, monotonic_ms, wall_ms
         )
 
     def toggle_led(
@@ -1531,7 +1533,7 @@ class LogAndStreamProtocol:
         (TOGGLE_LED). It ends with one COMMAND_RESULT. The device's STATUS says whether the LED is
         on: to set it, read the status and toggle if it differs. Unanswered, the protocol fails from
         READY; while streaming, the result is not complete after 2 s and the stream carries on."""
-        return self._call(self._lib.shimmer_host_core_toggle_led, monotonic_ms, wall_ms)
+        return self._call(self._lib.shimmer_host_core_logandstream_toggle_led, monotonic_ms, wall_ms)
 
     def update_sd_log_config(
         self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
@@ -1540,7 +1542,7 @@ class LogAndStreamProtocol:
         it does if its configuration has changed since the file was written, it has an SD card in
         and it is not docked. It ends with one COMMAND_RESULT, not complete if the device refuses it
         (it does while logging to its SD card). Unanswered, the protocol fails."""
-        return self._call(self._lib.shimmer_host_core_update_sd_log_config, monotonic_ms, wall_ms)
+        return self._call(self._lib.shimmer_host_core_logandstream_update_sd_log_config, monotonic_ms, wall_ms)
 
     # --- The last small commands ----------------------------------------------------------
     #
@@ -1555,7 +1557,7 @@ class LogAndStreamProtocol:
         ends with one COMMAND_RESULT; a mode the firmware does not take ends with one at once, not
         complete, saying why, and nothing is sent."""
         return self._call(
-            lambda p, m, w: self._lib.shimmer_host_core_set_crc_mode(p, mode, m, w),
+            lambda p, m, w: self._lib.shimmer_host_core_logandstream_set_crc_mode(p, mode, m, w),
             monotonic_ms,
             wall_ms,
         )
@@ -1563,12 +1565,12 @@ class LogAndStreamProtocol:
     @property
     def crc_mode(self) -> int:
         """The link's checksum mode in force: 0 off, or the bytes each frame carries, 1 or 2."""
-        return self._lib.shimmer_host_core_crc_mode(self._protocol())
+        return self._lib.shimmer_host_core_logandstream_crc_mode(self._protocol())
 
     @property
     def handshake_crc_mode(self) -> int:
         """The checksum mode the handshake turns on (C ABI 28): 1 unless chosen otherwise."""
-        return self._lib.shimmer_host_core_handshake_crc_mode(self._protocol())
+        return self._lib.shimmer_host_core_logandstream_handshake_crc_mode(self._protocol())
 
     def set_handshake_crc_mode(self, mode: int) -> None:
         """Chooses the checksum mode the handshake turns on (C ABI 28), for a host that wants the
@@ -1588,7 +1590,7 @@ class LogAndStreamProtocol:
         if mode not in (0, 1, 2):
             raise ValueError(f"the handshake's checksum mode is 0, 1 or 2, not {mode!r}")
         self._check(
-            self._lib.shimmer_host_core_set_handshake_crc_mode(self._protocol(), mode)
+            self._lib.shimmer_host_core_logandstream_set_handshake_crc_mode(self._protocol(), mode)
         )
 
     @property
@@ -1596,7 +1598,7 @@ class LogAndStreamProtocol:
         """How many frames from the device failed their checksum on this link: data packets and
         in-stream replies, each dropped, and replies to commands, reported but not enforced; a
         damaged frame once. With checksums off nothing is checked, and it does not move."""
-        return self._lib.shimmer_host_core_crc_failures(self._protocol())
+        return self._lib.shimmer_host_core_logandstream_crc_failures(self._protocol())
 
     def update_calibration_dump(
         self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
@@ -1606,7 +1608,7 @@ class LogAndStreamProtocol:
         CONFIGURING, INITIALISED, one CONFIGURATION_RESULT saying how many configuration bytes
         changed, and READY. Not complete if the device refuses it (while logging); refused unsent
         on a Shimmer3 before LogAndStream v0.6.7."""
-        return self._call(self._lib.shimmer_host_core_update_calibration_dump, monotonic_ms, wall_ms)
+        return self._call(self._lib.shimmer_host_core_logandstream_update_calibration_dump, monotonic_ms, wall_ms)
 
     def read_configuration(
         self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
@@ -1615,7 +1617,7 @@ class LogAndStreamProtocol:
         with it (C ABI 34): CONFIGURING, INITIALISED, one COMMAND_RESULT (0x8E; its text says how
         many bytes differ from what was held) and READY. Nothing is written. READY only; refused
         unsent on a Shimmer3 before LogAndStream v0.5.4."""
-        return self._call(self._lib.shimmer_host_core_read_configuration, monotonic_ms, wall_ms)
+        return self._call(self._lib.shimmer_host_core_logandstream_read_configuration, monotonic_ms, wall_ms)
 
     def inquire(self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None) -> Output:
         """Asks the device for its channels again, from READY (C ABI 27): INQUIRY alone, as a
@@ -1623,7 +1625,7 @@ class LogAndStreamProtocol:
         (``inquiry_response``). CONFIGURING meanwhile; then READY, INITIALISED (the channels may have
         changed) and one COMMAND_RESULT (0x01). Unanswered, the protocol fails, the result first,
         not complete."""
-        return self._call(self._lib.shimmer_host_core_inquire, monotonic_ms, wall_ms)
+        return self._call(self._lib.shimmer_host_core_logandstream_inquire, monotonic_ms, wall_ms)
 
     def read_calibration_dump(
         self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
@@ -1634,7 +1636,7 @@ class LogAndStreamProtocol:
         now held: not for one whose length reads 0xFFFF (an erased calibration memory). Refused
         unsent, its result at once and not complete, on a Shimmer3 before LogAndStream v0.6.7.
         Unanswered, the protocol fails, the result first, not complete."""
-        return self._call(self._lib.shimmer_host_core_read_calibration_dump, monotonic_ms, wall_ms)
+        return self._call(self._lib.shimmer_host_core_logandstream_read_calibration_dump, monotonic_ms, wall_ms)
 
     def write_calibration_dump(
         self, data: bytes, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
@@ -1651,7 +1653,7 @@ class LogAndStreamProtocol:
         firmware takes a dump whole."""
         data = bytes(data)
         return self._call(
-            lambda p, m, w: self._lib.shimmer_host_core_write_calibration_dump(p, data, len(data), m, w),
+            lambda p, m, w: self._lib.shimmer_host_core_logandstream_write_calibration_dump(p, data, len(data), m, w),
             monotonic_ms,
             wall_ms,
         )
@@ -1670,7 +1672,7 @@ class LogAndStreamProtocol:
         held: on a Shimmer3 before LogAndStream v0.6.7, which has none; before the handshake reads
         it; from a write's start until its read-back has read it again; and when its length reads
         0xFFFF (an erased calibration memory) or more than is read, which leaves it unapplied."""
-        return self._bytes_or_none(self._lib.shimmer_host_core_calibration_dump)
+        return self._bytes_or_none(self._lib.shimmer_host_core_logandstream_calibration_dump)
 
     @property
     def inquiry_response(self) -> Optional[bytes]:
@@ -1679,13 +1681,13 @@ class LogAndStreamProtocol:
         the divider (2 bytes, least significant first), the sensors' configuration bytes (4 on a
         Shimmer3, 7 on a Shimmer3R), the channel count, the buffer size, then the channel IDs in
         packet order. None before an inquiry is answered."""
-        return self._bytes_or_none(self._lib.shimmer_host_core_inquiry_response)
+        return self._bytes_or_none(self._lib.shimmer_host_core_logandstream_inquiry_response)
 
     @property
     def inquiry_channel_ids(self) -> Optional[bytes]:
         """The last inquiry reply's channel IDs, in the order of the data packet (C ABI 26): empty
         for a device with no sensor on, None before an inquiry is answered."""
-        return self._bytes_or_none(self._lib.shimmer_host_core_inquiry_channel_ids)
+        return self._bytes_or_none(self._lib.shimmer_host_core_logandstream_inquiry_channel_ids)
 
     @property
     def status_bytes(self) -> Optional[bytes]:
@@ -1696,7 +1698,7 @@ class LogAndStreamProtocol:
         necessarily the STATUS event being handled: two statuses in one receive (a read's reply and
         a push in one notification) are two STATUS events, and while the first is handled this, and
         ``status_pushed``, are already the second's."""
-        return self._bytes_or_none(self._lib.shimmer_host_core_status_bytes)
+        return self._bytes_or_none(self._lib.shimmer_host_core_logandstream_status_bytes)
 
     @property
     def status_pushed(self) -> Optional[bool]:
@@ -1705,7 +1707,7 @@ class LogAndStreamProtocol:
         when they come: a status that arrives while a GET_STATUS is awaited is taken as its reply,
         and one that arrives when none is awaited as pushed, even the late reply to a read it gave
         up on."""
-        pushed = self._lib.shimmer_host_core_status_pushed(self._protocol())
+        pushed = self._lib.shimmer_host_core_logandstream_status_pushed(self._protocol())
         return None if pushed < 0 else pushed == 1
 
     def write_running_settings(
@@ -1734,7 +1736,7 @@ class LogAndStreamProtocol:
         gsr = -1 if gsr_range is None else int(gsr_range)
         power = -1 if internal_exp_power is None else int(internal_exp_power)
         return self._call(
-            lambda p, m, w: self._lib.shimmer_host_core_write_running_settings(
+            lambda p, m, w: self._lib.shimmer_host_core_logandstream_write_running_settings(
                 p, rate, data, len(data), gsr, power, m, w
             ),
             monotonic_ms,
@@ -1749,7 +1751,7 @@ class LogAndStreamProtocol:
         the bytes are then ``memory_read``. A range outside the configuration fails the protocol
         and is not sent."""
         return self._call(
-            lambda p, m, w: self._lib.shimmer_host_core_read_configuration_memory(p, offset, length, m, w),
+            lambda p, m, w: self._lib.shimmer_host_core_logandstream_read_configuration_memory(p, offset, length, m, w),
             monotonic_ms,
             wall_ms,
         )
@@ -1762,7 +1764,7 @@ class LogAndStreamProtocol:
         the protocol."""
         data = bytes(data)
         return self._call(
-            lambda p, m, w: self._lib.shimmer_host_core_write_configuration_memory(
+            lambda p, m, w: self._lib.shimmer_host_core_logandstream_write_configuration_memory(
                 p, offset, data, len(data), m, w
             ),
             monotonic_ms,
@@ -1777,7 +1779,7 @@ class LogAndStreamProtocol:
         the bytes are then ``memory_read``. A range outside the memory fails the protocol and is
         not sent; a Shimmer3 before LogAndStream v1.00.003 is not sent it."""
         return self._call(
-            lambda p, m, w: self._lib.shimmer_host_core_read_expansion_board_memory(p, offset, length, m, w),
+            lambda p, m, w: self._lib.shimmer_host_core_logandstream_read_expansion_board_memory(p, offset, length, m, w),
             monotonic_ms,
             wall_ms,
         )
@@ -1800,7 +1802,7 @@ class LogAndStreamProtocol:
         byte; ``sr_boards`` lists the boards to offer."""
         values = _board_values(board_id, revision, special_revision)
         return self._call(
-            lambda p, m, w: self._lib.shimmer_host_core_write_expansion_board(p, *values, m, w),
+            lambda p, m, w: self._lib.shimmer_host_core_logandstream_write_expansion_board(p, *values, m, w),
             monotonic_ms,
             wall_ms,
         )
@@ -1814,7 +1816,7 @@ class LogAndStreamProtocol:
         back."""
         data = bytes(data)
         return self._call(
-            lambda p, m, w: self._lib.shimmer_host_core_write_expansion_board_memory(
+            lambda p, m, w: self._lib.shimmer_host_core_logandstream_write_expansion_board_memory(
                 p, offset, data, len(data), m, w
             ),
             monotonic_ms,
@@ -1825,11 +1827,11 @@ class LogAndStreamProtocol:
     def memory_read(self) -> Optional[MemoryRead]:
         """What the last complete read by address read; None before one."""
         p, n = self._protocol(), ctypes.c_uint32()
-        ptr = self._lib.shimmer_host_core_memory_read(p, ctypes.byref(n))
+        ptr = self._lib.shimmer_host_core_logandstream_memory_read(p, ctypes.byref(n))
         if not ptr:
             return None
         data = ctypes.string_at(ptr, n.value)
-        values = self._lib.shimmer_host_core_memory_read_values(p, ctypes.byref(n))
+        values = self._lib.shimmer_host_core_logandstream_memory_read_values(p, ctypes.byref(n))
         return MemoryRead(int(values[0]), int(values[1]), data)
 
     def configure(
@@ -1844,7 +1846,7 @@ class LogAndStreamProtocol:
         refused unsent."""
         data = bytes(data)
         return self._call(
-            lambda p, m, w: self._lib.shimmer_host_core_configure(p, data, len(data), m, w),
+            lambda p, m, w: self._lib.shimmer_host_core_logandstream_configure(p, data, len(data), m, w),
             monotonic_ms,
             wall_ms,
         )
@@ -1854,7 +1856,7 @@ class LogAndStreamProtocol:
         its handshake read them by their own commands, to edit and write with ``configure``: only
         the settings and sensors a command carries are offered. None before the handshake has read
         them, and on a release with configuration memory (``edit_configuration`` is its)."""
-        handle = self._lib.shimmer_host_core_config_new_from_older_device(self._protocol())
+        handle = self._lib.shimmer_host_core_logandstream_config_new_from_older_device(self._protocol())
         return Configuration._of(handle) if handle else None
 
     # --- The event channel and audio recording -----------------------------------------------
@@ -1875,7 +1877,7 @@ class LogAndStreamProtocol:
         LogAndStream v1.00.017, a Shimmer3R before v1.00.052) is not sent it, and has none.
         ``event_channel`` then answers. Take the configuration afresh after it
         (``edit_configuration``): it decides whether byte 232's settings are offered."""
-        return self._call(self._lib.shimmer_host_core_probe_event_channel, monotonic_ms, wall_ms)
+        return self._call(self._lib.shimmer_host_core_logandstream_probe_event_channel, monotonic_ms, wall_ms)
 
     def set_event_stream(
         self, enabled: bool, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
@@ -1887,7 +1889,7 @@ class LogAndStreamProtocol:
         sending a file from its card; not during the data-rate test or the factory test, so opt out
         before either. It lasts for this link only."""
         return self._call(
-            lambda p, m, w: self._lib.shimmer_host_core_set_event_stream(p, 1 if enabled else 0, m, w),
+            lambda p, m, w: self._lib.shimmer_host_core_logandstream_set_event_stream(p, 1 if enabled else 0, m, w),
             monotonic_ms,
             wall_ms,
         )
@@ -1898,7 +1900,7 @@ class LogAndStreamProtocol:
         """Reads the event channel's status (GET_EVENT_CHANNEL_STATUS): an EVENT_CHANNEL_STATUS
         (``Event.event_channel_status``) when the reply comes. It is sent only once the device has
         said it has the event channel (``probe_event_channel``); otherwise a DISCARDED says so."""
-        return self._call(self._lib.shimmer_host_core_read_event_channel_status, monotonic_ms, wall_ms)
+        return self._call(self._lib.shimmer_host_core_logandstream_read_event_channel_status, monotonic_ms, wall_ms)
 
     def probe_audio(
         self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
@@ -1910,7 +1912,7 @@ class LogAndStreamProtocol:
         within a second says yes, silence no, and does not fail the protocol. ``audio`` then
         answers. Take the configuration afresh after it (``edit_configuration``): it decides
         whether byte 233's settings are offered."""
-        return self._call(self._lib.shimmer_host_core_probe_audio, monotonic_ms, wall_ms)
+        return self._call(self._lib.shimmer_host_core_logandstream_probe_audio, monotonic_ms, wall_ms)
 
     def read_audio_status(
         self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
@@ -1920,20 +1922,20 @@ class LogAndStreamProtocol:
         records audio (``probe_audio``); otherwise a DISCARDED says so. The STATUS event carries
         the recorder too (``DeviceStatus.audio_recording`` and ``audio_fault``), which a device
         pushes whenever either changes."""
-        return self._call(self._lib.shimmer_host_core_read_audio_status, monotonic_ms, wall_ms)
+        return self._call(self._lib.shimmer_host_core_logandstream_read_audio_status, monotonic_ms, wall_ms)
 
     @property
     def event_channel(self) -> Optional[bool]:
         """Whether the firmware has the event channel and configuration byte 232, as the device
         answered ``probe_event_channel`` or ``set_event_stream``; None until it has been asked."""
-        answer = self._lib.shimmer_host_core_event_channel(self._protocol())
+        answer = self._lib.shimmer_host_core_logandstream_event_channel(self._protocol())
         return None if answer < 0 else answer == 1
 
     @property
     def audio(self) -> Optional[bool]:
         """Whether the firmware records audio and has configuration byte 233, as ``probe_audio``
         found; None until the device has been asked."""
-        answer = self._lib.shimmer_host_core_audio(self._protocol())
+        answer = self._lib.shimmer_host_core_logandstream_audio(self._protocol())
         return None if answer < 0 else answer == 1
 
     # --- The SD card over Bluetooth ----------------------------------------------------------
@@ -1949,7 +1951,7 @@ class LogAndStreamProtocol:
         """The card's free and total space (SD_FREE_SPACE): the result's figures are the free and
         total KiB. The device mounts and reads the card's filesystem, which can take seconds.
         Unanswered within 20 s, the protocol fails."""
-        return self._call(self._lib.shimmer_host_core_sd_free_space, monotonic_ms, wall_ms)
+        return self._call(self._lib.shimmer_host_core_logandstream_sd_free_space, monotonic_ms, wall_ms)
 
     def sd_list_directory(
         self, path: str, start: int = 0, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
@@ -1959,7 +1961,7 @@ class LogAndStreamProtocol:
         entries given). Unanswered within 5 s, the protocol fails."""
         encoded = path.encode("utf-8")
         return self._call(
-            lambda p, m, w: self._lib.shimmer_host_core_sd_list_directory(p, encoded, start, m, w),
+            lambda p, m, w: self._lib.shimmer_host_core_logandstream_sd_list_directory(p, encoded, start, m, w),
             monotonic_ms,
             wall_ms,
         )
@@ -1971,7 +1973,7 @@ class LogAndStreamProtocol:
         named by its path."""
         encoded = path.encode("utf-8")
         return self._call(
-            lambda p, m, w: self._lib.shimmer_host_core_sd_file_info(p, encoded, m, w),
+            lambda p, m, w: self._lib.shimmer_host_core_logandstream_sd_file_info(p, encoded, m, w),
             monotonic_ms,
             wall_ms,
         )
@@ -1984,7 +1986,7 @@ class LogAndStreamProtocol:
         anything else."""
         encoded = path.encode("utf-8")
         return self._call(
-            lambda p, m, w: self._lib.shimmer_host_core_sd_delete(p, encoded, m, w),
+            lambda p, m, w: self._lib.shimmer_host_core_logandstream_sd_delete(p, encoded, m, w),
             monotonic_ms,
             wall_ms,
         )
@@ -1999,7 +2001,7 @@ class LogAndStreamProtocol:
         windows, the re-reads and the start; then READY."""
         encoded = path.encode("utf-8")
         return self._call(
-            lambda p, m, w: self._lib.shimmer_host_core_sd_download(p, encoded, offset, m, w),
+            lambda p, m, w: self._lib.shimmer_host_core_logandstream_sd_download(p, encoded, offset, m, w),
             monotonic_ms,
             wall_ms,
         )
@@ -2010,7 +2012,7 @@ class LogAndStreamProtocol:
         """Stops a download under way (SD_TRANSFER_ABORT): the window's status and the
         abort's ACK, in either order, or 2 s with no data frame of the window (at most 20 s
         from the abort), end it."""
-        return self._call(self._lib.shimmer_host_core_sd_abort, monotonic_ms, wall_ms)
+        return self._call(self._lib.shimmer_host_core_logandstream_sd_abort, monotonic_ms, wall_ms)
 
     def sd_backup_path(self, card_path: str, import_stamp: str) -> str:
         """Where a file downloaded from ``card_path`` goes for Consensys to import it ("Import Data
@@ -2019,7 +2021,7 @@ class LogAndStreamProtocol:
         Without a MAC, the session folder's device name, else Unknown_Shimmer. Empty for a card path
         that would leave the folder a host chose (``..``, an empty name, a ``\\`` or a ``:`` in one,
         and the like): write no file for it."""
-        path = self._lib.shimmer_host_core_sd_backup_path(
+        path = self._lib.shimmer_host_core_logandstream_sd_backup_path(
             self._protocol(), card_path.encode("utf-8"), import_stamp.encode("utf-8")
         )
         return "" if path is None else path.decode("utf-8")
@@ -2033,7 +2035,7 @@ class LogAndStreamProtocol:
         ``data_path`` is not under data/, and for a kind or an extension the library does not
         have. Pairing by path is a first guess: a copied file is paired by its header
         (``FileRecords``)."""
-        path = self._lib.shimmer_host_core_sd_companion_path(
+        path = self._lib.shimmer_host_core_logandstream_sd_companion_path(
             self._protocol(),
             data_path.encode("utf-8"),
             kind,
@@ -2044,7 +2046,7 @@ class LogAndStreamProtocol:
     def sd_data_path_for_companion(self, path: str) -> Optional[str]:
         """The data path a companion path belongs with ("audio/T/S/000.AFP" gives "data/T/S/000");
         None when ``path`` is under no kind's root."""
-        data = self._lib.shimmer_host_core_sd_data_path_for_companion(self._protocol(), path.encode("utf-8"))
+        data = self._lib.shimmer_host_core_logandstream_sd_data_path_for_companion(self._protocol(), path.encode("utf-8"))
         return None if data is None else data.decode("utf-8")
 
     # --- The device's names ---------------------------------------------------------------
@@ -2058,7 +2060,7 @@ class LogAndStreamProtocol:
     ) -> Output:
         """Reads the name record (GET_DAUGHTER_CARD_MEM): a NAMES_RESULT, and the record is
         ``names``."""
-        return self._call(self._lib.shimmer_host_core_read_names, monotonic_ms, wall_ms)
+        return self._call(self._lib.shimmer_host_core_logandstream_read_names, monotonic_ms, wall_ms)
 
     def write_names(
         self, names: Names, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
@@ -2069,7 +2071,7 @@ class LogAndStreamProtocol:
         start."""
         encoded = [n.encode("utf-8") for n in (names.bt_classic, names.ble, names.usb_product, names.usb_manufacturer)]
         return self._call(
-            lambda p, m, w: self._lib.shimmer_host_core_write_names(p, *encoded, m, w),
+            lambda p, m, w: self._lib.shimmer_host_core_logandstream_write_names(p, *encoded, m, w),
             monotonic_ms,
             wall_ms,
         )
@@ -2078,7 +2080,7 @@ class LogAndStreamProtocol:
         self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
     ) -> Output:
         """Writes this hardware's stock names, as ``write_names`` does."""
-        return self._call(self._lib.shimmer_host_core_restore_stock_names, monotonic_ms, wall_ms)
+        return self._call(self._lib.shimmer_host_core_logandstream_restore_stock_names, monotonic_ms, wall_ms)
 
     def set_reboot_on_disconnect(
         self, arm: bool, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
@@ -2086,7 +2088,7 @@ class LogAndStreamProtocol:
         """Arms (or disarms) the device's reboot when the link drops (SET_FEATURE), so that it
         takes new names: one-shot, skipped while it is sensing. A COMMAND_RESULT."""
         return self._call(
-            lambda p, m, w: self._lib.shimmer_host_core_set_reboot_on_disconnect(p, 1 if arm else 0, m, w),
+            lambda p, m, w: self._lib.shimmer_host_core_logandstream_set_reboot_on_disconnect(p, 1 if arm else 0, m, w),
             monotonic_ms,
             wall_ms,
         )
@@ -2095,15 +2097,15 @@ class LogAndStreamProtocol:
     def names(self) -> Optional[NameRecord]:
         """The name record last read, or read back after a write; None before."""
         p = self._protocol()
-        valid = self._lib.shimmer_host_core_names_valid(p)
+        valid = self._lib.shimmer_host_core_logandstream_names_valid(p)
         if valid < 0:
             return None
-        field = lambda f: (self._lib.shimmer_host_core_names(p, f) or b"").decode("utf-8")
+        field = lambda f: (self._lib.shimmer_host_core_logandstream_names(p, f) or b"").decode("utf-8")
         return NameRecord(Names(field(0), field(1), field(2), field(3)), valid == 1)
 
     def name_limit(self, field: NameField) -> int:
         """The most characters of ``field`` this device carries (8 for a Shimmer3's BLE prefix)."""
-        return self._lib.shimmer_host_core_name_limit(self._protocol(), int(field))
+        return self._lib.shimmer_host_core_logandstream_name_limit(self._protocol(), int(field))
 
     @property
     def if820_unsupported(self) -> Optional[str]:
@@ -2121,18 +2123,18 @@ class LogAndStreamProtocol:
     def name_problem(self, field: NameField, text: str) -> Optional[str]:
         """Why ``text`` cannot be ``field`` on this device: empty, too long, not printable ASCII, a
         comma; None if it can."""
-        why = self._lib.shimmer_host_core_name_problem(self._protocol(), int(field), text.encode("utf-8"))
+        why = self._lib.shimmer_host_core_logandstream_name_problem(self._protocol(), int(field), text.encode("utf-8"))
         return None if why is None else why.decode("utf-8")
 
     def name_preview(self, field: NameField, text: str) -> str:
         """The name ``text`` makes on this device, e.g. "Acme-2F31-BT" (XXXX before the MAC is
         known)."""
-        name = self._lib.shimmer_host_core_name_preview(self._protocol(), int(field), text.encode("utf-8"))
+        name = self._lib.shimmer_host_core_logandstream_name_preview(self._protocol(), int(field), text.encode("utf-8"))
         return "" if name is None else name.decode("utf-8")
 
     def stock_name(self, field: NameField) -> str:
         """This hardware's stock name."""
-        name = self._lib.shimmer_host_core_stock_name(self._protocol(), int(field))
+        name = self._lib.shimmer_host_core_logandstream_stock_name(self._protocol(), int(field))
         return "" if name is None else name.decode("utf-8")
 
     def read_battery(
@@ -2142,14 +2144,14 @@ class LogAndStreamProtocol:
         comes. While streaming, it comes among the packets; in another state than READY or
         STREAMING, it is read once the device is READY or streaming again. A read already on its
         way is not asked for twice."""
-        return self._call(self._lib.shimmer_host_core_read_battery, monotonic_ms, wall_ms)
+        return self._call(self._lib.shimmer_host_core_logandstream_read_battery, monotonic_ms, wall_ms)
 
     def read_status(
         self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
     ) -> Output:
         """Reads the device's status now, as the Java driver's readStatusLogAndStream: a STATUS
         event when the reply comes. As ``read_battery``."""
-        return self._call(self._lib.shimmer_host_core_read_status, monotonic_ms, wall_ms)
+        return self._call(self._lib.shimmer_host_core_logandstream_read_status, monotonic_ms, wall_ms)
 
     def link_lost(
         self, reason: str, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
@@ -2157,7 +2159,7 @@ class LogAndStreamProtocol:
         """The host lost the link. The protocol then stays DISCONNECTED."""
         encoded = reason.encode("utf-8")
         return self._call(
-            lambda p, m, w: self._lib.shimmer_host_core_link_lost(p, encoded, m, w),
+            lambda p, m, w: self._lib.shimmer_host_core_logandstream_link_lost(p, encoded, m, w),
             monotonic_ms,
             wall_ms,
         )
@@ -2166,20 +2168,20 @@ class LogAndStreamProtocol:
 
     @property
     def state(self) -> State:
-        code = self._lib.shimmer_host_core_state(self._protocol())
+        code = self._lib.shimmer_host_core_logandstream_state(self._protocol())
         self._check(code)
         return State(code)
 
     @property
     def next_deadline(self) -> Optional[int]:
         """When to call ``tick()`` next, on the monotonic clock; None if nothing is pending."""
-        deadline = self._lib.shimmer_host_core_next_deadline(self._protocol())
+        deadline = self._lib.shimmer_host_core_logandstream_next_deadline(self._protocol())
         return None if deadline < 0 else deadline
 
     @property
     def sampling_rate(self) -> float:
         """The sampling rate in Hz, from the handshake; NaN before."""
-        return self._lib.shimmer_host_core_sampling_rate(self._protocol())
+        return self._lib.shimmer_host_core_logandstream_sampling_rate(self._protocol())
 
     @property
     def channels(self) -> tuple[Channel, ...]:
@@ -2192,7 +2194,7 @@ class LogAndStreamProtocol:
         """The configuration bytes the device holds, as the handshake or the last write read them
         back; empty before. See ``write_configuration``."""
         n = ctypes.c_uint32()
-        ptr = self._lib.shimmer_host_core_configuration(self._protocol(), ctypes.byref(n))
+        ptr = self._lib.shimmer_host_core_logandstream_configuration(self._protocol(), ctypes.byref(n))
         return ctypes.string_at(ptr, n.value) if ptr else b""
 
     @property
@@ -2200,14 +2202,14 @@ class LogAndStreamProtocol:
         """The configuration bytes the firmware rewrites itself on a write (the Bluetooth MAC
         address and the SD configuration-file flag's bit), for this device's layout: a read-back
         that differs from what was written only there is no fault. Empty before the handshake."""
-        return _rewritten_ranges(self._lib, self._protocol(), "")
+        return _rewritten_ranges(self._lib, self._protocol(), "logandstream_")
 
     @property
     def mac_address(self) -> Optional[str]:
         """The device's Bluetooth MAC address from its configuration, as the Java driver gives it:
         12 upper-case hex digits, e.g. "E747AA7D2F31". None before the handshake has read the
         configuration, and for a unit not provisioned (all 0xFF)."""
-        mac = self._lib.shimmer_host_core_mac_address(self._protocol())
+        mac = self._lib.shimmer_host_core_logandstream_mac_address(self._protocol())
         return None if mac is None else mac.decode("utf-8")
 
     @property
@@ -2215,7 +2217,7 @@ class LogAndStreamProtocol:
         """The device's calibrations, as the handshake read them over each sensor's defaults: one
         for every inertial sensor and range it has, by the calibration dump's sensor ID then range;
         empty before the handshake. Listed afresh each time: a calibration write is read back."""
-        return _calibrations(self._lib, self._protocol(), "")
+        return _calibrations(self._lib, self._protocol(), "logandstream_")
 
     @property
     def calibration_warnings(self) -> list[CalibrationWarning]:
@@ -2227,9 +2229,9 @@ class LogAndStreamProtocol:
         lib = self._lib
         return _calibration_warnings(
             self._protocol(),
-            lib.shimmer_host_core_calibration_warning_count,
-            lib.shimmer_host_core_calibration_warning_key,
-            lib.shimmer_host_core_calibration_warning,
+            lib.shimmer_host_core_logandstream_calibration_warning_count,
+            lib.shimmer_host_core_logandstream_calibration_warning_key,
+            lib.shimmer_host_core_logandstream_calibration_warning,
         )
 
     @property
@@ -2238,7 +2240,7 @@ class LogAndStreamProtocol:
         them."""
         p = self._protocol()
         items = [
-            self._lib.shimmer_host_core_device(p, _native.DEVICE_HARDWARE_VERSION + i) for i in range(8)
+            self._lib.shimmer_host_core_logandstream_device(p, _native.DEVICE_HARDWARE_VERSION + i) for i in range(8)
         ]
         return None if min(items) < 0 else DeviceIdentity(*items)
 
@@ -2246,7 +2248,7 @@ class LogAndStreamProtocol:
         """The configuration the device holds (``configuration``), to edit as the Java driver
         changes it; None before the handshake has read it. It does not depend on this protocol
         afterwards; write its bytes with ``write_configuration``, and close it when done."""
-        handle = self._lib.shimmer_host_core_config_new_from_device(self._protocol())
+        handle = self._lib.shimmer_host_core_logandstream_config_new_from_device(self._protocol())
         return Configuration._of(handle) if handle else None
 
     def channel_index(self, name: str, format: Format = Format.CALIBRATED) -> int:
@@ -2259,7 +2261,7 @@ class LogAndStreamProtocol:
     def close(self) -> None:
         """Frees the core's protocol. Further calls raise; closing again does nothing."""
         if self._p:
-            self._lib.shimmer_host_core_free(self._p)
+            self._lib.shimmer_host_core_logandstream_free(self._p)
             self._p = None
 
     def __enter__(self) -> "LogAndStreamProtocol":
@@ -2300,13 +2302,13 @@ class LogAndStreamProtocol:
         lib, n = self._lib, self._len
         writes = []
         while True:
-            w = lib.shimmer_host_core_next_write(p, ctypes.byref(n))
+            w = lib.shimmer_host_core_logandstream_next_write(p, ctypes.byref(n))
             if not w:
                 break
             writes.append(ctypes.string_at(w, n.value))
         events = []
         while True:
-            kind = lib.shimmer_host_core_next_event(p)
+            kind = lib.shimmer_host_core_logandstream_next_event(p)
             if kind == _native.EVENT_NONE:
                 break
             events.append(self._event(p, kind))
@@ -2315,19 +2317,19 @@ class LogAndStreamProtocol:
     def _event(self, p: int, kind: int) -> Event:
         lib, n = self._lib, self._len
         if kind == _native.EVENT_STATE_CHANGED:
-            return Event(EventType.STATE_CHANGED, state=State(lib.shimmer_host_core_event_state(p)))
+            return Event(EventType.STATE_CHANGED, state=State(lib.shimmer_host_core_logandstream_event_state(p)))
         if kind == _native.EVENT_SAMPLE:
-            values = lib.shimmer_host_core_event_values(p, ctypes.byref(n))
+            values = lib.shimmer_host_core_logandstream_event_values(p, ctypes.byref(n))
             values = tuple(values[: n.value])
-            packet = lib.shimmer_host_core_event_packet(p, ctypes.byref(n))
+            packet = lib.shimmer_host_core_logandstream_event_packet(p, ctypes.byref(n))
             return Event(EventType.SAMPLE, values=values, packet=ctypes.string_at(packet, n.value))
         if kind in (_native.EVENT_DATA_RATE_PROGRESS, _native.EVENT_DATA_RATE_RESULT):
-            values = lib.shimmer_host_core_event_values(p, ctypes.byref(n))
+            values = lib.shimmer_host_core_logandstream_event_values(p, ctypes.byref(n))
             values = tuple(values[: n.value])
             result = kind == _native.EVENT_DATA_RATE_RESULT
             return Event(
                 EventType(kind),
-                message=lib.shimmer_host_core_event_text(p).decode("utf-8") if result else None,
+                message=lib.shimmer_host_core_logandstream_event_text(p).decode("utf-8") if result else None,
                 values=values,
                 data_rate=DataRate.from_values(values),
             )
@@ -2336,34 +2338,34 @@ class LogAndStreamProtocol:
             _native.EVENT_LOGGING_RESULT,
             _native.EVENT_COMMAND_RESULT,
         ):
-            values = lib.shimmer_host_core_event_values(p, ctypes.byref(n))
+            values = lib.shimmer_host_core_logandstream_event_values(p, ctypes.byref(n))
             return Event(
                 EventType(kind),
-                message=lib.shimmer_host_core_event_text(p).decode("utf-8"),
+                message=lib.shimmer_host_core_logandstream_event_text(p).decode("utf-8"),
                 values=tuple(values[: n.value]),
             )
         if kind in (_native.EVENT_BATTERY, _native.EVENT_STATUS):
-            values = lib.shimmer_host_core_event_values(p, ctypes.byref(n))
+            values = lib.shimmer_host_core_logandstream_event_values(p, ctypes.byref(n))
             values = tuple(values[: n.value])
             battery = kind == _native.EVENT_BATTERY
             return Event(
                 EventType(kind),
-                message=lib.shimmer_host_core_event_text(p).decode("utf-8"),
+                message=lib.shimmer_host_core_logandstream_event_text(p).decode("utf-8"),
                 values=values,
                 battery=Battery.from_values(values) if battery else None,
                 status=None if battery else DeviceStatus.from_values(values),
             )
         if kind == _native.EVENT_REAL_TIME_CLOCK:
-            values = lib.shimmer_host_core_event_values(p, ctypes.byref(n))
+            values = lib.shimmer_host_core_logandstream_event_values(p, ctypes.byref(n))
             values = tuple(values[: n.value])
             return Event(EventType.REAL_TIME_CLOCK, values=values, real_time_clock_ms=int(values[0]))
         if kind == _native.EVENT_FACTORY_TEST_REPORT_TEXT:
-            text = lib.shimmer_host_core_event_text(p).decode("utf-8")
+            text = lib.shimmer_host_core_logandstream_event_text(p).decode("utf-8")
             return Event(EventType.FACTORY_TEST_REPORT_TEXT, message=text)
         if kind == _native.EVENT_FACTORY_TEST_RESULT:
-            values = lib.shimmer_host_core_event_values(p, ctypes.byref(n))
+            values = lib.shimmer_host_core_logandstream_event_values(p, ctypes.byref(n))
             values = tuple(values[: n.value])
-            report = lib.shimmer_host_core_event_text(p).decode("utf-8")
+            report = lib.shimmer_host_core_logandstream_event_text(p).decode("utf-8")
             return Event(
                 EventType.FACTORY_TEST_RESULT,
                 message=report,
@@ -2371,13 +2373,13 @@ class LogAndStreamProtocol:
                 factory_test=FactoryTestResult.from_values(values, report),
             )
         if kind == _native.EVENT_SD_RESULT:
-            values = lib.shimmer_host_core_event_values(p, ctypes.byref(n))
+            values = lib.shimmer_host_core_logandstream_event_values(p, ctypes.byref(n))
             values = tuple(values[: n.value])
-            message = lib.shimmer_host_core_event_text(p).decode("utf-8")
+            message = lib.shimmer_host_core_logandstream_event_text(p).decode("utf-8")
             entries = []
-            for i in range(lib.shimmer_host_core_sd_entry_count(p)):
-                v = lib.shimmer_host_core_sd_entry_values(p, i, ctypes.byref(n))
-                name = lib.shimmer_host_core_sd_entry_name(p, i)
+            for i in range(lib.shimmer_host_core_logandstream_sd_entry_count(p)):
+                v = lib.shimmer_host_core_logandstream_sd_entry_values(p, i, ctypes.byref(n))
+                name = lib.shimmer_host_core_logandstream_sd_entry_name(p, i)
                 entries.append(SdEntry.from_values("" if name is None else name.decode("utf-8"), v[: n.value]))
             return Event(
                 EventType.SD_RESULT,
@@ -2386,16 +2388,16 @@ class LogAndStreamProtocol:
                 sd=SdResult.from_values(values, entries, message),
             )
         if kind == _native.EVENT_NAMES_RESULT:
-            values = lib.shimmer_host_core_event_values(p, ctypes.byref(n))
+            values = lib.shimmer_host_core_logandstream_event_values(p, ctypes.byref(n))
             values = tuple(values[: n.value])
-            message = lib.shimmer_host_core_event_text(p).decode("utf-8")
+            message = lib.shimmer_host_core_logandstream_event_text(p).decode("utf-8")
             return Event(
                 EventType.NAMES_RESULT, message=message, values=values, names=NamesResult.from_values(values, message)
             )
         if kind == _native.EVENT_SD_DATA:
-            values = lib.shimmer_host_core_event_values(p, ctypes.byref(n))
+            values = lib.shimmer_host_core_logandstream_event_values(p, ctypes.byref(n))
             values = tuple(values[: n.value])
-            packet = lib.shimmer_host_core_event_packet(p, ctypes.byref(n))
+            packet = lib.shimmer_host_core_logandstream_event_packet(p, ctypes.byref(n))
             return Event(
                 EventType.SD_DATA,
                 values=values,
@@ -2409,9 +2411,9 @@ class LogAndStreamProtocol:
             _native.EVENT_AUDIO_SUPPORT,
             _native.EVENT_AUDIO_STATUS,
         ):
-            values = lib.shimmer_host_core_event_values(p, ctypes.byref(n))
+            values = lib.shimmer_host_core_logandstream_event_values(p, ctypes.byref(n))
             values = tuple(values[: n.value])
-            message = lib.shimmer_host_core_event_text(p).decode("utf-8")
+            message = lib.shimmer_host_core_logandstream_event_text(p).decode("utf-8")
             typed = {}
             if kind == _native.EVENT_EVENT_STREAM_RESULT:
                 typed["event_stream"] = EventStreamResult.from_values(values, message)
@@ -2432,15 +2434,15 @@ class LogAndStreamProtocol:
             raise RuntimeError(
                 f"unknown event kind {kind} from the shimmer-host-core library"
             ) from None
-        return Event(event_type, message=lib.shimmer_host_core_event_text(p).decode("utf-8"))
+        return Event(event_type, message=lib.shimmer_host_core_logandstream_event_text(p).decode("utf-8"))
 
     def _read_channels(self, p: int) -> tuple[Channel, ...]:
         lib = self._lib
         return tuple(
             Channel(
-                name=lib.shimmer_host_core_channel_name(p, i).decode("utf-8"),
-                format=Format(lib.shimmer_host_core_channel_format(p, i)),
-                units=lib.shimmer_host_core_channel_units(p, i).decode("utf-8"),
+                name=lib.shimmer_host_core_logandstream_channel_name(p, i).decode("utf-8"),
+                format=Format(lib.shimmer_host_core_logandstream_channel_format(p, i)),
+                units=lib.shimmer_host_core_logandstream_channel_units(p, i).decode("utf-8"),
             )
-            for i in range(lib.shimmer_host_core_channel_count(p))
+            for i in range(lib.shimmer_host_core_logandstream_channel_count(p))
         )

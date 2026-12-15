@@ -65,7 +65,7 @@ class FactoryTestReport:
     @staticmethod
     def parse(text: str) -> "FactoryTestReport":
         """Reads a report, from the text the device printed (``FactoryTestResult.report``)."""
-        return _read(_native.lib().shimmer_host_core_factory_test_report_parse, text)
+        return _read(_native.lib().shimmer_host_core_logandstream_factory_test_report_parse, text)
 
     @staticmethod
     def parse_verisense(text: str) -> "FactoryTestReport":

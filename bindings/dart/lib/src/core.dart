@@ -92,12 +92,12 @@ List<Channel> readChannels(
   int Function(int) format,
 ) => List.generate(count, (i) {
   final f = format(i);
-  if (f != SHIMMER_FORMAT_CALIBRATED && f != SHIMMER_FORMAT_RAW) {
+  if (f != SHIMMER_LOGANDSTREAM_FORMAT_CALIBRATED && f != SHIMMER_LOGANDSTREAM_FORMAT_RAW) {
     throw LogAndStreamException.refusedCall(f);
   }
   return Channel(
     name: string(name(i)) ?? '',
-    format: f == SHIMMER_FORMAT_CALIBRATED ? Format.calibrated : Format.raw,
+    format: f == SHIMMER_LOGANDSTREAM_FORMAT_CALIBRATED ? Format.calibrated : Format.raw,
     units: string(units(i)) ?? '',
   );
 });

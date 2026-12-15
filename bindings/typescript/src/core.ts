@@ -6,9 +6,9 @@
  */
 
 /** The ABI version this binding is written for: SHIMMER_HOST_CORE_ABI_VERSION. */
-export const ABI_VERSION = 42;
+export const ABI_VERSION = 43;
 
-/** What `device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL,
+/** What `device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to SHIMMER_LOGANDSTREAM_DEVICE_EXPANSION_BOARD_SPECIAL,
  * 1 to 8 in this order. */
 export const DEVICE_ITEMS = 8;
 
@@ -23,7 +23,7 @@ export const ERROR_INTERNAL = -2;
 export const ERROR_REFUSED = -3;
 
 /** `sdCompanionPath`'s extension for none: a folder, or a kind whose files have none
- * (SHIMMER_SD_COMPANION_NO_EXTENSION). */
+ * (SHIMMER_LOGANDSTREAM_SD_COMPANION_NO_EXTENSION). */
 export const SD_COMPANION_NO_EXTENSION = -1;
 
 /** What `recordedAnswers` returns: SHIMMER_RECORDED_LOGANDSTREAM to _VERISENSE; 0 before a trace. */
@@ -81,7 +81,7 @@ export type Handle = number;
 
 /**
  * The C ABI's functions, named without their `shimmer_host_core_` prefix (a protocol's
- * `shimmer_host_core_new` is `protocolNew`, a configuration's `config_*` are `config*`, an SD
+ * `shimmer_host_core_logandstream_new` is `protocolNew`, a configuration's `config_*` are `config*`, an SD
  * data file reader's `sd_data_file_*` are `sdDataFile*`, a Verisense's `verisense_*` are
  * `verisense*`, the Bluetooth module's update's `if820_update_*` are `if820Update*`, a dock's
  * `dock_*` are `dock*`, a base's `smart_dock_*` are `smartDock*`, an SD session's `sd_session_*`

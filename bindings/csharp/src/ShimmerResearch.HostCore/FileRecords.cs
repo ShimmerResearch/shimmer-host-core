@@ -22,14 +22,14 @@ namespace ShimmerResearch.HostCore
             get
             {
                 Library.EnsureLoaded();
-                var count = Native.shimmer_host_core_sd_companion_kind_count();
+                var count = Native.shimmer_host_core_logandstream_sd_companion_kind_count();
                 var kinds = new SdCompanionKind[count];
                 for (uint kind = 0; kind < count; kind++)
                 {
-                    var extensions = new string[Native.shimmer_host_core_sd_companion_extension_count(kind)];
+                    var extensions = new string[Native.shimmer_host_core_logandstream_sd_companion_extension_count(kind)];
                     for (uint i = 0; i < extensions.Length; i++)
-                        extensions[i] = Utf8.Read(Native.shimmer_host_core_sd_companion_extension(kind, i)) ?? "";
-                    kinds[kind] = new SdCompanionKind((int)kind, Utf8.Read(Native.shimmer_host_core_sd_companion_kind_name(kind)) ?? "", extensions);
+                        extensions[i] = Utf8.Read(Native.shimmer_host_core_logandstream_sd_companion_extension(kind, i)) ?? "";
+                    kinds[kind] = new SdCompanionKind((int)kind, Utf8.Read(Native.shimmer_host_core_logandstream_sd_companion_kind_name(kind)) ?? "", extensions);
                 }
                 return kinds;
             }
@@ -81,7 +81,7 @@ namespace ShimmerResearch.HostCore
         {
             if (data == null) throw new ArgumentNullException(nameof(data));
             Library.EnsureLoaded();
-            return Read(Native.shimmer_host_core_event_file_parse(data, (uint)data.Length));
+            return Read(Native.shimmer_host_core_logandstream_event_file_parse(data, (uint)data.Length));
         }
 
         /// <summary>
@@ -102,7 +102,7 @@ namespace ShimmerResearch.HostCore
             if (data == null) throw new ArgumentNullException(nameof(data));
             if (fileLength < 0) throw new ArgumentOutOfRangeException(nameof(fileLength));
             Library.EnsureLoaded();
-            return Read(Native.shimmer_host_core_audio_wav_header_parse(data, (uint)data.Length, (ulong)(fileLength ?? 0)));
+            return Read(Native.shimmer_host_core_logandstream_audio_wav_header_parse(data, (uint)data.Length, (ulong)(fileLength ?? 0)));
         }
 
         /// <summary>
@@ -121,7 +121,7 @@ namespace ShimmerResearch.HostCore
         {
             if (data == null) throw new ArgumentNullException(nameof(data));
             Library.EnsureLoaded();
-            return Read(Native.shimmer_host_core_audio_fingerprint_file_parse(data, (uint)data.Length));
+            return Read(Native.shimmer_host_core_logandstream_audio_fingerprint_file_parse(data, (uint)data.Length));
         }
 
         private static FileRecords Read(FileRecordsHandle handle)

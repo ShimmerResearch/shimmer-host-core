@@ -44,7 +44,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	private List<Channel> mChannels = Collections.emptyList();
 
 	public LogAndStreamProtocol() {
-		mProtocol = mLib.shimmer_host_core_new();
+		mProtocol = mLib.shimmer_host_core_logandstream_new();
 	}
 
 	/** The core library's version, e.g. "0.1.0". */
@@ -61,29 +61,29 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 
 	/** Call once the link is open. The handshake starts from {@link #tick} once the link is quiet. */
 	public Output connect(long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_connect(protocol(), monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_connect(protocol(), monotonicMs, wallMs));
 		return drain();
 	}
 
 	/** Bytes received from the device, in the order they arrived. */
 	public Output receive(byte[] bytes, long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_receive(protocol(), bytes, bytes.length, monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_receive(protocol(), bytes, bytes.length, monotonicMs, wallMs));
 		return drain();
 	}
 
 	/** Starts the handshake once the link is quiet, and fires a command timeout if one is due. */
 	public Output tick(long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_tick(protocol(), monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_tick(protocol(), monotonicMs, wallMs));
 		return drain();
 	}
 
 	public Output startStreaming(long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_start_streaming(protocol(), monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_start_streaming(protocol(), monotonicMs, wallMs));
 		return drain();
 	}
 
 	public Output stopStreaming(long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_stop_streaming(protocol(), monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_stop_streaming(protocol(), monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -96,7 +96,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * test while it is logging to its SD card: a result that is not complete.
 	 */
 	public Output startDataRateTest(int durationMs, long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_start_data_rate_test(protocol(), durationMs, monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_start_data_rate_test(protocol(), durationMs, monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -111,7 +111,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * complete.
 	 */
 	public Output setSamplingRate(double rateHz, long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_set_sampling_rate(protocol(), rateHz, monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_set_sampling_rate(protocol(), rateHz, monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -123,7 +123,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * than the device's configuration fail the protocol, as an argument a call does not take does.
 	 */
 	public Output writeConfiguration(byte[] bytes, long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_write_configuration(protocol(), bytes, bytes.length, monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_write_configuration(protocol(), bytes, bytes.length, monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -135,7 +135,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * protocol, as an argument a call does not take does.
 	 */
 	public Output writeExgRegisters(byte[] registers, long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_write_exg_registers(protocol(), registers, registers.length, monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_write_exg_registers(protocol(), registers, registers.length, monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -152,7 +152,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	public Output writeCalibration(int sensorId, int range, double[] offset, double[] sensitivity, double[] alignment,
 			long monotonicMs, long wallMs) {
 		checkCalibration(offset, sensitivity, alignment);
-		check(mLib.shimmer_host_core_write_calibration(protocol(), sensorId, range, offset, sensitivity, alignment,
+		check(mLib.shimmer_host_core_logandstream_write_calibration(protocol(), sensorId, range, offset, sensitivity, alignment,
 				monotonicMs, wallMs));
 		return drain();
 	}
@@ -162,7 +162,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * {@link Event.Type#REAL_TIME_CLOCK} event when the reply comes.
 	 */
 	public Output readRealTimeClock(long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_read_real_time_clock(protocol(), monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_read_real_time_clock(protocol(), monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -171,7 +171,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * Java driver's writeRealTimeClock).
 	 */
 	public Output setRealTimeClock(long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_set_real_time_clock(protocol(), monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_set_real_time_clock(protocol(), monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -187,7 +187,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 		if (atMs < 0) {
 			throw new IllegalArgumentException("setRealTimeClockAt(" + atMs + "): a time is milliseconds since the Unix epoch, from 0");
 		}
-		check(mLib.shimmer_host_core_set_real_time_clock_at(protocol(), atMs, monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_set_real_time_clock_at(protocol(), atMs, monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -197,7 +197,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * turned off.
 	 */
 	public boolean isAutoClock() {
-		return mLib.shimmer_host_core_auto_clock(protocol()) == 1;
+		return mLib.shimmer_host_core_logandstream_auto_clock(protocol()) == 1;
 	}
 
 	/**
@@ -207,7 +207,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * {@link #connect}, for the handshake to leave the clock alone.
 	 */
 	public void setAutoClock(boolean on) {
-		check(mLib.shimmer_host_core_set_auto_clock(protocol(), on ? 1 : 0));
+		check(mLib.shimmer_host_core_logandstream_set_auto_clock(protocol(), on ? 1 : 0));
 	}
 
 	/**
@@ -216,7 +216,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * its SD card. True unless turned off.
 	 */
 	public boolean isKeepAlive() {
-		return mLib.shimmer_host_core_keep_alive(protocol()) == 1;
+		return mLib.shimmer_host_core_logandstream_keep_alive(protocol()) == 1;
 	}
 
 	/**
@@ -226,7 +226,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * nothing, and can change at any time.
 	 */
 	public void setKeepAlive(boolean on) {
-		check(mLib.shimmer_host_core_set_keep_alive(protocol(), on ? 1 : 0));
+		check(mLib.shimmer_host_core_logandstream_set_keep_alive(protocol(), on ? 1 : 0));
 	}
 
 	/**
@@ -234,7 +234,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * never goes quiet from the host's side. False unless turned on.
 	 */
 	public boolean isStreamKeepAlive() {
-		return mLib.shimmer_host_core_stream_keep_alive(protocol()) == 1;
+		return mLib.shimmer_host_core_logandstream_stream_keep_alive(protocol()) == 1;
 	}
 
 	/**
@@ -246,7 +246,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * reply is a STATUS event. It sends nothing, and can change at any time.
 	 */
 	public void setStreamKeepAlive(boolean on) {
-		check(mLib.shimmer_host_core_set_stream_keep_alive(protocol(), on ? 1 : 0));
+		check(mLib.shimmer_host_core_logandstream_set_stream_keep_alive(protocol(), on ? 1 : 0));
 	}
 
 	/**
@@ -254,7 +254,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * nothing to the device for 2.5 s (C ABI 40). False unless turned on.
 	 */
 	public boolean isFirstStreamQuiet() {
-		return mLib.shimmer_host_core_first_stream_quiet(protocol()) == 1;
+		return mLib.shimmer_host_core_logandstream_first_stream_quiet(protocol()) == 1;
 	}
 
 	/**
@@ -269,7 +269,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * covered, a stream's start. It sends nothing, and can change at any time.
 	 */
 	public void setFirstStreamQuiet(boolean on) {
-		check(mLib.shimmer_host_core_set_first_stream_quiet(protocol(), on ? 1 : 0));
+		check(mLib.shimmer_host_core_logandstream_set_first_stream_quiet(protocol(), on ? 1 : 0));
 	}
 
 	/**
@@ -277,7 +277,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * left it. False unless turned on.
 	 */
 	public boolean isSensorClockTime() {
-		return mLib.shimmer_host_core_sensor_clock_time(protocol()) == 1;
+		return mLib.shimmer_host_core_logandstream_sensor_clock_time(protocol()) == 1;
 	}
 
 	/**
@@ -297,7 +297,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * channel is left as the Java driver computes it.
 	 */
 	public void setSensorClockTime(boolean on) {
-		check(mLib.shimmer_host_core_set_sensor_clock_time(protocol(), on ? 1 : 0));
+		check(mLib.shimmer_host_core_logandstream_set_sensor_clock_time(protocol(), on ? 1 : 0));
 	}
 
 	/**
@@ -309,7 +309,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 */
 	public Timeline getTimeline() {
 		IntByReference count = new IntByReference();
-		Pointer values = mLib.shimmer_host_core_timeline_values(protocol(), count);
+		Pointer values = mLib.shimmer_host_core_logandstream_timeline_values(protocol(), count);
 		return values == null ? null : Timeline.of(values.getDoubleArray(0, count.getValue()));
 	}
 
@@ -324,7 +324,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * and the link is kept.
 	 */
 	public Output startLogging(long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_start_logging(protocol(), monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_start_logging(protocol(), monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -333,7 +333,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * driver's stopSDLogging (STOP_LOGGING_ONLY); it ends as {@link #startLogging} ends.
 	 */
 	public Output stopLogging(long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_stop_logging(protocol(), monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_stop_logging(protocol(), monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -345,7 +345,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * device's status ({@link #readStatus}) to know whether it logs.
 	 */
 	public Output startStreamingAndLogging(long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_start_streaming_and_logging(protocol(), monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_start_streaming_and_logging(protocol(), monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -356,7 +356,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * {@link #stopLogging} ends, with one {@link Event.Type#LOGGING_RESULT}.
 	 */
 	public Output stopStreamingAndLogging(long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_stop_streaming_and_logging(protocol(), monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_stop_streaming_and_logging(protocol(), monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -374,7 +374,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * the test ends refused. A status read that goes unanswered does not stop the test.
 	 */
 	public Output startFactoryTest(int suite, long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_start_factory_test(protocol(), suite, monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_start_factory_test(protocol(), suite, monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -385,7 +385,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * the firmware has none. Unanswered, the protocol fails.
 	 */
 	public Output readBluetoothModuleVersion(long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_read_bluetooth_module_version(protocol(), monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_read_bluetooth_module_version(protocol(), monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -397,7 +397,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * after 2 s and the stream carries on.
 	 */
 	public Output toggleLed(long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_toggle_led(protocol(), monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_toggle_led(protocol(), monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -409,7 +409,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * protocol fails.
 	 */
 	public Output updateSdLogConfig(long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_update_sd_log_config(protocol(), monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_update_sd_log_config(protocol(), monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -425,18 +425,18 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * not complete, saying why, and nothing is sent.
 	 */
 	public Output setCrcMode(int mode, long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_set_crc_mode(protocol(), mode, monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_set_crc_mode(protocol(), mode, monotonicMs, wallMs));
 		return drain();
 	}
 
 	/** The link's checksum mode in force: 0 off, or the bytes each frame carries, 1 or 2. */
 	public int getCrcMode() {
-		return mLib.shimmer_host_core_crc_mode(protocol());
+		return mLib.shimmer_host_core_logandstream_crc_mode(protocol());
 	}
 
 	/** The checksum mode the handshake turns on (C ABI 28): 1 unless chosen otherwise. */
 	public int getHandshakeCrcMode() {
-		return mLib.shimmer_host_core_handshake_crc_mode(protocol());
+		return mLib.shimmer_host_core_logandstream_handshake_crc_mode(protocol());
 	}
 
 	/**
@@ -458,7 +458,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 */
 	public void setHandshakeCrcMode(int mode) {
 		checkHandshakeCrcMode(mode);
-		check(mLib.shimmer_host_core_set_handshake_crc_mode(protocol(), mode));
+		check(mLib.shimmer_host_core_logandstream_set_handshake_crc_mode(protocol(), mode));
 	}
 
 	static void checkHandshakeCrcMode(int mode) {
@@ -473,7 +473,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * once. With checksums off nothing is checked, and it does not move.
 	 */
 	public long getCrcFailures() {
-		return mLib.shimmer_host_core_crc_failures(protocol());
+		return mLib.shimmer_host_core_logandstream_crc_failures(protocol());
 	}
 
 	/**
@@ -484,7 +484,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * Shimmer3 before LogAndStream v0.6.7.
 	 */
 	public Output updateCalibrationDump(long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_update_calibration_dump(protocol(), monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_update_calibration_dump(protocol(), monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -496,7 +496,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * the result first, not complete.
 	 */
 	public Output inquire(long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_inquire(protocol(), monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_inquire(protocol(), monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -510,7 +510,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * first, not complete.
 	 */
 	public Output readCalibrationDump(long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_read_calibration_dump(protocol(), monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_read_calibration_dump(protocol(), monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -527,7 +527,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * the firmware takes a dump whole.
 	 */
 	public Output writeCalibrationDump(byte[] bytes, long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_write_calibration_dump(protocol(), bytes, bytes.length, monotonicMs,
+		check(mLib.shimmer_host_core_logandstream_write_calibration_dump(protocol(), bytes, bytes.length, monotonicMs,
 				wallMs));
 		return drain();
 	}
@@ -542,7 +542,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 */
 	public byte[] getCalibrationDump() {
 		IntByReference len = new IntByReference();
-		return bytesOrNull(mLib.shimmer_host_core_calibration_dump(protocol(), len), len);
+		return bytesOrNull(mLib.shimmer_host_core_logandstream_calibration_dump(protocol(), len), len);
 	}
 
 	/**
@@ -554,7 +554,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 */
 	public byte[] getInquiryResponse() {
 		IntByReference len = new IntByReference();
-		return bytesOrNull(mLib.shimmer_host_core_inquiry_response(protocol(), len), len);
+		return bytesOrNull(mLib.shimmer_host_core_logandstream_inquiry_response(protocol(), len), len);
 	}
 
 	/**
@@ -563,7 +563,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 */
 	public byte[] getInquiryChannelIds() {
 		IntByReference len = new IntByReference();
-		return bytesOrNull(mLib.shimmer_host_core_inquiry_channel_ids(protocol(), len), len);
+		return bytesOrNull(mLib.shimmer_host_core_logandstream_inquiry_channel_ids(protocol(), len), len);
 	}
 
 	/**
@@ -577,7 +577,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 */
 	public byte[] getStatusBytes() {
 		IntByReference len = new IntByReference();
-		return bytesOrNull(mLib.shimmer_host_core_status_bytes(protocol(), len), len);
+		return bytesOrNull(mLib.shimmer_host_core_logandstream_status_bytes(protocol(), len), len);
 	}
 
 	/**
@@ -587,7 +587,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * that arrives when none is awaited as pushed, even the late reply to a read it gave up on.
 	 */
 	public Boolean getStatusPushed() {
-		int pushed = mLib.shimmer_host_core_status_pushed(protocol());
+		int pushed = mLib.shimmer_host_core_logandstream_status_pushed(protocol());
 		return pushed < 0 ? null : pushed == 1;
 	}
 
@@ -603,7 +603,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * unsent on a Shimmer3 before LogAndStream v0.5.4.
 	 */
 	public Output readConfiguration(long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_read_configuration(protocol(), monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_read_configuration(protocol(), monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -635,14 +635,14 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 			throw new IllegalArgumentException("gsrRange must be 0 to 7 or null");
 		}
 		byte[] bitmap = sensors == null ? new byte[0] : sensors;
-		check(mLib.shimmer_host_core_write_running_settings(protocol(), rateHz, bitmap, bitmap.length,
+		check(mLib.shimmer_host_core_logandstream_write_running_settings(protocol(), rateHz, bitmap, bitmap.length,
 				gsrRange == null ? -1 : gsrRange, internalExpPower == null ? -1 : (internalExpPower ? 1 : 0),
 				monotonicMs, wallMs));
 		return drain();
 	}
 
 	public Output readConfigurationMemory(int offset, int length, long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_read_configuration_memory(protocol(), offset, length, monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_read_configuration_memory(protocol(), offset, length, monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -652,7 +652,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * the protocol.
 	 */
 	public Output writeConfigurationMemory(int offset, byte[] bytes, long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_write_configuration_memory(protocol(), offset, bytes, bytes.length,
+		check(mLib.shimmer_host_core_logandstream_write_configuration_memory(protocol(), offset, bytes, bytes.length,
 				monotonicMs, wallMs));
 		return drain();
 	}
@@ -665,7 +665,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * is not sent it.
 	 */
 	public Output readExpansionBoardMemory(int offset, int length, long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_read_expansion_board_memory(protocol(), offset, length, monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_read_expansion_board_memory(protocol(), offset, length, monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -676,7 +676,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * not sent). Nothing is read back.
 	 */
 	public Output writeExpansionBoardMemory(int offset, byte[] bytes, long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_write_expansion_board_memory(protocol(), offset, bytes, bytes.length,
+		check(mLib.shimmer_host_core_logandstream_write_expansion_board_memory(protocol(), offset, bytes, bytes.length,
 				monotonicMs, wallMs));
 		return drain();
 	}
@@ -695,7 +695,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 */
 	public Output writeExpansionBoard(int boardId, int revision, int specialRevision, long monotonicMs,
 			long wallMs) {
-		check(mLib.shimmer_host_core_write_expansion_board(protocol(), boardId, revision, specialRevision,
+		check(mLib.shimmer_host_core_logandstream_write_expansion_board(protocol(), boardId, revision, specialRevision,
 				monotonicMs, wallMs));
 		return drain();
 	}
@@ -704,12 +704,12 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	public MemoryRead getMemoryRead() {
 		Pointer p = protocol();
 		IntByReference len = new IntByReference();
-		Pointer bytes = mLib.shimmer_host_core_memory_read(p, len);
+		Pointer bytes = mLib.shimmer_host_core_logandstream_memory_read(p, len);
 		if (bytes == null) {
 			return null;
 		}
 		byte[] data = bytes.getByteArray(0, len.getValue());
-		double[] values = mLib.shimmer_host_core_memory_read_values(p, len).getDoubleArray(0, len.getValue());
+		double[] values = mLib.shimmer_host_core_logandstream_memory_read_values(p, len).getDoubleArray(0, len.getValue());
 		return new MemoryRead((int) values[0], (int) values[1], data);
 	}
 
@@ -722,7 +722,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * commands there; bytes that change what no command carries are refused unsent.
 	 */
 	public Output configure(byte[] bytes, long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_configure(protocol(), bytes, bytes.length, monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_configure(protocol(), bytes, bytes.length, monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -733,7 +733,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * and on a release with configuration memory ({@link #editConfiguration()} is its).
 	 */
 	public Configuration editOlderConfiguration() {
-		Pointer config = mLib.shimmer_host_core_config_new_from_older_device(protocol());
+		Pointer config = mLib.shimmer_host_core_logandstream_config_new_from_older_device(protocol());
 		return config == null ? null : new Configuration(config);
 	}
 
@@ -754,7 +754,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * result comes, not complete, before the LINK_LOST or ERROR.
 	 */
 	public Output probeEventChannel(long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_probe_event_channel(protocol(), monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_probe_event_channel(protocol(), monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -767,7 +767,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * either. It lasts for this link only.
 	 */
 	public Output setEventStream(boolean enabled, long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_set_event_stream(protocol(), enabled ? 1 : 0, monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_set_event_stream(protocol(), enabled ? 1 : 0, monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -777,7 +777,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * event channel ({@link #probeEventChannel}); otherwise a {@link Event.Type#DISCARDED} says so.
 	 */
 	public Output readEventChannelStatus(long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_read_event_channel_status(protocol(), monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_read_event_channel_status(protocol(), monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -790,7 +790,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * fail the protocol. {@link #getAudio()} then answers.
 	 */
 	public Output probeAudio(long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_probe_audio(protocol(), monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_probe_audio(protocol(), monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -802,7 +802,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * pushes whenever either changes.
 	 */
 	public Output readAudioStatus(long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_read_audio_status(protocol(), monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_read_audio_status(protocol(), monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -811,7 +811,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * {@link #probeEventChannel}; null until it has been asked.
 	 */
 	public Boolean getEventChannel() {
-		int has = mLib.shimmer_host_core_event_channel(protocol());
+		int has = mLib.shimmer_host_core_logandstream_event_channel(protocol());
 		return has < 0 ? null : Boolean.valueOf(has == 1);
 	}
 
@@ -820,7 +820,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * found; null until the device has been asked.
 	 */
 	public Boolean getAudio() {
-		int has = mLib.shimmer_host_core_audio(protocol());
+		int has = mLib.shimmer_host_core_logandstream_audio(protocol());
 		return has < 0 ? null : Boolean.valueOf(has == 1);
 	}
 
@@ -837,7 +837,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * the protocol fails.
 	 */
 	public Output sdFreeSpace(long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_sd_free_space(protocol(), monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_sd_free_space(protocol(), monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -847,20 +847,20 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * entries given). Unanswered within 5 s, the protocol fails.
 	 */
 	public Output sdListDirectory(String path, int start, long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_sd_list_directory(protocol(), path, start, monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_sd_list_directory(protocol(), path, start, monotonicMs, wallMs));
 		return drain();
 	}
 
 	/** A file's or directory's size and date (SD_FILE_STAT): complete, the result's one entry, named by its path. */
 	public Output sdFileInfo(String path, long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_sd_file_info(protocol(), path, monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_sd_file_info(protocol(), path, monotonicMs, wallMs));
 		return drain();
 	}
 
 	/** Deletes a file or an empty directory inside data/, or events/ and audio/ on firmware
 	 * that writes them (SD_DELETE); the device refuses anything else. */
 	public Output sdDelete(String path, long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_sd_delete(protocol(), path, monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_sd_delete(protocol(), path, monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -872,7 +872,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * figures the end (where to resume), the windows, the re-reads and the start; then READY.
 	 */
 	public Output sdDownload(String path, long offset, long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_sd_download(protocol(), path, offset, monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_sd_download(protocol(), path, offset, monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -881,7 +881,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * in either order, or 2 s, end it.
 	 */
 	public Output sdAbort(long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_sd_abort(protocol(), monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_sd_abort(protocol(), monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -894,7 +894,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * file for it.
 	 */
 	public String sdBackupPath(String cardPath, String importStamp) {
-		String path = text(mLib.shimmer_host_core_sd_backup_path(protocol(), cardPath, importStamp));
+		String path = text(mLib.shimmer_host_core_logandstream_sd_backup_path(protocol(), cardPath, importStamp));
 		return path == null ? "" : path;
 	}
 
@@ -908,7 +908,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * extension out of range.
 	 */
 	public String sdCompanionPath(String dataPath, int kind, int extension) {
-		return text(mLib.shimmer_host_core_sd_companion_path(protocol(), dataPath, kind, extension));
+		return text(mLib.shimmer_host_core_logandstream_sd_companion_path(protocol(), dataPath, kind, extension));
 	}
 
 	/**
@@ -916,7 +916,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * "data/T_1/S-000/001". Null when {@code path} is under no kind's root.
 	 */
 	public String sdDataPathForCompanion(String path) {
-		return text(mLib.shimmer_host_core_sd_data_path_for_companion(protocol(), path));
+		return text(mLib.shimmer_host_core_logandstream_sd_data_path_for_companion(protocol(), path));
 	}
 
 	// --- The device's names -------------------------------------------------------------------------
@@ -927,7 +927,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 
 	/** Reads the name record (GET_DAUGHTER_CARD_MEM): a NAMES_RESULT, and the record is {@link #getNames}. */
 	public Output readNames(long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_read_names(protocol(), monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_read_names(protocol(), monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -937,14 +937,14 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * device refuses the write while logging. It takes them at its next Bluetooth start.
 	 */
 	public Output writeNames(Names names, long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_write_names(protocol(), names.btClassic, names.ble, names.usbProduct,
+		check(mLib.shimmer_host_core_logandstream_write_names(protocol(), names.btClassic, names.ble, names.usbProduct,
 				names.usbManufacturer, monotonicMs, wallMs));
 		return drain();
 	}
 
 	/** Writes this hardware's stock names, as {@link #writeNames} does. */
 	public Output restoreStockNames(long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_restore_stock_names(protocol(), monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_restore_stock_names(protocol(), monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -953,19 +953,19 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * names: one-shot, skipped while it is sensing. A COMMAND_RESULT.
 	 */
 	public Output setRebootOnDisconnect(boolean arm, long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_set_reboot_on_disconnect(protocol(), arm ? 1 : 0, monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_set_reboot_on_disconnect(protocol(), arm ? 1 : 0, monotonicMs, wallMs));
 		return drain();
 	}
 
 	/** The names of the record last read, or read back after a write; null before. */
 	public Names getNames() {
 		Pointer p = protocol();
-		if (mLib.shimmer_host_core_names_valid(p) < 0) {
+		if (mLib.shimmer_host_core_logandstream_names_valid(p) < 0) {
 			return null;
 		}
 		String[] n = new String[4];
 		for (int f = 0; f < 4; f++) {
-			String text = text(mLib.shimmer_host_core_names(p, f));
+			String text = text(mLib.shimmer_host_core_logandstream_names(p, f));
 			n[f] = text == null ? "" : text;
 		}
 		return new Names(n[0], n[1], n[2], n[3]);
@@ -973,7 +973,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 
 	/** Whether the record last read is one the firmware takes (it uses its stock names otherwise); null before. */
 	public Boolean getNamesValid() {
-		int valid = mLib.shimmer_host_core_names_valid(protocol());
+		int valid = mLib.shimmer_host_core_logandstream_names_valid(protocol());
 		return valid < 0 ? null : Boolean.valueOf(valid == 1);
 	}
 
@@ -992,23 +992,23 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 
 	/** The most characters of a name ({@link Names#BT_CLASSIC} and the others) this device carries. */
 	public int nameLimit(int field) {
-		return mLib.shimmer_host_core_name_limit(protocol(), field);
+		return mLib.shimmer_host_core_logandstream_name_limit(protocol(), field);
 	}
 
 	/** Why {@code text} cannot be the name on this device: empty, too long, not printable ASCII, a comma; null if it can. */
 	public String nameProblem(int field, String text) {
-		return text(mLib.shimmer_host_core_name_problem(protocol(), field, text));
+		return text(mLib.shimmer_host_core_logandstream_name_problem(protocol(), field, text));
 	}
 
 	/** The name {@code text} makes on this device, e.g. "Acme-2F31-BT" (XXXX before the MAC is known). */
 	public String namePreview(int field, String text) {
-		String name = text(mLib.shimmer_host_core_name_preview(protocol(), field, text));
+		String name = text(mLib.shimmer_host_core_logandstream_name_preview(protocol(), field, text));
 		return name == null ? "" : name;
 	}
 
 	/** This hardware's stock name. */
 	public String stockName(int field) {
-		String name = text(mLib.shimmer_host_core_stock_name(protocol(), field));
+		String name = text(mLib.shimmer_host_core_logandstream_stock_name(protocol(), field));
 		return name == null ? "" : name;
 	}
 
@@ -1019,7 +1019,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * not asked for twice.
 	 */
 	public Output readBattery(long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_read_battery(protocol(), monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_read_battery(protocol(), monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -1028,20 +1028,20 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * {@link Event.Type#STATUS} event when the reply comes. As {@link #readBattery}.
 	 */
 	public Output readStatus(long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_read_status(protocol(), monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_read_status(protocol(), monotonicMs, wallMs));
 		return drain();
 	}
 
 	/** The host lost the link. The protocol then stays {@link State#DISCONNECTED}. */
 	public Output linkLost(String reason, long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_link_lost(protocol(), reason, monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_link_lost(protocol(), reason, monotonicMs, wallMs));
 		return drain();
 	}
 
 	// --- Queries -----------------------------------------------------------------------------------
 
 	public State getState() {
-		int state = mLib.shimmer_host_core_state(protocol());
+		int state = mLib.shimmer_host_core_logandstream_state(protocol());
 		check(state);
 		return STATES[state];
 	}
@@ -1051,13 +1051,13 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * nothing is pending (as LogAndStreamProtocol).
 	 */
 	public long nextDeadline() {
-		long deadline = mLib.shimmer_host_core_next_deadline(protocol());
+		long deadline = mLib.shimmer_host_core_logandstream_next_deadline(protocol());
 		return deadline < 0 ? Long.MAX_VALUE : deadline;
 	}
 
 	/** The sampling rate in Hz, from the handshake; NaN before. */
 	public double getSamplingRate() {
-		return mLib.shimmer_host_core_sampling_rate(protocol());
+		return mLib.shimmer_host_core_logandstream_sampling_rate(protocol());
 	}
 
 	/**
@@ -1074,7 +1074,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 */
 	public byte[] getConfiguration() {
 		IntByReference len = new IntByReference();
-		Pointer bytes = mLib.shimmer_host_core_configuration(protocol(), len);
+		Pointer bytes = mLib.shimmer_host_core_logandstream_configuration(protocol(), len);
 		return bytes == null ? new byte[0] : bytes.getByteArray(0, len.getValue());
 	}
 
@@ -1084,12 +1084,12 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 */
 	public List<RewrittenRange> getConfigRewrittenRanges() {
 		Pointer p = protocol();
-		int n = mLib.shimmer_host_core_config_rewritten_range_count(p);
+		int n = mLib.shimmer_host_core_logandstream_config_rewritten_range_count(p);
 		List<RewrittenRange> out = new ArrayList<>(n);
 		for (int i = 0; i < n; i++) {
-			out.add(new RewrittenRange(mLib.shimmer_host_core_config_rewritten_range_start(p, i),
-					mLib.shimmer_host_core_config_rewritten_range_length(p, i),
-					mLib.shimmer_host_core_config_rewritten_range_mask(p, i)));
+			out.add(new RewrittenRange(mLib.shimmer_host_core_logandstream_config_rewritten_range_start(p, i),
+					mLib.shimmer_host_core_logandstream_config_rewritten_range_length(p, i),
+					mLib.shimmer_host_core_logandstream_config_rewritten_range_mask(p, i)));
 		}
 		return Collections.unmodifiableList(out);
 	}
@@ -1100,7 +1100,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * configuration, and for a unit not provisioned (all 0xFF).
 	 */
 	public String getMacAddress() {
-		return text(mLib.shimmer_host_core_mac_address(protocol()));
+		return text(mLib.shimmer_host_core_logandstream_mac_address(protocol()));
 	}
 
 	/**
@@ -1110,16 +1110,16 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 */
 	public List<Calibration> getCalibrations() {
 		Pointer p = protocol();
-		int n = mLib.shimmer_host_core_calibration_count(p);
+		int n = mLib.shimmer_host_core_logandstream_calibration_count(p);
 		List<Calibration> out = new ArrayList<>(n);
 		for (int i = 0; i < n; i++) {
 			IntByReference count = new IntByReference();
-			Pointer values = mLib.shimmer_host_core_calibration_values(p, i, count);
+			Pointer values = mLib.shimmer_host_core_logandstream_calibration_values(p, i, count);
 			double[] v = values == null ? new double[0] : values.getDoubleArray(0, count.getValue());
-			String sensor = text(mLib.shimmer_host_core_calibration_sensor_key(p, i));
-			String rangeLabel = text(mLib.shimmer_host_core_calibration_range_label(p, i));
-			out.add(new Calibration(mLib.shimmer_host_core_calibration_sensor_id(p, i),
-					mLib.shimmer_host_core_calibration_range(p, i), sensor == null ? "" : sensor,
+			String sensor = text(mLib.shimmer_host_core_logandstream_calibration_sensor_key(p, i));
+			String rangeLabel = text(mLib.shimmer_host_core_logandstream_calibration_range_label(p, i));
+			out.add(new Calibration(mLib.shimmer_host_core_logandstream_calibration_sensor_id(p, i),
+					mLib.shimmer_host_core_logandstream_calibration_range(p, i), sensor == null ? "" : sensor,
 					rangeLabel == null ? "" : rangeLabel, v));
 		}
 		return out;
@@ -1134,16 +1134,16 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 */
 	public List<CalibrationWarning> getCalibrationWarnings() {
 		Pointer p = protocol();
-		return CalibrationWarning.list(mLib.shimmer_host_core_calibration_warning_count(p),
-				i -> mLib.shimmer_host_core_calibration_warning_key(p, i),
-				i -> mLib.shimmer_host_core_calibration_warning(p, i));
+		return CalibrationWarning.list(mLib.shimmer_host_core_logandstream_calibration_warning_count(p),
+				i -> mLib.shimmer_host_core_logandstream_calibration_warning_key(p, i),
+				i -> mLib.shimmer_host_core_logandstream_calibration_warning(p, i));
 	}
 
 	/** The device's hardware, firmware and expansion board; null before the handshake has read them. */
 	public DeviceIdentity getDeviceIdentity() {
 		int[] items = new int[8];
 		for (int i = 0; i < items.length; i++) {
-			items[i] = mLib.shimmer_host_core_device(protocol(), NativeLibrary.DEVICE_HARDWARE_VERSION + i);
+			items[i] = mLib.shimmer_host_core_logandstream_device(protocol(), NativeLibrary.DEVICE_HARDWARE_VERSION + i);
 			if (items[i] < 0) {
 				return null;
 			}
@@ -1162,7 +1162,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * {@link #probeAudio}), and take the configuration again after.
 	 */
 	public Configuration editConfiguration() {
-		Pointer config = mLib.shimmer_host_core_config_new_from_device(protocol());
+		Pointer config = mLib.shimmer_host_core_logandstream_config_new_from_device(protocol());
 		return config == null ? null : new Configuration(config);
 	}
 
@@ -1181,7 +1181,7 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	@Override
 	public void close() {
 		if (mProtocol != null) {
-			mLib.shimmer_host_core_free(mProtocol);
+			mLib.shimmer_host_core_logandstream_free(mProtocol);
 			mProtocol = null;
 		}
 	}
@@ -1222,11 +1222,11 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 		Pointer p = protocol();
 		IntByReference len = new IntByReference();
 		List<byte[]> writes = new ArrayList<byte[]>();
-		for (Pointer w = mLib.shimmer_host_core_next_write(p, len); w != null; w = mLib.shimmer_host_core_next_write(p, len)) {
+		for (Pointer w = mLib.shimmer_host_core_logandstream_next_write(p, len); w != null; w = mLib.shimmer_host_core_logandstream_next_write(p, len)) {
 			writes.add(w.getByteArray(0, len.getValue()));
 		}
 		List<Event> events = new ArrayList<Event>();
-		for (int kind = mLib.shimmer_host_core_next_event(p); kind != NativeLibrary.EVENT_NONE; kind = mLib.shimmer_host_core_next_event(p)) {
+		for (int kind = mLib.shimmer_host_core_logandstream_next_event(p); kind != NativeLibrary.EVENT_NONE; kind = mLib.shimmer_host_core_logandstream_next_event(p)) {
 			events.add(event(p, kind, len));
 		}
 		return new Output(writes, events);
@@ -1235,99 +1235,99 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	private Event event(Pointer p, int kind, IntByReference len) {
 		switch (kind) {
 		case NativeLibrary.EVENT_STATE_CHANGED:
-			return new Event(Event.Type.STATE_CHANGED, STATES[mLib.shimmer_host_core_event_state(p)], null, null, null);
+			return new Event(Event.Type.STATE_CHANGED, STATES[mLib.shimmer_host_core_logandstream_event_state(p)], null, null, null);
 		case NativeLibrary.EVENT_INITIALISED:
 			mChannels = readChannels(p);
-			return new Event(Event.Type.INITIALISED, null, text(mLib.shimmer_host_core_event_text(p)), null, null);
+			return new Event(Event.Type.INITIALISED, null, text(mLib.shimmer_host_core_logandstream_event_text(p)), null, null);
 		case NativeLibrary.EVENT_SAMPLE:
-			Pointer values = mLib.shimmer_host_core_event_values(p, len);
+			Pointer values = mLib.shimmer_host_core_logandstream_event_values(p, len);
 			double[] v = values.getDoubleArray(0, len.getValue());
-			Pointer packet = mLib.shimmer_host_core_event_packet(p, len);
+			Pointer packet = mLib.shimmer_host_core_logandstream_event_packet(p, len);
 			return new Event(Event.Type.SAMPLE, null, null, v, packet.getByteArray(0, len.getValue()));
 		case NativeLibrary.EVENT_ERROR:
-			return new Event(Event.Type.ERROR, null, text(mLib.shimmer_host_core_event_text(p)), null, null);
+			return new Event(Event.Type.ERROR, null, text(mLib.shimmer_host_core_logandstream_event_text(p)), null, null);
 		case NativeLibrary.EVENT_DISCARDED:
-			return new Event(Event.Type.DISCARDED, null, text(mLib.shimmer_host_core_event_text(p)), null, null);
+			return new Event(Event.Type.DISCARDED, null, text(mLib.shimmer_host_core_logandstream_event_text(p)), null, null);
 		case NativeLibrary.EVENT_LINK_LOST:
-			return new Event(Event.Type.LINK_LOST, null, text(mLib.shimmer_host_core_event_text(p)), null, null);
+			return new Event(Event.Type.LINK_LOST, null, text(mLib.shimmer_host_core_logandstream_event_text(p)), null, null);
 		case NativeLibrary.EVENT_DATA_RATE_PROGRESS:
 		case NativeLibrary.EVENT_DATA_RATE_RESULT:
-			double[] figures = mLib.shimmer_host_core_event_values(p, len).getDoubleArray(0, len.getValue());
+			double[] figures = mLib.shimmer_host_core_logandstream_event_values(p, len).getDoubleArray(0, len.getValue());
 			boolean result = kind == NativeLibrary.EVENT_DATA_RATE_RESULT;
 			return new Event(result ? Event.Type.DATA_RATE_RESULT : Event.Type.DATA_RATE_PROGRESS, null,
-					result ? text(mLib.shimmer_host_core_event_text(p)) : null, figures, null, new DataRate(figures));
+					result ? text(mLib.shimmer_host_core_logandstream_event_text(p)) : null, figures, null, new DataRate(figures));
 		case NativeLibrary.EVENT_CONFIGURATION_RESULT:
-			return new Event(Event.Type.CONFIGURATION_RESULT, null, text(mLib.shimmer_host_core_event_text(p)),
-					mLib.shimmer_host_core_event_values(p, len).getDoubleArray(0, len.getValue()), null);
+			return new Event(Event.Type.CONFIGURATION_RESULT, null, text(mLib.shimmer_host_core_logandstream_event_text(p)),
+					mLib.shimmer_host_core_logandstream_event_values(p, len).getDoubleArray(0, len.getValue()), null);
 		case NativeLibrary.EVENT_BATTERY:
 		case NativeLibrary.EVENT_STATUS:
 			return new Event(kind == NativeLibrary.EVENT_BATTERY ? Event.Type.BATTERY : Event.Type.STATUS, null,
-					text(mLib.shimmer_host_core_event_text(p)),
-					mLib.shimmer_host_core_event_values(p, len).getDoubleArray(0, len.getValue()), null);
+					text(mLib.shimmer_host_core_logandstream_event_text(p)),
+					mLib.shimmer_host_core_logandstream_event_values(p, len).getDoubleArray(0, len.getValue()), null);
 		case NativeLibrary.EVENT_REAL_TIME_CLOCK:
 			return new Event(Event.Type.REAL_TIME_CLOCK, null, null,
-					mLib.shimmer_host_core_event_values(p, len).getDoubleArray(0, len.getValue()), null);
+					mLib.shimmer_host_core_logandstream_event_values(p, len).getDoubleArray(0, len.getValue()), null);
 		case NativeLibrary.EVENT_LOGGING_RESULT:
-			return new Event(Event.Type.LOGGING_RESULT, null, text(mLib.shimmer_host_core_event_text(p)),
-					mLib.shimmer_host_core_event_values(p, len).getDoubleArray(0, len.getValue()), null);
+			return new Event(Event.Type.LOGGING_RESULT, null, text(mLib.shimmer_host_core_logandstream_event_text(p)),
+					mLib.shimmer_host_core_logandstream_event_values(p, len).getDoubleArray(0, len.getValue()), null);
 		case NativeLibrary.EVENT_FACTORY_TEST_RESULT:
-			return new Event(Event.Type.FACTORY_TEST_RESULT, null, text(mLib.shimmer_host_core_event_text(p)),
-					mLib.shimmer_host_core_event_values(p, len).getDoubleArray(0, len.getValue()), null);
+			return new Event(Event.Type.FACTORY_TEST_RESULT, null, text(mLib.shimmer_host_core_logandstream_event_text(p)),
+					mLib.shimmer_host_core_logandstream_event_values(p, len).getDoubleArray(0, len.getValue()), null);
 		case NativeLibrary.EVENT_FACTORY_TEST_REPORT_TEXT:
-			return new Event(Event.Type.FACTORY_TEST_REPORT_TEXT, null, text(mLib.shimmer_host_core_event_text(p)),
+			return new Event(Event.Type.FACTORY_TEST_REPORT_TEXT, null, text(mLib.shimmer_host_core_logandstream_event_text(p)),
 					null, null);
 		case NativeLibrary.EVENT_COMMAND_RESULT:
-			return new Event(Event.Type.COMMAND_RESULT, null, text(mLib.shimmer_host_core_event_text(p)),
-					mLib.shimmer_host_core_event_values(p, len).getDoubleArray(0, len.getValue()), null);
+			return new Event(Event.Type.COMMAND_RESULT, null, text(mLib.shimmer_host_core_logandstream_event_text(p)),
+					mLib.shimmer_host_core_logandstream_event_values(p, len).getDoubleArray(0, len.getValue()), null);
 		case NativeLibrary.EVENT_SD_RESULT: {
-			double[] sdValues = mLib.shimmer_host_core_event_values(p, len).getDoubleArray(0, len.getValue());
-			String message = text(mLib.shimmer_host_core_event_text(p));
-			int n = mLib.shimmer_host_core_sd_entry_count(p);
+			double[] sdValues = mLib.shimmer_host_core_logandstream_event_values(p, len).getDoubleArray(0, len.getValue());
+			String message = text(mLib.shimmer_host_core_logandstream_event_text(p));
+			int n = mLib.shimmer_host_core_logandstream_sd_entry_count(p);
 			List<SdEntry> entries = new ArrayList<SdEntry>(n);
 			for (int i = 0; i < n; i++) {
-				String name = text(mLib.shimmer_host_core_sd_entry_name(p, i));
-				Pointer entry = mLib.shimmer_host_core_sd_entry_values(p, i, len);
+				String name = text(mLib.shimmer_host_core_logandstream_sd_entry_name(p, i));
+				Pointer entry = mLib.shimmer_host_core_logandstream_sd_entry_values(p, i, len);
 				entries.add(new SdEntry(name == null ? "" : name, entry.getDoubleArray(0, len.getValue())));
 			}
 			return new Event(Event.Type.SD_RESULT, null, message, sdValues, null, null,
 					new SdResult(sdValues, entries, message));
 		}
 		case NativeLibrary.EVENT_NAMES_RESULT:
-			return new Event(Event.Type.NAMES_RESULT, null, text(mLib.shimmer_host_core_event_text(p)),
-					mLib.shimmer_host_core_event_values(p, len).getDoubleArray(0, len.getValue()), null);
+			return new Event(Event.Type.NAMES_RESULT, null, text(mLib.shimmer_host_core_logandstream_event_text(p)),
+					mLib.shimmer_host_core_logandstream_event_values(p, len).getDoubleArray(0, len.getValue()), null);
 		case NativeLibrary.EVENT_SD_DATA: {
-			double[] offset = mLib.shimmer_host_core_event_values(p, len).getDoubleArray(0, len.getValue());
-			Pointer bytes = mLib.shimmer_host_core_event_packet(p, len);
+			double[] offset = mLib.shimmer_host_core_logandstream_event_values(p, len).getDoubleArray(0, len.getValue());
+			Pointer bytes = mLib.shimmer_host_core_logandstream_event_packet(p, len);
 			return new Event(Event.Type.SD_DATA, null, null, offset, bytes.getByteArray(0, len.getValue()));
 		}
 		case NativeLibrary.EVENT_EVENT_STREAM_RESULT:
-			return new Event(Event.Type.EVENT_STREAM_RESULT, null, text(mLib.shimmer_host_core_event_text(p)),
-					mLib.shimmer_host_core_event_values(p, len).getDoubleArray(0, len.getValue()), null);
+			return new Event(Event.Type.EVENT_STREAM_RESULT, null, text(mLib.shimmer_host_core_logandstream_event_text(p)),
+					mLib.shimmer_host_core_logandstream_event_values(p, len).getDoubleArray(0, len.getValue()), null);
 		case NativeLibrary.EVENT_EVENT_RECORD:
-			return new Event(Event.Type.EVENT_RECORD, null, text(mLib.shimmer_host_core_event_text(p)),
-					mLib.shimmer_host_core_event_values(p, len).getDoubleArray(0, len.getValue()), null);
+			return new Event(Event.Type.EVENT_RECORD, null, text(mLib.shimmer_host_core_logandstream_event_text(p)),
+					mLib.shimmer_host_core_logandstream_event_values(p, len).getDoubleArray(0, len.getValue()), null);
 		case NativeLibrary.EVENT_EVENT_CHANNEL_STATUS:
-			return new Event(Event.Type.EVENT_CHANNEL_STATUS, null, text(mLib.shimmer_host_core_event_text(p)),
-					mLib.shimmer_host_core_event_values(p, len).getDoubleArray(0, len.getValue()), null);
+			return new Event(Event.Type.EVENT_CHANNEL_STATUS, null, text(mLib.shimmer_host_core_logandstream_event_text(p)),
+					mLib.shimmer_host_core_logandstream_event_values(p, len).getDoubleArray(0, len.getValue()), null);
 		case NativeLibrary.EVENT_AUDIO_SUPPORT:
-			return new Event(Event.Type.AUDIO_SUPPORT, null, text(mLib.shimmer_host_core_event_text(p)),
-					mLib.shimmer_host_core_event_values(p, len).getDoubleArray(0, len.getValue()), null);
+			return new Event(Event.Type.AUDIO_SUPPORT, null, text(mLib.shimmer_host_core_logandstream_event_text(p)),
+					mLib.shimmer_host_core_logandstream_event_values(p, len).getDoubleArray(0, len.getValue()), null);
 		case NativeLibrary.EVENT_AUDIO_STATUS:
-			return new Event(Event.Type.AUDIO_STATUS, null, text(mLib.shimmer_host_core_event_text(p)),
-					mLib.shimmer_host_core_event_values(p, len).getDoubleArray(0, len.getValue()), null);
+			return new Event(Event.Type.AUDIO_STATUS, null, text(mLib.shimmer_host_core_logandstream_event_text(p)),
+					mLib.shimmer_host_core_logandstream_event_values(p, len).getDoubleArray(0, len.getValue()), null);
 		default:
 			throw new IllegalStateException("unknown event kind " + kind + " from the shimmer-host-core library");
 		}
 	}
 
 	private List<Channel> readChannels(Pointer p) {
-		int count = mLib.shimmer_host_core_channel_count(p);
+		int count = mLib.shimmer_host_core_logandstream_channel_count(p);
 		List<Channel> channels = new ArrayList<Channel>(count);
 		for (int i = 0; i < count; i++) {
-			Channel.Format format = mLib.shimmer_host_core_channel_format(p, i) == 0 ? Channel.Format.CALIBRATED
+			Channel.Format format = mLib.shimmer_host_core_logandstream_channel_format(p, i) == 0 ? Channel.Format.CALIBRATED
 					: Channel.Format.RAW;
-			channels.add(new Channel(text(mLib.shimmer_host_core_channel_name(p, i)), format,
-					text(mLib.shimmer_host_core_channel_units(p, i))));
+			channels.add(new Channel(text(mLib.shimmer_host_core_logandstream_channel_name(p, i)), format,
+					text(mLib.shimmer_host_core_logandstream_channel_units(p, i))));
 		}
 		return Collections.unmodifiableList(channels);
 	}

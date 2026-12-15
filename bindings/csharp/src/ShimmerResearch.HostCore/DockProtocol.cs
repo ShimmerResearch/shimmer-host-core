@@ -88,7 +88,7 @@ namespace ShimmerResearch.HostCore
         public DockProtocol()
         {
             Library.EnsureLoaded();
-            _d = Native.shimmer_host_core_dock_new();
+            _d = Native.shimmer_host_core_logandstream_dock_new();
             if (_d.IsInvalid) throw new OutOfMemoryException("the shimmer-host-core library could not make a dock");
         }
 
@@ -100,38 +100,38 @@ namespace ShimmerResearch.HostCore
         /// Error and FAILED.
         /// </summary>
         public Output Connect(long? monotonicMs = null, long? wallMs = null) =>
-            Call(Native.shimmer_host_core_dock_connect, monotonicMs, wallMs);
+            Call(Native.shimmer_host_core_logandstream_dock_connect, monotonicMs, wallMs);
 
         /// <summary>Bytes read from the port, in the order they arrived.</summary>
         public Output Receive(byte[] data, long? monotonicMs = null, long? wallMs = null) =>
-            Call((d, m, w) => Native.shimmer_host_core_dock_receive(d, data, (uint)data.Length, m, w), monotonicMs, wallMs);
+            Call((d, m, w) => Native.shimmer_host_core_logandstream_dock_receive(d, data, (uint)data.Length, m, w), monotonicMs, wallMs);
 
         /// <summary>Call when <see cref="NextDeadline"/> is due: a reply not come in 500 ms ends its request.</summary>
         public Output Tick(long? monotonicMs = null, long? wallMs = null) =>
-            Call(Native.shimmer_host_core_dock_tick, monotonicMs, wallMs);
+            Call(Native.shimmer_host_core_logandstream_dock_tick, monotonicMs, wallMs);
 
         /// <summary>The port went: every request not yet ended ends unfinished; DISCONNECTED for good.</summary>
         public Output LinkLost(string? reason, long? monotonicMs = null, long? wallMs = null)
         {
             var z = reason == null ? null : Utf8.Z(reason);
-            return Call((d, m, w) => Native.shimmer_host_core_dock_link_lost(d, z, m, w), monotonicMs, wallMs);
+            return Call((d, m, w) => Native.shimmer_host_core_logandstream_dock_link_lost(d, z, m, w), monotonicMs, wallMs);
         }
 
         /// <summary>READ BAT VALUE, as the Java driver's readBattStatus: a Battery, then its result.</summary>
         public Output ReadBattery(long? monotonicMs = null, long? wallMs = null) =>
-            Call(Native.shimmer_host_core_dock_read_battery, monotonicMs, wallMs);
+            Call(Native.shimmer_host_core_logandstream_dock_read_battery, monotonicMs, wallMs);
 
         /// <summary>READ CURR_LOCAL_TIME, as the Java driver's readCurrentTime: a RealTimeClock, then its result.</summary>
         public Output ReadRealTimeClock(long? monotonicMs = null, long? wallMs = null) =>
-            Call(Native.shimmer_host_core_dock_read_real_time_clock, monotonicMs, wallMs);
+            Call(Native.shimmer_host_core_logandstream_dock_read_real_time_clock, monotonicMs, wallMs);
 
         /// <summary>Sets the device's clock to <paramref name="wallMs"/> when the frame is sent (WRITE RTC_CFG_TIME).</summary>
         public Output SetRealTimeClock(long? monotonicMs = null, long? wallMs = null) =>
-            Call(Native.shimmer_host_core_dock_set_real_time_clock, monotonicMs, wallMs);
+            Call(Native.shimmer_host_core_logandstream_dock_set_real_time_clock, monotonicMs, wallMs);
 
         /// <summary>Reads the configuration again, as <see cref="Connect"/> reads it, into <see cref="ConfigurationBytes"/>.</summary>
         public Output ReadConfiguration(long? monotonicMs = null, long? wallMs = null) =>
-            Call(Native.shimmer_host_core_dock_read_configuration, monotonicMs, wallMs);
+            Call(Native.shimmer_host_core_logandstream_dock_read_configuration, monotonicMs, wallMs);
 
         /// <summary>
         /// Writes the device's whole configuration as the host built it (<see cref="EditConfiguration"/>):
@@ -149,7 +149,7 @@ namespace ShimmerResearch.HostCore
         /// set, so ".
         /// </remarks>
         public Output WriteConfiguration(byte[] data, long? monotonicMs = null, long? wallMs = null) =>
-            Call((d, m, w) => Native.shimmer_host_core_dock_write_configuration(d, data, (uint)data.Length, m, w), monotonicMs, wallMs);
+            Call((d, m, w) => Native.shimmer_host_core_logandstream_dock_write_configuration(d, data, (uint)data.Length, m, w), monotonicMs, wallMs);
 
         /// <summary>
         /// Whether <see cref="WriteConfiguration"/> sets the device's clock to the wall clock first
@@ -160,8 +160,8 @@ namespace ShimmerResearch.HostCore
         /// </summary>
         public bool ClockWithConfiguration
         {
-            get => Native.shimmer_host_core_dock_clock_with_configuration(Handle) == 1;
-            set => Library.Check(Native.shimmer_host_core_dock_set_clock_with_configuration(Handle, value ? 1 : 0), "dock");
+            get => Native.shimmer_host_core_logandstream_dock_clock_with_configuration(Handle) == 1;
+            set => Library.Check(Native.shimmer_host_core_logandstream_dock_set_clock_with_configuration(Handle, value ? 1 : 0), "dock");
         }
 
         /// <summary>
@@ -171,19 +171,19 @@ namespace ShimmerResearch.HostCore
         /// </summary>
         /// <exception cref="ShimmerLibraryException">An offset past 65535, which the frame cannot carry.</exception>
         public Output ReadExpansionBoardMemory(uint offset, uint length, long? monotonicMs = null, long? wallMs = null) =>
-            Call((d, m, w) => Native.shimmer_host_core_dock_read_expansion_board_memory(d, offset, length, m, w), monotonicMs, wallMs);
+            Call((d, m, w) => Native.shimmer_host_core_logandstream_dock_read_expansion_board_memory(d, offset, length, m, w), monotonicMs, wallMs);
 
         /// <summary>Writes bytes to the expansion board's memory at host <paramref name="offset"/>, in chunks of 128.</summary>
         /// <exception cref="ShimmerLibraryException">An offset past 65535, which the frame cannot carry.</exception>
         public Output WriteExpansionBoardMemory(uint offset, byte[] data, long? monotonicMs = null, long? wallMs = null) =>
-            Call((d, m, w) => Native.shimmer_host_core_dock_write_expansion_board_memory(d, offset, data, (uint)data.Length, m, w), monotonicMs, wallMs);
+            Call((d, m, w) => Native.shimmer_host_core_logandstream_dock_write_expansion_board_memory(d, offset, data, (uint)data.Length, m, w), monotonicMs, wallMs);
 
         /// <summary>
         /// READ RADIO_BLUETOOTH BT_FW_VER, as the Java driver's readBtFwVersion: complete, the result's
         /// message is the module's own text (empty if the firmware has none).
         /// </summary>
         public Output ReadBluetoothModuleVersion(long? monotonicMs = null, long? wallMs = null) =>
-            Call(Native.shimmer_host_core_dock_read_bluetooth_module_version, monotonicMs, wallMs);
+            Call(Native.shimmer_host_core_logandstream_dock_read_bluetooth_module_version, monotonicMs, wallMs);
 
         /// <summary>
         /// Runs the factory self-test's suite (0 everything, 1 the LEDs, 2 the chips, 3 the LED
@@ -192,14 +192,14 @@ namespace ShimmerResearch.HostCore
         /// </summary>
         /// <exception cref="ShimmerLibraryException">A suite past 255, which the frame cannot carry.</exception>
         public Output StartFactoryTest(uint suite, long? monotonicMs = null, long? wallMs = null) =>
-            Call((d, m, w) => Native.shimmer_host_core_dock_start_factory_test(d, suite, m, w), monotonicMs, wallMs);
+            Call((d, m, w) => Native.shimmer_host_core_logandstream_dock_start_factory_test(d, suite, m, w), monotonicMs, wallMs);
 
         /// <summary>
         /// READ RTC_CFG_TIME, as the Java driver's readRealWorldClockConfigTime: the time the device's
         /// clock was last set to, the result's message, and <see cref="ClockSetTime"/> then.
         /// </summary>
         public Output ReadClockSetTime(long? monotonicMs = null, long? wallMs = null) =>
-            Call(Native.shimmer_host_core_dock_read_clock_set_time, monotonicMs, wallMs);
+            Call(Native.shimmer_host_core_logandstream_dock_read_clock_set_time, monotonicMs, wallMs);
 
         /// <summary>
         /// WRITE CARD_ID, as the Java driver's writeDaughterCardId: bytes into the expansion board's
@@ -208,7 +208,7 @@ namespace ShimmerResearch.HostCore
         /// </summary>
         /// <exception cref="ShimmerLibraryException">An offset past 255.</exception>
         public Output WriteExpansionBoardId(uint offset, byte[] data, long? monotonicMs = null, long? wallMs = null) =>
-            Call((d, m, w) => Native.shimmer_host_core_dock_write_expansion_board_id(d, offset, data, (uint)data.Length, m, w), monotonicMs, wallMs);
+            Call((d, m, w) => Native.shimmer_host_core_logandstream_dock_write_expansion_board_id(d, offset, data, (uint)data.Length, m, w), monotonicMs, wallMs);
 
         /// <summary>
         /// WRITE ENTER_BOOTLOADER, as the Java driver's writeJumpToBootloaderMode: a Shimmer3R reboots
@@ -217,7 +217,7 @@ namespace ShimmerResearch.HostCore
         /// </summary>
         /// <exception cref="ShimmerLibraryException">Seconds past 255.</exception>
         public Output EnterBootloader(uint seconds, long? monotonicMs = null, long? wallMs = null) =>
-            Call((d, m, w) => Native.shimmer_host_core_dock_enter_bootloader(d, seconds, m, w), monotonicMs, wallMs);
+            Call((d, m, w) => Native.shimmer_host_core_logandstream_dock_enter_bootloader(d, seconds, m, w), monotonicMs, wallMs);
 
         /// <summary>
         /// Programs the board's identity, its SR number (C ABI 24), as Consensys's factory build
@@ -228,7 +228,7 @@ namespace ShimmerResearch.HostCore
         /// </summary>
         /// <exception cref="ShimmerLibraryException">A value past 255.</exception>
         public Output WriteExpansionBoard(uint boardId, uint revision, uint specialRevision, long? monotonicMs = null, long? wallMs = null) =>
-            Call((d, m, w) => Native.shimmer_host_core_dock_write_expansion_board(d, boardId, revision, specialRevision, m, w), monotonicMs, wallMs);
+            Call((d, m, w) => Native.shimmer_host_core_logandstream_dock_write_expansion_board(d, boardId, revision, specialRevision, m, w), monotonicMs, wallMs);
 
         // --- Queries ---------------------------------------------------------------------------
 
@@ -240,7 +240,7 @@ namespace ShimmerResearch.HostCore
         {
             get
             {
-                var ms = Native.shimmer_host_core_dock_clock_set_time(Handle);
+                var ms = Native.shimmer_host_core_logandstream_dock_clock_set_time(Handle);
                 return double.IsNaN(ms) ? (long?)null : (long)ms;
             }
         }
@@ -250,7 +250,7 @@ namespace ShimmerResearch.HostCore
         {
             get
             {
-                var code = Native.shimmer_host_core_dock_state(Handle);
+                var code = Native.shimmer_host_core_logandstream_dock_state(Handle);
                 Library.Check(code, "dock");
                 return (State)code;
             }
@@ -261,20 +261,20 @@ namespace ShimmerResearch.HostCore
         {
             get
             {
-                var d = Native.shimmer_host_core_dock_next_deadline(Handle);
+                var d = Native.shimmer_host_core_logandstream_dock_next_deadline(Handle);
                 return d < 0 ? (long?)null : d;
             }
         }
 
         /// <summary>The MAC the device answered READ MAC with, 12 upper-case hex digits; null before.</summary>
-        public string? MacAddress => Utf8.Read(Native.shimmer_host_core_dock_mac_address(Handle));
+        public string? MacAddress => Utf8.Read(Native.shimmer_host_core_logandstream_dock_mac_address(Handle));
 
         /// <summary>The configuration bytes the device holds, as last read; empty before.</summary>
         public unsafe byte[] ConfigurationBytes
         {
             get
             {
-                var ptr = Native.shimmer_host_core_dock_configuration(Handle, out var len);
+                var ptr = Native.shimmer_host_core_logandstream_dock_configuration(Handle, out var len);
                 return Utf8.Bytes(ptr, len);
             }
         }
@@ -284,7 +284,7 @@ namespace ShimmerResearch.HostCore
         {
             get
             {
-                var items = Enumerable.Range(0, 8).Select(i => Native.shimmer_host_core_dock_device(Handle, Abi.DeviceHardwareVersion + i)).ToArray();
+                var items = Enumerable.Range(0, 8).Select(i => Native.shimmer_host_core_logandstream_dock_device(Handle, Abi.DeviceHardwareVersion + i)).ToArray();
                 if (items.Min() < 0) return null;
                 return new DeviceIdentity(items[0], items[1], items[2], items[3], items[4], items[5], items[6], items[7]);
             }
@@ -297,7 +297,7 @@ namespace ShimmerResearch.HostCore
         /// </summary>
         public Configuration? EditConfiguration()
         {
-            var handle = Native.shimmer_host_core_config_new_from_dock(Handle);
+            var handle = Native.shimmer_host_core_logandstream_config_new_from_dock(Handle);
             if (handle.IsInvalid) { handle.Dispose(); return null; }
             return new Configuration(handle);
         }
@@ -315,17 +315,17 @@ namespace ShimmerResearch.HostCore
             get
             {
                 var d = Handle;
-                var count = Native.shimmer_host_core_dock_calibration_count(d);
+                var count = Native.shimmer_host_core_logandstream_dock_calibration_count(d);
                 var list = new List<Calibration>((int)count);
                 for (uint i = 0; i < count; i++)
                 {
-                    var ptr = Native.shimmer_host_core_dock_calibration_values(d, i, out var n);
+                    var ptr = Native.shimmer_host_core_logandstream_dock_calibration_values(d, i, out var n);
                     var v = ptr == null ? new double[33] : Utf8.Doubles(ptr, n);
                     list.Add(new Calibration(
-                        Native.shimmer_host_core_dock_calibration_sensor_id(d, i),
-                        Native.shimmer_host_core_dock_calibration_range(d, i),
-                        Utf8.Read(Native.shimmer_host_core_dock_calibration_sensor_key(d, i)) ?? "",
-                        Utf8.Read(Native.shimmer_host_core_dock_calibration_range_label(d, i)) ?? "",
+                        Native.shimmer_host_core_logandstream_dock_calibration_sensor_id(d, i),
+                        Native.shimmer_host_core_logandstream_dock_calibration_range(d, i),
+                        Utf8.Read(Native.shimmer_host_core_logandstream_dock_calibration_sensor_key(d, i)) ?? "",
+                        Utf8.Read(Native.shimmer_host_core_logandstream_dock_calibration_range_label(d, i)) ?? "",
                         CalibrationValues.FromValues(v, 0),
                         CalibrationValues.FromValues(v, 15),
                         v[30] == 1,
@@ -346,9 +346,9 @@ namespace ShimmerResearch.HostCore
             get
             {
                 var d = Handle;
-                return CalibrationWarning.Read(Native.shimmer_host_core_dock_calibration_warning_count(d),
-                    i => Native.shimmer_host_core_dock_calibration_warning_key(d, i),
-                    i => Native.shimmer_host_core_dock_calibration_warning(d, i));
+                return CalibrationWarning.Read(Native.shimmer_host_core_logandstream_dock_calibration_warning_count(d),
+                    i => Native.shimmer_host_core_logandstream_dock_calibration_warning_key(d, i),
+                    i => Native.shimmer_host_core_logandstream_dock_calibration_warning(d, i));
             }
         }
 
@@ -363,12 +363,12 @@ namespace ShimmerResearch.HostCore
             {
                 var d = Handle;
                 var ranges = new List<RewrittenRange>();
-                var n = Native.shimmer_host_core_dock_config_rewritten_range_count(d);
+                var n = Native.shimmer_host_core_logandstream_dock_config_rewritten_range_count(d);
                 for (uint i = 0; i < n; i++)
                 {
-                    ranges.Add(new RewrittenRange(Native.shimmer_host_core_dock_config_rewritten_range_start(d, i),
-                        Native.shimmer_host_core_dock_config_rewritten_range_length(d, i),
-                        Native.shimmer_host_core_dock_config_rewritten_range_mask(d, i)));
+                    ranges.Add(new RewrittenRange(Native.shimmer_host_core_logandstream_dock_config_rewritten_range_start(d, i),
+                        Native.shimmer_host_core_logandstream_dock_config_rewritten_range_length(d, i),
+                        Native.shimmer_host_core_logandstream_dock_config_rewritten_range_mask(d, i)));
                 }
                 return ranges;
             }
@@ -377,7 +377,7 @@ namespace ShimmerResearch.HostCore
         // --- The names, in the expansion board's memory ---------------------------------------
 
         /// <summary>Why this device's firmware has no name record; null if it has one (and before Connect).</summary>
-        public string? NamesUnsupported => Utf8.Read(Native.shimmer_host_core_dock_names_unsupported(Handle));
+        public string? NamesUnsupported => Utf8.Read(Native.shimmer_host_core_logandstream_dock_names_unsupported(Handle));
 
         /// <summary>
         /// Reads a name record, the bytes an ExpansionBoardMemory at <see cref="NameRecordOffset"/>
@@ -386,7 +386,7 @@ namespace ShimmerResearch.HostCore
         /// </summary>
         public bool ReadNames(byte[] record)
         {
-            var valid = Native.shimmer_host_core_dock_read_names(Handle, record, (uint)record.Length);
+            var valid = Native.shimmer_host_core_logandstream_dock_read_names(Handle, record, (uint)record.Length);
             Library.Check(valid, "dock");
             return valid == 1;
         }
@@ -401,14 +401,14 @@ namespace ShimmerResearch.HostCore
             {
                 var d = Handle;
                 var fields = new string?[4];
-                for (var f = 0; f < 4; f++) fields[f] = Utf8.Read(Native.shimmer_host_core_dock_names(d, (uint)f));
+                for (var f = 0; f < 4; f++) fields[f] = Utf8.Read(Native.shimmer_host_core_logandstream_dock_names(d, (uint)f));
                 if (fields.Any(f => f == null)) return null;
                 return new NameRecord(new Names(fields[0]!, fields[1]!, fields[2]!, fields[3]!), NamesProblem == null);
             }
         }
 
         /// <summary>Why the record <see cref="ReadNames"/> last read is not valid; null if it is, or before one is read.</summary>
-        public string? NamesProblem => Utf8.Read(Native.shimmer_host_core_dock_names_problem(Handle));
+        public string? NamesProblem => Utf8.Read(Native.shimmer_host_core_logandstream_dock_names_problem(Handle));
 
         /// <summary>
         /// The 80-byte record of these names for this device, to write at <see cref="NameRecordOffset"/>
@@ -417,24 +417,24 @@ namespace ShimmerResearch.HostCore
         /// </summary>
         public unsafe byte[]? BuildNames(Names names)
         {
-            var ptr = Native.shimmer_host_core_dock_build_names(Handle,
+            var ptr = Native.shimmer_host_core_logandstream_dock_build_names(Handle,
                 Utf8.Z(names.BtClassic), Utf8.Z(names.Ble), Utf8.Z(names.UsbProduct), Utf8.Z(names.UsbManufacturer), out var len);
             return ptr == null ? null : Utf8.Bytes(ptr, len);
         }
 
         /// <summary>As <see cref="LogAndStreamProtocol.NameLimit"/>, for the docked device.</summary>
-        public int NameLimit(NameField field) => Native.shimmer_host_core_dock_name_limit(Handle, (uint)field);
+        public int NameLimit(NameField field) => Native.shimmer_host_core_logandstream_dock_name_limit(Handle, (uint)field);
 
         /// <summary>As <see cref="LogAndStreamProtocol.NameProblem"/>, for the docked device.</summary>
         public string? NameProblem(NameField field, string text) =>
-            Utf8.Read(Native.shimmer_host_core_dock_name_problem(Handle, (uint)field, Utf8.Z(text)));
+            Utf8.Read(Native.shimmer_host_core_logandstream_dock_name_problem(Handle, (uint)field, Utf8.Z(text)));
 
         /// <summary>As <see cref="LogAndStreamProtocol.NamePreview"/>, with the MAC the device answered READ MAC with.</summary>
         public string NamePreview(NameField field, string text) =>
-            Utf8.Read(Native.shimmer_host_core_dock_name_preview(Handle, (uint)field, Utf8.Z(text))) ?? "";
+            Utf8.Read(Native.shimmer_host_core_logandstream_dock_name_preview(Handle, (uint)field, Utf8.Z(text))) ?? "";
 
         /// <summary>As <see cref="LogAndStreamProtocol.StockName"/>, for the docked device.</summary>
-        public string StockName(NameField field) => Utf8.Read(Native.shimmer_host_core_dock_stock_name(Handle, (uint)field)) ?? "";
+        public string StockName(NameField field) => Utf8.Read(Native.shimmer_host_core_logandstream_dock_stock_name(Handle, (uint)field)) ?? "";
 
         /// <summary>Frees the core's dock. Further calls throw ObjectDisposedException; disposing again does nothing.</summary>
         public void Dispose() => _d.Dispose();
@@ -465,14 +465,14 @@ namespace ShimmerResearch.HostCore
             List<byte[]>? writes = null;
             while (true)
             {
-                var ptr = Native.shimmer_host_core_dock_next_write(d, out var len);
+                var ptr = Native.shimmer_host_core_logandstream_dock_next_write(d, out var len);
                 if (ptr == null) break;
                 (writes ??= new List<byte[]>()).Add(Utf8.Bytes(ptr, len));
             }
             List<Event>? events = null;
             while (true)
             {
-                var kind = Native.shimmer_host_core_dock_next_event(d);
+                var kind = Native.shimmer_host_core_logandstream_dock_next_event(d);
                 if (kind == Abi.EventNone) break;
                 (events ??= new List<Event>()).Add(ReadEvent(d, kind));
             }
@@ -483,13 +483,13 @@ namespace ShimmerResearch.HostCore
         /// <summary>One of the dock's events: the protocol's that it shares, and its own two.</summary>
         private static unsafe Event ReadEvent(DockHandle d, int kind)
         {
-            double[] Values() { var v = Native.shimmer_host_core_dock_event_values(d, out var n); return Utf8.Doubles(v, n); }
-            string Text() => Utf8.Read(Native.shimmer_host_core_dock_event_text(d)) ?? "";
+            double[] Values() { var v = Native.shimmer_host_core_logandstream_dock_event_values(d, out var n); return Utf8.Doubles(v, n); }
+            string Text() => Utf8.Read(Native.shimmer_host_core_logandstream_dock_event_text(d)) ?? "";
 
             switch (kind)
             {
                 case Abi.EventStateChanged:
-                    return new Event(EventType.StateChanged) { State = (State)Native.shimmer_host_core_dock_event_state(d) };
+                    return new Event(EventType.StateChanged) { State = (State)Native.shimmer_host_core_logandstream_dock_event_state(d) };
                 case Abi.EventBattery:
                 {
                     var v = Values();
@@ -509,7 +509,7 @@ namespace ShimmerResearch.HostCore
                 case Abi.EventExpansionBoardMemory:
                 {
                     var v = Values();
-                    var b = Native.shimmer_host_core_dock_event_bytes(d, out var n);
+                    var b = Native.shimmer_host_core_logandstream_dock_event_bytes(d, out var n);
                     return new Event(EventType.ExpansionBoardMemory) { Values = v, Packet = Utf8.Bytes(b, n), MemoryOffset = (long)v[0] };
                 }
                 case Abi.EventDockResult:

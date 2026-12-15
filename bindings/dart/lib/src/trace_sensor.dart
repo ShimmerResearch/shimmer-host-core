@@ -30,7 +30,7 @@ enum RecordedProtocol {
   dock(SHIMMER_RECORDED_DOCK),
 
   /// A multi-slot base's command port (`smart_dock_capture_view`).
-  smartDock(SHIMMER_RECORDED_SMART_DOCK),
+  smartDock(SHIMMER_RECORDED_SMARTDOCK),
 
   /// A Verisense over BLE (`verisense_session_*`).
   verisense(SHIMMER_RECORDED_VERISENSE);

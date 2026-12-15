@@ -58,19 +58,19 @@ const STATES: [&str; 11] = [
     "TRANSFERRING",
 ];
 
-unsafe fn values(p: *mut ShimmerHostCore) -> Vec<f64> {
+unsafe fn values(p: *mut ShimmerLogAndStream) -> Vec<f64> {
     let mut count = 0;
-    let values = shimmer_host_core_event_values(p, &mut count);
+    let values = shimmer_host_core_logandstream_event_values(p, &mut count);
     std::slice::from_raw_parts(values, count as usize).to_vec()
 }
 
 /// Everything one call produced, in the trace's form: writes, events, the next deadline.
-fn drain(p: *mut ShimmerHostCore) -> Vec<String> {
+fn drain(p: *mut ShimmerLogAndStream) -> Vec<String> {
     let mut lines = Vec::new();
     unsafe {
         loop {
             let mut len = 0;
-            let w = shimmer_host_core_next_write(p, &mut len);
+            let w = shimmer_host_core_logandstream_next_write(p, &mut len);
             if w.is_null() {
                 break;
             }
@@ -80,142 +80,142 @@ fn drain(p: *mut ShimmerHostCore) -> Vec<String> {
             ));
         }
         loop {
-            match shimmer_host_core_next_event(p) {
+            match shimmer_host_core_logandstream_next_event(p) {
                 SHIMMER_EVENT_NONE => break,
                 SHIMMER_EVENT_STATE_CHANGED => {
-                    let state = shimmer_host_core_event_state(p);
+                    let state = shimmer_host_core_logandstream_event_state(p);
                     lines.push(format!("event\tstate\t{}", STATES[state as usize]));
                 }
                 SHIMMER_EVENT_INITIALISED => {
                     lines.push(format!(
                         "event\tinitialised\t{}",
-                        text(shimmer_host_core_event_text(p))
+                        text(shimmer_host_core_logandstream_event_text(p))
                     ));
-                    for i in 0..shimmer_host_core_channel_count(p) {
-                        let format =
-                            ["CAL", "UNCAL"][shimmer_host_core_channel_format(p, i) as usize];
-                        let units = text(shimmer_host_core_channel_units(p, i));
-                        let name = text(shimmer_host_core_channel_name(p, i));
+                    for i in 0..shimmer_host_core_logandstream_channel_count(p) {
+                        let format = ["CAL", "UNCAL"]
+                            [shimmer_host_core_logandstream_channel_format(p, i) as usize];
+                        let units = text(shimmer_host_core_logandstream_channel_units(p, i));
+                        let name = text(shimmer_host_core_logandstream_channel_name(p, i));
                         lines.push(format!("channel\t{}\t{}\t{}", format, units, name));
                     }
                 }
-                SHIMMER_EVENT_SAMPLE => {
+                SHIMMER_EVENT_LOGANDSTREAM_SAMPLE => {
                     let mut len = 0;
                     let sample = bits(&values(p));
-                    let packet = shimmer_host_core_event_packet(p, &mut len);
+                    let packet = shimmer_host_core_logandstream_event_packet(p, &mut len);
                     let packet = hex(std::slice::from_raw_parts(packet, len as usize));
                     lines.push(format!("event\tsample\t{}\t{}", packet, sample));
                 }
-                SHIMMER_EVENT_DATA_RATE_PROGRESS => {
+                SHIMMER_EVENT_LOGANDSTREAM_DATA_RATE_PROGRESS => {
                     lines.push(format!("event\trateprogress\t{}", bits(&values(p))));
                 }
-                SHIMMER_EVENT_DATA_RATE_RESULT => {
+                SHIMMER_EVENT_LOGANDSTREAM_DATA_RATE_RESULT => {
                     lines.push(format!(
                         "event\trateresult\t{}\t{}",
                         bits(&values(p)),
-                        text(shimmer_host_core_event_text(p))
+                        text(shimmer_host_core_logandstream_event_text(p))
                     ));
                 }
-                SHIMMER_EVENT_CONFIGURATION_RESULT => {
+                SHIMMER_EVENT_LOGANDSTREAM_CONFIGURATION_RESULT => {
                     lines.push(format!(
                         "event\tconfigresult\t{}\t{}",
                         bits(&values(p)),
-                        text(shimmer_host_core_event_text(p))
+                        text(shimmer_host_core_logandstream_event_text(p))
                     ));
                 }
                 SHIMMER_EVENT_BATTERY => {
                     lines.push(format!(
                         "event\tbattery\t{}\t{}",
                         bits(&values(p)),
-                        text(shimmer_host_core_event_text(p))
+                        text(shimmer_host_core_logandstream_event_text(p))
                     ));
                 }
-                SHIMMER_EVENT_STATUS => {
+                SHIMMER_EVENT_LOGANDSTREAM_STATUS => {
                     lines.push(format!(
                         "event\tstatus\t{}\t{}",
                         bits(&values(p)),
-                        text(shimmer_host_core_event_text(p))
+                        text(shimmer_host_core_logandstream_event_text(p))
                     ));
                 }
                 SHIMMER_EVENT_REAL_TIME_CLOCK => {
                     lines.push(format!("event\tclock\t{}", bits(&values(p))));
                 }
-                SHIMMER_EVENT_LOGGING_RESULT => {
+                SHIMMER_EVENT_LOGANDSTREAM_LOGGING_RESULT => {
                     lines.push(format!(
                         "event\tloggingresult\t{}\t{}",
                         bits(&values(p)),
-                        text(shimmer_host_core_event_text(p))
+                        text(shimmer_host_core_logandstream_event_text(p))
                     ));
                 }
-                SHIMMER_EVENT_FACTORY_TEST_RESULT => {
+                SHIMMER_EVENT_LOGANDSTREAM_FACTORY_TEST_RESULT => {
                     lines.push(format!(
                         "event\tfactorytest\t{}\t{}",
                         bits(&values(p)),
-                        hex(text(shimmer_host_core_event_text(p)).as_bytes())
+                        hex(text(shimmer_host_core_logandstream_event_text(p)).as_bytes())
                     ));
                 }
-                SHIMMER_EVENT_FACTORY_TEST_REPORT_TEXT => {
+                SHIMMER_EVENT_LOGANDSTREAM_FACTORY_TEST_REPORT_TEXT => {
                     assert!(values(p).is_empty(), "a report's part has no values");
                     lines.push(format!(
                         "event\tfactorytestreporttext\t{}",
-                        hex(text(shimmer_host_core_event_text(p)).as_bytes())
+                        hex(text(shimmer_host_core_logandstream_event_text(p)).as_bytes())
                     ));
                 }
-                SHIMMER_EVENT_SD_RESULT => {
+                SHIMMER_EVENT_LOGANDSTREAM_SD_RESULT => {
                     lines.push(format!(
                         "event\tsdresult\t{}\t{}",
                         bits(&values(p)),
-                        text(shimmer_host_core_event_text(p))
+                        text(shimmer_host_core_logandstream_event_text(p))
                     ));
-                    for i in 0..shimmer_host_core_sd_entry_count(p) {
+                    for i in 0..shimmer_host_core_logandstream_sd_entry_count(p) {
                         let mut count = 0;
-                        let v = shimmer_host_core_sd_entry_values(p, i, &mut count);
+                        let v = shimmer_host_core_logandstream_sd_entry_values(p, i, &mut count);
                         lines.push(format!(
                             "sdentry\t{}\t{}",
                             bits(std::slice::from_raw_parts(v, count as usize)),
-                            text(shimmer_host_core_sd_entry_name(p, i))
+                            text(shimmer_host_core_logandstream_sd_entry_name(p, i))
                         ));
                     }
                 }
-                SHIMMER_EVENT_NAMES_RESULT => {
+                SHIMMER_EVENT_LOGANDSTREAM_NAMES_RESULT => {
                     lines.push(format!(
                         "event\tnamesresult\t{}\t{}",
                         bits(&values(p)),
-                        text(shimmer_host_core_event_text(p))
+                        text(shimmer_host_core_logandstream_event_text(p))
                     ));
                 }
-                SHIMMER_EVENT_SD_DATA => {
+                SHIMMER_EVENT_LOGANDSTREAM_SD_DATA => {
                     let mut len = 0;
                     let offset = bits(&values(p));
-                    let bytes = shimmer_host_core_event_packet(p, &mut len);
+                    let bytes = shimmer_host_core_logandstream_event_packet(p, &mut len);
                     let bytes = hex(std::slice::from_raw_parts(bytes, len as usize));
                     lines.push(format!("event\tsddata\t{}\t{}", offset, bytes));
                 }
-                SHIMMER_EVENT_COMMAND_RESULT => {
+                SHIMMER_EVENT_LOGANDSTREAM_COMMAND_RESULT => {
                     lines.push(format!(
                         "event\tcommandresult\t{}\t{}",
                         bits(&values(p)),
-                        text(shimmer_host_core_event_text(p))
+                        text(shimmer_host_core_logandstream_event_text(p))
                     ));
                 }
                 // The event channel's and audio recording's (ABI 22): values, then text.
-                kind @ (SHIMMER_EVENT_EVENT_STREAM_RESULT
-                | SHIMMER_EVENT_EVENT_RECORD
-                | SHIMMER_EVENT_EVENT_CHANNEL_STATUS
-                | SHIMMER_EVENT_AUDIO_SUPPORT
-                | SHIMMER_EVENT_AUDIO_STATUS) => {
+                kind @ (SHIMMER_EVENT_LOGANDSTREAM_EVENT_STREAM_RESULT
+                | SHIMMER_EVENT_LOGANDSTREAM_EVENT_RECORD
+                | SHIMMER_EVENT_LOGANDSTREAM_EVENT_CHANNEL_STATUS
+                | SHIMMER_EVENT_LOGANDSTREAM_AUDIO_SUPPORT
+                | SHIMMER_EVENT_LOGANDSTREAM_AUDIO_STATUS) => {
                     let name = match kind {
-                        SHIMMER_EVENT_EVENT_STREAM_RESULT => "eventstream",
-                        SHIMMER_EVENT_EVENT_RECORD => "eventrecord",
-                        SHIMMER_EVENT_EVENT_CHANNEL_STATUS => "eventstatus",
-                        SHIMMER_EVENT_AUDIO_SUPPORT => "audiosupport",
+                        SHIMMER_EVENT_LOGANDSTREAM_EVENT_STREAM_RESULT => "eventstream",
+                        SHIMMER_EVENT_LOGANDSTREAM_EVENT_RECORD => "eventrecord",
+                        SHIMMER_EVENT_LOGANDSTREAM_EVENT_CHANNEL_STATUS => "eventstatus",
+                        SHIMMER_EVENT_LOGANDSTREAM_AUDIO_SUPPORT => "audiosupport",
                         _ => "audiostatus",
                     };
                     lines.push(format!(
                         "event\t{}\t{}\t{}",
                         name,
                         bits(&values(p)),
-                        text(shimmer_host_core_event_text(p))
+                        text(shimmer_host_core_logandstream_event_text(p))
                     ));
                 }
                 kind => {
@@ -228,12 +228,12 @@ fn drain(p: *mut ShimmerHostCore) -> Vec<String> {
                     lines.push(format!(
                         "event\t{}\t{}",
                         name,
-                        text(shimmer_host_core_event_text(p))
+                        text(shimmer_host_core_logandstream_event_text(p))
                     ));
                 }
             }
         }
-        lines.push(match shimmer_host_core_next_deadline(p) {
+        lines.push(match shimmer_host_core_logandstream_next_deadline(p) {
             -1 => "deadline\tnone".to_string(),
             d => format!("deadline\t{}", d),
         });
@@ -242,22 +242,31 @@ fn drain(p: *mut ShimmerHostCore) -> Vec<String> {
 }
 
 /// Makes one trace call (its line, split at the tabs) through the ABI.
-fn make_call(p: *mut ShimmerHostCore, call: &[&str]) -> i32 {
+fn make_call(p: *mut ShimmerLogAndStream, call: &[&str]) -> i32 {
     let (mono, wall): (u64, u64) = (call[2].parse().unwrap(), call[3].parse().unwrap());
     unsafe {
         match call[1] {
-            "connect" => shimmer_host_core_connect(p, mono, wall),
+            "connect" => shimmer_host_core_logandstream_connect(p, mono, wall),
             "receive" => {
                 let data = unhex(call[4]);
-                shimmer_host_core_receive(p, data.as_ptr(), data.len() as u32, mono, wall)
+                shimmer_host_core_logandstream_receive(
+                    p,
+                    data.as_ptr(),
+                    data.len() as u32,
+                    mono,
+                    wall,
+                )
             }
-            "tick" => shimmer_host_core_tick(p, mono, wall),
-            "start" => shimmer_host_core_start_streaming(p, mono, wall),
-            "stop" => shimmer_host_core_stop_streaming(p, mono, wall),
-            "ratetest" => {
-                shimmer_host_core_start_data_rate_test(p, call[4].parse().unwrap(), mono, wall)
-            }
-            "samplingrate" => shimmer_host_core_set_sampling_rate(
+            "tick" => shimmer_host_core_logandstream_tick(p, mono, wall),
+            "start" => shimmer_host_core_logandstream_start_streaming(p, mono, wall),
+            "stop" => shimmer_host_core_logandstream_stop_streaming(p, mono, wall),
+            "ratetest" => shimmer_host_core_logandstream_start_data_rate_test(
+                p,
+                call[4].parse().unwrap(),
+                mono,
+                wall,
+            ),
+            "samplingrate" => shimmer_host_core_logandstream_set_sampling_rate(
                 p,
                 f64::from_bits(u64::from_str_radix(call[4], 16).unwrap()),
                 mono,
@@ -265,7 +274,7 @@ fn make_call(p: *mut ShimmerHostCore, call: &[&str]) -> i32 {
             ),
             "writeconfig" => {
                 let data = unhex(call[4]);
-                shimmer_host_core_write_configuration(
+                shimmer_host_core_logandstream_write_configuration(
                     p,
                     data.as_ptr(),
                     data.len() as u32,
@@ -275,7 +284,7 @@ fn make_call(p: *mut ShimmerHostCore, call: &[&str]) -> i32 {
             }
             "writecalibdump" => {
                 let data = unhex(call[4]);
-                shimmer_host_core_write_calibration_dump(
+                shimmer_host_core_logandstream_write_calibration_dump(
                     p,
                     data.as_ptr(),
                     data.len() as u32,
@@ -285,7 +294,7 @@ fn make_call(p: *mut ShimmerHostCore, call: &[&str]) -> i32 {
             }
             "writeexg" => {
                 let data = unhex(call[4]);
-                shimmer_host_core_write_exg_registers(
+                shimmer_host_core_logandstream_write_exg_registers(
                     p,
                     data.as_ptr(),
                     data.len() as u32,
@@ -298,7 +307,7 @@ fn make_call(p: *mut ShimmerHostCore, call: &[&str]) -> i32 {
                     .split(' ')
                     .map(|v| f64::from_bits(u64::from_str_radix(v, 16).unwrap()))
                     .collect();
-                shimmer_host_core_write_calibration(
+                shimmer_host_core_logandstream_write_calibration(
                     p,
                     call[4].parse().unwrap(),
                     call[5].parse().unwrap(),
@@ -309,62 +318,94 @@ fn make_call(p: *mut ShimmerHostCore, call: &[&str]) -> i32 {
                     wall,
                 )
             }
-            "readclock" => shimmer_host_core_read_real_time_clock(p, mono, wall),
-            "setclock" => shimmer_host_core_set_real_time_clock(p, mono, wall),
-            "setclockat" => {
-                shimmer_host_core_set_real_time_clock_at(p, call[4].parse().unwrap(), mono, wall)
+            "readclock" => shimmer_host_core_logandstream_read_real_time_clock(p, mono, wall),
+            "setclock" => shimmer_host_core_logandstream_set_real_time_clock(p, mono, wall),
+            "setclockat" => shimmer_host_core_logandstream_set_real_time_clock_at(
+                p,
+                call[4].parse().unwrap(),
+                mono,
+                wall,
+            ),
+            "autoclock" => {
+                shimmer_host_core_logandstream_set_auto_clock(p, call[4].parse().unwrap())
             }
-            "autoclock" => shimmer_host_core_set_auto_clock(p, call[4].parse().unwrap()),
             "keepalive" => {
                 let on: i32 = call[4].parse().unwrap();
-                let code = shimmer_host_core_set_keep_alive(p, on);
-                assert_eq!(shimmer_host_core_keep_alive(p), on, "read back as set");
+                let code = shimmer_host_core_logandstream_set_keep_alive(p, on);
+                assert_eq!(
+                    shimmer_host_core_logandstream_keep_alive(p),
+                    on,
+                    "read back as set"
+                );
                 code
             }
             "streamkeepalive" => {
                 let on: i32 = call[4].parse().unwrap();
-                let code = shimmer_host_core_set_stream_keep_alive(p, on);
-                assert_eq!(shimmer_host_core_stream_keep_alive(p), on, "read back as set");
+                let code = shimmer_host_core_logandstream_set_stream_keep_alive(p, on);
+                assert_eq!(
+                    shimmer_host_core_logandstream_stream_keep_alive(p),
+                    on,
+                    "read back as set"
+                );
                 code
             }
             "firststreamquiet" => {
                 let on: i32 = call[4].parse().unwrap();
-                let code = shimmer_host_core_set_first_stream_quiet(p, on);
-                assert_eq!(shimmer_host_core_first_stream_quiet(p), on, "read back as set");
+                let code = shimmer_host_core_logandstream_set_first_stream_quiet(p, on);
+                assert_eq!(
+                    shimmer_host_core_logandstream_first_stream_quiet(p),
+                    on,
+                    "read back as set"
+                );
                 code
             }
             "sensorclocktime" => {
                 let on: i32 = call[4].parse().unwrap();
-                let rc = shimmer_host_core_set_sensor_clock_time(p, on);
-                assert_eq!(shimmer_host_core_sensor_clock_time(p), on);
+                let rc = shimmer_host_core_logandstream_set_sensor_clock_time(p, on);
+                assert_eq!(shimmer_host_core_logandstream_sensor_clock_time(p), on);
                 rc
             }
             "handshakecrc" => {
-                shimmer_host_core_set_handshake_crc_mode(p, call[4].parse().unwrap())
+                shimmer_host_core_logandstream_set_handshake_crc_mode(p, call[4].parse().unwrap())
             }
-            "inquire" => shimmer_host_core_inquire(p, mono, wall),
-            "readcalibdump" => shimmer_host_core_read_calibration_dump(p, mono, wall),
-            "startlogging" => shimmer_host_core_start_logging(p, mono, wall),
-            "stoplogging" => shimmer_host_core_stop_logging(p, mono, wall),
+            "inquire" => shimmer_host_core_logandstream_inquire(p, mono, wall),
+            "readcalibdump" => shimmer_host_core_logandstream_read_calibration_dump(p, mono, wall),
+            "startlogging" => shimmer_host_core_logandstream_start_logging(p, mono, wall),
+            "stoplogging" => shimmer_host_core_logandstream_stop_logging(p, mono, wall),
             "startstreamingandlogging" => {
-                shimmer_host_core_start_streaming_and_logging(p, mono, wall)
+                shimmer_host_core_logandstream_start_streaming_and_logging(p, mono, wall)
             }
             "stopstreamingandlogging" => {
-                shimmer_host_core_stop_streaming_and_logging(p, mono, wall)
+                shimmer_host_core_logandstream_stop_streaming_and_logging(p, mono, wall)
             }
-            "factorytest" => {
-                shimmer_host_core_start_factory_test(p, call[4].parse().unwrap(), mono, wall)
+            "factorytest" => shimmer_host_core_logandstream_start_factory_test(
+                p,
+                call[4].parse().unwrap(),
+                mono,
+                wall,
+            ),
+            "readbtversion" => {
+                shimmer_host_core_logandstream_read_bluetooth_module_version(p, mono, wall)
             }
-            "readbtversion" => shimmer_host_core_read_bluetooth_module_version(p, mono, wall),
-            "toggleled" => shimmer_host_core_toggle_led(p, mono, wall),
-            "updatesdlogconfig" => shimmer_host_core_update_sd_log_config(p, mono, wall),
-            "crcmode" => shimmer_host_core_set_crc_mode(p, call[4].parse().unwrap(), mono, wall),
-            "updatecalibdump" => shimmer_host_core_update_calibration_dump(p, mono, wall),
-            "readconfig" => shimmer_host_core_read_configuration(p, mono, wall),
+            "toggleled" => shimmer_host_core_logandstream_toggle_led(p, mono, wall),
+            "updatesdlogconfig" => {
+                shimmer_host_core_logandstream_update_sd_log_config(p, mono, wall)
+            }
+            "crcmode" => {
+                shimmer_host_core_logandstream_set_crc_mode(p, call[4].parse().unwrap(), mono, wall)
+            }
+            "updatecalibdump" => {
+                shimmer_host_core_logandstream_update_calibration_dump(p, mono, wall)
+            }
+            "readconfig" => shimmer_host_core_logandstream_read_configuration(p, mono, wall),
             "runsettings" => {
                 let rate = f64::from_bits(u64::from_str_radix(call[4], 16).unwrap());
-                let sensors = if call[5] == "-" { Vec::new() } else { unhex(call[5]) };
-                shimmer_host_core_write_running_settings(
+                let sensors = if call[5] == "-" {
+                    Vec::new()
+                } else {
+                    unhex(call[5])
+                };
+                shimmer_host_core_logandstream_write_running_settings(
                     p,
                     rate,
                     sensors.as_ptr(),
@@ -377,12 +418,14 @@ fn make_call(p: *mut ShimmerHostCore, call: &[&str]) -> i32 {
             }
             "readinfomem" => {
                 let (offset, length) = (call[4].parse().unwrap(), call[5].parse().unwrap());
-                shimmer_host_core_read_configuration_memory(p, offset, length, mono, wall)
+                shimmer_host_core_logandstream_read_configuration_memory(
+                    p, offset, length, mono, wall,
+                )
             }
             "writeinfomem" => {
                 let (offset, data) = (call[4].parse().unwrap(), unhex(call[5]));
                 let len = data.len() as u32;
-                shimmer_host_core_write_configuration_memory(
+                shimmer_host_core_logandstream_write_configuration_memory(
                     p,
                     offset,
                     data.as_ptr(),
@@ -393,12 +436,14 @@ fn make_call(p: *mut ShimmerHostCore, call: &[&str]) -> i32 {
             }
             "readcardmem" => {
                 let (offset, length) = (call[4].parse().unwrap(), call[5].parse().unwrap());
-                shimmer_host_core_read_expansion_board_memory(p, offset, length, mono, wall)
+                shimmer_host_core_logandstream_read_expansion_board_memory(
+                    p, offset, length, mono, wall,
+                )
             }
             "writecardmem" => {
                 let (offset, data) = (call[4].parse().unwrap(), unhex(call[5]));
                 let len = data.len() as u32;
-                shimmer_host_core_write_expansion_board_memory(
+                shimmer_host_core_logandstream_write_expansion_board_memory(
                     p,
                     offset,
                     data.as_ptr(),
@@ -409,38 +454,53 @@ fn make_call(p: *mut ShimmerHostCore, call: &[&str]) -> i32 {
             }
             "writeboard" => {
                 let board: Vec<u32> = call[4..7].iter().map(|v| v.parse().unwrap()).collect();
-                shimmer_host_core_write_expansion_board(
+                shimmer_host_core_logandstream_write_expansion_board(
                     p, board[0], board[1], board[2], mono, wall,
                 )
             }
             "configure" => {
                 let data = unhex(call[4]);
-                shimmer_host_core_configure(p, data.as_ptr(), data.len() as u32, mono, wall)
+                shimmer_host_core_logandstream_configure(
+                    p,
+                    data.as_ptr(),
+                    data.len() as u32,
+                    mono,
+                    wall,
+                )
             }
-            "sdfreespace" => shimmer_host_core_sd_free_space(p, mono, wall),
+            "sdfreespace" => shimmer_host_core_logandstream_sd_free_space(p, mono, wall),
             "sdlist" => {
                 let path = CString::new(call[5]).unwrap();
                 let start = call[4].parse().unwrap();
-                shimmer_host_core_sd_list_directory(p, path.as_ptr(), start, mono, wall)
+                shimmer_host_core_logandstream_sd_list_directory(
+                    p,
+                    path.as_ptr(),
+                    start,
+                    mono,
+                    wall,
+                )
             }
             "sdinfo" => {
                 let path = CString::new(call[4]).unwrap();
-                shimmer_host_core_sd_file_info(p, path.as_ptr(), mono, wall)
+                shimmer_host_core_logandstream_sd_file_info(p, path.as_ptr(), mono, wall)
             }
             "sddelete" => {
                 let path = CString::new(call[4]).unwrap();
-                shimmer_host_core_sd_delete(p, path.as_ptr(), mono, wall)
+                shimmer_host_core_logandstream_sd_delete(p, path.as_ptr(), mono, wall)
             }
             "sddownload" => {
                 let path = CString::new(call[5]).unwrap();
                 let offset = call[4].parse().unwrap();
-                shimmer_host_core_sd_download(p, path.as_ptr(), offset, mono, wall)
+                shimmer_host_core_logandstream_sd_download(p, path.as_ptr(), offset, mono, wall)
             }
-            "sdabort" => shimmer_host_core_sd_abort(p, mono, wall),
-            "readnames" => shimmer_host_core_read_names(p, mono, wall),
+            "sdabort" => shimmer_host_core_logandstream_sd_abort(p, mono, wall),
+            "readnames" => shimmer_host_core_logandstream_read_names(p, mono, wall),
             "writenames" => {
-                let n: Vec<CString> = call[4..8].iter().map(|s| CString::new(*s).unwrap()).collect();
-                shimmer_host_core_write_names(
+                let n: Vec<CString> = call[4..8]
+                    .iter()
+                    .map(|s| CString::new(*s).unwrap())
+                    .collect();
+                shimmer_host_core_logandstream_write_names(
                     p,
                     n[0].as_ptr(),
                     n[1].as_ptr(),
@@ -450,28 +510,55 @@ fn make_call(p: *mut ShimmerHostCore, call: &[&str]) -> i32 {
                     wall,
                 )
             }
-            "restorestocknames" => shimmer_host_core_restore_stock_names(p, mono, wall),
-            "rebootondisconnect" => {
-                shimmer_host_core_set_reboot_on_disconnect(p, call[4].parse().unwrap(), mono, wall)
+            "restorestocknames" => {
+                shimmer_host_core_logandstream_restore_stock_names(p, mono, wall)
             }
-            "probeevents" => shimmer_host_core_probe_event_channel(p, mono, wall),
-            "eventstream" => {
-                shimmer_host_core_set_event_stream(p, call[4].parse().unwrap(), mono, wall)
+            "rebootondisconnect" => shimmer_host_core_logandstream_set_reboot_on_disconnect(
+                p,
+                call[4].parse().unwrap(),
+                mono,
+                wall,
+            ),
+            "probeevents" => shimmer_host_core_logandstream_probe_event_channel(p, mono, wall),
+            "eventstream" => shimmer_host_core_logandstream_set_event_stream(
+                p,
+                call[4].parse().unwrap(),
+                mono,
+                wall,
+            ),
+            "readeventstatus" => {
+                shimmer_host_core_logandstream_read_event_channel_status(p, mono, wall)
             }
-            "readeventstatus" => shimmer_host_core_read_event_channel_status(p, mono, wall),
-            "probeaudio" => shimmer_host_core_probe_audio(p, mono, wall),
-            "readaudiostatus" => shimmer_host_core_read_audio_status(p, mono, wall),
+            "probeaudio" => shimmer_host_core_logandstream_probe_audio(p, mono, wall),
+            "readaudiostatus" => shimmer_host_core_logandstream_read_audio_status(p, mono, wall),
             // A query: its answer is the line `replay` reads first.
-            "macaddress" | "calibrations" | "sdbackuppath" | "names" | "namecheck"
-            | "if820unsupported" | "crc" | "memoryread" | "olderconfig" | "eventchannel"
-            | "audio" | "firmwarerules" | "calibdump" | "inquiry" | "statusbytes"
-            | "calibrationwarnings" | "timeline" | "rewrittenbytes" | "sensorunavailable"
-            | "exgmodes" | "raterows" | "settinggate" => SHIMMER_OK,
-            "readbattery" => shimmer_host_core_read_battery(p, mono, wall),
-            "readstatus" => shimmer_host_core_read_status(p, mono, wall),
+            "macaddress"
+            | "calibrations"
+            | "sdbackuppath"
+            | "names"
+            | "namecheck"
+            | "if820unsupported"
+            | "crc"
+            | "memoryread"
+            | "olderconfig"
+            | "eventchannel"
+            | "audio"
+            | "firmwarerules"
+            | "calibdump"
+            | "inquiry"
+            | "statusbytes"
+            | "calibrationwarnings"
+            | "timeline"
+            | "rewrittenbytes"
+            | "sensorunavailable"
+            | "exgmodes"
+            | "raterows"
+            | "settinggate" => SHIMMER_OK,
+            "readbattery" => shimmer_host_core_logandstream_read_battery(p, mono, wall),
+            "readstatus" => shimmer_host_core_logandstream_read_status(p, mono, wall),
             "linklost" => {
                 let reason = CString::new(call[4]).unwrap();
-                shimmer_host_core_link_lost(p, reason.as_ptr(), mono, wall)
+                shimmer_host_core_logandstream_link_lost(p, reason.as_ptr(), mono, wall)
             }
             other => panic!("unknown call {}", other),
         }
@@ -482,8 +569,8 @@ fn make_call(p: *mut ShimmerHostCore, call: &[&str]) -> i32 {
 /// trace's lines up to the next call.
 /// A connected device's configuration with a trace's `edits` made, and the view `call` asks of it
 /// (see `Traced::config_view`): the answer line without its op.
-fn config_view(p: *mut ShimmerHostCore, call: &[&str]) -> String {
-    let c = shimmer_host_core_config_new_from_device(p);
+fn config_view(p: *mut ShimmerLogAndStream, call: &[&str]) -> String {
+    let c = shimmer_host_core_logandstream_config_new_from_device(p);
     assert!(!c.is_null(), "a configuration after the handshake");
     let edits = call[4];
     if edits != "-" {
@@ -493,23 +580,32 @@ fn config_view(p: *mut ShimmerHostCore, call: &[&str]) -> String {
             let key = |k: &str| CString::new(k).unwrap();
             let rc = unsafe {
                 if let Some(sensor) = name.strip_prefix("sensor:") {
-                    shimmer_host_core_config_set_sensor_enabled(
+                    shimmer_host_core_logandstream_config_set_sensor_enabled(
                         c,
                         key(sensor).as_ptr(),
                         number() as i32,
                     )
                 } else {
                     match name {
-                        "exgmode" => shimmer_host_core_config_set_exg_mode(c, number() as i32),
-                        "eventchannel" => {
-                            shimmer_host_core_config_set_event_channel(c, number() as u32)
+                        "exgmode" => {
+                            shimmer_host_core_logandstream_config_set_exg_mode(c, number() as i32)
                         }
-                        "audio" => shimmer_host_core_config_set_audio(c, number() as u32),
-                        "sampling" => shimmer_host_core_config_set_sampling_rate(
+                        "eventchannel" => shimmer_host_core_logandstream_config_set_event_channel(
+                            c,
+                            number() as u32,
+                        ),
+                        "audio" => {
+                            shimmer_host_core_logandstream_config_set_audio(c, number() as u32)
+                        }
+                        "sampling" => shimmer_host_core_logandstream_config_set_sampling_rate(
                             c,
                             value.parse().unwrap(),
                         ),
-                        _ => shimmer_host_core_config_set(c, key(name).as_ptr(), number()),
+                        _ => shimmer_host_core_logandstream_config_set(
+                            c,
+                            key(name).as_ptr(),
+                            number(),
+                        ),
                     }
                 }
             };
@@ -520,41 +616,54 @@ fn config_view(p: *mut ShimmerHostCore, call: &[&str]) -> String {
     let answer = match call[1] {
         "sensorunavailable" => {
             let key = CString::new(call[5]).unwrap();
-            let why = unsafe { shimmer_host_core_config_sensor_unavailable(c, key.as_ptr()) };
+            let why = unsafe {
+                shimmer_host_core_logandstream_config_sensor_unavailable(c, key.as_ptr())
+            };
             format!("{}	{}", call[5], reason(why))
         }
         "settinggate" => {
             let key = CString::new(call[5]).unwrap();
-            let why = unsafe { shimmer_host_core_config_setting_gate(c, key.as_ptr()) };
+            let why =
+                unsafe { shimmer_host_core_logandstream_config_setting_gate(c, key.as_ptr()) };
             format!("{}	{}", call[5], reason(why))
         }
         "exgmodes" => {
-            let labels: Vec<String> = (0..shimmer_host_core_config_exg_mode_count(c))
-                .map(|i| text(shimmer_host_core_config_exg_mode_label(c, i)))
+            let labels: Vec<String> = (0..shimmer_host_core_logandstream_config_exg_mode_count(c))
+                .map(|i| text(shimmer_host_core_logandstream_config_exg_mode_label(c, i)))
                 .collect();
             let mut len = 0;
-            let bytes = unsafe { shimmer_host_core_config_bytes(c, &mut len) };
+            let bytes = unsafe { shimmer_host_core_logandstream_config_bytes(c, &mut len) };
             let bytes = unsafe { std::slice::from_raw_parts(bytes, len as usize) };
             format!(
                 "{}	{}	{}",
-                shimmer_host_core_config_exg_mode(c),
-                if labels.is_empty() { "none".to_string() } else { labels.join("|") },
+                shimmer_host_core_logandstream_config_exg_mode(c),
+                if labels.is_empty() {
+                    "none".to_string()
+                } else {
+                    labels.join("|")
+                },
                 hex(bytes)
             )
         }
         _ => {
-            let rows: Vec<String> = (0..shimmer_host_core_config_rate_row_count(c))
+            let rows: Vec<String> = (0..shimmer_host_core_logandstream_config_rate_row_count(c))
                 .map(|i| {
                     let (mut sensor, mut hz, mut covers) = (std::ptr::null(), 0.0, 0);
                     let rc = unsafe {
-                        shimmer_host_core_config_rate_row(c, i, &mut sensor, &mut hz, &mut covers)
+                        shimmer_host_core_logandstream_config_rate_row(
+                            c,
+                            i,
+                            &mut sensor,
+                            &mut hz,
+                            &mut covers,
+                        )
                     };
                     assert_eq!(rc, SHIMMER_OK);
                     format!("{}:{:016x}:{}", text(sensor), f64::to_bits(hz), covers)
                 })
                 .collect();
-            let problems: Vec<String> = (0..shimmer_host_core_config_problem_count(c))
-                .map(|i| text(shimmer_host_core_config_problem(c, i)))
+            let problems: Vec<String> = (0..shimmer_host_core_logandstream_config_problem_count(c))
+                .map(|i| text(shimmer_host_core_logandstream_config_problem(c, i)))
                 .collect();
             format!(
                 "{}	{}",
@@ -563,14 +672,14 @@ fn config_view(p: *mut ShimmerHostCore, call: &[&str]) -> String {
             )
         }
     };
-    unsafe { shimmer_host_core_config_free(c) };
+    unsafe { shimmer_host_core_logandstream_config_free(c) };
     answer
 }
 
 fn replay(name: &str, trace: &str) {
     let lines: Vec<&str> = trace.lines().collect();
     assert_eq!(lines[0], TRACE_HEADER, "{}", name);
-    let p = shimmer_host_core_new();
+    let p = shimmer_host_core_logandstream_new();
     let mut i = 1;
     while i < lines.len() {
         let call: Vec<&str> = lines[i].split('\t').collect();
@@ -582,7 +691,7 @@ fn replay(name: &str, trace: &str) {
             .unwrap_or(lines.len());
         let mut got = Vec::new();
         if call[1] == "macaddress" {
-            let mac = shimmer_host_core_mac_address(p);
+            let mac = shimmer_host_core_logandstream_mac_address(p);
             let mac = if mac.is_null() {
                 "none".into()
             } else {
@@ -591,11 +700,12 @@ fn replay(name: &str, trace: &str) {
             got.push(format!("macaddress\t{}", mac));
         }
         if call[1] == "rewrittenbytes" {
-            let ranges: Vec<String> = (0..shimmer_host_core_config_rewritten_range_count(p))
+            let ranges: Vec<String> = (0
+                ..shimmer_host_core_logandstream_config_rewritten_range_count(p))
                 .map(|i| {
-                    let start = shimmer_host_core_config_rewritten_range_start(p, i);
-                    let length = shimmer_host_core_config_rewritten_range_length(p, i);
-                    let mask = shimmer_host_core_config_rewritten_range_mask(p, i);
+                    let start = shimmer_host_core_logandstream_config_rewritten_range_start(p, i);
+                    let length = shimmer_host_core_logandstream_config_rewritten_range_length(p, i);
+                    let mask = shimmer_host_core_logandstream_config_rewritten_range_mask(p, i);
                     format!("{}+{}/{:02x}", start, length, mask)
                 })
                 .collect();
@@ -606,37 +716,62 @@ fn replay(name: &str, trace: &str) {
         }
         if call[1] == "if820unsupported" {
             let why = shimmer_host_core_if820_unsupported(p);
-            got.push(format!("if820unsupported\t{}", if why.is_null() { "none".into() } else { text(why) }));
+            got.push(format!(
+                "if820unsupported\t{}",
+                if why.is_null() {
+                    "none".into()
+                } else {
+                    text(why)
+                }
+            ));
         }
         if call[1] == "names" {
-            got.push(match shimmer_host_core_names_valid(p) {
+            got.push(match shimmer_host_core_logandstream_names_valid(p) {
                 -1 => "names\tnone".to_string(),
                 valid => {
-                    let field = |f| text(shimmer_host_core_names(p, f));
-                    format!("names\t{}\t{}\t{}\t{}\t{}", valid, field(0), field(1), field(2), field(3))
+                    let field = |f| text(shimmer_host_core_logandstream_names(p, f));
+                    format!(
+                        "names\t{}\t{}\t{}\t{}\t{}",
+                        valid,
+                        field(0),
+                        field(1),
+                        field(2),
+                        field(3)
+                    )
                 }
             });
         }
         if call[1] == "namecheck" {
             let (field, name) = (call[4].parse().unwrap(), CString::new(call[5]).unwrap());
-            let limit = shimmer_host_core_name_limit(p, field);
-            let problem = unsafe { shimmer_host_core_name_problem(p, field, name.as_ptr()) };
-            let problem = if problem.is_null() { "none".to_string() } else { text(problem) };
-            let preview = text(unsafe { shimmer_host_core_name_preview(p, field, name.as_ptr()) });
-            let stock = text(shimmer_host_core_stock_name(p, field));
-            got.push(format!("namecheck\t{}\t{}\t{}\t{}", limit, problem, preview, stock));
+            let limit = shimmer_host_core_logandstream_name_limit(p, field);
+            let problem =
+                unsafe { shimmer_host_core_logandstream_name_problem(p, field, name.as_ptr()) };
+            let problem = if problem.is_null() {
+                "none".to_string()
+            } else {
+                text(problem)
+            };
+            let preview = text(unsafe {
+                shimmer_host_core_logandstream_name_preview(p, field, name.as_ptr())
+            });
+            let stock = text(shimmer_host_core_logandstream_stock_name(p, field));
+            got.push(format!(
+                "namecheck\t{}\t{}\t{}\t{}",
+                limit, problem, preview, stock
+            ));
         }
         if call[1] == "crc" {
             got.push(format!(
                 "crc\t{}\t{}",
-                shimmer_host_core_crc_mode(p),
-                shimmer_host_core_crc_failures(p)
+                shimmer_host_core_logandstream_crc_mode(p),
+                shimmer_host_core_logandstream_crc_failures(p)
             ));
         }
         if call[1] == "memoryread" {
             let (mut len, mut count) = (0, 0);
-            let bytes = unsafe { shimmer_host_core_memory_read(p, &mut len) };
-            let values = unsafe { shimmer_host_core_memory_read_values(p, &mut count) };
+            let bytes = unsafe { shimmer_host_core_logandstream_memory_read(p, &mut len) };
+            let values =
+                unsafe { shimmer_host_core_logandstream_memory_read_values(p, &mut count) };
             got.push(if bytes.is_null() {
                 assert!(values.is_null() && count == 0);
                 "memoryread\tnone".to_string()
@@ -648,7 +783,7 @@ fn replay(name: &str, trace: &str) {
         }
         if call[1] == "calibdump" {
             let mut len = 0;
-            let dump = unsafe { shimmer_host_core_calibration_dump(p, &mut len) };
+            let dump = unsafe { shimmer_host_core_logandstream_calibration_dump(p, &mut len) };
             got.push(if dump.is_null() {
                 assert_eq!(len, 0);
                 "calibdump\tnone".to_string()
@@ -659,8 +794,8 @@ fn replay(name: &str, trace: &str) {
         }
         if call[1] == "inquiry" {
             let (mut len, mut count) = (0, 0);
-            let bytes = unsafe { shimmer_host_core_inquiry_response(p, &mut len) };
-            let ids = unsafe { shimmer_host_core_inquiry_channel_ids(p, &mut count) };
+            let bytes = unsafe { shimmer_host_core_logandstream_inquiry_response(p, &mut len) };
+            let ids = unsafe { shimmer_host_core_logandstream_inquiry_channel_ids(p, &mut count) };
             got.push(if bytes.is_null() {
                 assert!(ids.is_null() && len == 0 && count == 0);
                 "inquiry\tnone".to_string()
@@ -673,8 +808,8 @@ fn replay(name: &str, trace: &str) {
         }
         if call[1] == "statusbytes" {
             let mut len = 0;
-            let bytes = unsafe { shimmer_host_core_status_bytes(p, &mut len) };
-            let pushed = shimmer_host_core_status_pushed(p);
+            let bytes = unsafe { shimmer_host_core_logandstream_status_bytes(p, &mut len) };
+            let pushed = shimmer_host_core_logandstream_status_pushed(p);
             got.push(if bytes.is_null() {
                 assert_eq!((len, pushed), (0, -1));
                 "statusbytes\tnone".to_string()
@@ -684,41 +819,44 @@ fn replay(name: &str, trace: &str) {
             });
         }
         if call[1] == "olderconfig" {
-            let c = shimmer_host_core_config_new_from_older_device(p);
+            let c = shimmer_host_core_logandstream_config_new_from_older_device(p);
             got.push(if c.is_null() {
                 "olderconfig\tnone".to_string()
             } else {
                 let mut len = 0;
-                let bytes = unsafe { shimmer_host_core_config_bytes(c, &mut len) };
+                let bytes = unsafe { shimmer_host_core_logandstream_config_bytes(c, &mut len) };
                 let bytes = unsafe { std::slice::from_raw_parts(bytes, len as usize) };
                 let line = format!("olderconfig\t{}", hex(bytes));
-                unsafe { shimmer_host_core_config_free(c) };
+                unsafe { shimmer_host_core_logandstream_config_free(c) };
                 line
             });
         }
         if call[1] == "eventchannel" {
             got.push(format!(
                 "eventchannel\t{}",
-                shimmer_host_core_event_channel(p)
+                shimmer_host_core_logandstream_event_channel(p)
             ));
         }
         if call[1] == "audio" {
-            got.push(format!("audio\t{}", shimmer_host_core_audio(p)));
+            got.push(format!(
+                "audio\t{}",
+                shimmer_host_core_logandstream_audio(p)
+            ));
         }
         if call[1] == "firmwarerules" {
             // A configuration of the trace's bytes for the connected device, as `device` gives
             // it, then the firmware's checks made on it for that device.
             let bytes = unhex(call[4]);
-            let device = |item| shimmer_host_core_device(p, item) as u32;
+            let device = |item| shimmer_host_core_logandstream_device(p, item) as u32;
             let c = unsafe {
-                shimmer_host_core_config_new(
+                shimmer_host_core_logandstream_config_new(
                     device(SHIMMER_DEVICE_HARDWARE_VERSION),
                     device(SHIMMER_DEVICE_FIRMWARE_MAJOR),
                     device(SHIMMER_DEVICE_FIRMWARE_MINOR),
                     device(SHIMMER_DEVICE_FIRMWARE_INTERNAL),
-                    device(SHIMMER_DEVICE_EXPANSION_BOARD_ID),
-                    device(SHIMMER_DEVICE_EXPANSION_BOARD_REVISION),
-                    device(SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL),
+                    device(SHIMMER_LOGANDSTREAM_DEVICE_EXPANSION_BOARD_ID),
+                    device(SHIMMER_LOGANDSTREAM_DEVICE_EXPANSION_BOARD_REVISION),
+                    device(SHIMMER_LOGANDSTREAM_DEVICE_EXPANSION_BOARD_SPECIAL),
                     bytes.as_ptr(),
                     bytes.len() as u32,
                 )
@@ -726,12 +864,12 @@ fn replay(name: &str, trace: &str) {
             got.push(if c.is_null() {
                 "firmwarerules\tnone".to_string()
             } else {
-                let changed = shimmer_host_core_config_apply_firmware_rules(p, c);
+                let changed = shimmer_host_core_logandstream_config_apply_firmware_rules(p, c);
                 let mut len = 0;
-                let after = unsafe { shimmer_host_core_config_bytes(c, &mut len) };
+                let after = unsafe { shimmer_host_core_logandstream_config_bytes(c, &mut len) };
                 let after = unsafe { std::slice::from_raw_parts(after, len as usize) };
                 let line = format!("firmwarerules\t{}\t{}", changed, hex(after));
-                unsafe { shimmer_host_core_config_free(c) };
+                unsafe { shimmer_host_core_logandstream_config_free(c) };
                 line
             });
         }
@@ -739,44 +877,54 @@ fn replay(name: &str, trace: &str) {
             got.push(format!("{}	{}", call[1], config_view(p, &call)));
         }
         if call[1] == "sdbackuppath" {
-            let (stamp, card) = (CString::new(call[4]).unwrap(), CString::new(call[5]).unwrap());
-            let path = unsafe { shimmer_host_core_sd_backup_path(p, card.as_ptr(), stamp.as_ptr()) };
+            let (stamp, card) = (
+                CString::new(call[4]).unwrap(),
+                CString::new(call[5]).unwrap(),
+            );
+            let path = unsafe {
+                shimmer_host_core_logandstream_sd_backup_path(p, card.as_ptr(), stamp.as_ptr())
+            };
             // Null for a path that would leave the host's folder: an empty line, as every binding
             // gives it.
-            let path = if path.is_null() { String::new() } else { text(path) };
+            let path = if path.is_null() {
+                String::new()
+            } else {
+                text(path)
+            };
             got.push(format!("sdbackuppath\t{}", path));
         }
         if call[1] == "timeline" {
             let mut count = 0;
-            let values = unsafe { shimmer_host_core_timeline_values(p, &mut count) };
+            let values = unsafe { shimmer_host_core_logandstream_timeline_values(p, &mut count) };
             assert_eq!(count, 6);
             let values = unsafe { std::slice::from_raw_parts(values, count as usize) };
             got.push(format!("timeline\t{}", bits(values)));
         }
         if call[1] == "calibrationwarnings" {
-            for i in 0..shimmer_host_core_calibration_warning_count(p) {
+            for i in 0..shimmer_host_core_logandstream_calibration_warning_count(p) {
                 got.push(format!(
                     "calibrationwarning\t{}\t{}",
-                    text(shimmer_host_core_calibration_warning_key(p, i)),
-                    text(shimmer_host_core_calibration_warning(p, i))
+                    text(shimmer_host_core_logandstream_calibration_warning_key(p, i)),
+                    text(shimmer_host_core_logandstream_calibration_warning(p, i))
                 ));
             }
             // Out of range: null.
-            let n = shimmer_host_core_calibration_warning_count(p);
-            assert!(shimmer_host_core_calibration_warning_key(p, n).is_null());
-            assert!(shimmer_host_core_calibration_warning(p, n).is_null());
+            let n = shimmer_host_core_logandstream_calibration_warning_count(p);
+            assert!(shimmer_host_core_logandstream_calibration_warning_key(p, n).is_null());
+            assert!(shimmer_host_core_logandstream_calibration_warning(p, n).is_null());
         }
         if call[1] == "calibrations" {
-            for i in 0..shimmer_host_core_calibration_count(p) {
+            for i in 0..shimmer_host_core_logandstream_calibration_count(p) {
                 let mut count = 0;
-                let values = unsafe { shimmer_host_core_calibration_values(p, i, &mut count) };
+                let values =
+                    unsafe { shimmer_host_core_logandstream_calibration_values(p, i, &mut count) };
                 let values = unsafe { std::slice::from_raw_parts(values, count as usize) };
                 got.push(format!(
                     "calibration\t{}\t{}\t{}\t{}\t{}",
-                    shimmer_host_core_calibration_sensor_id(p, i),
-                    shimmer_host_core_calibration_range(p, i),
-                    text(shimmer_host_core_calibration_sensor_key(p, i)),
-                    text(shimmer_host_core_calibration_range_label(p, i)),
+                    shimmer_host_core_logandstream_calibration_sensor_id(p, i),
+                    shimmer_host_core_logandstream_calibration_range(p, i),
+                    text(shimmer_host_core_logandstream_calibration_sensor_key(p, i)),
+                    text(shimmer_host_core_logandstream_calibration_range_label(p, i)),
                     bits(values)
                 ));
             }
@@ -792,35 +940,42 @@ fn replay(name: &str, trace: &str) {
         );
         i = end;
     }
-    unsafe { shimmer_host_core_free(p) };
+    unsafe { shimmer_host_core_logandstream_free(p) };
 }
 
 /// What one call into an SD data file's reader produced, in the trace's form: its events, then
 /// the records read so far.
-fn sd_drain(f: *mut ShimmerSdDataFile) -> Vec<String> {
+fn sd_drain(f: *mut ShimmerLogAndStreamSdDataFile) -> Vec<String> {
     let mut lines = Vec::new();
     unsafe {
         loop {
-            match shimmer_host_core_sd_data_file_next_event(f) {
+            match shimmer_host_core_logandstream_sd_data_file_next_event(f) {
                 SHIMMER_EVENT_NONE => break,
                 SHIMMER_EVENT_INITIALISED => {
                     lines.push(format!(
                         "event\tinitialised\t{}",
-                        text(shimmer_host_core_sd_data_file_event_text(f))
+                        text(shimmer_host_core_logandstream_sd_data_file_event_text(f))
                     ));
-                    for i in 0..shimmer_host_core_sd_data_file_channel_count(f) {
+                    for i in 0..shimmer_host_core_logandstream_sd_data_file_channel_count(f) {
                         let format = ["CAL", "UNCAL"]
-                            [shimmer_host_core_sd_data_file_channel_format(f, i) as usize];
-                        let units = text(shimmer_host_core_sd_data_file_channel_units(f, i));
-                        let name = text(shimmer_host_core_sd_data_file_channel_name(f, i));
+                            [shimmer_host_core_logandstream_sd_data_file_channel_format(f, i)
+                                as usize];
+                        let units = text(
+                            shimmer_host_core_logandstream_sd_data_file_channel_units(f, i),
+                        );
+                        let name = text(shimmer_host_core_logandstream_sd_data_file_channel_name(
+                            f, i,
+                        ));
                         lines.push(format!("channel\t{}\t{}\t{}", format, units, name));
                     }
                 }
-                SHIMMER_EVENT_SAMPLE => {
+                SHIMMER_EVENT_LOGANDSTREAM_SAMPLE => {
                     let (mut count, mut len) = (0, 0);
-                    let values = shimmer_host_core_sd_data_file_event_values(f, &mut count);
+                    let values =
+                        shimmer_host_core_logandstream_sd_data_file_event_values(f, &mut count);
                     let values = std::slice::from_raw_parts(values, count as usize);
-                    let packet = shimmer_host_core_sd_data_file_event_packet(f, &mut len);
+                    let packet =
+                        shimmer_host_core_logandstream_sd_data_file_event_packet(f, &mut len);
                     let packet = std::slice::from_raw_parts(packet, len as usize);
                     lines.push(format!("event\tsample\t{}\t{}", hex(packet), bits(values)));
                 }
@@ -833,15 +988,15 @@ fn sd_drain(f: *mut ShimmerSdDataFile) -> Vec<String> {
                     lines.push(format!(
                         "event\t{}\t{}",
                         name,
-                        text(shimmer_host_core_sd_data_file_event_text(f))
+                        text(shimmer_host_core_logandstream_sd_data_file_event_text(f))
                     ));
                 }
             }
         }
         lines.push(format!(
             "records\t{}\t{}",
-            shimmer_host_core_sd_data_file_records(f),
-            shimmer_host_core_sd_data_file_dropped_records(f)
+            shimmer_host_core_logandstream_sd_data_file_records(f),
+            shimmer_host_core_logandstream_sd_data_file_dropped_records(f)
         ));
     }
     lines
@@ -851,7 +1006,7 @@ fn sd_drain(f: *mut ShimmerSdDataFile) -> Vec<String> {
 fn sd_replay(name: &str, trace: &str) {
     let lines: Vec<&str> = trace.lines().collect();
     assert_eq!(lines[0], SD_TRACE_HEADER, "{}", name);
-    let f = shimmer_host_core_sd_data_file_new();
+    let f = shimmer_host_core_logandstream_sd_data_file_new();
     let mut i = 1;
     while i < lines.len() {
         let call: Vec<&str> = lines[i].split('\t').collect();
@@ -860,9 +1015,13 @@ fn sd_replay(name: &str, trace: &str) {
             match call[1] {
                 "receive" => {
                     let data = unhex(call[2]);
-                    shimmer_host_core_sd_data_file_receive(f, data.as_ptr(), data.len() as u32)
+                    shimmer_host_core_logandstream_sd_data_file_receive(
+                        f,
+                        data.as_ptr(),
+                        data.len() as u32,
+                    )
                 }
-                "finish" => shimmer_host_core_sd_data_file_finish(f),
+                "finish" => shimmer_host_core_logandstream_sd_data_file_finish(f),
                 // A query: its answer is the warnings, not the reader's events.
                 "calibrationwarnings" => SHIMMER_OK,
                 other => panic!("{} line {}: unknown call {}", name, i + 1, other),
@@ -874,14 +1033,20 @@ fn sd_replay(name: &str, trace: &str) {
             .unwrap_or(lines.len());
         let expected: Vec<String> = lines[i + 1..end].iter().map(|l| l.to_string()).collect();
         let got = if call[1] == "calibrationwarnings" {
-            let n = shimmer_host_core_sd_data_file_calibration_warning_count(f);
-            assert!(shimmer_host_core_sd_data_file_calibration_warning_key(f, n).is_null());
+            let n = shimmer_host_core_logandstream_sd_data_file_calibration_warning_count(f);
+            assert!(
+                shimmer_host_core_logandstream_sd_data_file_calibration_warning_key(f, n).is_null()
+            );
             (0..n)
                 .map(|i| {
                     format!(
                         "calibrationwarning\t{}\t{}",
-                        text(shimmer_host_core_sd_data_file_calibration_warning_key(f, i)),
-                        text(shimmer_host_core_sd_data_file_calibration_warning(f, i))
+                        text(
+                            shimmer_host_core_logandstream_sd_data_file_calibration_warning_key(
+                                f, i
+                            )
+                        ),
+                        text(shimmer_host_core_logandstream_sd_data_file_calibration_warning(f, i))
                     )
                 })
                 .collect()
@@ -897,7 +1062,7 @@ fn sd_replay(name: &str, trace: &str) {
         );
         i = end;
     }
-    unsafe { shimmer_host_core_sd_data_file_free(f) };
+    unsafe { shimmer_host_core_logandstream_sd_data_file_free(f) };
 }
 
 /// Drains the update's steps as trace lines, then its deadline.
@@ -1048,13 +1213,13 @@ fn reconnect_replay(name: &str, trace: &str) {
         let expected: Vec<String> = lines[i + 1..end].iter().map(|l| l.to_string()).collect();
         let got = if call[1] == "resume" {
             let n: Vec<i32> = call[2..6].iter().map(|v| v.parse().unwrap()).collect();
-            let action = shimmer_host_core_plan_stream_resume(n[0], n[1], n[2], n[3]);
+            let action = shimmer_host_core_logandstream_plan_stream_resume(n[0], n[1], n[2], n[3]);
             vec![format!(
                 "resume\t{}",
                 match action {
-                    SHIMMER_STREAM_RESUME_NONE => "none",
-                    SHIMMER_STREAM_RESUME_START_STREAMING => "start",
-                    SHIMMER_STREAM_RESUME_START_STREAMING_AND_LOGGING => "startandlog",
+                    SHIMMER_LOGANDSTREAM_STREAM_RESUME_NONE => "none",
+                    SHIMMER_LOGANDSTREAM_STREAM_RESUME_START_STREAMING => "start",
+                    SHIMMER_LOGANDSTREAM_STREAM_RESUME_START_STREAMING_AND_LOGGING => "startandlog",
                     other => panic!("no resume {}", other),
                 }
             )]
@@ -1149,17 +1314,29 @@ fn the_update_is_offered_through_the_c_abi_only_to_an_older_if820() {
     let rn = CString::new("RN4678 V1.23").unwrap();
     let latest = CString::new("1.4.18.18").unwrap();
     unsafe {
-        assert_eq!(shimmer_host_core_if820_update_available(banner.as_ptr(), latest.as_ptr()), 1);
-        assert_eq!(shimmer_host_core_if820_update_available(rn.as_ptr(), latest.as_ptr()), 0);
-        assert_eq!(shimmer_host_core_if820_update_available(std::ptr::null(), latest.as_ptr()), SHIMMER_ERROR_ARGUMENT);
-        let p = shimmer_host_core_new();
-        assert_eq!(text(shimmer_host_core_if820_module_version(p, banner.as_ptr())), "1.4.16.16");
+        assert_eq!(
+            shimmer_host_core_if820_update_available(banner.as_ptr(), latest.as_ptr()),
+            1
+        );
+        assert_eq!(
+            shimmer_host_core_if820_update_available(rn.as_ptr(), latest.as_ptr()),
+            0
+        );
+        assert_eq!(
+            shimmer_host_core_if820_update_available(std::ptr::null(), latest.as_ptr()),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        let p = shimmer_host_core_logandstream_new();
+        assert_eq!(
+            text(shimmer_host_core_if820_module_version(p, banner.as_ptr())),
+            "1.4.16.16"
+        );
         assert!(shimmer_host_core_if820_module_version(p, rn.as_ptr()).is_null());
         assert_eq!(
             text(shimmer_host_core_if820_unsupported(p)),
             "the sensor's hardware and firmware versions are not known"
         );
-        shimmer_host_core_free(p);
+        shimmer_host_core_logandstream_free(p);
     }
 }
 
@@ -1244,55 +1421,62 @@ fn every_trace_replays_identically_through_the_c_abi() {
 /// refused.
 #[test]
 fn the_handshake_checksum_mode_is_set_and_a_mode_above_2_refused() {
-    let p = shimmer_host_core_new();
-    assert_eq!(shimmer_host_core_handshake_crc_mode(p), 1);
+    let p = shimmer_host_core_logandstream_new();
+    assert_eq!(shimmer_host_core_logandstream_handshake_crc_mode(p), 1);
     for mode in [0u32, 2, 1, 2] {
         assert_eq!(
-            shimmer_host_core_set_handshake_crc_mode(p, mode),
+            shimmer_host_core_logandstream_set_handshake_crc_mode(p, mode),
             SHIMMER_OK
         );
-        assert_eq!(shimmer_host_core_handshake_crc_mode(p), mode as i32);
+        assert_eq!(
+            shimmer_host_core_logandstream_handshake_crc_mode(p),
+            mode as i32
+        );
     }
     for mode in [3u32, 255, 256, u32::MAX] {
         assert_eq!(
-            shimmer_host_core_set_handshake_crc_mode(p, mode),
+            shimmer_host_core_logandstream_set_handshake_crc_mode(p, mode),
             SHIMMER_ERROR_ARGUMENT,
             "mode {}",
             mode
         );
-        assert_eq!(shimmer_host_core_handshake_crc_mode(p), 2);
+        assert_eq!(shimmer_host_core_logandstream_handshake_crc_mode(p), 2);
     }
     let null = std::ptr::null_mut();
     assert_eq!(
-        shimmer_host_core_set_handshake_crc_mode(null, 1),
+        shimmer_host_core_logandstream_set_handshake_crc_mode(null, 1),
         SHIMMER_ERROR_ARGUMENT
     );
-    assert_eq!(shimmer_host_core_handshake_crc_mode(null), -1);
-    unsafe { shimmer_host_core_free(p) };
+    assert_eq!(shimmer_host_core_logandstream_handshake_crc_mode(null), -1);
+    unsafe { shimmer_host_core_logandstream_free(p) };
 }
 
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_host_core_abi_version(), 42);
-    assert_eq!(
-        text(shimmer_host_core_version()),
-        env!("CARGO_PKG_VERSION")
-    );
+    assert_eq!(shimmer_host_core_abi_version(), 43);
+    assert_eq!(text(shimmer_host_core_version()), env!("CARGO_PKG_VERSION"));
 }
 
 /// A factory test suite is a byte: one that is not is refused as an argument, and nothing happens.
 #[test]
 fn a_factory_test_suite_that_is_not_a_byte_is_an_argument_error() {
-    let p = shimmer_host_core_new();
-    assert_eq!(shimmer_host_core_connect(p, 1000, 2000), SHIMMER_OK);
+    let p = shimmer_host_core_logandstream_new();
+    assert_eq!(
+        shimmer_host_core_logandstream_connect(p, 1000, 2000),
+        SHIMMER_OK
+    );
     drain(p);
     assert_eq!(
-        shimmer_host_core_start_factory_test(p, 256, 1010, 2010),
+        shimmer_host_core_logandstream_start_factory_test(p, 256, 1010, 2010),
         SHIMMER_ERROR_ARGUMENT
     );
     assert_eq!(drain(p), ["deadline\t1300"]);
-    assert_eq!(shimmer_host_core_state(p), 1, "still CONNECTING");
-    unsafe { shimmer_host_core_free(p) };
+    assert_eq!(
+        shimmer_host_core_logandstream_state(p),
+        1,
+        "still CONNECTING"
+    );
+    unsafe { shimmer_host_core_logandstream_free(p) };
 }
 
 /// What a host building configuration bytes reads: the device's configuration as the handshake
@@ -1301,11 +1485,11 @@ fn a_factory_test_suite_that_is_not_a_byte_is_an_argument_error() {
 fn a_host_reads_the_configuration_and_the_device_it_came_from() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("conformance/traces");
     let trace = fs::read_to_string(dir.join("config_bytes_unchanged.trace")).unwrap();
-    let p = shimmer_host_core_new();
-    let device = |item| shimmer_host_core_device(p, item);
+    let p = shimmer_host_core_logandstream_new();
+    let device = |item| shimmer_host_core_logandstream_device(p, item);
     let mut len = 7;
     unsafe {
-        assert!(shimmer_host_core_configuration(p, &mut len).is_null());
+        assert!(shimmer_host_core_logandstream_configuration(p, &mut len).is_null());
         assert_eq!(len, 0, "nothing before the handshake");
         assert_eq!(device(SHIMMER_DEVICE_HARDWARE_VERSION), -1);
         let mut written = Vec::new();
@@ -1318,13 +1502,13 @@ fn a_host_reads_the_configuration_and_the_device_it_came_from() {
             assert_eq!(make_call(p, &call), SHIMMER_OK);
             drain(p);
         }
-        let config = shimmer_host_core_configuration(p, &mut len);
+        let config = shimmer_host_core_logandstream_configuration(p, &mut len);
         assert_eq!(len, 384);
         assert_eq!(
             std::slice::from_raw_parts(config, len as usize),
             &written[..]
         );
-        assert!(shimmer_host_core_configuration(p, std::ptr::null_mut()).is_null());
+        assert!(shimmer_host_core_logandstream_configuration(p, std::ptr::null_mut()).is_null());
     }
     assert_eq!(device(SHIMMER_DEVICE_HARDWARE_VERSION), 10);
     assert_eq!(device(SHIMMER_DEVICE_FIRMWARE_IDENTIFIER), 3);
@@ -1335,13 +1519,13 @@ fn a_host_reads_the_configuration_and_the_device_it_came_from() {
     ];
     assert_eq!(firmware.map(device), [1, 1, 16]);
     let board = [
-        SHIMMER_DEVICE_EXPANSION_BOARD_ID,
-        SHIMMER_DEVICE_EXPANSION_BOARD_REVISION,
-        SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL,
+        SHIMMER_LOGANDSTREAM_DEVICE_EXPANSION_BOARD_ID,
+        SHIMMER_LOGANDSTREAM_DEVICE_EXPANSION_BOARD_REVISION,
+        SHIMMER_LOGANDSTREAM_DEVICE_EXPANSION_BOARD_SPECIAL,
     ];
     assert_eq!(board.map(device), [48, 8, 1]);
     assert_eq!(device(99), -1, "an unknown item");
-    unsafe { shimmer_host_core_free(p) };
+    unsafe { shimmer_host_core_logandstream_free(p) };
 }
 
 #[test]
@@ -1350,154 +1534,217 @@ fn null_pointers_are_refused_not_dereferenced() {
     let mut len = 7;
     unsafe {
         assert_eq!(
-            shimmer_host_core_connect(null, 0, 0),
+            shimmer_host_core_logandstream_connect(null, 0, 0),
             SHIMMER_ERROR_ARGUMENT
         );
         assert_eq!(
-            shimmer_host_core_start_logging(null, 0, 0),
+            shimmer_host_core_logandstream_start_logging(null, 0, 0),
             SHIMMER_ERROR_ARGUMENT
         );
         assert_eq!(
-            shimmer_host_core_stop_logging(null, 0, 0),
+            shimmer_host_core_logandstream_stop_logging(null, 0, 0),
             SHIMMER_ERROR_ARGUMENT
         );
         assert_eq!(
-            shimmer_host_core_start_factory_test(null, 0, 0, 0),
+            shimmer_host_core_logandstream_start_factory_test(null, 0, 0, 0),
             SHIMMER_ERROR_ARGUMENT
         );
         assert_eq!(
-            shimmer_host_core_read_bluetooth_module_version(null, 0, 0),
+            shimmer_host_core_logandstream_read_bluetooth_module_version(null, 0, 0),
             SHIMMER_ERROR_ARGUMENT
         );
         assert_eq!(
-            shimmer_host_core_toggle_led(null, 0, 0),
+            shimmer_host_core_logandstream_toggle_led(null, 0, 0),
             SHIMMER_ERROR_ARGUMENT
         );
         assert_eq!(
-            shimmer_host_core_update_sd_log_config(null, 0, 0),
+            shimmer_host_core_logandstream_update_sd_log_config(null, 0, 0),
             SHIMMER_ERROR_ARGUMENT
         );
-        assert!(shimmer_host_core_mac_address(null).is_null());
-        assert_eq!(shimmer_host_core_sd_free_space(null, 0, 0), SHIMMER_ERROR_ARGUMENT);
-        assert_eq!(shimmer_host_core_sd_abort(null, 0, 0), SHIMMER_ERROR_ARGUMENT);
+        assert!(shimmer_host_core_logandstream_mac_address(null).is_null());
+        assert_eq!(
+            shimmer_host_core_logandstream_sd_free_space(null, 0, 0),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_host_core_logandstream_sd_abort(null, 0, 0),
+            SHIMMER_ERROR_ARGUMENT
+        );
         let path = CString::new("data").unwrap();
         for rc in [
-            shimmer_host_core_sd_list_directory(null, path.as_ptr(), 0, 0, 0),
-            shimmer_host_core_sd_file_info(null, path.as_ptr(), 0, 0),
-            shimmer_host_core_sd_delete(null, path.as_ptr(), 0, 0),
-            shimmer_host_core_sd_download(null, path.as_ptr(), 0, 0, 0),
+            shimmer_host_core_logandstream_sd_list_directory(null, path.as_ptr(), 0, 0, 0),
+            shimmer_host_core_logandstream_sd_file_info(null, path.as_ptr(), 0, 0),
+            shimmer_host_core_logandstream_sd_delete(null, path.as_ptr(), 0, 0),
+            shimmer_host_core_logandstream_sd_download(null, path.as_ptr(), 0, 0, 0),
         ] {
             assert_eq!(rc, SHIMMER_ERROR_ARGUMENT);
         }
-        assert_eq!(shimmer_host_core_read_names(null, 0, 0), SHIMMER_ERROR_ARGUMENT);
-        assert_eq!(shimmer_host_core_restore_stock_names(null, 0, 0), SHIMMER_ERROR_ARGUMENT);
-        assert_eq!(shimmer_host_core_set_reboot_on_disconnect(null, 1, 0, 0), SHIMMER_ERROR_ARGUMENT);
         assert_eq!(
-            shimmer_host_core_write_names(null, path.as_ptr(), path.as_ptr(), path.as_ptr(), path.as_ptr(), 0, 0),
+            shimmer_host_core_logandstream_read_names(null, 0, 0),
             SHIMMER_ERROR_ARGUMENT
         );
-        assert!(shimmer_host_core_names(null, 0).is_null());
-        assert_eq!(shimmer_host_core_names_valid(null), -1);
-        assert_eq!(shimmer_host_core_name_limit(null, 0), -1);
-        assert!(shimmer_host_core_name_problem(null, 0, path.as_ptr()).is_null());
-        assert!(shimmer_host_core_name_preview(null, 0, path.as_ptr()).is_null());
-        assert!(shimmer_host_core_stock_name(null, 0).is_null());
-        assert_eq!(shimmer_host_core_sd_entry_count(null), 0);
-        assert!(shimmer_host_core_sd_entry_name(null, 0).is_null());
-        let mut count = 7;
-        assert!(shimmer_host_core_sd_entry_values(null, 0, &mut count).is_null());
-        assert_eq!(count, 0);
-        assert!(shimmer_host_core_sd_backup_path(null, path.as_ptr(), path.as_ptr()).is_null());
-        assert_eq!(shimmer_host_core_calibration_count(null), 0);
-        assert_eq!(shimmer_host_core_calibration_sensor_id(null, 0), -1);
-        assert_eq!(shimmer_host_core_calibration_range(null, 0), -1);
-        assert!(shimmer_host_core_calibration_sensor_key(null, 0).is_null());
-        assert!(shimmer_host_core_calibration_range_label(null, 0).is_null());
-        let mut count = 7;
-        assert!(shimmer_host_core_calibration_values(null, 0, &mut count).is_null());
-        assert_eq!(count, 0);
         assert_eq!(
-            shimmer_host_core_receive(null, std::ptr::null(), 0, 0, 0),
+            shimmer_host_core_logandstream_restore_stock_names(null, 0, 0),
             SHIMMER_ERROR_ARGUMENT
         );
-        assert_eq!(shimmer_host_core_state(null), SHIMMER_ERROR_ARGUMENT);
-        assert_eq!(shimmer_host_core_next_deadline(null), -1);
-        assert!(shimmer_host_core_next_write(null, &mut len).is_null());
+        assert_eq!(
+            shimmer_host_core_logandstream_set_reboot_on_disconnect(null, 1, 0, 0),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_host_core_logandstream_write_names(
+                null,
+                path.as_ptr(),
+                path.as_ptr(),
+                path.as_ptr(),
+                path.as_ptr(),
+                0,
+                0
+            ),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert!(shimmer_host_core_logandstream_names(null, 0).is_null());
+        assert_eq!(shimmer_host_core_logandstream_names_valid(null), -1);
+        assert_eq!(shimmer_host_core_logandstream_name_limit(null, 0), -1);
+        assert!(shimmer_host_core_logandstream_name_problem(null, 0, path.as_ptr()).is_null());
+        assert!(shimmer_host_core_logandstream_name_preview(null, 0, path.as_ptr()).is_null());
+        assert!(shimmer_host_core_logandstream_stock_name(null, 0).is_null());
+        assert_eq!(shimmer_host_core_logandstream_sd_entry_count(null), 0);
+        assert!(shimmer_host_core_logandstream_sd_entry_name(null, 0).is_null());
+        let mut count = 7;
+        assert!(shimmer_host_core_logandstream_sd_entry_values(null, 0, &mut count).is_null());
+        assert_eq!(count, 0);
+        assert!(
+            shimmer_host_core_logandstream_sd_backup_path(null, path.as_ptr(), path.as_ptr())
+                .is_null()
+        );
+        assert_eq!(shimmer_host_core_logandstream_calibration_count(null), 0);
+        assert_eq!(
+            shimmer_host_core_logandstream_calibration_sensor_id(null, 0),
+            -1
+        );
+        assert_eq!(
+            shimmer_host_core_logandstream_calibration_range(null, 0),
+            -1
+        );
+        assert!(shimmer_host_core_logandstream_calibration_sensor_key(null, 0).is_null());
+        assert!(shimmer_host_core_logandstream_calibration_range_label(null, 0).is_null());
+        let mut count = 7;
+        assert!(shimmer_host_core_logandstream_calibration_values(null, 0, &mut count).is_null());
+        assert_eq!(count, 0);
+        assert_eq!(
+            shimmer_host_core_logandstream_receive(null, std::ptr::null(), 0, 0, 0),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_host_core_logandstream_state(null),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(shimmer_host_core_logandstream_next_deadline(null), -1);
+        assert!(shimmer_host_core_logandstream_next_write(null, &mut len).is_null());
         assert_eq!(len, 0);
-        assert_eq!(shimmer_host_core_next_event(null), SHIMMER_EVENT_NONE);
-        shimmer_host_core_free(null);
-
-        let p = shimmer_host_core_new();
         assert_eq!(
-            shimmer_host_core_receive(p, std::ptr::null(), 3, 0, 0),
+            shimmer_host_core_logandstream_next_event(null),
+            SHIMMER_EVENT_NONE
+        );
+        shimmer_host_core_logandstream_free(null);
+
+        let p = shimmer_host_core_logandstream_new();
+        assert_eq!(
+            shimmer_host_core_logandstream_receive(p, std::ptr::null(), 3, 0, 0),
             SHIMMER_ERROR_ARGUMENT
         );
         assert_eq!(
-            shimmer_host_core_receive(p, std::ptr::null(), 0, 0, 0),
+            shimmer_host_core_logandstream_receive(p, std::ptr::null(), 0, 0, 0),
             SHIMMER_OK
         );
-        assert!(shimmer_host_core_next_write(p, std::ptr::null_mut()).is_null());
+        assert!(shimmer_host_core_logandstream_next_write(p, std::ptr::null_mut()).is_null());
         assert!(
-            shimmer_host_core_channel_name(p, 0).is_null(),
+            shimmer_host_core_logandstream_channel_name(p, 0).is_null(),
             "no channels before the handshake"
         );
-        assert_eq!(shimmer_host_core_channel_format(p, 0), -1);
+        assert_eq!(shimmer_host_core_logandstream_channel_format(p, 0), -1);
         // ABI 32: the RealTime channel off by default, and nothing placed before a stream.
-        assert_eq!(shimmer_host_core_sensor_clock_time(p), 0);
-        assert_eq!(shimmer_host_core_sensor_clock_time(std::ptr::null_mut()), -1);
+        assert_eq!(shimmer_host_core_logandstream_sensor_clock_time(p), 0);
+        assert_eq!(
+            shimmer_host_core_logandstream_sensor_clock_time(std::ptr::null_mut()),
+            -1
+        );
         let mut count = 9;
-        let none = shimmer_host_core_timeline_values(std::ptr::null_mut(), &mut count);
+        let none = shimmer_host_core_logandstream_timeline_values(std::ptr::null_mut(), &mut count);
         assert!(none.is_null());
         assert_eq!(count, 0);
-        let values = shimmer_host_core_timeline_values(p, &mut count);
+        let values = shimmer_host_core_logandstream_timeline_values(p, &mut count);
         assert_eq!(count, 6);
         assert_eq!(*values, 0.0);
         // ABI 37: no skew before a stream is placed.
         assert!((*values.add(5)).is_nan());
         // ABI 30: no calibration warnings before the handshake, and none for a null handle.
-        assert_eq!(shimmer_host_core_calibration_warning_count(p), 0);
-        assert!(shimmer_host_core_calibration_warning_key(p, 0).is_null());
-        assert!(shimmer_host_core_calibration_warning(p, 0).is_null());
-        assert_eq!(shimmer_host_core_calibration_warning_count(std::ptr::null_mut()), 0);
-        assert!(shimmer_host_core_calibration_warning(std::ptr::null_mut(), 0).is_null());
-        shimmer_host_core_free(p);
+        assert_eq!(
+            shimmer_host_core_logandstream_calibration_warning_count(p),
+            0
+        );
+        assert!(shimmer_host_core_logandstream_calibration_warning_key(p, 0).is_null());
+        assert!(shimmer_host_core_logandstream_calibration_warning(p, 0).is_null());
+        assert_eq!(
+            shimmer_host_core_logandstream_calibration_warning_count(std::ptr::null_mut()),
+            0
+        );
+        assert!(
+            shimmer_host_core_logandstream_calibration_warning(std::ptr::null_mut(), 0).is_null()
+        );
+        shimmer_host_core_logandstream_free(p);
 
         let no_file = std::ptr::null_mut();
-        assert_eq!(shimmer_host_core_sd_data_file_calibration_warning_count(no_file), 0);
-        assert!(shimmer_host_core_sd_data_file_calibration_warning_key(no_file, 0).is_null());
-        assert!(shimmer_host_core_sd_data_file_calibration_warning(no_file, 0).is_null());
         assert_eq!(
-            shimmer_host_core_sd_data_file_receive(no_file, std::ptr::null(), 0),
+            shimmer_host_core_logandstream_sd_data_file_calibration_warning_count(no_file),
+            0
+        );
+        assert!(
+            shimmer_host_core_logandstream_sd_data_file_calibration_warning_key(no_file, 0)
+                .is_null()
+        );
+        assert!(
+            shimmer_host_core_logandstream_sd_data_file_calibration_warning(no_file, 0).is_null()
+        );
+        assert_eq!(
+            shimmer_host_core_logandstream_sd_data_file_receive(no_file, std::ptr::null(), 0),
             SHIMMER_ERROR_ARGUMENT
         );
         assert_eq!(
-            shimmer_host_core_sd_data_file_finish(no_file),
+            shimmer_host_core_logandstream_sd_data_file_finish(no_file),
             SHIMMER_ERROR_ARGUMENT
         );
-        assert!(shimmer_host_core_sd_data_file_sampling_rate(no_file).is_nan());
-        assert_eq!(shimmer_host_core_sd_data_file_records(no_file), 0);
+        assert!(shimmer_host_core_logandstream_sd_data_file_sampling_rate(no_file).is_nan());
         assert_eq!(
-            shimmer_host_core_sd_data_file_next_event(no_file),
+            shimmer_host_core_logandstream_sd_data_file_records(no_file),
+            0
+        );
+        assert_eq!(
+            shimmer_host_core_logandstream_sd_data_file_next_event(no_file),
             SHIMMER_EVENT_NONE
         );
-        shimmer_host_core_sd_data_file_free(no_file);
+        shimmer_host_core_logandstream_sd_data_file_free(no_file);
 
-        let f = shimmer_host_core_sd_data_file_new();
+        let f = shimmer_host_core_logandstream_sd_data_file_new();
         assert_eq!(
-            shimmer_host_core_sd_data_file_receive(f, std::ptr::null(), 3),
+            shimmer_host_core_logandstream_sd_data_file_receive(f, std::ptr::null(), 3),
             SHIMMER_ERROR_ARGUMENT
         );
         assert_eq!(
-            shimmer_host_core_sd_data_file_receive(f, std::ptr::null(), 0),
+            shimmer_host_core_logandstream_sd_data_file_receive(f, std::ptr::null(), 0),
             SHIMMER_OK
         );
-        assert!(shimmer_host_core_sd_data_file_sampling_rate(f).is_nan());
+        assert!(shimmer_host_core_logandstream_sd_data_file_sampling_rate(f).is_nan());
         assert!(
-            shimmer_host_core_sd_data_file_channel_name(f, 0).is_null(),
+            shimmer_host_core_logandstream_sd_data_file_channel_name(f, 0).is_null(),
             "no channels before the header"
         );
-        assert!(shimmer_host_core_sd_data_file_event_values(f, std::ptr::null_mut()).is_null());
-        shimmer_host_core_sd_data_file_free(f);
+        assert!(
+            shimmer_host_core_logandstream_sd_data_file_event_values(f, std::ptr::null_mut())
+                .is_null()
+        );
+        shimmer_host_core_logandstream_sd_data_file_free(f);
     }
 }
 
@@ -1509,10 +1756,10 @@ fn null_pointers_are_refused_not_dereferenced() {
 fn a_host_edits_a_configuration_as_the_core_does() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("conformance/traces");
     let trace = fs::read_to_string(dir.join("config_bytes_unchanged.trace")).unwrap();
-    let p = shimmer_host_core_new();
+    let p = shimmer_host_core_logandstream_new();
     let key = |k: &str| CString::new(k).unwrap();
     unsafe {
-        assert!(shimmer_host_core_config_new_from_device(p).is_null());
+        assert!(shimmer_host_core_logandstream_config_new_from_device(p).is_null());
         for line in trace.lines().filter(|l| l.starts_with("call\t")) {
             let call: Vec<&str> = line.split('\t').collect();
             if call[1] == "writeconfig" {
@@ -1522,63 +1769,72 @@ fn a_host_edits_a_configuration_as_the_core_does() {
             drain(p);
         }
         let mut len = 0;
-        let held = shimmer_host_core_configuration(p, &mut len);
+        let held = shimmer_host_core_logandstream_configuration(p, &mut len);
         let held = std::slice::from_raw_parts(held, len as usize).to_vec();
-        let from_device = shimmer_host_core_config_new_from_device(p);
+        let from_device = shimmer_host_core_logandstream_config_new_from_device(p);
         assert!(!from_device.is_null());
-        let bytes = shimmer_host_core_config_bytes(from_device, &mut len);
+        let bytes = shimmer_host_core_logandstream_config_bytes(from_device, &mut len);
         assert_eq!(std::slice::from_raw_parts(bytes, len as usize), &held[..]);
-        shimmer_host_core_config_free(from_device);
+        shimmer_host_core_logandstream_config_free(from_device);
 
-        let c = shimmer_host_core_config_new(10, 1, 1, 16, 48, 8, 1, held.as_ptr(), len);
+        let c =
+            shimmer_host_core_logandstream_config_new(10, 1, 1, 16, 48, 8, 1, held.as_ptr(), len);
         assert!(!c.is_null());
         let mut ours = Configuration::for_device(10, (1, 1, 16), [48, 8, 1], &held).unwrap();
         let settings = ours.settings();
         assert_eq!(
-            shimmer_host_core_config_setting_count(c),
+            shimmer_host_core_logandstream_config_setting_count(c),
             settings.len() as u32
         );
         for (i, s) in settings.iter().enumerate() {
             let i = i as u32;
-            assert_eq!(text(shimmer_host_core_config_setting_key(c, i)), s.key);
             assert_eq!(
-                text(shimmer_host_core_config_setting_label(c, i)),
+                text(shimmer_host_core_logandstream_config_setting_key(c, i)),
+                s.key
+            );
+            assert_eq!(
+                text(shimmer_host_core_logandstream_config_setting_label(c, i)),
                 s.label
             );
             assert_eq!(
-                shimmer_host_core_config_setting_is_text(c, i),
+                shimmer_host_core_logandstream_config_setting_is_text(c, i),
                 i32::from(s.text)
             );
-            let read_only = shimmer_host_core_config_setting_read_only(c, i);
+            let read_only = shimmer_host_core_logandstream_config_setting_read_only(c, i);
             assert_eq!(
                 (!read_only.is_null()).then(|| text(read_only)),
                 s.read_only.map(String::from)
             );
             assert_eq!(
-                shimmer_host_core_config_setting_option_count(c, i),
+                shimmer_host_core_logandstream_config_setting_option_count(c, i),
                 s.options.len() as u32
             );
             for (j, &(value, label)) in s.options.iter().enumerate() {
                 let j = j as u32;
                 assert_eq!(
-                    shimmer_host_core_config_setting_option_value(c, i, j),
+                    shimmer_host_core_logandstream_config_setting_option_value(c, i, j),
                     value
                 );
-                let option = shimmer_host_core_config_setting_option_label(c, i, j);
+                let option = shimmer_host_core_logandstream_config_setting_option_label(c, i, j);
                 assert_eq!(text(option), label);
             }
         }
         let n = settings.len() as u32;
-        assert!(shimmer_host_core_config_setting_key(c, n).is_null());
-        assert_eq!(shimmer_host_core_config_setting_is_text(c, n), -1);
+        assert!(shimmer_host_core_logandstream_config_setting_key(c, n).is_null());
+        assert_eq!(
+            shimmer_host_core_logandstream_config_setting_is_text(c, n),
+            -1
+        );
         let sensors = ours.sensors();
         assert_eq!(
-            shimmer_host_core_config_sensor_count(c),
+            shimmer_host_core_logandstream_config_sensor_count(c),
             sensors.len() as u32
         );
         for (i, s) in sensors.iter().enumerate() {
             assert_eq!(
-                text(shimmer_host_core_config_sensor_key(c, i as u32)),
+                text(shimmer_host_core_logandstream_config_sensor_key(
+                    c, i as u32
+                )),
                 *s
             );
         }
@@ -1586,67 +1842,70 @@ fn a_host_edits_a_configuration_as_the_core_does() {
         // A range, a name, a sensor off and the sampling rate, each as the core makes it.
         let gyro_range = key("gyro_range");
         assert_eq!(
-            shimmer_host_core_config_set(c, gyro_range.as_ptr(), 2),
+            shimmer_host_core_logandstream_config_set(c, gyro_range.as_ptr(), 2),
             SHIMMER_OK
         );
         ours.set("gyro_range", 2).unwrap();
         let mut value = -1;
         assert_eq!(
-            shimmer_host_core_config_get(c, gyro_range.as_ptr(), &mut value),
+            shimmer_host_core_logandstream_config_get(c, gyro_range.as_ptr(), &mut value),
             SHIMMER_OK
         );
         assert_eq!(value, 2);
         let (device_name, name) = (key("device_name"), key("Bench_2F31"));
         assert_eq!(
-            shimmer_host_core_config_set_text(c, device_name.as_ptr(), name.as_ptr()),
+            shimmer_host_core_logandstream_config_set_text(c, device_name.as_ptr(), name.as_ptr()),
             SHIMMER_OK
         );
         ours.set_text("device_name", "Bench_2F31").unwrap();
-        let read = shimmer_host_core_config_get_text(c, device_name.as_ptr());
+        let read = shimmer_host_core_logandstream_config_get_text(c, device_name.as_ptr());
         assert_eq!(text(read), "Bench_2F31");
         let gsr = key("gsr");
         assert_eq!(
-            shimmer_host_core_config_sensor_enabled(c, gsr.as_ptr()),
+            shimmer_host_core_logandstream_config_sensor_enabled(c, gsr.as_ptr()),
             i32::from(ours.sensor_enabled("gsr").unwrap())
         );
         assert_eq!(
-            shimmer_host_core_config_set_sensor_enabled(c, gsr.as_ptr(), 0),
+            shimmer_host_core_logandstream_config_set_sensor_enabled(c, gsr.as_ptr(), 0),
             SHIMMER_OK
         );
         let notes = ours.set_sensor_enabled("gsr", false).unwrap();
         assert_eq!(
-            shimmer_host_core_config_note_count(c),
+            shimmer_host_core_logandstream_config_note_count(c),
             notes.len() as u32
         );
         for (i, note) in notes.iter().enumerate() {
-            assert_eq!(&text(shimmer_host_core_config_note(c, i as u32)), note);
+            assert_eq!(
+                &text(shimmer_host_core_logandstream_config_note(c, i as u32)),
+                note
+            );
         }
         assert_eq!(
-            shimmer_host_core_config_sensor_enabled(c, gsr.as_ptr()),
+            shimmer_host_core_logandstream_config_sensor_enabled(c, gsr.as_ptr()),
             0
         );
         assert_eq!(
-            shimmer_host_core_config_set_sampling_rate(c, 102.4),
+            shimmer_host_core_logandstream_config_set_sampling_rate(c, 102.4),
             SHIMMER_OK
         );
         ours.set_sampling_rate(102.4);
         assert_eq!(
-            shimmer_host_core_config_sampling_rate(c),
+            shimmer_host_core_logandstream_config_sampling_rate(c),
             ours.sampling_rate()
         );
-        let bytes = shimmer_host_core_config_bytes(c, &mut len);
+        let bytes = shimmer_host_core_logandstream_config_bytes(c, &mut len);
         assert_eq!(
             std::slice::from_raw_parts(bytes, len as usize),
             ours.bytes()
         );
         let problems = ours.problems();
         assert_eq!(
-            shimmer_host_core_config_problem_count(c),
+            shimmer_host_core_logandstream_config_problem_count(c),
             problems.len() as u32
         );
         for (i, problem) in problems.iter().enumerate() {
             assert_eq!(
-                &text(shimmer_host_core_config_problem(c, i as u32)),
+                &text(shimmer_host_core_logandstream_config_problem(c, i as u32)),
                 problem
             );
         }
@@ -1654,83 +1913,93 @@ fn a_host_edits_a_configuration_as_the_core_does() {
         // Refusals: why is in the message, and the bytes stay as they were.
         let why = ours.set("gyro_range", 9).unwrap_err();
         assert_eq!(
-            shimmer_host_core_config_set(c, gyro_range.as_ptr(), 9),
+            shimmer_host_core_logandstream_config_set(c, gyro_range.as_ptr(), 9),
             SHIMMER_ERROR_REFUSED
         );
-        assert_eq!(text(shimmer_host_core_config_message(c)), why);
+        assert_eq!(text(shimmer_host_core_logandstream_config_message(c)), why);
         let unknown = key("no_such_setting");
         assert_eq!(
-            shimmer_host_core_config_get(c, unknown.as_ptr(), &mut value),
+            shimmer_host_core_logandstream_config_get(c, unknown.as_ptr(), &mut value),
             SHIMMER_ERROR_REFUSED
         );
-        assert!(!text(shimmer_host_core_config_message(c)).is_empty());
+        assert!(!text(shimmer_host_core_logandstream_config_message(c)).is_empty());
         assert_eq!(
-            shimmer_host_core_config_set_sensor_enabled(c, unknown.as_ptr(), 1),
+            shimmer_host_core_logandstream_config_set_sensor_enabled(c, unknown.as_ptr(), 1),
             SHIMMER_ERROR_REFUSED
         );
         assert_eq!(
-            shimmer_host_core_config_sensor_enabled(c, unknown.as_ptr()),
+            shimmer_host_core_logandstream_config_sensor_enabled(c, unknown.as_ptr()),
             -1
         );
-        assert!(shimmer_host_core_config_get_text(c, gyro_range.as_ptr()).is_null());
+        assert!(shimmer_host_core_logandstream_config_get_text(c, gyro_range.as_ptr()).is_null());
         assert_eq!(
-            shimmer_host_core_config_set(c, gyro_range.as_ptr(), 1),
+            shimmer_host_core_logandstream_config_set(c, gyro_range.as_ptr(), 1),
             SHIMMER_OK
         );
-        assert_eq!(text(shimmer_host_core_config_message(c)), "");
+        assert_eq!(text(shimmer_host_core_logandstream_config_message(c)), "");
         ours.set("gyro_range", 1).unwrap();
-        let bytes = shimmer_host_core_config_bytes(c, &mut len);
+        let bytes = shimmer_host_core_logandstream_config_bytes(c, &mut len);
         assert_eq!(
             std::slice::from_raw_parts(bytes, len as usize),
             ours.bytes()
         );
 
         // Bytes the library does not edit, and null pointers.
-        let short = shimmer_host_core_config_new(10, 1, 1, 16, 48, 8, 1, held.as_ptr(), 100);
+        let short =
+            shimmer_host_core_logandstream_config_new(10, 1, 1, 16, 48, 8, 1, held.as_ptr(), 100);
         assert!(short.is_null());
-        let shimmer2 = shimmer_host_core_config_new(2, 1, 1, 16, 48, 8, 1, held.as_ptr(), len);
+        let shimmer2 =
+            shimmer_host_core_logandstream_config_new(2, 1, 1, 16, 48, 8, 1, held.as_ptr(), len);
         assert!(shimmer2.is_null());
-        let old = shimmer_host_core_config_new(3, 0, 5, 3, 48, 4, 2, held.as_ptr(), len);
+        let old =
+            shimmer_host_core_logandstream_config_new(3, 0, 5, 3, 48, 4, 2, held.as_ptr(), len);
         assert!(old.is_null(), "v0.5.3 has no configuration memory");
-        let board = shimmer_host_core_config_new(10, 1, 1, 16, 48, 8, 256, held.as_ptr(), len);
+        let board =
+            shimmer_host_core_logandstream_config_new(10, 1, 1, 16, 48, 8, 256, held.as_ptr(), len);
         assert!(board.is_null());
         assert_eq!(
-            shimmer_host_core_config_set(c, std::ptr::null(), 1),
+            shimmer_host_core_logandstream_config_set(c, std::ptr::null(), 1),
             SHIMMER_ERROR_ARGUMENT
         );
         let no_value = std::ptr::null_mut();
         assert_eq!(
-            shimmer_host_core_config_get(c, gyro_range.as_ptr(), no_value),
+            shimmer_host_core_logandstream_config_get(c, gyro_range.as_ptr(), no_value),
             SHIMMER_ERROR_ARGUMENT
         );
-        assert!(shimmer_host_core_config_bytes(c, std::ptr::null_mut()).is_null());
+        assert!(shimmer_host_core_logandstream_config_bytes(c, std::ptr::null_mut()).is_null());
         let null = std::ptr::null_mut();
         assert_eq!(
-            shimmer_host_core_config_set(null, gyro_range.as_ptr(), 1),
+            shimmer_host_core_logandstream_config_set(null, gyro_range.as_ptr(), 1),
             SHIMMER_ERROR_ARGUMENT
         );
         assert_eq!(
-            shimmer_host_core_config_get(null, gyro_range.as_ptr(), &mut value),
+            shimmer_host_core_logandstream_config_get(null, gyro_range.as_ptr(), &mut value),
             SHIMMER_ERROR_ARGUMENT
         );
         assert_eq!(
-            shimmer_host_core_config_set_text(null, device_name.as_ptr(), name.as_ptr()),
+            shimmer_host_core_logandstream_config_set_text(
+                null,
+                device_name.as_ptr(),
+                name.as_ptr()
+            ),
             SHIMMER_ERROR_ARGUMENT
         );
         assert_eq!(
-            shimmer_host_core_config_set_sensor_enabled(null, gsr.as_ptr(), 1),
+            shimmer_host_core_logandstream_config_set_sensor_enabled(null, gsr.as_ptr(), 1),
             SHIMMER_ERROR_ARGUMENT
         );
         assert_eq!(
-            shimmer_host_core_config_set_sampling_rate(null, 51.2),
+            shimmer_host_core_logandstream_config_set_sampling_rate(null, 51.2),
             SHIMMER_ERROR_ARGUMENT
         );
-        assert_eq!(shimmer_host_core_config_setting_count(null), 0);
-        assert!(shimmer_host_core_config_message(null).is_null());
-        assert!(shimmer_host_core_config_new_from_device(std::ptr::null_mut()).is_null());
-        shimmer_host_core_config_free(null);
-        shimmer_host_core_config_free(c);
-        shimmer_host_core_free(p);
+        assert_eq!(shimmer_host_core_logandstream_config_setting_count(null), 0);
+        assert!(shimmer_host_core_logandstream_config_message(null).is_null());
+        assert!(
+            shimmer_host_core_logandstream_config_new_from_device(std::ptr::null_mut()).is_null()
+        );
+        shimmer_host_core_logandstream_config_free(null);
+        shimmer_host_core_logandstream_config_free(c);
+        shimmer_host_core_logandstream_free(p);
     }
 }
 
@@ -3825,29 +4094,31 @@ fn button_mode_replay(name: &str, trace: &str) {
         let got = match call[1] {
             "split" => vec![format!(
                 "split\t{}\t{}",
-                shimmer_host_core_button_mode_records_presses(n(2)),
-                shimmer_host_core_button_mode_logging(n(2))
+                shimmer_host_core_logandstream_button_mode_records_presses(n(2)),
+                shimmer_host_core_logandstream_button_mode_logging(n(2))
             )],
             "join" => vec![
-                match shimmer_host_core_join_button_mode(n(2), n(3) as i32) {
+                match shimmer_host_core_logandstream_join_button_mode(n(2), n(3) as i32) {
                     SHIMMER_ERROR_REFUSED => "join\tnone".to_string(),
                     mode => format!("join\t{}", mode),
                 },
             ],
             "canrecord" => vec![format!(
                 "canrecord\t{}",
-                shimmer_host_core_can_record_presses_with(n(2) as i32)
+                shimmer_host_core_logandstream_can_record_presses_with(n(2) as i32)
             )],
             "withrecording" => vec![format!(
                 "withrecording\t{}",
-                shimmer_host_core_with_press_recording(n(2), n(3))
+                shimmer_host_core_logandstream_with_press_recording(n(2), n(3))
             )],
-            "options" => (0..shimmer_host_core_button_logging_option_count())
+            "options" => (0..shimmer_host_core_logandstream_button_logging_option_count())
                 .map(|i| {
                     format!(
                         "option\t{}\t{}",
-                        shimmer_host_core_button_logging_option_value(i),
-                        text(shimmer_host_core_button_logging_option_label(i))
+                        shimmer_host_core_logandstream_button_logging_option_value(i),
+                        text(shimmer_host_core_logandstream_button_logging_option_label(
+                            i
+                        ))
                     )
                 })
                 .collect(),
@@ -3872,30 +4143,36 @@ fn button_mode_replay(name: &str, trace: &str) {
 #[test]
 fn the_button_mode_calls_refuse_what_they_cannot_take() {
     assert_eq!(
-        shimmer_host_core_button_mode_records_presses(256),
+        shimmer_host_core_logandstream_button_mode_records_presses(256),
         SHIMMER_ERROR_ARGUMENT
     );
     assert_eq!(
-        shimmer_host_core_button_mode_logging(256),
+        shimmer_host_core_logandstream_button_mode_logging(256),
         SHIMMER_ERROR_ARGUMENT
     );
     assert_eq!(
-        shimmer_host_core_with_press_recording(256, 0),
+        shimmer_host_core_logandstream_with_press_recording(256, 0),
         SHIMMER_ERROR_ARGUMENT
     );
     for logging in [-1, 4] {
         assert_eq!(
-            shimmer_host_core_join_button_mode(0, logging),
+            shimmer_host_core_logandstream_join_button_mode(0, logging),
             SHIMMER_ERROR_ARGUMENT
         );
         assert_eq!(
-            shimmer_host_core_can_record_presses_with(logging),
+            shimmer_host_core_logandstream_can_record_presses_with(logging),
             SHIMMER_ERROR_ARGUMENT
         );
     }
-    assert_eq!(shimmer_host_core_button_logging_option_count(), 4);
-    assert_eq!(shimmer_host_core_button_logging_option_value(4), -1);
-    assert!(shimmer_host_core_button_logging_option_label(4).is_null());
+    assert_eq!(
+        shimmer_host_core_logandstream_button_logging_option_count(),
+        4
+    );
+    assert_eq!(
+        shimmer_host_core_logandstream_button_logging_option_value(4),
+        -1
+    );
+    assert!(shimmer_host_core_logandstream_button_logging_option_label(4).is_null());
 }
 
 /// The boards a host offers when it programs the SR number (C ABI 24), as the library lists them
@@ -3905,21 +4182,33 @@ fn the_button_mode_calls_refuse_what_they_cannot_take() {
 fn the_sr_boards_are_listed_as_the_library_lists_them() {
     for (hardware, of) in [(10u32, Some(10u8)), (3, Some(3)), (0, None), (1000, None)] {
         let boards = shimmer_host_core::logandstream::expansion_board::boards_for(of);
-        let n = shimmer_host_core_sr_board_count(hardware);
+        let n = shimmer_host_core_logandstream_sr_board_count(hardware);
         assert_eq!(n as usize, boards.len(), "hardware {}", hardware);
         for (i, board) in boards.iter().enumerate() {
             let i = i as u32;
-            assert_eq!(shimmer_host_core_sr_board_id(hardware, i), i32::from(board.id));
-            assert_eq!(text(shimmer_host_core_sr_board_name(hardware, i)), board.name);
-            assert_eq!(text(shimmer_host_core_sr_board_label(hardware, i)), board.label);
+            assert_eq!(
+                shimmer_host_core_logandstream_sr_board_id(hardware, i),
+                i32::from(board.id)
+            );
+            assert_eq!(
+                text(shimmer_host_core_logandstream_sr_board_name(hardware, i)),
+                board.name
+            );
+            assert_eq!(
+                text(shimmer_host_core_logandstream_sr_board_label(hardware, i)),
+                board.label
+            );
         }
-        assert_eq!(shimmer_host_core_sr_board_id(hardware, n), -1);
-        assert!(shimmer_host_core_sr_board_name(hardware, n).is_null());
-        assert!(shimmer_host_core_sr_board_label(hardware, n).is_null());
+        assert_eq!(shimmer_host_core_logandstream_sr_board_id(hardware, n), -1);
+        assert!(shimmer_host_core_logandstream_sr_board_name(hardware, n).is_null());
+        assert!(shimmer_host_core_logandstream_sr_board_label(hardware, n).is_null());
     }
-    assert_eq!(shimmer_host_core_sr_board_count(10), 5);
-    assert_eq!(shimmer_host_core_sr_board_count(3), 12);
-    assert_eq!(text(shimmer_host_core_sr_board_label(10, 2)), "ECG/EMG/Resp (SR47)");
+    assert_eq!(shimmer_host_core_logandstream_sr_board_count(10), 5);
+    assert_eq!(shimmer_host_core_logandstream_sr_board_count(3), 12);
+    assert_eq!(
+        text(shimmer_host_core_logandstream_sr_board_label(10, 2)),
+        "ECG/EMG/Resp (SR47)"
+    );
 }
 
 /// The docked device's calibrations, warnings and rewritten bytes (C ABI 36): none before the
@@ -3927,27 +4216,54 @@ fn the_sr_boards_are_listed_as_the_library_lists_them() {
 /// them after one.
 #[test]
 fn the_docks_calibrations_are_none_before_the_connection() {
-    for d in [std::ptr::null_mut(), shimmer_host_core_dock_new()] {
-        assert_eq!(shimmer_host_core_dock_calibration_count(d), 0);
-        assert_eq!(shimmer_host_core_dock_calibration_sensor_id(d, 0), -1);
-        assert_eq!(shimmer_host_core_dock_calibration_range(d, 0), -1);
-        assert!(shimmer_host_core_dock_calibration_sensor_key(d, 0).is_null());
-        assert!(shimmer_host_core_dock_calibration_range_label(d, 0).is_null());
-        let mut count = 7;
-        assert!(unsafe { shimmer_host_core_dock_calibration_values(d, 0, &mut count) }.is_null());
-        assert_eq!(count, 0);
-        assert!(
-            unsafe { shimmer_host_core_dock_calibration_values(d, 0, std::ptr::null_mut()) }
-                .is_null()
+    for d in [
+        std::ptr::null_mut(),
+        shimmer_host_core_logandstream_dock_new(),
+    ] {
+        assert_eq!(shimmer_host_core_logandstream_dock_calibration_count(d), 0);
+        assert_eq!(
+            shimmer_host_core_logandstream_dock_calibration_sensor_id(d, 0),
+            -1
         );
-        assert_eq!(shimmer_host_core_dock_calibration_warning_count(d), 0);
-        assert!(shimmer_host_core_dock_calibration_warning_key(d, 0).is_null());
-        assert!(shimmer_host_core_dock_calibration_warning(d, 0).is_null());
-        assert_eq!(shimmer_host_core_dock_config_rewritten_range_count(d), 0);
-        assert_eq!(shimmer_host_core_dock_config_rewritten_range_start(d, 0), -1);
-        assert_eq!(shimmer_host_core_dock_config_rewritten_range_length(d, 0), -1);
-        assert_eq!(shimmer_host_core_dock_config_rewritten_range_mask(d, 0), -1);
-        unsafe { shimmer_host_core_dock_free(d) };
+        assert_eq!(
+            shimmer_host_core_logandstream_dock_calibration_range(d, 0),
+            -1
+        );
+        assert!(shimmer_host_core_logandstream_dock_calibration_sensor_key(d, 0).is_null());
+        assert!(shimmer_host_core_logandstream_dock_calibration_range_label(d, 0).is_null());
+        let mut count = 7;
+        assert!(unsafe {
+            shimmer_host_core_logandstream_dock_calibration_values(d, 0, &mut count)
+        }
+        .is_null());
+        assert_eq!(count, 0);
+        assert!(unsafe {
+            shimmer_host_core_logandstream_dock_calibration_values(d, 0, std::ptr::null_mut())
+        }
+        .is_null());
+        assert_eq!(
+            shimmer_host_core_logandstream_dock_calibration_warning_count(d),
+            0
+        );
+        assert!(shimmer_host_core_logandstream_dock_calibration_warning_key(d, 0).is_null());
+        assert!(shimmer_host_core_logandstream_dock_calibration_warning(d, 0).is_null());
+        assert_eq!(
+            shimmer_host_core_logandstream_dock_config_rewritten_range_count(d),
+            0
+        );
+        assert_eq!(
+            shimmer_host_core_logandstream_dock_config_rewritten_range_start(d, 0),
+            -1
+        );
+        assert_eq!(
+            shimmer_host_core_logandstream_dock_config_rewritten_range_length(d, 0),
+            -1
+        );
+        assert_eq!(
+            shimmer_host_core_logandstream_dock_config_rewritten_range_mask(d, 0),
+            -1
+        );
+        unsafe { shimmer_host_core_logandstream_dock_free(d) };
     }
 }
 
@@ -3957,43 +4273,74 @@ fn the_docks_calibrations_are_none_before_the_connection() {
 fn the_sr_number_writes_refuse_what_is_not_a_byte() {
     let null = std::ptr::null_mut();
     assert_eq!(
-        shimmer_host_core_write_expansion_board(null, 47, 8, 1, 1000, 2000),
+        shimmer_host_core_logandstream_write_expansion_board(null, 47, 8, 1, 1000, 2000),
         SHIMMER_ERROR_ARGUMENT
     );
     assert_eq!(
-        shimmer_host_core_dock_write_expansion_board(std::ptr::null_mut(), 47, 8, 1, 1000, 2000),
+        shimmer_host_core_logandstream_dock_write_expansion_board(
+            std::ptr::null_mut(),
+            47,
+            8,
+            1,
+            1000,
+            2000
+        ),
         SHIMMER_ERROR_ARGUMENT
     );
     // ABI 31: the clock with a configuration write, on by default; -1 and an argument error for a
     // null handle.
-    assert_eq!(shimmer_host_core_dock_clock_with_configuration(std::ptr::null_mut()), -1);
     assert_eq!(
-        shimmer_host_core_dock_set_clock_with_configuration(std::ptr::null_mut(), 0),
+        shimmer_host_core_logandstream_dock_clock_with_configuration(std::ptr::null_mut()),
+        -1
+    );
+    assert_eq!(
+        shimmer_host_core_logandstream_dock_set_clock_with_configuration(std::ptr::null_mut(), 0),
         SHIMMER_ERROR_ARGUMENT
     );
-    let p = shimmer_host_core_new();
-    let d = shimmer_host_core_dock_new();
-    assert_eq!(shimmer_host_core_dock_clock_with_configuration(d), 1);
-    assert_eq!(shimmer_host_core_dock_set_clock_with_configuration(d, 0), SHIMMER_OK);
-    assert_eq!(shimmer_host_core_dock_clock_with_configuration(d), 0);
-    assert_eq!(shimmer_host_core_dock_set_clock_with_configuration(d, 7), SHIMMER_OK);
-    assert_eq!(shimmer_host_core_dock_clock_with_configuration(d), 1);
+    let p = shimmer_host_core_logandstream_new();
+    let d = shimmer_host_core_logandstream_dock_new();
+    assert_eq!(
+        shimmer_host_core_logandstream_dock_clock_with_configuration(d),
+        1
+    );
+    assert_eq!(
+        shimmer_host_core_logandstream_dock_set_clock_with_configuration(d, 0),
+        SHIMMER_OK
+    );
+    assert_eq!(
+        shimmer_host_core_logandstream_dock_clock_with_configuration(d),
+        0
+    );
+    assert_eq!(
+        shimmer_host_core_logandstream_dock_set_clock_with_configuration(d, 7),
+        SHIMMER_OK
+    );
+    assert_eq!(
+        shimmer_host_core_logandstream_dock_clock_with_configuration(d),
+        1
+    );
     for (id, rev, special) in [(256, 8, 1), (47, 256, 1), (47, 8, 256)] {
         assert_eq!(
-            shimmer_host_core_write_expansion_board(p, id, rev, special, 1000, 2000),
+            shimmer_host_core_logandstream_write_expansion_board(p, id, rev, special, 1000, 2000),
             SHIMMER_ERROR_ARGUMENT
         );
         assert_eq!(
-            shimmer_host_core_dock_write_expansion_board(d, id, rev, special, 1000, 2000),
+            shimmer_host_core_logandstream_dock_write_expansion_board(
+                d, id, rev, special, 1000, 2000
+            ),
             SHIMMER_ERROR_ARGUMENT
         );
     }
-    assert_eq!(shimmer_host_core_state(p), 0, "still DISCONNECTED");
+    assert_eq!(
+        shimmer_host_core_logandstream_state(p),
+        0,
+        "still DISCONNECTED"
+    );
     let mut len = 0;
-    assert!(unsafe { shimmer_host_core_next_write(p, &mut len) }.is_null());
+    assert!(unsafe { shimmer_host_core_logandstream_next_write(p, &mut len) }.is_null());
     unsafe {
-        shimmer_host_core_free(p);
-        shimmer_host_core_dock_free(d);
+        shimmer_host_core_logandstream_free(p);
+        shimmer_host_core_logandstream_dock_free(d);
     }
 }
 
@@ -4116,9 +4463,9 @@ fn every_verisense_vector_replays_identically_through_the_c_abi() {
 
 // --- The dock protocol (ABI 17) ------------------------------------------------------------------
 
-unsafe fn dock_values(d: *mut ShimmerDock) -> Vec<f64> {
+unsafe fn dock_values(d: *mut ShimmerLogAndStreamDock) -> Vec<f64> {
     let mut count = 0;
-    let values = shimmer_host_core_dock_event_values(d, &mut count);
+    let values = shimmer_host_core_logandstream_dock_event_values(d, &mut count);
     if values.is_null() {
         return Vec::new();
     }
@@ -4126,12 +4473,12 @@ unsafe fn dock_values(d: *mut ShimmerDock) -> Vec<f64> {
 }
 
 /// Everything one dock call produced, in the trace's form: writes, events, the next deadline.
-fn dock_drain(d: *mut ShimmerDock) -> Vec<String> {
+fn dock_drain(d: *mut ShimmerLogAndStreamDock) -> Vec<String> {
     let mut lines = Vec::new();
     unsafe {
         loop {
             let mut len = 0;
-            let w = shimmer_host_core_dock_next_write(d, &mut len);
+            let w = shimmer_host_core_logandstream_dock_next_write(d, &mut len);
             if w.is_null() {
                 break;
             }
@@ -4139,12 +4486,12 @@ fn dock_drain(d: *mut ShimmerDock) -> Vec<String> {
             lines.push(format!("write\t{}", hex(bytes)));
         }
         loop {
-            let kind = shimmer_host_core_dock_next_event(d);
-            let event_text = || text(shimmer_host_core_dock_event_text(d));
+            let kind = shimmer_host_core_logandstream_dock_next_event(d);
+            let event_text = || text(shimmer_host_core_logandstream_dock_event_text(d));
             lines.push(match kind {
                 SHIMMER_EVENT_NONE => break,
                 SHIMMER_EVENT_STATE_CHANGED => {
-                    let state = shimmer_host_core_dock_event_state(d);
+                    let state = shimmer_host_core_logandstream_dock_event_state(d);
                     format!("event\tstate\t{}", STATES[state as usize])
                 }
                 SHIMMER_EVENT_INITIALISED => format!("event\tinitialised\t{}", event_text()),
@@ -4161,20 +4508,20 @@ fn dock_drain(d: *mut ShimmerDock) -> Vec<String> {
                 SHIMMER_EVENT_REAL_TIME_CLOCK => {
                     format!("event\tclock\t{}", bits(&dock_values(d)))
                 }
-                SHIMMER_EVENT_EXPANSION_BOARD_MEMORY => {
+                SHIMMER_EVENT_LOGANDSTREAM_EXPANSION_BOARD_MEMORY => {
                     let mut len = 0;
-                    let bytes = shimmer_host_core_dock_event_bytes(d, &mut len);
+                    let bytes = shimmer_host_core_logandstream_dock_event_bytes(d, &mut len);
                     let bytes = std::slice::from_raw_parts(bytes, len as usize);
                     format!("event\tmemory\t{}\t{}", bits(&dock_values(d)), hex(bytes))
                 }
-                SHIMMER_EVENT_DOCK_RESULT => {
+                SHIMMER_EVENT_LOGANDSTREAM_DOCK_RESULT => {
                     format!(
                         "event\tdockresult\t{}\t{}",
                         bits(&dock_values(d)),
                         event_text()
                     )
                 }
-                SHIMMER_EVENT_FACTORY_TEST_RESULT => format!(
+                SHIMMER_EVENT_LOGANDSTREAM_FACTORY_TEST_RESULT => format!(
                     "event\tfactorytest\t{}\t{}",
                     bits(&dock_values(d)),
                     hex(event_text().as_bytes())
@@ -4182,7 +4529,7 @@ fn dock_drain(d: *mut ShimmerDock) -> Vec<String> {
                 other => panic!("a dock has no event kind {}", other),
             });
         }
-        lines.push(match shimmer_host_core_dock_next_deadline(d) {
+        lines.push(match shimmer_host_core_logandstream_dock_next_deadline(d) {
             -1 => "deadline\tnone".to_string(),
             t => format!("deadline\t{}", t),
         });
@@ -4191,7 +4538,7 @@ fn dock_drain(d: *mut ShimmerDock) -> Vec<String> {
 }
 
 /// A query's answer, the trace's lines before the deadline.
-unsafe fn dock_answer(d: *mut ShimmerDock, call: &[&str]) -> Vec<String> {
+unsafe fn dock_answer(d: *mut ShimmerLogAndStreamDock, call: &[&str]) -> Vec<String> {
     let maybe = |p: *const std::ffi::c_char| {
         if p.is_null() {
             "none".to_string()
@@ -4202,7 +4549,7 @@ unsafe fn dock_answer(d: *mut ShimmerDock, call: &[&str]) -> Vec<String> {
     match call[1] {
         "identity" => {
             let device: Vec<String> = (1..=8)
-                .map(|item| shimmer_host_core_dock_device(d, item))
+                .map(|item| shimmer_host_core_logandstream_dock_device(d, item))
                 .map(|v| v.to_string())
                 .collect();
             let device = if device[0] == "-1" {
@@ -4211,7 +4558,7 @@ unsafe fn dock_answer(d: *mut ShimmerDock, call: &[&str]) -> Vec<String> {
                 device.join("\t")
             };
             let mut len = 0;
-            let config = shimmer_host_core_dock_configuration(d, &mut len);
+            let config = shimmer_host_core_logandstream_dock_configuration(d, &mut len);
             let config = if config.is_null() {
                 "none".to_string()
             } else {
@@ -4220,14 +4567,14 @@ unsafe fn dock_answer(d: *mut ShimmerDock, call: &[&str]) -> Vec<String> {
             vec![
                 format!(
                     "identity\t{}\t{}",
-                    maybe(shimmer_host_core_dock_mac_address(d)),
+                    maybe(shimmer_host_core_logandstream_dock_mac_address(d)),
                     device
                 ),
                 format!("configuration\t{}", config),
             ]
         }
         "clocksettime" => {
-            let ms = shimmer_host_core_dock_clock_set_time(d);
+            let ms = shimmer_host_core_logandstream_dock_clock_set_time(d);
             let ms = if ms.is_nan() {
                 "none".to_string()
             } else {
@@ -4237,16 +4584,19 @@ unsafe fn dock_answer(d: *mut ShimmerDock, call: &[&str]) -> Vec<String> {
         }
         "namesunsupported" => vec![format!(
             "namesunsupported\t{}",
-            maybe(shimmer_host_core_dock_names_unsupported(d))
+            maybe(shimmer_host_core_logandstream_dock_names_unsupported(d))
         )],
         "readnames" => {
             let record = unhex(call[4]);
-            let valid =
-                shimmer_host_core_dock_read_names(d, record.as_ptr(), record.len() as u32);
+            let valid = shimmer_host_core_logandstream_dock_read_names(
+                d,
+                record.as_ptr(),
+                record.len() as u32,
+            );
             let names: Vec<String> = (0..4)
-                .map(|f| text(shimmer_host_core_dock_names(d, f)))
+                .map(|f| text(shimmer_host_core_logandstream_dock_names(d, f)))
                 .collect();
-            let problem = maybe(shimmer_host_core_dock_names_problem(d));
+            let problem = maybe(shimmer_host_core_logandstream_dock_names_problem(d));
             vec![format!(
                 "names\t{}\t{}\t{}",
                 valid,
@@ -4260,7 +4610,7 @@ unsafe fn dock_answer(d: *mut ShimmerDock, call: &[&str]) -> Vec<String> {
                 .map(|n| CString::new(*n).unwrap())
                 .collect();
             let mut len = 0;
-            let record = shimmer_host_core_dock_build_names(
+            let record = shimmer_host_core_logandstream_dock_build_names(
                 d,
                 names[0].as_ptr(),
                 names[1].as_ptr(),
@@ -4278,18 +4628,18 @@ unsafe fn dock_answer(d: *mut ShimmerDock, call: &[&str]) -> Vec<String> {
         "namecheck" => {
             let field: u32 = call[4].parse().unwrap();
             let name = CString::new(call[5]).unwrap();
-            let limit = shimmer_host_core_dock_name_limit(d, field);
-            let problem = maybe(shimmer_host_core_dock_name_problem(
+            let limit = shimmer_host_core_logandstream_dock_name_limit(d, field);
+            let problem = maybe(shimmer_host_core_logandstream_dock_name_problem(
                 d,
                 field,
                 name.as_ptr(),
             ));
-            let preview = text(shimmer_host_core_dock_name_preview(
+            let preview = text(shimmer_host_core_logandstream_dock_name_preview(
                 d,
                 field,
                 name.as_ptr(),
             ));
-            let stock = text(shimmer_host_core_dock_stock_name(d, field));
+            let stock = text(shimmer_host_core_logandstream_dock_stock_name(d, field));
             vec![format!(
                 "namecheck\t{}\t{}\t{}\t{}",
                 limit, problem, preview, stock
@@ -4297,65 +4647,95 @@ unsafe fn dock_answer(d: *mut ShimmerDock, call: &[&str]) -> Vec<String> {
         }
         // C ABI 36: the docked device's calibrations, their warnings and the rewritten bytes.
         "calibrations" => {
-            let n = shimmer_host_core_dock_calibration_count(d);
+            let n = shimmer_host_core_logandstream_dock_calibration_count(d);
             let mut lines = Vec::new();
             for i in 0..n {
                 let mut count = 0;
-                let values = shimmer_host_core_dock_calibration_values(d, i, &mut count);
+                let values =
+                    shimmer_host_core_logandstream_dock_calibration_values(d, i, &mut count);
                 assert_eq!(count, 33);
                 let values = std::slice::from_raw_parts(values, count as usize).to_vec();
                 lines.push(format!(
                     "calibration\t{}\t{}\t{}\t{}\t{}",
-                    shimmer_host_core_dock_calibration_sensor_id(d, i),
-                    shimmer_host_core_dock_calibration_range(d, i),
-                    text(shimmer_host_core_dock_calibration_sensor_key(d, i)),
-                    text(shimmer_host_core_dock_calibration_range_label(d, i)),
+                    shimmer_host_core_logandstream_dock_calibration_sensor_id(d, i),
+                    shimmer_host_core_logandstream_dock_calibration_range(d, i),
+                    text(shimmer_host_core_logandstream_dock_calibration_sensor_key(
+                        d, i
+                    )),
+                    text(shimmer_host_core_logandstream_dock_calibration_range_label(
+                        d, i
+                    )),
                     bits(&values)
                 ));
             }
             // Out of range: -1 and null.
             let mut count = 7;
-            assert!(shimmer_host_core_dock_calibration_values(d, n, &mut count).is_null());
+            assert!(
+                shimmer_host_core_logandstream_dock_calibration_values(d, n, &mut count).is_null()
+            );
             assert_eq!(count, 0);
-            assert_eq!(shimmer_host_core_dock_calibration_sensor_id(d, n), -1);
-            assert_eq!(shimmer_host_core_dock_calibration_range(d, n), -1);
-            assert!(shimmer_host_core_dock_calibration_sensor_key(d, n).is_null());
-            assert!(shimmer_host_core_dock_calibration_range_label(d, n).is_null());
+            assert_eq!(
+                shimmer_host_core_logandstream_dock_calibration_sensor_id(d, n),
+                -1
+            );
+            assert_eq!(
+                shimmer_host_core_logandstream_dock_calibration_range(d, n),
+                -1
+            );
+            assert!(shimmer_host_core_logandstream_dock_calibration_sensor_key(d, n).is_null());
+            assert!(shimmer_host_core_logandstream_dock_calibration_range_label(d, n).is_null());
             lines
         }
         "calibrationwarnings" => {
-            let n = shimmer_host_core_dock_calibration_warning_count(d);
+            let n = shimmer_host_core_logandstream_dock_calibration_warning_count(d);
             let lines = (0..n)
                 .map(|i| {
                     format!(
                         "calibrationwarning\t{}\t{}",
-                        text(shimmer_host_core_dock_calibration_warning_key(d, i)),
-                        text(shimmer_host_core_dock_calibration_warning(d, i))
+                        text(shimmer_host_core_logandstream_dock_calibration_warning_key(
+                            d, i
+                        )),
+                        text(shimmer_host_core_logandstream_dock_calibration_warning(
+                            d, i
+                        ))
                     )
                 })
                 .collect();
-            assert!(shimmer_host_core_dock_calibration_warning_key(d, n).is_null());
-            assert!(shimmer_host_core_dock_calibration_warning(d, n).is_null());
+            assert!(shimmer_host_core_logandstream_dock_calibration_warning_key(d, n).is_null());
+            assert!(shimmer_host_core_logandstream_dock_calibration_warning(d, n).is_null());
             lines
         }
         "rewrittenbytes" => {
-            let n = shimmer_host_core_dock_config_rewritten_range_count(d);
+            let n = shimmer_host_core_logandstream_dock_config_rewritten_range_count(d);
             let ranges: Vec<String> = (0..n)
                 .map(|i| {
                     format!(
                         "{}+{}/{:02x}",
-                        shimmer_host_core_dock_config_rewritten_range_start(d, i),
-                        shimmer_host_core_dock_config_rewritten_range_length(d, i),
-                        shimmer_host_core_dock_config_rewritten_range_mask(d, i)
+                        shimmer_host_core_logandstream_dock_config_rewritten_range_start(d, i),
+                        shimmer_host_core_logandstream_dock_config_rewritten_range_length(d, i),
+                        shimmer_host_core_logandstream_dock_config_rewritten_range_mask(d, i)
                     )
                 })
                 .collect();
-            assert_eq!(shimmer_host_core_dock_config_rewritten_range_start(d, n), -1);
-            assert_eq!(shimmer_host_core_dock_config_rewritten_range_length(d, n), -1);
-            assert_eq!(shimmer_host_core_dock_config_rewritten_range_mask(d, n), -1);
+            assert_eq!(
+                shimmer_host_core_logandstream_dock_config_rewritten_range_start(d, n),
+                -1
+            );
+            assert_eq!(
+                shimmer_host_core_logandstream_dock_config_rewritten_range_length(d, n),
+                -1
+            );
+            assert_eq!(
+                shimmer_host_core_logandstream_dock_config_rewritten_range_mask(d, n),
+                -1
+            );
             vec![format!(
                 "rewrittenbytes\t{}",
-                if ranges.is_empty() { "none".into() } else { ranges.join(" ") }
+                if ranges.is_empty() {
+                    "none".into()
+                } else {
+                    ranges.join(" ")
+                }
             )]
         }
         _ => Vec::new(),
@@ -4363,42 +4743,59 @@ unsafe fn dock_answer(d: *mut ShimmerDock, call: &[&str]) -> Vec<String> {
 }
 
 /// Makes one dock trace call through the ABI; a query makes none.
-unsafe fn dock_call(d: *mut ShimmerDock, call: &[&str]) -> i32 {
+unsafe fn dock_call(d: *mut ShimmerLogAndStreamDock, call: &[&str]) -> i32 {
     let (mono, wall): (u64, u64) = (call[2].parse().unwrap(), call[3].parse().unwrap());
     match call[1] {
-        "connect" => shimmer_host_core_dock_connect(d, mono, wall),
+        "connect" => shimmer_host_core_logandstream_dock_connect(d, mono, wall),
         "receive" => {
             let data = unhex(call[4]);
-            shimmer_host_core_dock_receive(d, data.as_ptr(), data.len() as u32, mono, wall)
+            shimmer_host_core_logandstream_dock_receive(
+                d,
+                data.as_ptr(),
+                data.len() as u32,
+                mono,
+                wall,
+            )
         }
-        "tick" => shimmer_host_core_dock_tick(d, mono, wall),
+        "tick" => shimmer_host_core_logandstream_dock_tick(d, mono, wall),
         "linklost" => {
             let reason = CString::new(call[4]).unwrap();
-            shimmer_host_core_dock_link_lost(d, reason.as_ptr(), mono, wall)
+            shimmer_host_core_logandstream_dock_link_lost(d, reason.as_ptr(), mono, wall)
         }
-        "readbattery" => shimmer_host_core_dock_read_battery(d, mono, wall),
-        "readclock" => shimmer_host_core_dock_read_real_time_clock(d, mono, wall),
-        "setclock" => shimmer_host_core_dock_set_real_time_clock(d, mono, wall),
-        "readconfig" => shimmer_host_core_dock_read_configuration(d, mono, wall),
+        "readbattery" => shimmer_host_core_logandstream_dock_read_battery(d, mono, wall),
+        "readclock" => shimmer_host_core_logandstream_dock_read_real_time_clock(d, mono, wall),
+        "setclock" => shimmer_host_core_logandstream_dock_set_real_time_clock(d, mono, wall),
+        "readconfig" => shimmer_host_core_logandstream_dock_read_configuration(d, mono, wall),
         "clockwithconfig" => {
             let on: i32 = call[4].parse().unwrap();
-            let rc = shimmer_host_core_dock_set_clock_with_configuration(d, on);
-            assert_eq!(shimmer_host_core_dock_clock_with_configuration(d), on);
+            let rc = shimmer_host_core_logandstream_dock_set_clock_with_configuration(d, on);
+            assert_eq!(
+                shimmer_host_core_logandstream_dock_clock_with_configuration(d),
+                on
+            );
             rc
         }
         "writeconfig" => {
             let data = unhex(call[4]);
             let len = data.len() as u32;
-            shimmer_host_core_dock_write_configuration(d, data.as_ptr(), len, mono, wall)
+            shimmer_host_core_logandstream_dock_write_configuration(
+                d,
+                data.as_ptr(),
+                len,
+                mono,
+                wall,
+            )
         }
         "readmemory" => {
             let (offset, length) = (call[4].parse().unwrap(), call[5].parse().unwrap());
-            shimmer_host_core_dock_read_expansion_board_memory(d, offset, length, mono, wall)
+            shimmer_host_core_logandstream_dock_read_expansion_board_memory(
+                d, offset, length, mono, wall,
+            )
         }
         "writememory" => {
             let (offset, data) = (call[4].parse().unwrap(), unhex(call[5]));
             let len = data.len() as u32;
-            shimmer_host_core_dock_write_expansion_board_memory(
+            shimmer_host_core_logandstream_dock_write_expansion_board_memory(
                 d,
                 offset,
                 data.as_ptr(),
@@ -4407,15 +4804,22 @@ unsafe fn dock_call(d: *mut ShimmerDock, call: &[&str]) -> i32 {
                 wall,
             )
         }
-        "readbtversion" => shimmer_host_core_dock_read_bluetooth_module_version(d, mono, wall),
-        "factorytest" => {
-            shimmer_host_core_dock_start_factory_test(d, call[4].parse().unwrap(), mono, wall)
+        "readbtversion" => {
+            shimmer_host_core_logandstream_dock_read_bluetooth_module_version(d, mono, wall)
         }
-        "readclocksettime" => shimmer_host_core_dock_read_clock_set_time(d, mono, wall),
+        "factorytest" => shimmer_host_core_logandstream_dock_start_factory_test(
+            d,
+            call[4].parse().unwrap(),
+            mono,
+            wall,
+        ),
+        "readclocksettime" => {
+            shimmer_host_core_logandstream_dock_read_clock_set_time(d, mono, wall)
+        }
         "writeboardid" => {
             let (offset, data) = (call[4].parse().unwrap(), unhex(call[5]));
             let len = data.len() as u32;
-            shimmer_host_core_dock_write_expansion_board_id(
+            shimmer_host_core_logandstream_dock_write_expansion_board_id(
                 d,
                 offset,
                 data.as_ptr(),
@@ -4424,12 +4828,15 @@ unsafe fn dock_call(d: *mut ShimmerDock, call: &[&str]) -> i32 {
                 wall,
             )
         }
-        "enterbootloader" => {
-            shimmer_host_core_dock_enter_bootloader(d, call[4].parse().unwrap(), mono, wall)
-        }
+        "enterbootloader" => shimmer_host_core_logandstream_dock_enter_bootloader(
+            d,
+            call[4].parse().unwrap(),
+            mono,
+            wall,
+        ),
         "writeboard" => {
             let board: Vec<u32> = call[4..7].iter().map(|v| v.parse().unwrap()).collect();
-            shimmer_host_core_dock_write_expansion_board(
+            shimmer_host_core_logandstream_dock_write_expansion_board(
                 d, board[0], board[1], board[2], mono, wall,
             )
         }
@@ -4443,7 +4850,7 @@ unsafe fn dock_call(d: *mut ShimmerDock, call: &[&str]) -> i32 {
 fn dock_replay(name: &str, trace: &str) {
     let lines: Vec<&str> = trace.lines().collect();
     assert_eq!(lines[0], DOCK_TRACE_HEADER, "{}", name);
-    let d = shimmer_host_core_dock_new();
+    let d = shimmer_host_core_logandstream_dock_new();
     let mut i = 1;
     while i < lines.len() {
         let call: Vec<&str> = lines[i].split('\t').collect();
@@ -4465,7 +4872,7 @@ fn dock_replay(name: &str, trace: &str) {
         );
         i = end;
     }
-    unsafe { shimmer_host_core_dock_free(d) };
+    unsafe { shimmer_host_core_logandstream_dock_free(d) };
 }
 
 /// The codes a binding takes from the header are the library's: each `#define` of the dock's
@@ -4485,68 +4892,101 @@ fn the_header_gives_the_dock_codes_the_library_uses() {
     };
     let codes = [
         (
-            "SHIMMER_EVENT_EXPANSION_BOARD_MEMORY",
-            SHIMMER_EVENT_EXPANSION_BOARD_MEMORY,
-        ),
-        ("SHIMMER_EVENT_DOCK_RESULT", SHIMMER_EVENT_DOCK_RESULT),
-        (
-            "SHIMMER_DOCK_REQUEST_READ_BATTERY",
-            SHIMMER_DOCK_REQUEST_READ_BATTERY,
+            "SHIMMER_EVENT_LOGANDSTREAM_EXPANSION_BOARD_MEMORY",
+            SHIMMER_EVENT_LOGANDSTREAM_EXPANSION_BOARD_MEMORY,
         ),
         (
-            "SHIMMER_DOCK_REQUEST_READ_REAL_TIME_CLOCK",
-            SHIMMER_DOCK_REQUEST_READ_REAL_TIME_CLOCK,
+            "SHIMMER_EVENT_LOGANDSTREAM_DOCK_RESULT",
+            SHIMMER_EVENT_LOGANDSTREAM_DOCK_RESULT,
         ),
         (
-            "SHIMMER_DOCK_REQUEST_SET_REAL_TIME_CLOCK",
-            SHIMMER_DOCK_REQUEST_SET_REAL_TIME_CLOCK,
+            "SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_BATTERY",
+            SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_BATTERY,
         ),
         (
-            "SHIMMER_DOCK_REQUEST_READ_CONFIGURATION",
-            SHIMMER_DOCK_REQUEST_READ_CONFIGURATION,
+            "SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_REAL_TIME_CLOCK",
+            SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_REAL_TIME_CLOCK,
         ),
         (
-            "SHIMMER_DOCK_REQUEST_WRITE_CONFIGURATION",
-            SHIMMER_DOCK_REQUEST_WRITE_CONFIGURATION,
+            "SHIMMER_LOGANDSTREAM_DOCK_REQUEST_SET_REAL_TIME_CLOCK",
+            SHIMMER_LOGANDSTREAM_DOCK_REQUEST_SET_REAL_TIME_CLOCK,
         ),
         (
-            "SHIMMER_DOCK_REQUEST_READ_EXPANSION_BOARD_MEMORY",
-            SHIMMER_DOCK_REQUEST_READ_EXPANSION_BOARD_MEMORY,
+            "SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_CONFIGURATION",
+            SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_CONFIGURATION,
         ),
         (
-            "SHIMMER_DOCK_REQUEST_WRITE_EXPANSION_BOARD_MEMORY",
-            SHIMMER_DOCK_REQUEST_WRITE_EXPANSION_BOARD_MEMORY,
+            "SHIMMER_LOGANDSTREAM_DOCK_REQUEST_WRITE_CONFIGURATION",
+            SHIMMER_LOGANDSTREAM_DOCK_REQUEST_WRITE_CONFIGURATION,
         ),
         (
-            "SHIMMER_DOCK_REQUEST_READ_BLUETOOTH_MODULE_VERSION",
-            SHIMMER_DOCK_REQUEST_READ_BLUETOOTH_MODULE_VERSION,
-        ),
-        ("SHIMMER_DOCK_COMPLETE", SHIMMER_DOCK_COMPLETE),
-        ("SHIMMER_DOCK_BAD_COMMAND", SHIMMER_DOCK_BAD_COMMAND),
-        ("SHIMMER_DOCK_BAD_ARGUMENT", SHIMMER_DOCK_BAD_ARGUMENT),
-        ("SHIMMER_DOCK_BAD_CRC", SHIMMER_DOCK_BAD_CRC),
-        ("SHIMMER_DOCK_UNANSWERED", SHIMMER_DOCK_UNANSWERED),
-        ("SHIMMER_DOCK_DAMAGED_REPLY", SHIMMER_DOCK_DAMAGED_REPLY),
-        ("SHIMMER_DOCK_MALFORMED_REPLY", SHIMMER_DOCK_MALFORMED_REPLY),
-        ("SHIMMER_DOCK_UNFINISHED", SHIMMER_DOCK_UNFINISHED),
-        (
-            "SHIMMER_DOCK_REQUEST_READ_CLOCK_SET_TIME",
-            SHIMMER_DOCK_REQUEST_READ_CLOCK_SET_TIME,
+            "SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_EXPANSION_BOARD_MEMORY",
+            SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_EXPANSION_BOARD_MEMORY,
         ),
         (
-            "SHIMMER_DOCK_REQUEST_WRITE_EXPANSION_BOARD_ID",
-            SHIMMER_DOCK_REQUEST_WRITE_EXPANSION_BOARD_ID,
+            "SHIMMER_LOGANDSTREAM_DOCK_REQUEST_WRITE_EXPANSION_BOARD_MEMORY",
+            SHIMMER_LOGANDSTREAM_DOCK_REQUEST_WRITE_EXPANSION_BOARD_MEMORY,
         ),
         (
-            "SHIMMER_DOCK_REQUEST_ENTER_BOOTLOADER",
-            SHIMMER_DOCK_REQUEST_ENTER_BOOTLOADER,
+            "SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_BLUETOOTH_MODULE_VERSION",
+            SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_BLUETOOTH_MODULE_VERSION,
         ),
-        ("SHIMMER_DOCK_EXPANSION_BOARD_MEMORY_SIZE", 2032),
         (
-            "SHIMMER_NAME_RECORD_OFFSET",
+            "SHIMMER_LOGANDSTREAM_DOCK_COMPLETE",
+            SHIMMER_LOGANDSTREAM_DOCK_COMPLETE,
+        ),
+        (
+            "SHIMMER_LOGANDSTREAM_DOCK_BAD_COMMAND",
+            SHIMMER_LOGANDSTREAM_DOCK_BAD_COMMAND,
+        ),
+        (
+            "SHIMMER_LOGANDSTREAM_DOCK_BAD_ARGUMENT",
+            SHIMMER_LOGANDSTREAM_DOCK_BAD_ARGUMENT,
+        ),
+        (
+            "SHIMMER_LOGANDSTREAM_DOCK_BAD_CRC",
+            SHIMMER_LOGANDSTREAM_DOCK_BAD_CRC,
+        ),
+        (
+            "SHIMMER_LOGANDSTREAM_DOCK_UNANSWERED",
+            SHIMMER_LOGANDSTREAM_DOCK_UNANSWERED,
+        ),
+        (
+            "SHIMMER_LOGANDSTREAM_DOCK_DAMAGED_REPLY",
+            SHIMMER_LOGANDSTREAM_DOCK_DAMAGED_REPLY,
+        ),
+        (
+            "SHIMMER_LOGANDSTREAM_DOCK_MALFORMED_REPLY",
+            SHIMMER_LOGANDSTREAM_DOCK_MALFORMED_REPLY,
+        ),
+        (
+            "SHIMMER_LOGANDSTREAM_DOCK_UNFINISHED",
+            SHIMMER_LOGANDSTREAM_DOCK_UNFINISHED,
+        ),
+        (
+            "SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_CLOCK_SET_TIME",
+            SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_CLOCK_SET_TIME,
+        ),
+        (
+            "SHIMMER_LOGANDSTREAM_DOCK_REQUEST_WRITE_EXPANSION_BOARD_ID",
+            SHIMMER_LOGANDSTREAM_DOCK_REQUEST_WRITE_EXPANSION_BOARD_ID,
+        ),
+        (
+            "SHIMMER_LOGANDSTREAM_DOCK_REQUEST_ENTER_BOOTLOADER",
+            SHIMMER_LOGANDSTREAM_DOCK_REQUEST_ENTER_BOOTLOADER,
+        ),
+        (
+            "SHIMMER_LOGANDSTREAM_DOCK_EXPANSION_BOARD_MEMORY_SIZE",
+            2032,
+        ),
+        (
+            "SHIMMER_LOGANDSTREAM_NAME_RECORD_OFFSET",
             i32::from(names::RECORD_HOST_OFFSET),
         ),
-        ("SHIMMER_NAME_RECORD_SIZE", names::RECORD_SIZE as i32),
+        (
+            "SHIMMER_LOGANDSTREAM_NAME_RECORD_SIZE",
+            names::RECORD_SIZE as i32,
+        ),
         ("SHIMMER_HOST_CORE_ABI_VERSION", ABI_VERSION as i32),
     ];
     for (name, code) in codes {
@@ -4563,21 +5003,26 @@ fn the_header_gives_the_dock_codes_the_library_uses() {
 /// null handles and pointers are refused.
 #[test]
 fn a_dock_refuses_arguments_it_cannot_take() {
-    let d = shimmer_host_core_dock_new();
+    let d = shimmer_host_core_logandstream_dock_new();
     unsafe {
-        assert_eq!(shimmer_host_core_dock_connect(d, 1000, 2000), SHIMMER_OK);
+        assert_eq!(
+            shimmer_host_core_logandstream_dock_connect(d, 1000, 2000),
+            SHIMMER_OK
+        );
         dock_drain(d);
         assert_eq!(
-            shimmer_host_core_dock_start_factory_test(d, 256, 1010, 2010),
+            shimmer_host_core_logandstream_dock_start_factory_test(d, 256, 1010, 2010),
             SHIMMER_ERROR_ARGUMENT
         );
         assert_eq!(
-            shimmer_host_core_dock_read_expansion_board_memory(d, 65536, 1, 1010, 2010),
+            shimmer_host_core_logandstream_dock_read_expansion_board_memory(
+                d, 65536, 1, 1010, 2010
+            ),
             SHIMMER_ERROR_ARGUMENT
         );
         let data = [0u8; 4];
         assert_eq!(
-            shimmer_host_core_dock_write_expansion_board_memory(
+            shimmer_host_core_logandstream_dock_write_expansion_board_memory(
                 d,
                 70000,
                 data.as_ptr(),
@@ -4588,33 +5033,39 @@ fn a_dock_refuses_arguments_it_cannot_take() {
             SHIMMER_ERROR_ARGUMENT
         );
         assert_eq!(dock_drain(d), ["deadline\t1500"]);
-        assert_eq!(shimmer_host_core_dock_state(d), 1, "still CONNECTING");
+        assert_eq!(
+            shimmer_host_core_logandstream_dock_state(d),
+            1,
+            "still CONNECTING"
+        );
         let null = std::ptr::null_mut();
         assert_eq!(
-            shimmer_host_core_dock_connect(null, 1, 1),
+            shimmer_host_core_logandstream_dock_connect(null, 1, 1),
             SHIMMER_ERROR_ARGUMENT
         );
         assert_eq!(
-            shimmer_host_core_dock_state(null),
+            shimmer_host_core_logandstream_dock_state(null),
             SHIMMER_ERROR_ARGUMENT
         );
         assert_eq!(
-            shimmer_host_core_dock_receive(d, std::ptr::null(), 3, 1, 1),
+            shimmer_host_core_logandstream_dock_receive(d, std::ptr::null(), 3, 1, 1),
             SHIMMER_ERROR_ARGUMENT
         );
         assert_eq!(
-            shimmer_host_core_dock_read_names(d, std::ptr::null(), 80),
+            shimmer_host_core_logandstream_dock_read_names(d, std::ptr::null(), 80),
             SHIMMER_ERROR_ARGUMENT
         );
-        assert!(shimmer_host_core_dock_next_write(d, std::ptr::null_mut()).is_null());
-        assert!(shimmer_host_core_dock_configuration(d, std::ptr::null_mut()).is_null());
+        assert!(shimmer_host_core_logandstream_dock_next_write(d, std::ptr::null_mut()).is_null());
         assert!(
-            shimmer_host_core_config_new_from_dock(d).is_null(),
+            shimmer_host_core_logandstream_dock_configuration(d, std::ptr::null_mut()).is_null()
+        );
+        assert!(
+            shimmer_host_core_logandstream_config_new_from_dock(d).is_null(),
             "nothing read yet"
         );
         let mut len = 9;
         let none = CString::new("Acme").unwrap();
-        let record = shimmer_host_core_dock_build_names(
+        let record = shimmer_host_core_logandstream_dock_build_names(
             d,
             none.as_ptr(),
             none.as_ptr(),
@@ -4626,8 +5077,8 @@ fn a_dock_refuses_arguments_it_cannot_take() {
             record.is_null() && len == 0,
             "no record before the device is known"
         );
-        shimmer_host_core_dock_free(d);
-        shimmer_host_core_dock_free(null);
+        shimmer_host_core_logandstream_dock_free(d);
+        shimmer_host_core_logandstream_dock_free(null);
     }
 }
 
@@ -4637,35 +5088,35 @@ fn a_dock_refuses_arguments_it_cannot_take() {
 fn a_host_edits_the_docked_device_s_configuration() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("conformance/traces");
     let trace = fs::read_to_string(dir.join("dock_connect_shimmer3r.trace")).unwrap();
-    let d = shimmer_host_core_dock_new();
+    let d = shimmer_host_core_logandstream_dock_new();
     unsafe {
         for line in trace.lines().filter(|l| l.starts_with("call\t")) {
             let call: Vec<&str> = line.split('\t').collect();
             assert_eq!(dock_call(d, &call), SHIMMER_OK);
             dock_drain(d);
         }
-        let c = shimmer_host_core_config_new_from_dock(d);
+        let c = shimmer_host_core_logandstream_config_new_from_dock(d);
         assert!(!c.is_null());
         let (mut a, mut b) = (0, 0);
-        let edited = shimmer_host_core_config_bytes(c, &mut a);
-        let held = shimmer_host_core_dock_configuration(d, &mut b);
+        let edited = shimmer_host_core_logandstream_config_bytes(c, &mut a);
+        let held = shimmer_host_core_logandstream_dock_configuration(d, &mut b);
         assert_eq!(
             std::slice::from_raw_parts(edited, a as usize),
             std::slice::from_raw_parts(held, b as usize)
         );
         let key = CString::new("gyro_range").unwrap();
         assert_eq!(
-            shimmer_host_core_config_set(c, key.as_ptr(), 2),
+            shimmer_host_core_logandstream_config_set(c, key.as_ptr(), 2),
             SHIMMER_OK
         );
         let mut value = 0;
         assert_eq!(
-            shimmer_host_core_config_get(c, key.as_ptr(), &mut value),
+            shimmer_host_core_logandstream_config_get(c, key.as_ptr(), &mut value),
             SHIMMER_OK
         );
         assert_eq!(value, 2);
-        shimmer_host_core_config_free(c);
-        shimmer_host_core_dock_free(d);
+        shimmer_host_core_logandstream_config_free(c);
+        shimmer_host_core_logandstream_dock_free(d);
     }
 }
 
@@ -4673,7 +5124,7 @@ fn a_host_edits_the_docked_device_s_configuration() {
 
 unsafe fn smart_dock_values(b: *mut ShimmerSmartDock) -> Vec<f64> {
     let mut count = 0;
-    let values = shimmer_host_core_smart_dock_event_values(b, &mut count);
+    let values = shimmer_host_core_smartdock_event_values(b, &mut count);
     if values.is_null() {
         return Vec::new();
     }
@@ -4686,7 +5137,7 @@ fn smart_dock_drain(b: *mut ShimmerSmartDock) -> Vec<String> {
     unsafe {
         loop {
             let mut len = 0;
-            let w = shimmer_host_core_smart_dock_next_write(b, &mut len);
+            let w = shimmer_host_core_smartdock_next_write(b, &mut len);
             if w.is_null() {
                 break;
             }
@@ -4694,26 +5145,26 @@ fn smart_dock_drain(b: *mut ShimmerSmartDock) -> Vec<String> {
             lines.push(format!("write\t{}", hex(bytes)));
         }
         loop {
-            let kind = shimmer_host_core_smart_dock_next_event(b);
-            let event_text = || text(shimmer_host_core_smart_dock_event_text(b));
+            let kind = shimmer_host_core_smartdock_next_event(b);
+            let event_text = || text(shimmer_host_core_smartdock_event_text(b));
             lines.push(match kind {
                 SHIMMER_EVENT_NONE => break,
                 SHIMMER_EVENT_STATE_CHANGED => {
-                    let state = shimmer_host_core_smart_dock_event_state(b);
+                    let state = shimmer_host_core_smartdock_event_state(b);
                     format!("event\tstate\t{}", STATES[state as usize])
                 }
                 SHIMMER_EVENT_INITIALISED => format!("event\tinitialised\t{}", event_text()),
                 SHIMMER_EVENT_ERROR => format!("event\terror\t{}", event_text()),
                 SHIMMER_EVENT_DISCARDED => format!("event\tdiscarded\t{}", event_text()),
                 SHIMMER_EVENT_LINK_LOST => format!("event\tlinklost\t{}", event_text()),
-                SHIMMER_EVENT_OCCUPANCY => {
+                SHIMMER_EVENT_SMARTDOCK_OCCUPANCY => {
                     format!("event\toccupancy\t{}", bits(&smart_dock_values(b)))
                 }
-                SHIMMER_EVENT_ACTIVE_SLOT => {
+                SHIMMER_EVENT_SMARTDOCK_ACTIVE_SLOT => {
                     format!("event\tactiveslot\t{}", bits(&smart_dock_values(b)))
                 }
-                SHIMMER_EVENT_BASE_RESTARTED => "event\trestarted".to_string(),
-                SHIMMER_EVENT_BASE_RESULT => format!(
+                SHIMMER_EVENT_SMARTDOCK_RESTARTED => "event\trestarted".to_string(),
+                SHIMMER_EVENT_SMARTDOCK_RESULT => format!(
                     "event\tbaseresult\t{}\t{}",
                     bits(&smart_dock_values(b)),
                     event_text()
@@ -4721,7 +5172,7 @@ fn smart_dock_drain(b: *mut ShimmerSmartDock) -> Vec<String> {
                 other => panic!("a base has no event kind {}", other),
             });
         }
-        lines.push(match shimmer_host_core_smart_dock_next_deadline(b) {
+        lines.push(match shimmer_host_core_smartdock_next_deadline(b) {
             -1 => "deadline\tnone".to_string(),
             t => format!("deadline\t{}", t),
         });
@@ -4733,23 +5184,23 @@ fn smart_dock_drain(b: *mut ShimmerSmartDock) -> Vec<String> {
 unsafe fn smart_dock_call(b: *mut ShimmerSmartDock, call: &[&str]) -> i32 {
     let (mono, wall): (u64, u64) = (call[2].parse().unwrap(), call[3].parse().unwrap());
     match call[1] {
-        "connect" => shimmer_host_core_smart_dock_connect(b, mono, wall),
+        "connect" => shimmer_host_core_smartdock_connect(b, mono, wall),
         "receive" => {
             let data = unhex(call[4]);
-            shimmer_host_core_smart_dock_receive(b, data.as_ptr(), data.len() as u32, mono, wall)
+            shimmer_host_core_smartdock_receive(b, data.as_ptr(), data.len() as u32, mono, wall)
         }
-        "tick" => shimmer_host_core_smart_dock_tick(b, mono, wall),
+        "tick" => shimmer_host_core_smartdock_tick(b, mono, wall),
         "linklost" => {
             let reason = CString::new(call[4]).unwrap();
-            shimmer_host_core_smart_dock_link_lost(b, reason.as_ptr(), mono, wall)
+            shimmer_host_core_smartdock_link_lost(b, reason.as_ptr(), mono, wall)
         }
-        "readoccupancy" => shimmer_host_core_smart_dock_read_occupancy(b, mono, wall),
-        "readactiveslot" => shimmer_host_core_smart_dock_read_active_slot(b, mono, wall),
+        "readoccupancy" => shimmer_host_core_smartdock_read_occupancy(b, mono, wall),
+        "readactiveslot" => shimmer_host_core_smartdock_read_active_slot(b, mono, wall),
         "selectslot" => {
             let (slot, access) = (call[4].parse().unwrap(), call[5].parse().unwrap());
-            shimmer_host_core_smart_dock_select_slot(b, slot, access, mono, wall)
+            shimmer_host_core_smartdock_select_slot(b, slot, access, mono, wall)
         }
-        "disconnectall" => shimmer_host_core_smart_dock_disconnect_all_slots(b, mono, wall),
+        "disconnectall" => shimmer_host_core_smartdock_disconnect_all_slots(b, mono, wall),
         "base" => SHIMMER_OK,
         other => panic!("unknown base call {}", other),
     }
@@ -4760,8 +5211,8 @@ unsafe fn smart_dock_call(b: *mut ShimmerSmartDock, call: &[&str]) -> i32 {
 fn smart_dock_replay(name: &str, trace: &str) {
     let lines: Vec<&str> = trace.lines().collect();
     assert_eq!(lines[0], SMART_DOCK_TRACE_HEADER, "{}", name);
-    let b = shimmer_host_core_smart_dock_new();
-    let mut uart: *mut ShimmerDock = std::ptr::null_mut();
+    let b = shimmer_host_core_smartdock_new();
+    let mut uart: *mut ShimmerLogAndStreamDock = std::ptr::null_mut();
     let mut i = 1;
     while i < lines.len() {
         let call: Vec<&str> = lines[i].split('\t').collect();
@@ -4772,8 +5223,8 @@ fn smart_dock_replay(name: &str, trace: &str) {
         let got = unsafe {
             if let Some(op) = call[1].strip_prefix("uart") {
                 if op == "connect" {
-                    shimmer_host_core_dock_free(uart);
-                    uart = shimmer_host_core_dock_new();
+                    shimmer_host_core_logandstream_dock_free(uart);
+                    uart = shimmer_host_core_logandstream_dock_new();
                 }
                 let mut dock_call_fields = call.clone();
                 dock_call_fields[1] = op;
@@ -4786,14 +5237,14 @@ fn smart_dock_replay(name: &str, trace: &str) {
                 let mut got = Vec::new();
                 if call[1] == "base" {
                     let version: Vec<String> = (1..=5)
-                        .map(|item| shimmer_host_core_smart_dock_base(b, item).to_string())
+                        .map(|item| shimmer_host_core_smartdock_base(b, item).to_string())
                         .collect();
                     let version = if version[0] == "-1" {
                         "none".to_string()
                     } else {
                         version.join("\t")
                     };
-                    let slots = shimmer_host_core_smart_dock_slot_count(b);
+                    let slots = shimmer_host_core_smartdock_slot_count(b);
                     got.push(format!("base\t{}\t{}", version, slots));
                 }
                 got.extend(smart_dock_drain(b));
@@ -4811,8 +5262,8 @@ fn smart_dock_replay(name: &str, trace: &str) {
         i = end;
     }
     unsafe {
-        shimmer_host_core_dock_free(uart);
-        shimmer_host_core_smart_dock_free(b);
+        shimmer_host_core_logandstream_dock_free(uart);
+        shimmer_host_core_smartdock_free(b);
     }
 }
 
@@ -4832,34 +5283,55 @@ fn the_header_gives_the_base_codes_the_library_uses() {
         line.split_whitespace().nth(2).unwrap().parse().unwrap()
     };
     let codes = [
-        ("SHIMMER_EVENT_OCCUPANCY", SHIMMER_EVENT_OCCUPANCY),
-        ("SHIMMER_EVENT_ACTIVE_SLOT", SHIMMER_EVENT_ACTIVE_SLOT),
-        ("SHIMMER_EVENT_BASE_RESTARTED", SHIMMER_EVENT_BASE_RESTARTED),
-        ("SHIMMER_EVENT_BASE_RESULT", SHIMMER_EVENT_BASE_RESULT),
         (
-            "SHIMMER_BASE_REQUEST_READ_OCCUPANCY",
-            SHIMMER_BASE_REQUEST_READ_OCCUPANCY,
+            "SHIMMER_EVENT_SMARTDOCK_OCCUPANCY",
+            SHIMMER_EVENT_SMARTDOCK_OCCUPANCY,
         ),
         (
-            "SHIMMER_BASE_REQUEST_READ_ACTIVE_SLOT",
-            SHIMMER_BASE_REQUEST_READ_ACTIVE_SLOT,
+            "SHIMMER_EVENT_SMARTDOCK_ACTIVE_SLOT",
+            SHIMMER_EVENT_SMARTDOCK_ACTIVE_SLOT,
         ),
         (
-            "SHIMMER_BASE_REQUEST_SELECT_SLOT",
-            SHIMMER_BASE_REQUEST_SELECT_SLOT,
+            "SHIMMER_EVENT_SMARTDOCK_RESTARTED",
+            SHIMMER_EVENT_SMARTDOCK_RESTARTED,
         ),
         (
-            "SHIMMER_BASE_REQUEST_DISCONNECT_ALL_SLOTS",
-            SHIMMER_BASE_REQUEST_DISCONNECT_ALL_SLOTS,
+            "SHIMMER_EVENT_SMARTDOCK_RESULT",
+            SHIMMER_EVENT_SMARTDOCK_RESULT,
         ),
-        ("SHIMMER_BASE_COMPLETE", SHIMMER_BASE_COMPLETE),
-        ("SHIMMER_BASE_REFUSED", SHIMMER_BASE_REFUSED),
-        ("SHIMMER_BASE_UNANSWERED", SHIMMER_BASE_UNANSWERED),
-        ("SHIMMER_BASE_MALFORMED_REPLY", SHIMMER_BASE_MALFORMED_REPLY),
-        ("SHIMMER_BASE_OTHER_SLOT", SHIMMER_BASE_OTHER_SLOT),
-        ("SHIMMER_BASE_UNFINISHED", SHIMMER_BASE_UNFINISHED),
-        ("SHIMMER_SLOT_WITHOUT_SD_CARD", SHIMMER_SLOT_WITHOUT_SD_CARD),
-        ("SHIMMER_SLOT_WITH_SD_CARD", SHIMMER_SLOT_WITH_SD_CARD),
+        (
+            "SHIMMER_SMARTDOCK_REQUEST_READ_OCCUPANCY",
+            SHIMMER_SMARTDOCK_REQUEST_READ_OCCUPANCY,
+        ),
+        (
+            "SHIMMER_SMARTDOCK_REQUEST_READ_ACTIVE_SLOT",
+            SHIMMER_SMARTDOCK_REQUEST_READ_ACTIVE_SLOT,
+        ),
+        (
+            "SHIMMER_SMARTDOCK_REQUEST_SELECT_SLOT",
+            SHIMMER_SMARTDOCK_REQUEST_SELECT_SLOT,
+        ),
+        (
+            "SHIMMER_SMARTDOCK_REQUEST_DISCONNECT_ALL_SLOTS",
+            SHIMMER_SMARTDOCK_REQUEST_DISCONNECT_ALL_SLOTS,
+        ),
+        ("SHIMMER_SMARTDOCK_COMPLETE", SHIMMER_SMARTDOCK_COMPLETE),
+        ("SHIMMER_SMARTDOCK_REFUSED", SHIMMER_SMARTDOCK_REFUSED),
+        ("SHIMMER_SMARTDOCK_UNANSWERED", SHIMMER_SMARTDOCK_UNANSWERED),
+        (
+            "SHIMMER_SMARTDOCK_MALFORMED_REPLY",
+            SHIMMER_SMARTDOCK_MALFORMED_REPLY,
+        ),
+        ("SHIMMER_SMARTDOCK_OTHER_SLOT", SHIMMER_SMARTDOCK_OTHER_SLOT),
+        ("SHIMMER_SMARTDOCK_UNFINISHED", SHIMMER_SMARTDOCK_UNFINISHED),
+        (
+            "SHIMMER_SMARTDOCK_SLOT_WITHOUT_SD_CARD",
+            SHIMMER_SMARTDOCK_SLOT_WITHOUT_SD_CARD,
+        ),
+        (
+            "SHIMMER_SMARTDOCK_SLOT_WITH_SD_CARD",
+            SHIMMER_SMARTDOCK_SLOT_WITH_SD_CARD,
+        ),
     ];
     for (name, code) in codes {
         assert_eq!(defined(name), code, "{}", name);
@@ -4870,51 +5342,51 @@ fn the_header_gives_the_base_codes_the_library_uses() {
 /// null handles and pointers are refused.
 #[test]
 fn a_base_refuses_arguments_it_cannot_take() {
-    let b = shimmer_host_core_smart_dock_new();
+    let b = shimmer_host_core_smartdock_new();
     unsafe {
-        assert_eq!(shimmer_host_core_smart_dock_slot_count(b), 0);
+        assert_eq!(shimmer_host_core_smartdock_slot_count(b), 0);
         assert_eq!(
-            shimmer_host_core_smart_dock_base(b, SHIMMER_DEVICE_HARDWARE_VERSION),
+            shimmer_host_core_smartdock_base(b, SHIMMER_DEVICE_HARDWARE_VERSION),
             -1
         );
         assert_eq!(
-            shimmer_host_core_smart_dock_connect(b, 1000, 2000),
+            shimmer_host_core_smartdock_connect(b, 1000, 2000),
             SHIMMER_OK
         );
         smart_dock_drain(b);
-        for (slot, access) in [(256, SHIMMER_SLOT_WITHOUT_SD_CARD), (1, 2), (1, -1)] {
+        for (slot, access) in [
+            (256, SHIMMER_SMARTDOCK_SLOT_WITHOUT_SD_CARD),
+            (1, 2),
+            (1, -1),
+        ] {
             assert_eq!(
-                shimmer_host_core_smart_dock_select_slot(b, slot, access, 1010, 2010),
+                shimmer_host_core_smartdock_select_slot(b, slot, access, 1010, 2010),
                 SHIMMER_ERROR_ARGUMENT
             );
         }
         assert_eq!(smart_dock_drain(b), ["deadline\t2000"]);
-        assert_eq!(
-            shimmer_host_core_smart_dock_state(b),
-            1,
-            "still CONNECTING"
-        );
+        assert_eq!(shimmer_host_core_smartdock_state(b), 1, "still CONNECTING");
         let null = std::ptr::null_mut();
         assert_eq!(
-            shimmer_host_core_smart_dock_connect(null, 1, 1),
+            shimmer_host_core_smartdock_connect(null, 1, 1),
             SHIMMER_ERROR_ARGUMENT
         );
         assert_eq!(
-            shimmer_host_core_smart_dock_state(null),
+            shimmer_host_core_smartdock_state(null),
             SHIMMER_ERROR_ARGUMENT
         );
         assert_eq!(
-            shimmer_host_core_smart_dock_slot_count(null),
+            shimmer_host_core_smartdock_slot_count(null),
             SHIMMER_ERROR_ARGUMENT
         );
         assert_eq!(
-            shimmer_host_core_smart_dock_receive(b, std::ptr::null(), 3, 1, 1),
+            shimmer_host_core_smartdock_receive(b, std::ptr::null(), 3, 1, 1),
             SHIMMER_ERROR_ARGUMENT
         );
-        assert!(shimmer_host_core_smart_dock_next_write(b, std::ptr::null_mut()).is_null());
-        assert!(shimmer_host_core_smart_dock_event_values(b, std::ptr::null_mut()).is_null());
-        shimmer_host_core_smart_dock_free(b);
-        shimmer_host_core_smart_dock_free(null);
+        assert!(shimmer_host_core_smartdock_next_write(b, std::ptr::null_mut()).is_null());
+        assert!(shimmer_host_core_smartdock_event_values(b, std::ptr::null_mut()).is_null());
+        shimmer_host_core_smartdock_free(b);
+        shimmer_host_core_smartdock_free(null);
     }
 }
 
@@ -4922,30 +5394,36 @@ fn a_base_refuses_arguments_it_cannot_take() {
 
 /// What one call into an SD session's reader produced, in the trace's form: its events, then the
 /// records read so far.
-fn sd_session_drain(s: *mut ShimmerSdSession) -> Vec<String> {
+fn sd_session_drain(s: *mut ShimmerLogAndStreamSdSession) -> Vec<String> {
     let mut lines = Vec::new();
     unsafe {
         loop {
-            match shimmer_host_core_sd_session_next_event(s) {
+            match shimmer_host_core_logandstream_sd_session_next_event(s) {
                 SHIMMER_EVENT_NONE => break,
                 SHIMMER_EVENT_INITIALISED => {
                     lines.push(format!(
                         "event\tinitialised\t{}",
-                        text(shimmer_host_core_sd_session_event_text(s))
+                        text(shimmer_host_core_logandstream_sd_session_event_text(s))
                     ));
-                    for i in 0..shimmer_host_core_sd_session_channel_count(s) {
+                    for i in 0..shimmer_host_core_logandstream_sd_session_channel_count(s) {
                         let format = ["CAL", "UNCAL"]
-                            [shimmer_host_core_sd_session_channel_format(s, i) as usize];
-                        let units = text(shimmer_host_core_sd_session_channel_units(s, i));
-                        let name = text(shimmer_host_core_sd_session_channel_name(s, i));
+                            [shimmer_host_core_logandstream_sd_session_channel_format(s, i)
+                                as usize];
+                        let units = text(shimmer_host_core_logandstream_sd_session_channel_units(
+                            s, i,
+                        ));
+                        let name =
+                            text(shimmer_host_core_logandstream_sd_session_channel_name(s, i));
                         lines.push(format!("channel\t{}\t{}\t{}", format, units, name));
                     }
                 }
-                SHIMMER_EVENT_SAMPLE => {
+                SHIMMER_EVENT_LOGANDSTREAM_SAMPLE => {
                     let (mut count, mut len) = (0, 0);
-                    let values = shimmer_host_core_sd_session_event_values(s, &mut count);
+                    let values =
+                        shimmer_host_core_logandstream_sd_session_event_values(s, &mut count);
                     let values = std::slice::from_raw_parts(values, count as usize);
-                    let packet = shimmer_host_core_sd_session_event_packet(s, &mut len);
+                    let packet =
+                        shimmer_host_core_logandstream_sd_session_event_packet(s, &mut len);
                     let packet = std::slice::from_raw_parts(packet, len as usize);
                     lines.push(format!("event\tsample\t{}\t{}", hex(packet), bits(values)));
                 }
@@ -4958,36 +5436,39 @@ fn sd_session_drain(s: *mut ShimmerSdSession) -> Vec<String> {
                     lines.push(format!(
                         "event\t{}\t{}",
                         name,
-                        text(shimmer_host_core_sd_session_event_text(s))
+                        text(shimmer_host_core_logandstream_sd_session_event_text(s))
                     ));
                 }
             }
         }
         lines.push(format!(
             "records\t{}\t{}",
-            shimmer_host_core_sd_session_records(s),
-            shimmer_host_core_sd_session_dropped_records(s)
+            shimmer_host_core_logandstream_sd_session_records(s),
+            shimmer_host_core_logandstream_sd_session_dropped_records(s)
         ));
     }
     lines
 }
 
 /// `sd_session_choose_files` of names, as a trace's `choosefiles` line holds them: its answer line.
-unsafe fn sd_session_choose(s: *mut ShimmerSdSession, names: &[&str]) -> String {
+unsafe fn sd_session_choose(s: *mut ShimmerLogAndStreamSdSession, names: &[&str]) -> String {
     let joined = CString::new(names.join("\n")).unwrap();
-    let rc = shimmer_host_core_sd_session_choose_files(s, joined.as_ptr());
+    let rc = shimmer_host_core_logandstream_sd_session_choose_files(s, joined.as_ptr());
     if rc == SHIMMER_ERROR_REFUSED {
         return format!(
             "refused\t{}",
-            text(shimmer_host_core_sd_session_refusal(s))
+            text(shimmer_host_core_logandstream_sd_session_refusal(s))
         );
     }
     assert!(rc >= 0, "choose_files returned {}", rc);
-    assert_eq!(text(shimmer_host_core_sd_session_refusal(s)), "");
+    assert_eq!(
+        text(shimmer_host_core_logandstream_sd_session_refusal(s)),
+        ""
+    );
     let files: Vec<String> = (0..rc as u32)
-        .map(|i| text(shimmer_host_core_sd_session_file_name(s, i)))
+        .map(|i| text(shimmer_host_core_logandstream_sd_session_file_name(s, i)))
         .collect();
-    assert!(shimmer_host_core_sd_session_file_name(s, rc as u32).is_null());
+    assert!(shimmer_host_core_logandstream_sd_session_file_name(s, rc as u32).is_null());
     ["files".to_string(), files.join("\t")].join("\t")
 }
 
@@ -4995,7 +5476,7 @@ unsafe fn sd_session_choose(s: *mut ShimmerSdSession, names: &[&str]) -> String 
 fn sd_session_replay(name: &str, trace: &str) {
     let lines: Vec<&str> = trace.lines().collect();
     assert_eq!(lines[0], SD_SESSION_TRACE_HEADER, "{}", name);
-    let s = shimmer_host_core_sd_session_new();
+    let s = shimmer_host_core_logandstream_sd_session_new();
     let mut i = 1;
     while i < lines.len() {
         let call: Vec<&str> = lines[i].split('\t').collect();
@@ -5007,14 +5488,18 @@ fn sd_session_replay(name: &str, trace: &str) {
                 let rc = match call[1] {
                     "startfile" => {
                         let file = CString::new(call[2]).unwrap();
-                        shimmer_host_core_sd_session_start_file(s, file.as_ptr())
+                        shimmer_host_core_logandstream_sd_session_start_file(s, file.as_ptr())
                     }
                     "receive" => {
                         let data = unhex(call[2]);
-                        shimmer_host_core_sd_session_receive(s, data.as_ptr(), data.len() as u32)
+                        shimmer_host_core_logandstream_sd_session_receive(
+                            s,
+                            data.as_ptr(),
+                            data.len() as u32,
+                        )
                     }
-                    "finishfile" => shimmer_host_core_sd_session_finish_file(s),
-                    "finish" => shimmer_host_core_sd_session_finish(s),
+                    "finishfile" => shimmer_host_core_logandstream_sd_session_finish_file(s),
+                    "finish" => shimmer_host_core_logandstream_sd_session_finish(s),
                     other => panic!("{} line {}: unknown call {}", name, i + 1, other),
                 };
                 assert_eq!(rc, SHIMMER_OK, "{} line {}", name, i + 1);
@@ -5034,66 +5519,78 @@ fn sd_session_replay(name: &str, trace: &str) {
         );
         i = end;
     }
-    unsafe { shimmer_host_core_sd_session_free(s) };
+    unsafe { shimmer_host_core_logandstream_sd_session_free(s) };
 }
 
 /// The session's calls refuse what they cannot take, and a session read through the C ABI gives
 /// its rate and channels.
 #[test]
 fn an_sd_session_refuses_arguments_it_cannot_take() {
-    let s = shimmer_host_core_sd_session_new();
+    let s = shimmer_host_core_logandstream_sd_session_new();
     let null = std::ptr::null_mut();
     unsafe {
         assert_eq!(
-            shimmer_host_core_sd_session_choose_files(s, std::ptr::null()),
+            shimmer_host_core_logandstream_sd_session_choose_files(s, std::ptr::null()),
             SHIMMER_ERROR_ARGUMENT
         );
         let names = CString::new("000").unwrap();
         assert_eq!(
-            shimmer_host_core_sd_session_choose_files(null, names.as_ptr()),
+            shimmer_host_core_logandstream_sd_session_choose_files(null, names.as_ptr()),
             SHIMMER_ERROR_ARGUMENT
         );
         assert_eq!(
-            shimmer_host_core_sd_session_start_file(s, std::ptr::null()),
+            shimmer_host_core_logandstream_sd_session_start_file(s, std::ptr::null()),
             SHIMMER_ERROR_ARGUMENT
         );
         assert_eq!(
-            shimmer_host_core_sd_session_start_file(null, names.as_ptr()),
+            shimmer_host_core_logandstream_sd_session_start_file(null, names.as_ptr()),
             SHIMMER_ERROR_ARGUMENT
         );
         assert_eq!(
-            shimmer_host_core_sd_session_receive(s, std::ptr::null(), 3),
+            shimmer_host_core_logandstream_sd_session_receive(s, std::ptr::null(), 3),
             SHIMMER_ERROR_ARGUMENT
         );
         assert_eq!(
-            shimmer_host_core_sd_session_finish(null),
+            shimmer_host_core_logandstream_sd_session_finish(null),
             SHIMMER_ERROR_ARGUMENT
         );
         assert_eq!(
-            shimmer_host_core_sd_session_finish_file(null),
+            shimmer_host_core_logandstream_sd_session_finish_file(null),
             SHIMMER_ERROR_ARGUMENT
         );
         // Bytes before a file is started are ignored.
         assert_eq!(
-            shimmer_host_core_sd_session_receive(s, [1u8].as_ptr(), 1),
+            shimmer_host_core_logandstream_sd_session_receive(s, [1u8].as_ptr(), 1),
             SHIMMER_OK
         );
         assert_eq!(sd_session_drain(s), ["records\t0\t0"]);
-        assert!(shimmer_host_core_sd_session_sampling_rate(s).is_nan());
-        assert_eq!(shimmer_host_core_sd_session_channel_count(s), 0);
-        assert_eq!(shimmer_host_core_sd_session_channel_format(s, 0), -1);
-        assert!(shimmer_host_core_sd_session_channel_name(s, 0).is_null());
-        assert!(shimmer_host_core_sd_session_event_text(s).is_null());
-        assert!(shimmer_host_core_sd_session_event_values(s, std::ptr::null_mut()).is_null());
-        assert!(shimmer_host_core_sd_session_event_packet(s, std::ptr::null_mut()).is_null());
+        assert!(shimmer_host_core_logandstream_sd_session_sampling_rate(s).is_nan());
+        assert_eq!(
+            shimmer_host_core_logandstream_sd_session_channel_count(s),
+            0
+        );
+        assert_eq!(
+            shimmer_host_core_logandstream_sd_session_channel_format(s, 0),
+            -1
+        );
+        assert!(shimmer_host_core_logandstream_sd_session_channel_name(s, 0).is_null());
+        assert!(shimmer_host_core_logandstream_sd_session_event_text(s).is_null());
+        assert!(
+            shimmer_host_core_logandstream_sd_session_event_values(s, std::ptr::null_mut())
+                .is_null()
+        );
+        assert!(
+            shimmer_host_core_logandstream_sd_session_event_packet(s, std::ptr::null_mut())
+                .is_null()
+        );
         // The choice: refused, then chosen, then refused again, which forgets the files.
         let empty = CString::new("").unwrap();
         assert_eq!(
-            shimmer_host_core_sd_session_choose_files(s, empty.as_ptr()),
+            shimmer_host_core_logandstream_sd_session_choose_files(s, empty.as_ptr()),
             SHIMMER_ERROR_REFUSED
         );
         assert_eq!(
-            text(shimmer_host_core_sd_session_refusal(s)),
+            text(shimmer_host_core_logandstream_sd_session_refusal(s)),
             "no data file: a session's files are named by their numbers, 000, 001, ..."
         );
         assert_eq!(
@@ -5104,11 +5601,11 @@ fn an_sd_session_refuses_arguments_it_cannot_take() {
             sd_session_choose(s, &["000", "0"]),
             "refused\tfile 0 is given twice, as \"0\" and \"000\""
         );
-        assert!(shimmer_host_core_sd_session_file_name(s, 0).is_null());
-        assert!(shimmer_host_core_sd_session_file_name(null, 0).is_null());
-        assert!(shimmer_host_core_sd_session_refusal(null).is_null());
+        assert!(shimmer_host_core_logandstream_sd_session_file_name(s, 0).is_null());
+        assert!(shimmer_host_core_logandstream_sd_session_file_name(null, 0).is_null());
+        assert!(shimmer_host_core_logandstream_sd_session_refusal(null).is_null());
         assert_eq!(
-            shimmer_host_core_sd_session_next_event(null),
+            shimmer_host_core_logandstream_sd_session_next_event(null),
             SHIMMER_EVENT_NONE
         );
 
@@ -5122,18 +5619,28 @@ fn an_sd_session_refuses_arguments_it_cannot_take() {
             let call: Vec<&str> = line.split('\t').collect();
             let rc = if call[1] == "startfile" {
                 let file = CString::new(call[2]).unwrap();
-                shimmer_host_core_sd_session_start_file(s, file.as_ptr())
+                shimmer_host_core_logandstream_sd_session_start_file(s, file.as_ptr())
             } else {
                 let data = unhex(call[2]);
-                shimmer_host_core_sd_session_receive(s, data.as_ptr(), data.len() as u32)
+                shimmer_host_core_logandstream_sd_session_receive(
+                    s,
+                    data.as_ptr(),
+                    data.len() as u32,
+                )
             };
             assert_eq!(rc, SHIMMER_OK);
         }
-        assert_eq!(shimmer_host_core_sd_session_sampling_rate(s), 51.2);
-        assert_eq!(shimmer_host_core_sd_session_records(s), 9);
-        assert_eq!(shimmer_host_core_sd_session_dropped_records(s), 0);
-        shimmer_host_core_sd_session_free(s);
-        shimmer_host_core_sd_session_free(null);
+        assert_eq!(
+            shimmer_host_core_logandstream_sd_session_sampling_rate(s),
+            51.2
+        );
+        assert_eq!(shimmer_host_core_logandstream_sd_session_records(s), 9);
+        assert_eq!(
+            shimmer_host_core_logandstream_sd_session_dropped_records(s),
+            0
+        );
+        shimmer_host_core_logandstream_sd_session_free(s);
+        shimmer_host_core_logandstream_sd_session_free(null);
     }
 }
 
@@ -5185,7 +5692,7 @@ fn factory_report_replay(name: &str, trace: &str) {
         let text = CString::new(unhex(call[2])).unwrap();
         let got = unsafe {
             let r = match call[1] {
-                "parse" => shimmer_host_core_factory_test_report_parse(text.as_ptr()),
+                "parse" => shimmer_host_core_logandstream_factory_test_report_parse(text.as_ptr()),
                 "verisenseparse" => {
                     shimmer_host_core_verisense_factory_test_report_parse(text.as_ptr())
                 }
@@ -5216,11 +5723,13 @@ fn factory_report_replay(name: &str, trace: &str) {
 #[test]
 fn a_factory_test_report_refuses_what_it_cannot_read() {
     unsafe {
-        assert!(shimmer_host_core_factory_test_report_parse(std::ptr::null()).is_null());
+        assert!(
+            shimmer_host_core_logandstream_factory_test_report_parse(std::ptr::null()).is_null()
+        );
         let bad = CString::new(vec![b'T', 0xFF, b'E']).unwrap();
-        assert!(shimmer_host_core_factory_test_report_parse(bad.as_ptr()).is_null());
+        assert!(shimmer_host_core_logandstream_factory_test_report_parse(bad.as_ptr()).is_null());
         let hello = CString::new("hello").unwrap();
-        let r = shimmer_host_core_factory_test_report_parse(hello.as_ptr());
+        let r = shimmer_host_core_logandstream_factory_test_report_parse(hello.as_ptr());
         assert_eq!(
             shimmer_host_core_factory_test_report_record_count(r),
             1,
@@ -5283,7 +5792,7 @@ fn a_host_reads_the_factory_test_result_s_report_test_by_test() {
         shimmer_host_core::logandstream::factory_test_report::FactoryTestReport::parse(&report);
     let text = CString::new(report).unwrap();
     unsafe {
-        let r = shimmer_host_core_factory_test_report_parse(text.as_ptr());
+        let r = shimmer_host_core_logandstream_factory_test_report_parse(text.as_ptr());
         assert_eq!(
             shimmer_host_core_factory_test_report_record_count(r) as usize,
             1 + core.tests.len()
@@ -5314,18 +5823,21 @@ fn a_host_reads_the_factory_test_result_s_report_test_by_test() {
 fn streaming_and_logging_together_refuse_a_null_handle_and_a_call_out_of_place() {
     let null = std::ptr::null_mut();
     assert_eq!(
-        shimmer_host_core_start_streaming_and_logging(null, 0, 0),
+        shimmer_host_core_logandstream_start_streaming_and_logging(null, 0, 0),
         SHIMMER_ERROR_ARGUMENT
     );
     assert_eq!(
-        shimmer_host_core_stop_streaming_and_logging(null, 0, 0),
+        shimmer_host_core_logandstream_stop_streaming_and_logging(null, 0, 0),
         SHIMMER_ERROR_ARGUMENT
     );
-    let p = shimmer_host_core_new();
-    assert_eq!(shimmer_host_core_connect(p, 1000, 2000), SHIMMER_OK);
+    let p = shimmer_host_core_logandstream_new();
+    assert_eq!(
+        shimmer_host_core_logandstream_connect(p, 1000, 2000),
+        SHIMMER_OK
+    );
     drain(p);
     assert_eq!(
-        shimmer_host_core_start_streaming_and_logging(p, 1010, 2010),
+        shimmer_host_core_logandstream_start_streaming_and_logging(p, 1010, 2010),
         SHIMMER_OK
     );
     let lines = drain(p);
@@ -5337,8 +5849,12 @@ fn streaming_and_logging_together_refuse_a_null_handle_and_a_call_out_of_place()
         "{:?}",
         lines
     );
-    assert_eq!(shimmer_host_core_state(p), 1, "still CONNECTING");
-    unsafe { shimmer_host_core_free(p) };
+    assert_eq!(
+        shimmer_host_core_logandstream_state(p),
+        1,
+        "still CONNECTING"
+    );
+    unsafe { shimmer_host_core_logandstream_free(p) };
 }
 
 // --- A Verisense on one link (ABI 20) -------------------------------------------------------------
@@ -6494,11 +7010,14 @@ fn file_records_replay(name: &str, trace: &str) {
             let r = match call[1] {
                 "eventfile" => {
                     let bytes = unhex(call[2]);
-                    shimmer_host_core_event_file_parse(bytes.as_ptr(), bytes.len() as u32)
+                    shimmer_host_core_logandstream_event_file_parse(
+                        bytes.as_ptr(),
+                        bytes.len() as u32,
+                    )
                 }
                 "audiowav" => {
                     let bytes = unhex(call[3]);
-                    shimmer_host_core_audio_wav_header_parse(
+                    shimmer_host_core_logandstream_audio_wav_header_parse(
                         bytes.as_ptr(),
                         bytes.len() as u32,
                         call[2].parse().unwrap(),
@@ -6506,7 +7025,7 @@ fn file_records_replay(name: &str, trace: &str) {
                 }
                 "audiofingerprint" => {
                     let bytes = unhex(call[2]);
-                    shimmer_host_core_audio_fingerprint_file_parse(
+                    shimmer_host_core_logandstream_audio_fingerprint_file_parse(
                         bytes.as_ptr(),
                         bytes.len() as u32,
                     )
@@ -6534,10 +7053,10 @@ fn file_records_replay(name: &str, trace: &str) {
 }
 
 /// A protocol that has made every call of a protocol trace, what each produced drained.
-fn after_trace(name: &str) -> *mut ShimmerHostCore {
+fn after_trace(name: &str) -> *mut ShimmerLogAndStream {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("conformance/traces");
     let trace = fs::read_to_string(dir.join(name)).unwrap();
-    let p = shimmer_host_core_new();
+    let p = shimmer_host_core_logandstream_new();
     for line in trace.lines().filter(|l| l.starts_with("call\t")) {
         let call: Vec<&str> = line.split('\t').collect();
         assert_eq!(make_call(p, &call), SHIMMER_OK);
@@ -6547,9 +7066,9 @@ fn after_trace(name: &str) -> *mut ShimmerHostCore {
 }
 
 /// The keys of a configuration's settings, in order.
-fn setting_keys(c: *mut ShimmerConfiguration) -> Vec<String> {
-    (0..shimmer_host_core_config_setting_count(c))
-        .map(|i| text(shimmer_host_core_config_setting_key(c, i)))
+fn setting_keys(c: *mut ShimmerLogAndStreamConfiguration) -> Vec<String> {
+    (0..shimmer_host_core_logandstream_config_setting_count(c))
+        .map(|i| text(shimmer_host_core_logandstream_config_setting_key(c, i)))
         .collect()
 }
 
@@ -6574,19 +7093,28 @@ fn the_header_gives_the_event_channel_and_audio_codes_the_library_uses() {
     };
     let codes = [
         (
-            "SHIMMER_EVENT_EVENT_STREAM_RESULT",
-            SHIMMER_EVENT_EVENT_STREAM_RESULT,
+            "SHIMMER_EVENT_LOGANDSTREAM_EVENT_STREAM_RESULT",
+            SHIMMER_EVENT_LOGANDSTREAM_EVENT_STREAM_RESULT,
         ),
-        ("SHIMMER_EVENT_EVENT_RECORD", SHIMMER_EVENT_EVENT_RECORD),
         (
-            "SHIMMER_EVENT_EVENT_CHANNEL_STATUS",
-            SHIMMER_EVENT_EVENT_CHANNEL_STATUS,
+            "SHIMMER_EVENT_LOGANDSTREAM_EVENT_RECORD",
+            SHIMMER_EVENT_LOGANDSTREAM_EVENT_RECORD,
         ),
-        ("SHIMMER_EVENT_AUDIO_SUPPORT", SHIMMER_EVENT_AUDIO_SUPPORT),
-        ("SHIMMER_EVENT_AUDIO_STATUS", SHIMMER_EVENT_AUDIO_STATUS),
         (
-            "SHIMMER_SD_COMPANION_NO_EXTENSION",
-            SHIMMER_SD_COMPANION_NO_EXTENSION,
+            "SHIMMER_EVENT_LOGANDSTREAM_EVENT_CHANNEL_STATUS",
+            SHIMMER_EVENT_LOGANDSTREAM_EVENT_CHANNEL_STATUS,
+        ),
+        (
+            "SHIMMER_EVENT_LOGANDSTREAM_AUDIO_SUPPORT",
+            SHIMMER_EVENT_LOGANDSTREAM_AUDIO_SUPPORT,
+        ),
+        (
+            "SHIMMER_EVENT_LOGANDSTREAM_AUDIO_STATUS",
+            SHIMMER_EVENT_LOGANDSTREAM_AUDIO_STATUS,
+        ),
+        (
+            "SHIMMER_LOGANDSTREAM_SD_COMPANION_NO_EXTENSION",
+            SHIMMER_LOGANDSTREAM_SD_COMPANION_NO_EXTENSION,
         ),
         ("SHIMMER_HOST_CORE_ABI_VERSION", ABI_VERSION as i32),
     ];
@@ -6595,11 +7123,11 @@ fn the_header_gives_the_event_channel_and_audio_codes_the_library_uses() {
     }
     assert_eq!(
         [
-            SHIMMER_EVENT_EVENT_STREAM_RESULT,
-            SHIMMER_EVENT_EVENT_RECORD,
-            SHIMMER_EVENT_EVENT_CHANNEL_STATUS,
-            SHIMMER_EVENT_AUDIO_SUPPORT,
-            SHIMMER_EVENT_AUDIO_STATUS
+            SHIMMER_EVENT_LOGANDSTREAM_EVENT_STREAM_RESULT,
+            SHIMMER_EVENT_LOGANDSTREAM_EVENT_RECORD,
+            SHIMMER_EVENT_LOGANDSTREAM_EVENT_CHANNEL_STATUS,
+            SHIMMER_EVENT_LOGANDSTREAM_AUDIO_SUPPORT,
+            SHIMMER_EVENT_LOGANDSTREAM_AUDIO_STATUS
         ],
         [30, 31, 32, 33, 34]
     );
@@ -6651,31 +7179,33 @@ fn a_configuration_has_bytes_232_and_233s_settings_where_the_device_has_them() {
         let p = after_trace(trace);
         assert_eq!(
             [
-                shimmer_host_core_event_channel(p),
-                shimmer_host_core_audio(p)
+                shimmer_host_core_logandstream_event_channel(p),
+                shimmer_host_core_logandstream_audio(p)
             ],
             answers,
             "{}",
             trace
         );
-        let c = shimmer_host_core_config_new_from_device(p);
+        let c = shimmer_host_core_logandstream_config_new_from_device(p);
         assert!(!c.is_null(), "{}", trace);
         let keys = setting_keys(c);
         assert_eq!(has(&keys, &wanted), settings, "{}", trace);
 
         // The same bytes read some other way: neither byte's settings until the host says so,
         // and then the rest as they were.
-        let (mut len, device) = (0, |item| shimmer_host_core_device(p, item) as u32);
+        let (mut len, device) = (0, |item| {
+            shimmer_host_core_logandstream_device(p, item) as u32
+        });
         let other = unsafe {
-            let bytes = shimmer_host_core_config_bytes(c, &mut len);
-            shimmer_host_core_config_new(
+            let bytes = shimmer_host_core_logandstream_config_bytes(c, &mut len);
+            shimmer_host_core_logandstream_config_new(
                 device(SHIMMER_DEVICE_HARDWARE_VERSION),
                 device(SHIMMER_DEVICE_FIRMWARE_MAJOR),
                 device(SHIMMER_DEVICE_FIRMWARE_MINOR),
                 device(SHIMMER_DEVICE_FIRMWARE_INTERNAL),
-                device(SHIMMER_DEVICE_EXPANSION_BOARD_ID),
-                device(SHIMMER_DEVICE_EXPANSION_BOARD_REVISION),
-                device(SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL),
+                device(SHIMMER_LOGANDSTREAM_DEVICE_EXPANSION_BOARD_ID),
+                device(SHIMMER_LOGANDSTREAM_DEVICE_EXPANSION_BOARD_REVISION),
+                device(SHIMMER_LOGANDSTREAM_DEVICE_EXPANSION_BOARD_SPECIAL),
                 bytes,
                 len,
             )
@@ -6684,52 +7214,61 @@ fn a_configuration_has_bytes_232_and_233s_settings_where_the_device_has_them() {
         let plain = setting_keys(other);
         assert_eq!(has(&plain, &wanted), [false; 5], "{}", trace);
         assert_eq!(
-            shimmer_host_core_config_set_event_channel(other, 1),
+            shimmer_host_core_logandstream_config_set_event_channel(other, 1),
             SHIMMER_OK
         );
         assert_eq!(
             has(&setting_keys(other), &wanted),
             [true, true, true, false, false]
         );
-        assert_eq!(shimmer_host_core_config_set_audio(other, 7), SHIMMER_OK);
+        assert_eq!(
+            shimmer_host_core_logandstream_config_set_audio(other, 7),
+            SHIMMER_OK
+        );
         let all = setting_keys(other);
         assert_eq!(has(&all, &wanted), [true; 5]);
         assert_eq!(all.len(), plain.len() + 5, "and nothing else changed");
         assert_eq!(
-            shimmer_host_core_config_set_event_channel(other, 0),
+            shimmer_host_core_logandstream_config_set_event_channel(other, 0),
             SHIMMER_OK
         );
-        assert_eq!(shimmer_host_core_config_set_audio(other, 0), SHIMMER_OK);
+        assert_eq!(
+            shimmer_host_core_logandstream_config_set_audio(other, 0),
+            SHIMMER_OK
+        );
         assert_eq!(setting_keys(other), plain);
         unsafe {
-            shimmer_host_core_config_free(other);
-            shimmer_host_core_config_free(c);
-            shimmer_host_core_free(p);
+            shimmer_host_core_logandstream_config_free(other);
+            shimmer_host_core_logandstream_config_free(c);
+            shimmer_host_core_logandstream_free(p);
         }
     }
 
     // A Shimmer3 has no microphone: saying it records audio brings nothing in.
     let p = after_trace("status_read_shimmer3.trace");
     assert_eq!(
-        shimmer_host_core_device(p, SHIMMER_DEVICE_HARDWARE_VERSION),
+        shimmer_host_core_logandstream_device(p, SHIMMER_DEVICE_HARDWARE_VERSION),
         3
     );
-    let c = shimmer_host_core_config_new_from_device(p);
+    let c = shimmer_host_core_logandstream_config_new_from_device(p);
     let before = setting_keys(c);
-    assert_eq!(shimmer_host_core_config_set_audio(c, 1), SHIMMER_OK);
+    assert_eq!(
+        shimmer_host_core_logandstream_config_set_audio(c, 1),
+        SHIMMER_OK
+    );
     assert_eq!(setting_keys(c), before);
     unsafe {
-        shimmer_host_core_config_free(c);
-        shimmer_host_core_free(p);
+        shimmer_host_core_logandstream_config_free(c);
+        shimmer_host_core_logandstream_free(p);
     }
 
     let null = std::ptr::null_mut();
     assert_eq!(
-        shimmer_host_core_config_set_event_channel(null, 1),
+        shimmer_host_core_logandstream_config_set_event_channel(null, 1),
         SHIMMER_ERROR_ARGUMENT
     );
     assert_eq!(
-        shimmer_host_core_config_set_audio(null, 1),
+        shimmer_host_core_logandstream_config_set_audio(null, 1),
         SHIMMER_ERROR_ARGUMENT
     );
 }
@@ -6739,63 +7278,74 @@ fn a_configuration_has_bytes_232_and_233s_settings_where_the_device_has_them() {
 #[test]
 fn a_host_makes_the_firmwares_checks_on_a_configuration() {
     let p = after_trace("event_channel_probe_answered.trace");
-    let c = shimmer_host_core_config_new_from_device(p);
-    let null_p: *mut ShimmerHostCore = std::ptr::null_mut();
-    let null_c: *mut ShimmerConfiguration = std::ptr::null_mut();
+    let c = shimmer_host_core_logandstream_config_new_from_device(p);
+    let null_p: *mut ShimmerLogAndStream = std::ptr::null_mut();
+    let null_c: *mut ShimmerLogAndStreamConfiguration = std::ptr::null_mut();
     assert_eq!(
-        shimmer_host_core_config_apply_firmware_rules(null_p, c),
+        shimmer_host_core_logandstream_config_apply_firmware_rules(null_p, c),
         SHIMMER_ERROR_ARGUMENT
     );
     assert_eq!(
-        shimmer_host_core_config_apply_firmware_rules(p, null_c),
+        shimmer_host_core_logandstream_config_apply_firmware_rules(p, null_c),
         SHIMMER_ERROR_ARGUMENT
     );
     let key = |k: &str| CString::new(k).unwrap();
-    let get = |c: *mut ShimmerConfiguration, k: &str| {
+    let get = |c: *mut ShimmerLogAndStreamConfiguration, k: &str| {
         let mut value = 0;
-        let rc = unsafe { shimmer_host_core_config_get(c, key(k).as_ptr(), &mut value) };
+        let rc =
+            unsafe { shimmer_host_core_logandstream_config_get(c, key(k).as_ptr(), &mut value) };
         assert_eq!(rc, SHIMMER_OK, "{}", k);
         value
     };
     unsafe {
         // The device's own configuration needs no correcting twice.
-        shimmer_host_core_config_apply_firmware_rules(p, c);
-        assert_eq!(shimmer_host_core_config_apply_firmware_rules(p, c), 0);
+        shimmer_host_core_logandstream_config_apply_firmware_rules(p, c);
+        assert_eq!(
+            shimmer_host_core_logandstream_config_apply_firmware_rules(p, c),
+            0
+        );
         // Every press recorded and an undock start: a press cannot start logging, so the
         // firmware holds Start Logging On Button Press off, and the check does it first.
         for (k, v) in [("button_mode", 5), ("log_triggers", 1), ("button_start", 1)] {
             assert_eq!(
-                shimmer_host_core_config_set(c, key(k).as_ptr(), v),
+                shimmer_host_core_logandstream_config_set(c, key(k).as_ptr(), v),
                 SHIMMER_OK,
                 "{}",
                 k
             );
         }
-        assert_eq!(shimmer_host_core_config_apply_firmware_rules(p, c), 1);
+        assert_eq!(
+            shimmer_host_core_logandstream_config_apply_firmware_rules(p, c),
+            1
+        );
         assert_eq!(get(c, "button_start"), 0);
         assert_eq!(get(c, "button_mode"), 5);
-        assert_eq!(shimmer_host_core_config_apply_firmware_rules(p, c), 0);
+        assert_eq!(
+            shimmer_host_core_logandstream_config_apply_firmware_rules(p, c),
+            0
+        );
 
         // A protocol that has read no device: only the TCXO rule, whatever the bytes hold.
         let mut len = 0;
-        let bytes = shimmer_host_core_config_bytes(c, &mut len);
+        let bytes = shimmer_host_core_logandstream_config_bytes(c, &mut len);
         let mut bytes = std::slice::from_raw_parts(bytes, len as usize).to_vec();
         bytes[218] |= 0x10;
         bytes[232] = 0xFF;
         bytes[233] = 0xFF;
-        let other = shimmer_host_core_config_new(10, 1, 1, 25, 48, 8, 1, bytes.as_ptr(), len);
-        let fresh = shimmer_host_core_new();
+        let other =
+            shimmer_host_core_logandstream_config_new(10, 1, 1, 25, 48, 8, 1, bytes.as_ptr(), len);
+        let fresh = shimmer_host_core_logandstream_new();
         assert_eq!(
-            shimmer_host_core_config_apply_firmware_rules(fresh, other),
+            shimmer_host_core_logandstream_config_apply_firmware_rules(fresh, other),
             1
         );
-        let after = shimmer_host_core_config_bytes(other, &mut len);
+        let after = shimmer_host_core_logandstream_config_bytes(other, &mut len);
         let after = std::slice::from_raw_parts(after, len as usize);
         assert_eq!((after[218] & 0x10, after[232], after[233]), (0, 0xFF, 0xFF));
-        shimmer_host_core_free(fresh);
-        shimmer_host_core_config_free(other);
-        shimmer_host_core_config_free(c);
-        shimmer_host_core_free(p);
+        shimmer_host_core_logandstream_free(fresh);
+        shimmer_host_core_logandstream_config_free(other);
+        shimmer_host_core_logandstream_config_free(c);
+        shimmer_host_core_logandstream_free(p);
     }
 }
 
@@ -6805,14 +7355,14 @@ fn a_host_makes_the_firmwares_checks_on_a_configuration() {
 fn the_modes_that_record_speech_are_told_through_the_abi() {
     for value in 0..=255u32 {
         assert_eq!(
-            shimmer_host_core_audio_mode_records_speech(value),
+            shimmer_host_core_logandstream_audio_mode_records_speech(value),
             i32::from((value & 3) >= 2),
             "0x{:02X}",
             value
         );
     }
     assert_eq!(
-        shimmer_host_core_audio_mode_records_speech(256),
+        shimmer_host_core_logandstream_audio_mode_records_speech(256),
         SHIMMER_ERROR_ARGUMENT
     );
 }
@@ -6825,16 +7375,21 @@ fn a_host_pairs_the_files_written_beside_a_data_file() {
         companion_path, data_path_for_companion, COMPANION_KINDS,
     };
     assert_eq!(
-        shimmer_host_core_sd_companion_kind_count(),
+        shimmer_host_core_logandstream_sd_companion_kind_count(),
         COMPANION_KINDS.len() as u32
     );
     let mut listed = Vec::new();
-    for kind in 0..shimmer_host_core_sd_companion_kind_count() {
-        let extensions: Vec<String> = (0..shimmer_host_core_sd_companion_extension_count(kind))
-            .map(|i| text(shimmer_host_core_sd_companion_extension(kind, i)))
+    for kind in 0..shimmer_host_core_logandstream_sd_companion_kind_count() {
+        let extensions: Vec<String> = (0
+            ..shimmer_host_core_logandstream_sd_companion_extension_count(kind))
+            .map(|i| {
+                text(shimmer_host_core_logandstream_sd_companion_extension(
+                    kind, i,
+                ))
+            })
             .collect();
         listed.push((
-            text(shimmer_host_core_sd_companion_kind_name(kind)),
+            text(shimmer_host_core_logandstream_sd_companion_kind_name(kind)),
             extensions,
         ));
     }
@@ -6848,25 +7403,30 @@ fn a_host_pairs_the_files_written_beside_a_data_file() {
             )
         ]
     );
-    assert!(shimmer_host_core_sd_companion_kind_name(2).is_null());
-    assert_eq!(shimmer_host_core_sd_companion_extension_count(2), 0);
-    assert!(shimmer_host_core_sd_companion_extension(0, 0).is_null());
-    assert!(shimmer_host_core_sd_companion_extension(1, 2).is_null());
-    assert!(shimmer_host_core_sd_companion_extension(2, 0).is_null());
+    assert!(shimmer_host_core_logandstream_sd_companion_kind_name(2).is_null());
+    assert_eq!(
+        shimmer_host_core_logandstream_sd_companion_extension_count(2),
+        0
+    );
+    assert!(shimmer_host_core_logandstream_sd_companion_extension(0, 0).is_null());
+    assert!(shimmer_host_core_logandstream_sd_companion_extension(1, 2).is_null());
+    assert!(shimmer_host_core_logandstream_sd_companion_extension(2, 0).is_null());
 
-    let p = shimmer_host_core_new();
+    let p = shimmer_host_core_logandstream_new();
     let companion = |data: &str, kind: u32, extension: i32| -> Option<String> {
         let data = CString::new(data).unwrap();
-        let path =
-            unsafe { shimmer_host_core_sd_companion_path(p, data.as_ptr(), kind, extension) };
+        let path = unsafe {
+            shimmer_host_core_logandstream_sd_companion_path(p, data.as_ptr(), kind, extension)
+        };
         (!path.is_null()).then(|| text(path))
     };
     let back = |path: &str| -> Option<String> {
         let path = CString::new(path).unwrap();
-        let data = unsafe { shimmer_host_core_sd_data_path_for_companion(p, path.as_ptr()) };
+        let data =
+            unsafe { shimmer_host_core_logandstream_sd_data_path_for_companion(p, path.as_ptr()) };
         (!data.is_null()).then(|| text(data))
     };
-    let none = SHIMMER_SD_COMPANION_NO_EXTENSION;
+    let none = SHIMMER_LOGANDSTREAM_SD_COMPANION_NO_EXTENSION;
     for data in [
         "data/T_1/S-000/001",
         "data/T_1/S-000",
@@ -6942,11 +7502,23 @@ fn a_host_pairs_the_files_written_beside_a_data_file() {
     unsafe {
         let data = CString::new("data/T_1").unwrap();
         let null = std::ptr::null_mut();
-        assert!(shimmer_host_core_sd_companion_path(p, std::ptr::null(), 0, none).is_null());
-        assert!(shimmer_host_core_sd_companion_path(null, data.as_ptr(), 0, none).is_null());
-        assert!(shimmer_host_core_sd_data_path_for_companion(p, std::ptr::null()).is_null());
-        assert!(shimmer_host_core_sd_data_path_for_companion(null, data.as_ptr()).is_null());
-        shimmer_host_core_free(p);
+        assert!(
+            shimmer_host_core_logandstream_sd_companion_path(p, std::ptr::null(), 0, none)
+                .is_null()
+        );
+        assert!(
+            shimmer_host_core_logandstream_sd_companion_path(null, data.as_ptr(), 0, none)
+                .is_null()
+        );
+        assert!(
+            shimmer_host_core_logandstream_sd_data_path_for_companion(p, std::ptr::null())
+                .is_null()
+        );
+        assert!(
+            shimmer_host_core_logandstream_sd_data_path_for_companion(null, data.as_ptr())
+                .is_null()
+        );
+        shimmer_host_core_logandstream_free(p);
     }
 }
 
@@ -6961,52 +7533,81 @@ fn a_host_reads_an_sd_headers_button_log_mode_and_audio_mode() {
     ] {
         let bytes = read(path).unwrap();
         let audio = if shimmer3r { i32::from(bytes[226]) } else { -1 };
-        let f = shimmer_host_core_sd_data_file_new();
-        assert_eq!(shimmer_host_core_sd_data_file_button_log_mode(f), -1);
-        assert_eq!(shimmer_host_core_sd_data_file_audio_mode(f), -1);
-        let s = shimmer_host_core_sd_session_new();
-        assert_eq!(shimmer_host_core_sd_session_button_log_mode(s), -1);
-        assert_eq!(shimmer_host_core_sd_session_audio_mode(s), -1);
+        let f = shimmer_host_core_logandstream_sd_data_file_new();
+        assert_eq!(
+            shimmer_host_core_logandstream_sd_data_file_button_log_mode(f),
+            -1
+        );
+        assert_eq!(
+            shimmer_host_core_logandstream_sd_data_file_audio_mode(f),
+            -1
+        );
+        let s = shimmer_host_core_logandstream_sd_session_new();
+        assert_eq!(
+            shimmer_host_core_logandstream_sd_session_button_log_mode(s),
+            -1
+        );
+        assert_eq!(shimmer_host_core_logandstream_sd_session_audio_mode(s), -1);
         let name = CString::new("000").unwrap();
         unsafe {
-            shimmer_host_core_sd_data_file_receive(f, bytes.as_ptr(), bytes.len() as u32);
-            shimmer_host_core_sd_session_start_file(s, name.as_ptr());
-            shimmer_host_core_sd_session_receive(s, bytes.as_ptr(), bytes.len() as u32);
+            shimmer_host_core_logandstream_sd_data_file_receive(
+                f,
+                bytes.as_ptr(),
+                bytes.len() as u32,
+            );
+            shimmer_host_core_logandstream_sd_session_start_file(s, name.as_ptr());
+            shimmer_host_core_logandstream_sd_session_receive(
+                s,
+                bytes.as_ptr(),
+                bytes.len() as u32,
+            );
         }
         assert_eq!(
-            shimmer_host_core_sd_data_file_button_log_mode(f),
+            shimmer_host_core_logandstream_sd_data_file_button_log_mode(f),
             i32::from(bytes[225]),
             "{}",
             path
         );
         assert_eq!(
-            shimmer_host_core_sd_data_file_audio_mode(f),
+            shimmer_host_core_logandstream_sd_data_file_audio_mode(f),
             audio,
             "{}",
             path
         );
         assert_eq!(
-            shimmer_host_core_sd_session_button_log_mode(s),
+            shimmer_host_core_logandstream_sd_session_button_log_mode(s),
             i32::from(bytes[225]),
             "{}",
             path
         );
         assert_eq!(
-            shimmer_host_core_sd_session_audio_mode(s),
+            shimmer_host_core_logandstream_sd_session_audio_mode(s),
             audio,
             "{}",
             path
         );
         unsafe {
-            shimmer_host_core_sd_data_file_free(f);
-            shimmer_host_core_sd_session_free(s);
+            shimmer_host_core_logandstream_sd_data_file_free(f);
+            shimmer_host_core_logandstream_sd_session_free(s);
         }
     }
     let (file, session) = (std::ptr::null_mut(), std::ptr::null_mut());
-    assert_eq!(shimmer_host_core_sd_data_file_button_log_mode(file), -1);
-    assert_eq!(shimmer_host_core_sd_data_file_audio_mode(file), -1);
-    assert_eq!(shimmer_host_core_sd_session_button_log_mode(session), -1);
-    assert_eq!(shimmer_host_core_sd_session_audio_mode(session), -1);
+    assert_eq!(
+        shimmer_host_core_logandstream_sd_data_file_button_log_mode(file),
+        -1
+    );
+    assert_eq!(
+        shimmer_host_core_logandstream_sd_data_file_audio_mode(file),
+        -1
+    );
+    assert_eq!(
+        shimmer_host_core_logandstream_sd_session_button_log_mode(session),
+        -1
+    );
+    assert_eq!(
+        shimmer_host_core_logandstream_sd_session_audio_mode(session),
+        -1
+    );
 }
 
 /// What is out of range is null, NaN or 0; a null pointer with a length reads no file; a file
@@ -7014,11 +7615,16 @@ fn a_host_reads_an_sd_headers_button_log_mode_and_audio_mode() {
 #[test]
 fn the_files_beside_a_data_file_refuse_what_they_cannot_read() {
     unsafe {
-        assert!(shimmer_host_core_event_file_parse(std::ptr::null(), 4).is_null());
-        assert!(shimmer_host_core_audio_wav_header_parse(std::ptr::null(), 4, 0).is_null());
-        assert!(shimmer_host_core_audio_fingerprint_file_parse(std::ptr::null(), 4).is_null());
+        assert!(shimmer_host_core_logandstream_event_file_parse(std::ptr::null(), 4).is_null());
+        assert!(
+            shimmer_host_core_logandstream_audio_wav_header_parse(std::ptr::null(), 4, 0).is_null()
+        );
+        assert!(
+            shimmer_host_core_logandstream_audio_fingerprint_file_parse(std::ptr::null(), 4)
+                .is_null()
+        );
 
-        let r = shimmer_host_core_event_file_parse(std::ptr::null(), 0);
+        let r = shimmer_host_core_logandstream_event_file_parse(std::ptr::null(), 0);
         assert!(!r.is_null(), "no bytes are a file that does not read");
         assert_eq!(
             text(shimmer_host_core_file_records_refusal(r)),
@@ -7037,7 +7643,7 @@ fn the_files_beside_a_data_file_refuse_what_they_cannot_read() {
         file[64] = 3;
         file[65] = 0x80;
         file[76] = 0xFF;
-        let r = shimmer_host_core_event_file_parse(file.as_ptr(), file.len() as u32);
+        let r = shimmer_host_core_logandstream_event_file_parse(file.as_ptr(), file.len() as u32);
         assert!(shimmer_host_core_file_records_refusal(r).is_null());
         assert_eq!(shimmer_host_core_file_records_record_count(r), 2);
         let fields = shimmer_host_core_file_records_field_count(r, 1);
@@ -7075,33 +7681,36 @@ fn the_files_beside_a_data_file_refuse_what_they_cannot_read() {
 fn the_event_channel_and_audio_calls_refuse_a_null_handle() {
     let null = std::ptr::null_mut();
     assert_eq!(
-        shimmer_host_core_probe_event_channel(null, 1, 2),
+        shimmer_host_core_logandstream_probe_event_channel(null, 1, 2),
         SHIMMER_ERROR_ARGUMENT
     );
     assert_eq!(
-        shimmer_host_core_set_event_stream(null, 1, 1, 2),
+        shimmer_host_core_logandstream_set_event_stream(null, 1, 1, 2),
         SHIMMER_ERROR_ARGUMENT
     );
     assert_eq!(
-        shimmer_host_core_read_event_channel_status(null, 1, 2),
+        shimmer_host_core_logandstream_read_event_channel_status(null, 1, 2),
         SHIMMER_ERROR_ARGUMENT
     );
     assert_eq!(
-        shimmer_host_core_probe_audio(null, 1, 2),
+        shimmer_host_core_logandstream_probe_audio(null, 1, 2),
         SHIMMER_ERROR_ARGUMENT
     );
     assert_eq!(
-        shimmer_host_core_read_audio_status(null, 1, 2),
+        shimmer_host_core_logandstream_read_audio_status(null, 1, 2),
         SHIMMER_ERROR_ARGUMENT
     );
-    assert_eq!(shimmer_host_core_event_channel(null), -1);
-    assert_eq!(shimmer_host_core_audio(null), -1);
+    assert_eq!(shimmer_host_core_logandstream_event_channel(null), -1);
+    assert_eq!(shimmer_host_core_logandstream_audio(null), -1);
 
     // Before the link is open: not known, and a probe is refused unsent (DEV-1694).
-    let p = shimmer_host_core_new();
-    assert_eq!(shimmer_host_core_event_channel(p), -1);
-    assert_eq!(shimmer_host_core_audio(p), -1);
-    assert_eq!(shimmer_host_core_probe_audio(p, 1, 2), SHIMMER_OK);
+    let p = shimmer_host_core_logandstream_new();
+    assert_eq!(shimmer_host_core_logandstream_event_channel(p), -1);
+    assert_eq!(shimmer_host_core_logandstream_audio(p), -1);
+    assert_eq!(
+        shimmer_host_core_logandstream_probe_audio(p, 1, 2),
+        SHIMMER_OK
+    );
     let lines = drain(p);
     assert!(
         lines.contains(
@@ -7110,8 +7719,12 @@ fn the_event_channel_and_audio_calls_refuse_a_null_handle() {
         "{:?}",
         lines
     );
-    assert_eq!(shimmer_host_core_state(p), 0, "still DISCONNECTED");
-    unsafe { shimmer_host_core_free(p) };
+    assert_eq!(
+        shimmer_host_core_logandstream_state(p),
+        0,
+        "still DISCONNECTED"
+    );
+    unsafe { shimmer_host_core_logandstream_free(p) };
 }
 
 /// Every code the header gives the ABI 23 calls is the library's, and so are the folders' names.
@@ -7253,21 +7866,24 @@ fn the_header_gives_the_abi_23_codes_the_library_uses() {
             SHIMMER_VERISENSE_REPORT_QUIET_MIN_MS as i64,
         ),
         (
-            "SHIMMER_BUTTON_LOGGING_AS_BEFORE",
-            SHIMMER_BUTTON_LOGGING_AS_BEFORE.into(),
-        ),
-        ("SHIMMER_BUTTON_LOGGING_NONE", SHIMMER_BUTTON_LOGGING_NONE.into()),
-        (
-            "SHIMMER_BUTTON_LOGGING_SINGLE_PRESS",
-            SHIMMER_BUTTON_LOGGING_SINGLE_PRESS.into(),
+            "SHIMMER_LOGANDSTREAM_BUTTON_LOGGING_AS_BEFORE",
+            SHIMMER_LOGANDSTREAM_BUTTON_LOGGING_AS_BEFORE.into(),
         ),
         (
-            "SHIMMER_BUTTON_LOGGING_DOUBLE_PRESS",
-            SHIMMER_BUTTON_LOGGING_DOUBLE_PRESS.into(),
+            "SHIMMER_LOGANDSTREAM_BUTTON_LOGGING_NONE",
+            SHIMMER_LOGANDSTREAM_BUTTON_LOGGING_NONE.into(),
         ),
-        ("SHIMMER_BUTTON_MODE_LEGACY", 0),
-        ("SHIMMER_BUTTON_MODE_DOUBLE_RECORDED", 4),
-        ("SHIMMER_BUTTON_MODE_RECORDED", 5),
+        (
+            "SHIMMER_LOGANDSTREAM_BUTTON_LOGGING_SINGLE_PRESS",
+            SHIMMER_LOGANDSTREAM_BUTTON_LOGGING_SINGLE_PRESS.into(),
+        ),
+        (
+            "SHIMMER_LOGANDSTREAM_BUTTON_LOGGING_DOUBLE_PRESS",
+            SHIMMER_LOGANDSTREAM_BUTTON_LOGGING_DOUBLE_PRESS.into(),
+        ),
+        ("SHIMMER_LOGANDSTREAM_BUTTON_MODE_LEGACY", 0),
+        ("SHIMMER_LOGANDSTREAM_BUTTON_MODE_DOUBLE_RECORDED", 4),
+        ("SHIMMER_LOGANDSTREAM_BUTTON_MODE_RECORDED", 5),
         ("SHIMMER_FACTORY_TEST_LINK_LOST", 4),
         ("SHIMMER_HOST_CORE_ABI_VERSION", ABI_VERSION.into()),
     ];
@@ -7296,19 +7912,28 @@ fn the_header_gives_the_abi_23_codes_the_library_uses() {
 
 #[test]
 fn the_calibration_dump_and_rewritten_range_calls_refuse_bad_arguments() {
-    let p = shimmer_host_core_new();
+    let p = shimmer_host_core_logandstream_new();
     let mut len = 7u32;
     unsafe {
-        assert!(shimmer_host_core_calibration_dump(p, &mut len).is_null());
+        assert!(shimmer_host_core_logandstream_calibration_dump(p, &mut len).is_null());
         assert_eq!(len, 0, "none before the handshake");
-        assert!(shimmer_host_core_calibration_dump(p, std::ptr::null_mut()).is_null());
-        assert!(shimmer_host_core_calibration_dump(std::ptr::null_mut(), &mut len).is_null());
-        assert_eq!(shimmer_host_core_config_rewritten_range_count(p), 0);
-        assert_eq!(shimmer_host_core_config_rewritten_range_count(std::ptr::null_mut()), 0);
+        assert!(shimmer_host_core_logandstream_calibration_dump(p, std::ptr::null_mut()).is_null());
+        assert!(
+            shimmer_host_core_logandstream_calibration_dump(std::ptr::null_mut(), &mut len)
+                .is_null()
+        );
+        assert_eq!(
+            shimmer_host_core_logandstream_config_rewritten_range_count(p),
+            0
+        );
+        assert_eq!(
+            shimmer_host_core_logandstream_config_rewritten_range_count(std::ptr::null_mut()),
+            0
+        );
         for f in [
-            shimmer_host_core_config_rewritten_range_start,
-            shimmer_host_core_config_rewritten_range_length,
-            shimmer_host_core_config_rewritten_range_mask,
+            shimmer_host_core_logandstream_config_rewritten_range_start,
+            shimmer_host_core_logandstream_config_rewritten_range_length,
+            shimmer_host_core_logandstream_config_rewritten_range_mask,
         ] {
             assert_eq!(f(p, 0), -1, "out of range before the handshake");
             assert_eq!(f(std::ptr::null_mut(), 0), -1);
@@ -7316,11 +7941,17 @@ fn the_calibration_dump_and_rewritten_range_calls_refuse_bad_arguments() {
         // A dump with no bytes behind its pointer; before READY the call is refused, as any call
         // in the wrong state is, and sends nothing (DEV-1694).
         assert_eq!(
-            shimmer_host_core_write_calibration_dump(p, std::ptr::null(), 4, 1, 2),
+            shimmer_host_core_logandstream_write_calibration_dump(p, std::ptr::null(), 4, 1, 2),
             SHIMMER_ERROR_ARGUMENT
         );
         assert_eq!(
-            shimmer_host_core_write_calibration_dump(p, std::ptr::null(), 0, 1000, 2000),
+            shimmer_host_core_logandstream_write_calibration_dump(
+                p,
+                std::ptr::null(),
+                0,
+                1000,
+                2000
+            ),
             SHIMMER_OK
         );
     }
@@ -7333,7 +7964,7 @@ fn the_calibration_dump_and_rewritten_range_calls_refuse_bad_arguments() {
         "{:?}",
         lines
     );
-    unsafe { shimmer_host_core_free(p) };
+    unsafe { shimmer_host_core_logandstream_free(p) };
 }
 
 // --- The host views (ABI 34) -------------------------------------------
@@ -7342,63 +7973,166 @@ fn the_calibration_dump_and_rewritten_range_calls_refuse_bad_arguments() {
 fn the_host_view_calls_refuse_bad_arguments() {
     // A configuration of the recorded unit (a GSR+ Shimmer3R) and the calls that take its handle.
     let held = unhex(&repo_first_config_hex());
-    let c = unsafe { shimmer_host_core_config_new(10, 1, 1, 16, 48, 8, 1, held.as_ptr(), held.len() as u32) };
+    let c = unsafe {
+        shimmer_host_core_logandstream_config_new(
+            10,
+            1,
+            1,
+            16,
+            48,
+            8,
+            1,
+            held.as_ptr(),
+            held.len() as u32,
+        )
+    };
     assert!(!c.is_null());
     let key = |k: &str| CString::new(k).unwrap();
     unsafe {
-        let why = shimmer_host_core_config_sensor_unavailable(c, key("ecg").as_ptr());
+        let why = shimmer_host_core_logandstream_config_sensor_unavailable(c, key("ecg").as_ptr());
         assert!(text(why).contains("GSR+ (SR48)"));
-        assert!(shimmer_host_core_config_sensor_unavailable(c, key("gsr").as_ptr()).is_null());
-        assert!(shimmer_host_core_config_sensor_unavailable(c, std::ptr::null()).is_null());
-        assert!(shimmer_host_core_config_sensor_unavailable(std::ptr::null_mut(), key("ecg").as_ptr()).is_null());
+        assert!(
+            shimmer_host_core_logandstream_config_sensor_unavailable(c, key("gsr").as_ptr())
+                .is_null()
+        );
+        assert!(
+            shimmer_host_core_logandstream_config_sensor_unavailable(c, std::ptr::null()).is_null()
+        );
+        assert!(shimmer_host_core_logandstream_config_sensor_unavailable(
+            std::ptr::null_mut(),
+            key("ecg").as_ptr()
+        )
+        .is_null());
 
-        assert_eq!(shimmer_host_core_config_exg_mode_count(c), 0);
-        assert_eq!(shimmer_host_core_config_exg_mode(c), -1);
-        assert!(shimmer_host_core_config_exg_mode_label(c, 0).is_null());
-        assert!(shimmer_host_core_config_exg_mode_sensor(c, 0).is_null());
-        assert_eq!(shimmer_host_core_config_set_exg_mode(c, 0), SHIMMER_ERROR_REFUSED);
-        assert!(text(shimmer_host_core_config_message(c)).contains("no ExG mode 0"));
-        assert_eq!(shimmer_host_core_config_set_exg_mode(c, -1), SHIMMER_OK, "off is always allowed");
-        assert_eq!(shimmer_host_core_config_set_exg_mode(c, -2), SHIMMER_ERROR_ARGUMENT);
-        assert_eq!(shimmer_host_core_config_set_exg_mode(std::ptr::null_mut(), 0), SHIMMER_ERROR_ARGUMENT);
-        assert_eq!(shimmer_host_core_config_exg_mode_count(std::ptr::null_mut()), 0);
-        assert_eq!(shimmer_host_core_config_exg_mode(std::ptr::null_mut()), -1);
+        assert_eq!(shimmer_host_core_logandstream_config_exg_mode_count(c), 0);
+        assert_eq!(shimmer_host_core_logandstream_config_exg_mode(c), -1);
+        assert!(shimmer_host_core_logandstream_config_exg_mode_label(c, 0).is_null());
+        assert!(shimmer_host_core_logandstream_config_exg_mode_sensor(c, 0).is_null());
+        assert_eq!(
+            shimmer_host_core_logandstream_config_set_exg_mode(c, 0),
+            SHIMMER_ERROR_REFUSED
+        );
+        assert!(text(shimmer_host_core_logandstream_config_message(c)).contains("no ExG mode 0"));
+        assert_eq!(
+            shimmer_host_core_logandstream_config_set_exg_mode(c, -1),
+            SHIMMER_OK,
+            "off is always allowed"
+        );
+        assert_eq!(
+            shimmer_host_core_logandstream_config_set_exg_mode(c, -2),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_host_core_logandstream_config_set_exg_mode(std::ptr::null_mut(), 0),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_host_core_logandstream_config_exg_mode_count(std::ptr::null_mut()),
+            0
+        );
+        assert_eq!(
+            shimmer_host_core_logandstream_config_exg_mode(std::ptr::null_mut()),
+            -1
+        );
 
         let (mut sensor, mut hz, mut covers) = (std::ptr::null(), 0.0, 0);
-        let rows = shimmer_host_core_config_rate_row_count(c);
+        let rows = shimmer_host_core_logandstream_config_rate_row_count(c);
         assert!(rows >= 1);
-        assert_eq!(shimmer_host_core_config_rate_row(c, 0, &mut sensor, &mut hz, &mut covers), SHIMMER_OK);
+        assert_eq!(
+            shimmer_host_core_logandstream_config_rate_row(c, 0, &mut sensor, &mut hz, &mut covers),
+            SHIMMER_OK
+        );
         assert_eq!((text(sensor), hz, covers), ("gyro".to_string(), 60.0, 1));
         for bad in [
-            shimmer_host_core_config_rate_row(c, rows, &mut sensor, &mut hz, &mut covers),
-            shimmer_host_core_config_rate_row(c, 0, std::ptr::null_mut(), &mut hz, &mut covers),
-            shimmer_host_core_config_rate_row(c, 0, &mut sensor, std::ptr::null_mut(), &mut covers),
-            shimmer_host_core_config_rate_row(c, 0, &mut sensor, &mut hz, std::ptr::null_mut()),
-            shimmer_host_core_config_rate_row(std::ptr::null_mut(), 0, &mut sensor, &mut hz, &mut covers),
+            shimmer_host_core_logandstream_config_rate_row(
+                c,
+                rows,
+                &mut sensor,
+                &mut hz,
+                &mut covers,
+            ),
+            shimmer_host_core_logandstream_config_rate_row(
+                c,
+                0,
+                std::ptr::null_mut(),
+                &mut hz,
+                &mut covers,
+            ),
+            shimmer_host_core_logandstream_config_rate_row(
+                c,
+                0,
+                &mut sensor,
+                std::ptr::null_mut(),
+                &mut covers,
+            ),
+            shimmer_host_core_logandstream_config_rate_row(
+                c,
+                0,
+                &mut sensor,
+                &mut hz,
+                std::ptr::null_mut(),
+            ),
+            shimmer_host_core_logandstream_config_rate_row(
+                std::ptr::null_mut(),
+                0,
+                &mut sensor,
+                &mut hz,
+                &mut covers,
+            ),
         ] {
             assert_eq!(bad, SHIMMER_ERROR_ARGUMENT);
         }
-        assert_eq!(shimmer_host_core_config_rate_row_count(std::ptr::null_mut()), 0);
+        assert_eq!(
+            shimmer_host_core_logandstream_config_rate_row_count(std::ptr::null_mut()),
+            0
+        );
 
-        assert!(text(shimmer_host_core_config_setting_gate(c, key("tcxo").as_ptr())).contains("firmware clears"));
-        assert!(shimmer_host_core_config_setting_gate(c, key("gyro_range").as_ptr()).is_null());
-        assert!(shimmer_host_core_config_setting_gate(c, std::ptr::null()).is_null());
-        assert!(shimmer_host_core_config_setting_gate(std::ptr::null_mut(), key("tcxo").as_ptr()).is_null());
-        shimmer_host_core_config_free(c);
+        assert!(text(shimmer_host_core_logandstream_config_setting_gate(
+            c,
+            key("tcxo").as_ptr()
+        ))
+        .contains("firmware clears"));
+        assert!(
+            shimmer_host_core_logandstream_config_setting_gate(c, key("gyro_range").as_ptr())
+                .is_null()
+        );
+        assert!(shimmer_host_core_logandstream_config_setting_gate(c, std::ptr::null()).is_null());
+        assert!(shimmer_host_core_logandstream_config_setting_gate(
+            std::ptr::null_mut(),
+            key("tcxo").as_ptr()
+        )
+        .is_null());
+        shimmer_host_core_logandstream_config_free(c);
 
         // An ExG board (SR47): exercise config_exg_mode_sensor and config_set_exg_mode.
-        let exg = shimmer_host_core_config_new(10, 1, 1, 16, 47, 8, 1, held.as_ptr(), held.len() as u32);
+        let exg = shimmer_host_core_logandstream_config_new(
+            10,
+            1,
+            1,
+            16,
+            47,
+            8,
+            1,
+            held.as_ptr(),
+            held.len() as u32,
+        );
         assert!(!exg.is_null());
-        let modes = shimmer_host_core_config_exg_mode_count(exg);
+        let modes = shimmer_host_core_logandstream_config_exg_mode_count(exg);
         assert!(modes > 0);
         for i in 0..modes {
-            let s = shimmer_host_core_config_exg_mode_sensor(exg, i);
+            let s = shimmer_host_core_logandstream_config_exg_mode_sensor(exg, i);
             assert!(!s.is_null());
-            assert_eq!(shimmer_host_core_config_set_exg_mode(exg, i as i32), SHIMMER_OK);
-            assert_eq!(shimmer_host_core_config_exg_mode(exg), i as i32);
+            assert_eq!(
+                shimmer_host_core_logandstream_config_set_exg_mode(exg, i as i32),
+                SHIMMER_OK
+            );
+            assert_eq!(
+                shimmer_host_core_logandstream_config_exg_mode(exg),
+                i as i32
+            );
         }
-        assert!(shimmer_host_core_config_exg_mode_sensor(exg, modes).is_null());
-        shimmer_host_core_config_free(exg);
+        assert!(shimmer_host_core_logandstream_config_exg_mode_sensor(exg, modes).is_null());
+        shimmer_host_core_logandstream_config_free(exg);
     }
 }
 
@@ -7417,20 +8151,20 @@ fn repo_first_config_hex() -> String {
 fn the_read_again_calls_refuse_a_null_handle_and_outside_ready() {
     {
         assert_eq!(
-            shimmer_host_core_read_configuration(std::ptr::null_mut(), 1, 2),
+            shimmer_host_core_logandstream_read_configuration(std::ptr::null_mut(), 1, 2),
             SHIMMER_ERROR_ARGUMENT
         );
         assert_eq!(
-            shimmer_host_core_read_calibration_dump(std::ptr::null_mut(), 1, 2),
+            shimmer_host_core_logandstream_read_calibration_dump(std::ptr::null_mut(), 1, 2),
             SHIMMER_ERROR_ARGUMENT
         );
     }
     for call in ["read_configuration", "read_calibration_dump"] {
-        let p = shimmer_host_core_new();
+        let p = shimmer_host_core_logandstream_new();
         if call == "read_configuration" {
-            shimmer_host_core_read_configuration(p, 1000, 2000);
+            shimmer_host_core_logandstream_read_configuration(p, 1000, 2000);
         } else {
-            shimmer_host_core_read_calibration_dump(p, 1000, 2000);
+            shimmer_host_core_logandstream_read_calibration_dump(p, 1000, 2000);
         }
         let lines = drain(p);
         assert!(
@@ -7441,7 +8175,7 @@ fn the_read_again_calls_refuse_a_null_handle_and_outside_ready() {
             "{:?}",
             lines
         );
-        unsafe { shimmer_host_core_free(p) };
+        unsafe { shimmer_host_core_logandstream_free(p) };
     }
 }
 
@@ -7451,18 +8185,24 @@ fn the_read_again_calls_refuse_a_null_handle_and_outside_ready() {
 /// call is (DEV-1694).
 #[test]
 fn the_abi_26_queries_give_none_before_a_read_and_the_dump_write_refuses_null() {
-    type Query = unsafe extern "C" fn(*mut ShimmerHostCore, *mut u32) -> *const u8;
+    type Query = unsafe extern "C" fn(*mut ShimmerLogAndStream, *mut u32) -> *const u8;
     let queries: [(&str, Query); 4] = [
-        ("calibration_dump", shimmer_host_core_calibration_dump),
-        ("inquiry_response", shimmer_host_core_inquiry_response),
+        (
+            "calibration_dump",
+            shimmer_host_core_logandstream_calibration_dump,
+        ),
+        (
+            "inquiry_response",
+            shimmer_host_core_logandstream_inquiry_response,
+        ),
         (
             "inquiry_channel_ids",
-            shimmer_host_core_inquiry_channel_ids,
+            shimmer_host_core_logandstream_inquiry_channel_ids,
         ),
-        ("status_bytes", shimmer_host_core_status_bytes),
+        ("status_bytes", shimmer_host_core_logandstream_status_bytes),
     ];
     let null = std::ptr::null_mut();
-    let p = shimmer_host_core_new();
+    let p = shimmer_host_core_logandstream_new();
     for (name, query) in queries {
         let mut len = 7;
         assert!(unsafe { query(null, &mut len) }.is_null(), "{}", name);
@@ -7476,33 +8216,49 @@ fn the_abi_26_queries_give_none_before_a_read_and_the_dump_write_refuses_null() 
         assert!(unsafe { query(p, &mut len) }.is_null(), "{}", name);
         assert_eq!(len, 0, "{}", name);
     }
-    assert_eq!(shimmer_host_core_status_pushed(null), -1);
-    assert_eq!(shimmer_host_core_status_pushed(p), -1);
+    assert_eq!(shimmer_host_core_logandstream_status_pushed(null), -1);
+    assert_eq!(shimmer_host_core_logandstream_status_pushed(p), -1);
 
     let dump = [0x02, 0x00, 0xAA, 0xBB];
     unsafe {
         assert_eq!(
-            shimmer_host_core_write_calibration_dump(null, dump.as_ptr(), 4, 1000, 2000),
+            shimmer_host_core_logandstream_write_calibration_dump(
+                null,
+                dump.as_ptr(),
+                4,
+                1000,
+                2000
+            ),
             SHIMMER_ERROR_ARGUMENT
         );
         assert_eq!(
-            shimmer_host_core_write_calibration_dump(p, std::ptr::null(), 4, 1000, 2000),
+            shimmer_host_core_logandstream_write_calibration_dump(
+                p,
+                std::ptr::null(),
+                4,
+                1000,
+                2000
+            ),
             SHIMMER_ERROR_ARGUMENT
         );
         let mut len = 0;
-        assert!(shimmer_host_core_next_write(p, &mut len).is_null());
-        assert_eq!(shimmer_host_core_state(p), 0, "still DISCONNECTED");
+        assert!(shimmer_host_core_logandstream_next_write(p, &mut len).is_null());
         assert_eq!(
-            shimmer_host_core_write_calibration_dump(p, dump.as_ptr(), 4, 1000, 2000),
+            shimmer_host_core_logandstream_state(p),
+            0,
+            "still DISCONNECTED"
+        );
+        assert_eq!(
+            shimmer_host_core_logandstream_write_calibration_dump(p, dump.as_ptr(), 4, 1000, 2000),
             SHIMMER_OK
         );
-        assert!(shimmer_host_core_next_write(p, &mut len).is_null());
+        assert!(shimmer_host_core_logandstream_next_write(p, &mut len).is_null());
         assert_eq!(
-            shimmer_host_core_state(p),
+            shimmer_host_core_logandstream_state(p),
             0,
             "still DISCONNECTED: refused, called in state Disconnected"
         );
-        shimmer_host_core_free(p);
+        shimmer_host_core_logandstream_free(p);
     }
 }
 
@@ -7514,7 +8270,7 @@ fn the_abi_26_queries_give_none_before_a_read_and_the_dump_write_refuses_null() 
 fn the_status_bytes_are_the_latest_received_not_the_status_event_being_handled() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("conformance/traces");
     let trace = fs::read_to_string(dir.join("config_bytes_unchanged.trace")).unwrap();
-    let p = shimmer_host_core_new();
+    let p = shimmer_host_core_logandstream_new();
     let mut at = (0, 0);
     for line in trace.lines().filter(|l| l.starts_with("call\t")) {
         let call: Vec<&str> = line.split('\t').collect();
@@ -7528,9 +8284,15 @@ fn the_status_bytes_are_the_latest_received_not_the_status_event_being_handled()
             call[3].parse::<u64>().unwrap(),
         );
     }
-    assert_eq!(STATES[shimmer_host_core_state(p) as usize], "READY");
+    assert_eq!(
+        STATES[shimmer_host_core_logandstream_state(p) as usize],
+        "READY"
+    );
     let (t, wall) = (at.0 + 100, at.1 + 100);
-    assert_eq!(shimmer_host_core_read_status(p, t, wall), SHIMMER_OK);
+    assert_eq!(
+        shimmer_host_core_logandstream_read_status(p, t, wall),
+        SHIMMER_OK
+    );
     assert_eq!(drain(p)[0], "write\t72", "GET_STATUS");
 
     // The read's reply (docked), then a push (undocked), each framed with its checksum.
@@ -7542,27 +8304,36 @@ fn the_status_bytes_are_the_latest_received_not_the_status_event_being_handled()
     let both = [framed(0x25), framed(0x24)].concat();
     let status = |p| unsafe {
         let mut len = 0;
-        let bytes = shimmer_host_core_status_bytes(p, &mut len);
+        let bytes = shimmer_host_core_logandstream_status_bytes(p, &mut len);
         let bytes = std::slice::from_raw_parts(bytes, len as usize).to_vec();
-        (bytes, shimmer_host_core_status_pushed(p))
+        (bytes, shimmer_host_core_logandstream_status_pushed(p))
     };
     unsafe {
         let len = both.len() as u32;
         assert_eq!(
-            shimmer_host_core_receive(p, both.as_ptr(), len, t + 40, wall + 40),
+            shimmer_host_core_logandstream_receive(p, both.as_ptr(), len, t + 40, wall + 40),
             SHIMMER_OK
         );
     }
-    assert_eq!(shimmer_host_core_next_event(p), SHIMMER_EVENT_STATUS);
+    assert_eq!(
+        shimmer_host_core_logandstream_next_event(p),
+        SHIMMER_EVENT_LOGANDSTREAM_STATUS
+    );
     assert_eq!(
         status(p),
         (vec![0x24, 0x00], 1),
         "the push's, handling the reply's event"
     );
-    assert_eq!(shimmer_host_core_next_event(p), SHIMMER_EVENT_STATUS);
+    assert_eq!(
+        shimmer_host_core_logandstream_next_event(p),
+        SHIMMER_EVENT_LOGANDSTREAM_STATUS
+    );
     assert_eq!(status(p), (vec![0x24, 0x00], 1));
-    assert_eq!(shimmer_host_core_next_event(p), SHIMMER_EVENT_NONE);
-    unsafe { shimmer_host_core_free(p) };
+    assert_eq!(
+        shimmer_host_core_logandstream_next_event(p),
+        SHIMMER_EVENT_NONE
+    );
+    unsafe { shimmer_host_core_logandstream_free(p) };
 }
 
 // --- The NeuroLynQ Span (ABI 41) ---------------------------------------------------------------

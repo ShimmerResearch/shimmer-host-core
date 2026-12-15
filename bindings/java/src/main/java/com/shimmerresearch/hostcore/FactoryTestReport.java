@@ -104,7 +104,7 @@ public final class FactoryTestReport {
 	/** Reads a report, or as much of one as the text holds. */
 	public static FactoryTestReport parse(String text) {
 		NativeLibrary lib = NativeLibrary.Holder.LIB;
-		return read(lib, lib.shimmer_host_core_factory_test_report_parse(text));
+		return read(lib, lib.shimmer_host_core_logandstream_factory_test_report_parse(text));
 	}
 
 	/**

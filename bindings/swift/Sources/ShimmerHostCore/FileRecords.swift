@@ -25,13 +25,13 @@ public struct SdCompanionKind: Equatable, Sendable {
 
     /// Every kind, in the C ABI's order.
     public static var all: [SdCompanionKind] {
-        (0..<shimmer_host_core_sd_companion_kind_count()).map { kind -> SdCompanionKind in
-            let count: UInt32 = shimmer_host_core_sd_companion_extension_count(kind)
+        (0..<shimmer_host_core_logandstream_sd_companion_kind_count()).map { kind -> SdCompanionKind in
+            let count: UInt32 = shimmer_host_core_logandstream_sd_companion_extension_count(kind)
             let extensions: [String] = (0..<count).map { i -> String in
-                string(shimmer_host_core_sd_companion_extension(kind, i)) ?? ""
+                string(shimmer_host_core_logandstream_sd_companion_extension(kind, i)) ?? ""
             }
             return SdCompanionKind(
-                index: Int(kind), name: string(shimmer_host_core_sd_companion_kind_name(kind)) ?? "",
+                index: Int(kind), name: string(shimmer_host_core_logandstream_sd_companion_kind_name(kind)) ?? "",
                 extensions: extensions)
         }
     }
@@ -70,7 +70,7 @@ public struct FileRecords: Equatable, Sendable {
     /// event record: `kind`, `flags`, `seq`, `ticks`, `channel`, `state` and `dropped`, as an
     /// `EventRecord`'s, then `describe`, text, what it says.
     public static func parseEventFile(_ data: Data) throws -> FileRecords {
-        let handle: OpaquePointer? = withBytes(data) { shimmer_host_core_event_file_parse($0, $1) }
+        let handle: OpaquePointer? = withBytes(data) { shimmer_host_core_logandstream_event_file_parse($0, $1) }
         return try read(handle)
     }
 
@@ -88,7 +88,7 @@ public struct FileRecords: Equatable, Sendable {
     public static func parseAudioWavHeader(_ data: Data, fileLength: UInt64? = nil) throws -> FileRecords {
         let length: UInt64 = fileLength ?? 0
         let handle: OpaquePointer? = withBytes(data) {
-            shimmer_host_core_audio_wav_header_parse($0, $1, length)
+            shimmer_host_core_logandstream_audio_wav_header_parse($0, $1, length)
         }
         return try read(handle)
     }
@@ -105,7 +105,7 @@ public struct FileRecords: Equatable, Sendable {
     /// `record_ticks` (when it occurred).
     public static func parseAudioFingerprintFile(_ data: Data) throws -> FileRecords {
         let handle: OpaquePointer? = withBytes(data) {
-            shimmer_host_core_audio_fingerprint_file_parse($0, $1)
+            shimmer_host_core_logandstream_audio_fingerprint_file_parse($0, $1)
         }
         return try read(handle)
     }

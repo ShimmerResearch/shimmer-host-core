@@ -39,48 +39,48 @@ public final class SdDataFile {
     public private(set) var channels: [Channel] = []
 
     public init() {
-        guard let f = shimmer_host_core_sd_data_file_new() else {
+        guard let f = shimmer_host_core_logandstream_sd_data_file_new() else {
             preconditionFailure("the shimmer-host-core library could not make an SD data file reader")
         }
         self.f = f
     }
 
     deinit {
-        shimmer_host_core_sd_data_file_free(f)
+        shimmer_host_core_logandstream_sd_data_file_free(f)
     }
 
     /// The file's next bytes, in order.
     public func receive(_ data: Data) throws -> [Event] {
-        try check(withBytes(data) { shimmer_host_core_sd_data_file_receive(f, $0, $1) })
+        try check(withBytes(data) { shimmer_host_core_logandstream_sd_data_file_receive(f, $0, $1) })
         return try drain()
     }
 
     /// The end of the file: reports what was left over.
     public func finish() throws -> [Event] {
-        try check(shimmer_host_core_sd_data_file_finish(f))
+        try check(shimmer_host_core_logandstream_sd_data_file_finish(f))
         return try drain()
     }
 
     /// The sampling rate in Hz, from the header; NaN before.
     public var samplingRate: Double {
-        shimmer_host_core_sd_data_file_sampling_rate(f)
+        shimmer_host_core_logandstream_sd_data_file_sampling_rate(f)
     }
 
     /// Records read so far, including those dropped.
     public var records: Int {
-        Int(shimmer_host_core_sd_data_file_records(f))
+        Int(shimmer_host_core_logandstream_sd_data_file_records(f))
     }
 
     /// Records dropped because the firmware never stamped them.
     public var droppedRecords: Int {
-        Int(shimmer_host_core_sd_data_file_dropped_records(f))
+        Int(shimmer_host_core_logandstream_sd_data_file_dropped_records(f))
     }
 
     /// The header's byte 225 (C ABI 22): configuration byte 232, the event channel's settings, as
     /// the firmware acted on it for this file, raw (0xFF from firmware before the field). Nil until
     /// the header is read.
     public var buttonLogMode: Int? {
-        let mode = shimmer_host_core_sd_data_file_button_log_mode(f)
+        let mode = shimmer_host_core_logandstream_sd_data_file_button_log_mode(f)
         return mode < 0 ? nil : Int(mode)
     }
 
@@ -89,7 +89,7 @@ public final class SdDataFile {
     /// `Configuration.audioModeRecordsSpeech(_:)` reads it). Nil until the header is read, and for
     /// a Shimmer3.
     public var audioMode: Int? {
-        let mode = shimmer_host_core_sd_data_file_audio_mode(f)
+        let mode = shimmer_host_core_logandstream_sd_data_file_audio_mode(f)
         return mode < 0 ? nil : Int(mode)
     }
 
@@ -97,10 +97,10 @@ public final class SdDataFile {
     /// `LogAndStreamProtocol.calibrationWarnings` for a connection; empty until the header is read.
     /// Found afresh each time. See `CalibrationWarning`.
     public var calibrationWarnings: [CalibrationWarning] {
-        (0..<shimmer_host_core_sd_data_file_calibration_warning_count(f)).map { i in
+        (0..<shimmer_host_core_logandstream_sd_data_file_calibration_warning_count(f)).map { i in
             CalibrationWarning(
-                key: string(shimmer_host_core_sd_data_file_calibration_warning_key(f, i)) ?? "",
-                message: string(shimmer_host_core_sd_data_file_calibration_warning(f, i)) ?? "")
+                key: string(shimmer_host_core_logandstream_sd_data_file_calibration_warning_key(f, i)) ?? "",
+                message: string(shimmer_host_core_logandstream_sd_data_file_calibration_warning(f, i)) ?? "")
         }
     }
 
@@ -116,18 +116,18 @@ public final class SdDataFile {
         var events: [Event] = []
         var error: String?
         var count: UInt32 = 0
-        while case let kind = shimmer_host_core_sd_data_file_next_event(f), kind != SHIMMER_EVENT_NONE {
+        while case let kind = shimmer_host_core_logandstream_sd_data_file_next_event(f), kind != SHIMMER_EVENT_NONE {
             switch EventType(rawValue: kind) {
             case .sample:
-                let values = doubles(shimmer_host_core_sd_data_file_event_values(f, &count), count)
-                let record = data(shimmer_host_core_sd_data_file_event_packet(f, &count), count)
+                let values = doubles(shimmer_host_core_logandstream_sd_data_file_event_values(f, &count), count)
+                let record = data(shimmer_host_core_logandstream_sd_data_file_event_packet(f, &count), count)
                 events.append(Event(type: .sample, values: values, packet: record))
             case .initialised:
                 channels = try readChannels(
-                    count: shimmer_host_core_sd_data_file_channel_count(f),
-                    name: { shimmer_host_core_sd_data_file_channel_name(self.f, $0) },
-                    units: { shimmer_host_core_sd_data_file_channel_units(self.f, $0) },
-                    format: { shimmer_host_core_sd_data_file_channel_format(self.f, $0) })
+                    count: shimmer_host_core_logandstream_sd_data_file_channel_count(f),
+                    name: { shimmer_host_core_logandstream_sd_data_file_channel_name(self.f, $0) },
+                    units: { shimmer_host_core_logandstream_sd_data_file_channel_units(self.f, $0) },
+                    format: { shimmer_host_core_logandstream_sd_data_file_channel_format(self.f, $0) })
                 events.append(Event(type: .initialised, message: text()))
             case .discarded:
                 events.append(Event(type: .discarded, message: text()))
@@ -144,6 +144,6 @@ public final class SdDataFile {
     }
 
     private func text() -> String {
-        string(shimmer_host_core_sd_data_file_event_text(f)) ?? ""
+        string(shimmer_host_core_logandstream_sd_data_file_event_text(f)) ?? ""
     }
 }

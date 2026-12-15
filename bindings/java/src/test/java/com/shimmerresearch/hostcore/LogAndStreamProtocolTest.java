@@ -336,8 +336,8 @@ public class LogAndStreamProtocolTest {
 			assertEquals(Long.MAX_VALUE, d.nextDeadline());
 		}
 		NativeLibrary lib = NativeLibrary.Holder.LIB;
-		assertEquals(-1, lib.shimmer_host_core_dock_clock_with_configuration(null));
-		assertEquals(NativeLibrary.ERROR_ARGUMENT, lib.shimmer_host_core_dock_set_clock_with_configuration(null, 0));
+		assertEquals(-1, lib.shimmer_host_core_logandstream_dock_clock_with_configuration(null));
+		assertEquals(NativeLibrary.ERROR_ARGUMENT, lib.shimmer_host_core_logandstream_dock_set_clock_with_configuration(null, 0));
 	}
 
 	/**
@@ -362,10 +362,10 @@ public class LogAndStreamProtocolTest {
 			assertEquals(Long.MAX_VALUE, p.nextDeadline());
 		}
 		NativeLibrary lib = NativeLibrary.Holder.LIB;
-		assertEquals(-1, lib.shimmer_host_core_sensor_clock_time(null));
-		assertEquals(NativeLibrary.ERROR_ARGUMENT, lib.shimmer_host_core_set_sensor_clock_time(null, 1));
+		assertEquals(-1, lib.shimmer_host_core_logandstream_sensor_clock_time(null));
+		assertEquals(NativeLibrary.ERROR_ARGUMENT, lib.shimmer_host_core_logandstream_set_sensor_clock_time(null, 1));
 		com.sun.jna.ptr.IntByReference count = new com.sun.jna.ptr.IntByReference(9);
-		assertNull(lib.shimmer_host_core_timeline_values(null, count));
+		assertNull(lib.shimmer_host_core_logandstream_timeline_values(null, count));
 		assertEquals(0, count.getValue());
 	}
 
@@ -438,16 +438,16 @@ public class LogAndStreamProtocolTest {
 		String header = new String(Files.readAllBytes(new File("../../include/shimmer_host_core.h").toPath()),
 				StandardCharsets.UTF_8);
 		assertTrue(header.contains("#define SHIMMER_HOST_CORE_ABI_VERSION " + NativeLibrary.ABI_VERSION));
-		assertEquals(42, NativeLibrary.ABI_VERSION);
+		assertEquals(43, NativeLibrary.ABI_VERSION);
 		String[] names = { "EVENT_STREAM_RESULT", "EVENT_RECORD", "EVENT_CHANNEL_STATUS", "AUDIO_SUPPORT", "AUDIO_STATUS" };
 		int[] codes = { NativeLibrary.EVENT_EVENT_STREAM_RESULT, NativeLibrary.EVENT_EVENT_RECORD,
 				NativeLibrary.EVENT_EVENT_CHANNEL_STATUS, NativeLibrary.EVENT_AUDIO_SUPPORT, NativeLibrary.EVENT_AUDIO_STATUS };
 		for (int i = 0; i < names.length; i++) {
-			assertTrue(names[i], header.contains("#define SHIMMER_EVENT_" + names[i] + " " + codes[i] + " "));
+			assertTrue(names[i], header.contains("#define SHIMMER_EVENT_LOGANDSTREAM_" + names[i] + " " + codes[i] + " "));
 			// And each is an event type of the binding, by the header's name.
 			Event.Type.valueOf(names[i]);
 		}
-		assertTrue(header.contains("#define SHIMMER_SD_COMPANION_NO_EXTENSION (" + SdCompanionKind.NO_EXTENSION + ")"));
+		assertTrue(header.contains("#define SHIMMER_LOGANDSTREAM_SD_COMPANION_NO_EXTENSION (" + SdCompanionKind.NO_EXTENSION + ")"));
 	}
 
 	/**
@@ -464,21 +464,21 @@ public class LogAndStreamProtocolTest {
 			assertTrue(f.getCalibrationWarnings().isEmpty());
 		}
 		NativeLibrary lib = NativeLibrary.Holder.LIB;
-		com.sun.jna.Pointer p = lib.shimmer_host_core_new();
+		com.sun.jna.Pointer p = lib.shimmer_host_core_logandstream_new();
 		try {
-			assertEquals(0, lib.shimmer_host_core_calibration_warning_count(p));
-			assertNull(lib.shimmer_host_core_calibration_warning_key(p, 0));
-			assertNull(lib.shimmer_host_core_calibration_warning(p, 0));
+			assertEquals(0, lib.shimmer_host_core_logandstream_calibration_warning_count(p));
+			assertNull(lib.shimmer_host_core_logandstream_calibration_warning_key(p, 0));
+			assertNull(lib.shimmer_host_core_logandstream_calibration_warning(p, 0));
 		} finally {
-			lib.shimmer_host_core_free(p);
+			lib.shimmer_host_core_logandstream_free(p);
 		}
-		com.sun.jna.Pointer f = lib.shimmer_host_core_sd_data_file_new();
+		com.sun.jna.Pointer f = lib.shimmer_host_core_logandstream_sd_data_file_new();
 		try {
-			assertEquals(0, lib.shimmer_host_core_sd_data_file_calibration_warning_count(f));
-			assertNull(lib.shimmer_host_core_sd_data_file_calibration_warning_key(f, 0));
-			assertNull(lib.shimmer_host_core_sd_data_file_calibration_warning(f, 0));
+			assertEquals(0, lib.shimmer_host_core_logandstream_sd_data_file_calibration_warning_count(f));
+			assertNull(lib.shimmer_host_core_logandstream_sd_data_file_calibration_warning_key(f, 0));
+			assertNull(lib.shimmer_host_core_logandstream_sd_data_file_calibration_warning(f, 0));
 		} finally {
-			lib.shimmer_host_core_sd_data_file_free(f);
+			lib.shimmer_host_core_logandstream_sd_data_file_free(f);
 		}
 	}
 
@@ -488,7 +488,7 @@ public class LogAndStreamProtocolTest {
 		String header = new String(Files.readAllBytes(new File("../../include/shimmer_host_core.h").toPath()),
 				StandardCharsets.UTF_8);
 		for (DockResult.Request r : DockResult.Request.values()) {
-			assertTrue(r.name(), header.contains("#define SHIMMER_DOCK_REQUEST_" + r.name() + " " + r.ordinal()));
+			assertTrue(r.name(), header.contains("#define SHIMMER_LOGANDSTREAM_DOCK_REQUEST_" + r.name() + " " + r.ordinal()));
 		}
 	}
 

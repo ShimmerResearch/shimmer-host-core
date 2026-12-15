@@ -94,7 +94,7 @@ fn format_name(format: Format) -> &'static str {
 /// Doubles as the 16 hex digits of their IEEE bits, separated by spaces.
 /// A calibration as a trace keeps it: `calibration  <sensor ID>  <range>  <sensor>  <range's
 /// label>  <33 values' bits>`, the values as calibration_values gives them.
-/// A stream's timeline as the C ABI gives it (`shimmer_host_core_timeline_values`, ABI 32): the
+/// A stream's timeline as the C ABI gives it (`shimmer_host_core_logandstream_timeline_values`, ABI 32): the
 /// source (0 not placed, 1 the host's clock, 2 estimated, 3 exact), the first sample's time in ms
 /// since 1970, its uncertainty in ms, the wraps added back, the wrap margin in ms, and (ABI 37)
 /// the device's clock minus the host's in ms.

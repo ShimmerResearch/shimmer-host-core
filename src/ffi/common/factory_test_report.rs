@@ -41,7 +41,7 @@ pub(crate) fn c_fields(fields: &[(String, Value)]) -> CRecord {
 /// # Safety
 /// `text` must be null or a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_host_core_factory_test_report_parse(
+pub unsafe extern "C" fn shimmer_host_core_logandstream_factory_test_report_parse(
     text: *const c_char,
 ) -> *mut ShimmerFactoryTestReport {
     let Some(text) = host_str(text) else {
@@ -66,7 +66,7 @@ pub unsafe extern "C" fn shimmer_host_core_factory_test_report_parse(
 }
 
 /// # Safety
-/// `r` must come from `shimmer_host_core_factory_test_report_parse` and not be used afterwards.
+/// `r` must come from `shimmer_host_core_logandstream_factory_test_report_parse` and not be used afterwards.
 /// Null is ignored.
 #[no_mangle]
 pub unsafe extern "C" fn shimmer_host_core_factory_test_report_free(

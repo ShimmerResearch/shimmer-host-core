@@ -36,7 +36,7 @@ public final class DockProtocol implements AutoCloseable {
 	private Pointer mDock;
 
 	public DockProtocol() {
-		mDock = mLib.shimmer_host_core_dock_new();
+		mDock = mLib.shimmer_host_core_logandstream_dock_new();
 	}
 
 	// --- Calls from the host ---------------------------------------------------------------------
@@ -47,49 +47,49 @@ public final class DockProtocol implements AutoCloseable {
 	 * and FAILED.
 	 */
 	public Output connect(long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_dock_connect(dock(), monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_dock_connect(dock(), monotonicMs, wallMs));
 		return drain();
 	}
 
 	/** Bytes read from the port, in the order they arrived. */
 	public Output receive(byte[] bytes, long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_dock_receive(dock(), bytes, bytes.length, monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_dock_receive(dock(), bytes, bytes.length, monotonicMs, wallMs));
 		return drain();
 	}
 
 	/** Call when {@link #nextDeadline()} is due: a reply not come in 500 ms ends its request. */
 	public Output tick(long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_dock_tick(dock(), monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_dock_tick(dock(), monotonicMs, wallMs));
 		return drain();
 	}
 
 	/** The port went: every request not yet ended ends unfinished; DISCONNECTED for good. */
 	public Output linkLost(String reason, long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_dock_link_lost(dock(), reason, monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_dock_link_lost(dock(), reason, monotonicMs, wallMs));
 		return drain();
 	}
 
 	/** READ BAT VALUE, as the Java driver's readBattStatus: a BATTERY, then its result. */
 	public Output readBattery(long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_dock_read_battery(dock(), monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_dock_read_battery(dock(), monotonicMs, wallMs));
 		return drain();
 	}
 
 	/** READ CURR_LOCAL_TIME, as the Java driver's readCurrentTime: a REAL_TIME_CLOCK, then its result. */
 	public Output readRealTimeClock(long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_dock_read_real_time_clock(dock(), monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_dock_read_real_time_clock(dock(), monotonicMs, wallMs));
 		return drain();
 	}
 
 	/** Sets the device's clock to {@code wallMs} when the frame is sent (WRITE RTC_CFG_TIME). */
 	public Output setRealTimeClock(long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_dock_set_real_time_clock(dock(), monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_dock_set_real_time_clock(dock(), monotonicMs, wallMs));
 		return drain();
 	}
 
 	/** Reads the configuration again, as {@link #connect} reads it, into {@link #getConfiguration()}. */
 	public Output readConfiguration(long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_dock_read_configuration(dock(), monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_dock_read_configuration(dock(), monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -106,7 +106,7 @@ public final class DockProtocol implements AutoCloseable {
 	 * "the clock set to the wall clock, then " or "the clock not set, so ".
 	 */
 	public Output writeConfiguration(byte[] bytes, long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_dock_write_configuration(dock(), bytes, bytes.length, monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_dock_write_configuration(dock(), bytes, bytes.length, monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -115,7 +115,7 @@ public final class DockProtocol implements AutoCloseable {
 	 * as Consensys does. True unless turned off.
 	 */
 	public boolean isClockWithConfiguration() {
-		return mLib.shimmer_host_core_dock_clock_with_configuration(dock()) == 1;
+		return mLib.shimmer_host_core_logandstream_dock_clock_with_configuration(dock()) == 1;
 	}
 
 	/**
@@ -124,7 +124,7 @@ public final class DockProtocol implements AutoCloseable {
 	 * change at any time; a write takes the setting as it is when called.
 	 */
 	public void setClockWithConfiguration(boolean on) {
-		check(mLib.shimmer_host_core_dock_set_clock_with_configuration(dock(), on ? 1 : 0));
+		check(mLib.shimmer_host_core_logandstream_dock_set_clock_with_configuration(dock(), on ? 1 : 0));
 	}
 
 	/**
@@ -133,13 +133,13 @@ public final class DockProtocol implements AutoCloseable {
 	 * the protocol.
 	 */
 	public Output readExpansionBoardMemory(int offset, int length, long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_dock_read_expansion_board_memory(dock(), offset, length, monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_dock_read_expansion_board_memory(dock(), offset, length, monotonicMs, wallMs));
 		return drain();
 	}
 
 	/** Writes bytes to the expansion board's memory at host {@code offset}, in chunks of 128. */
 	public Output writeExpansionBoardMemory(int offset, byte[] bytes, long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_dock_write_expansion_board_memory(dock(), offset, bytes, bytes.length,
+		check(mLib.shimmer_host_core_logandstream_dock_write_expansion_board_memory(dock(), offset, bytes, bytes.length,
 				monotonicMs, wallMs));
 		return drain();
 	}
@@ -149,7 +149,7 @@ public final class DockProtocol implements AutoCloseable {
 	 * message is the module's own text (empty if the firmware has none).
 	 */
 	public Output readBluetoothModuleVersion(long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_dock_read_bluetooth_module_version(dock(), monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_dock_read_bluetooth_module_version(dock(), monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -159,7 +159,7 @@ public final class DockProtocol implements AutoCloseable {
 	 * {@link Event.Type#FACTORY_TEST_RESULT} with the report, then READY. Calls made meanwhile wait.
 	 */
 	public Output startFactoryTest(int suite, long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_dock_start_factory_test(dock(), suite, monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_dock_start_factory_test(dock(), suite, monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -168,7 +168,7 @@ public final class DockProtocol implements AutoCloseable {
 	 * clock was last set to, the result's message, and {@link #getClockSetTime()} then.
 	 */
 	public Output readClockSetTime(long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_dock_read_clock_set_time(dock(), monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_dock_read_clock_set_time(dock(), monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -179,7 +179,7 @@ public final class DockProtocol implements AutoCloseable {
 	 * the protocol and is not sent.
 	 */
 	public Output writeExpansionBoardId(int offset, byte[] bytes, long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_dock_write_expansion_board_id(dock(), offset, bytes, bytes.length,
+		check(mLib.shimmer_host_core_logandstream_dock_write_expansion_board_id(dock(), offset, bytes, bytes.length,
 				monotonicMs, wallMs));
 		return drain();
 	}
@@ -191,7 +191,7 @@ public final class DockProtocol implements AutoCloseable {
 	 * {@link DockResult.Outcome#BAD_COMMAND} at once, saying why.
 	 */
 	public Output enterBootloader(int seconds, long monotonicMs, long wallMs) {
-		check(mLib.shimmer_host_core_dock_enter_bootloader(dock(), seconds, monotonicMs, wallMs));
+		check(mLib.shimmer_host_core_logandstream_dock_enter_bootloader(dock(), seconds, monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -207,7 +207,7 @@ public final class DockProtocol implements AutoCloseable {
 	 */
 	public Output writeExpansionBoard(int boardId, int revision, int specialRevision, long monotonicMs,
 			long wallMs) {
-		check(mLib.shimmer_host_core_dock_write_expansion_board(dock(), boardId, revision, specialRevision,
+		check(mLib.shimmer_host_core_logandstream_dock_write_expansion_board(dock(), boardId, revision, specialRevision,
 				monotonicMs, wallMs));
 		return drain();
 	}
@@ -219,32 +219,32 @@ public final class DockProtocol implements AutoCloseable {
 	 * {@link #readClockSetTime} last read it; null before.
 	 */
 	public Long getClockSetTime() {
-		double ms = mLib.shimmer_host_core_dock_clock_set_time(dock());
+		double ms = mLib.shimmer_host_core_logandstream_dock_clock_set_time(dock());
 		return Double.isNaN(ms) ? null : (long) ms;
 	}
 
 	/** DISCONNECTED, CONNECTING, READY, FAILED or FACTORY_TESTING. */
 	public LogAndStreamProtocol.State getState() {
-		int state = mLib.shimmer_host_core_dock_state(dock());
+		int state = mLib.shimmer_host_core_logandstream_dock_state(dock());
 		check(state);
 		return STATES[state];
 	}
 
 	/** When to call {@link #tick} next, on the monotonic clock, or Long.MAX_VALUE if nothing is pending. */
 	public long nextDeadline() {
-		long deadline = mLib.shimmer_host_core_dock_next_deadline(dock());
+		long deadline = mLib.shimmer_host_core_logandstream_dock_next_deadline(dock());
 		return deadline < 0 ? Long.MAX_VALUE : deadline;
 	}
 
 	/** The MAC the device answered READ MAC with, 12 upper-case hex digits; null before. */
 	public String getMacAddress() {
-		return text(mLib.shimmer_host_core_dock_mac_address(dock()));
+		return text(mLib.shimmer_host_core_logandstream_dock_mac_address(dock()));
 	}
 
 	/** The configuration bytes the device holds, as last read; empty before. */
 	public byte[] getConfiguration() {
 		IntByReference len = new IntByReference();
-		Pointer bytes = mLib.shimmer_host_core_dock_configuration(dock(), len);
+		Pointer bytes = mLib.shimmer_host_core_logandstream_dock_configuration(dock(), len);
 		return bytes == null ? new byte[0] : bytes.getByteArray(0, len.getValue());
 	}
 
@@ -252,7 +252,7 @@ public final class DockProtocol implements AutoCloseable {
 	public DeviceIdentity getDeviceIdentity() {
 		int[] items = new int[8];
 		for (int i = 0; i < items.length; i++) {
-			items[i] = mLib.shimmer_host_core_dock_device(dock(), NativeLibrary.DEVICE_HARDWARE_VERSION + i);
+			items[i] = mLib.shimmer_host_core_logandstream_dock_device(dock(), NativeLibrary.DEVICE_HARDWARE_VERSION + i);
 			if (items[i] < 0) {
 				return null;
 			}
@@ -266,7 +266,7 @@ public final class DockProtocol implements AutoCloseable {
 	 * {@link #writeConfiguration}, and close it when done.
 	 */
 	public Configuration editConfiguration() {
-		Pointer config = mLib.shimmer_host_core_config_new_from_dock(dock());
+		Pointer config = mLib.shimmer_host_core_logandstream_config_new_from_dock(dock());
 		return config == null ? null : new Configuration(config);
 	}
 
@@ -280,16 +280,16 @@ public final class DockProtocol implements AutoCloseable {
 	 */
 	public List<Calibration> getCalibrations() {
 		Pointer d = dock();
-		int n = mLib.shimmer_host_core_dock_calibration_count(d);
+		int n = mLib.shimmer_host_core_logandstream_dock_calibration_count(d);
 		List<Calibration> out = new ArrayList<>(n);
 		for (int i = 0; i < n; i++) {
 			IntByReference count = new IntByReference();
-			Pointer values = mLib.shimmer_host_core_dock_calibration_values(d, i, count);
+			Pointer values = mLib.shimmer_host_core_logandstream_dock_calibration_values(d, i, count);
 			double[] v = values == null ? new double[0] : values.getDoubleArray(0, count.getValue());
-			String sensor = text(mLib.shimmer_host_core_dock_calibration_sensor_key(d, i));
-			String rangeLabel = text(mLib.shimmer_host_core_dock_calibration_range_label(d, i));
-			out.add(new Calibration(mLib.shimmer_host_core_dock_calibration_sensor_id(d, i),
-					mLib.shimmer_host_core_dock_calibration_range(d, i), sensor == null ? "" : sensor,
+			String sensor = text(mLib.shimmer_host_core_logandstream_dock_calibration_sensor_key(d, i));
+			String rangeLabel = text(mLib.shimmer_host_core_logandstream_dock_calibration_range_label(d, i));
+			out.add(new Calibration(mLib.shimmer_host_core_logandstream_dock_calibration_sensor_id(d, i),
+					mLib.shimmer_host_core_logandstream_dock_calibration_range(d, i), sensor == null ? "" : sensor,
 					rangeLabel == null ? "" : rangeLabel, v));
 		}
 		return out;
@@ -302,9 +302,9 @@ public final class DockProtocol implements AutoCloseable {
 	 */
 	public List<CalibrationWarning> getCalibrationWarnings() {
 		Pointer d = dock();
-		return CalibrationWarning.list(mLib.shimmer_host_core_dock_calibration_warning_count(d),
-				i -> mLib.shimmer_host_core_dock_calibration_warning_key(d, i),
-				i -> mLib.shimmer_host_core_dock_calibration_warning(d, i));
+		return CalibrationWarning.list(mLib.shimmer_host_core_logandstream_dock_calibration_warning_count(d),
+				i -> mLib.shimmer_host_core_logandstream_dock_calibration_warning_key(d, i),
+				i -> mLib.shimmer_host_core_logandstream_dock_calibration_warning(d, i));
 	}
 
 	/**
@@ -314,12 +314,12 @@ public final class DockProtocol implements AutoCloseable {
 	 */
 	public List<RewrittenRange> getConfigRewrittenRanges() {
 		Pointer d = dock();
-		int n = mLib.shimmer_host_core_dock_config_rewritten_range_count(d);
+		int n = mLib.shimmer_host_core_logandstream_dock_config_rewritten_range_count(d);
 		List<RewrittenRange> out = new ArrayList<>(n);
 		for (int i = 0; i < n; i++) {
-			out.add(new RewrittenRange(mLib.shimmer_host_core_dock_config_rewritten_range_start(d, i),
-					mLib.shimmer_host_core_dock_config_rewritten_range_length(d, i),
-					mLib.shimmer_host_core_dock_config_rewritten_range_mask(d, i)));
+			out.add(new RewrittenRange(mLib.shimmer_host_core_logandstream_dock_config_rewritten_range_start(d, i),
+					mLib.shimmer_host_core_logandstream_dock_config_rewritten_range_length(d, i),
+					mLib.shimmer_host_core_logandstream_dock_config_rewritten_range_mask(d, i)));
 		}
 		return Collections.unmodifiableList(out);
 	}
@@ -328,7 +328,7 @@ public final class DockProtocol implements AutoCloseable {
 
 	/** Why this device's firmware has no name record; null if it has one (and before connect). */
 	public String getNamesUnsupported() {
-		return text(mLib.shimmer_host_core_dock_names_unsupported(dock()));
+		return text(mLib.shimmer_host_core_logandstream_dock_names_unsupported(dock()));
 	}
 
 	/**
@@ -337,7 +337,7 @@ public final class DockProtocol implements AutoCloseable {
 	 * {@link #getNames()}, and why it is not valid {@link #getNamesProblem()}.
 	 */
 	public boolean readNames(byte[] record) {
-		int valid = mLib.shimmer_host_core_dock_read_names(dock(), record, record.length);
+		int valid = mLib.shimmer_host_core_logandstream_dock_read_names(dock(), record, record.length);
 		check(valid);
 		return valid == 1;
 	}
@@ -346,7 +346,7 @@ public final class DockProtocol implements AutoCloseable {
 	public Names getNames() {
 		String[] n = new String[4];
 		for (int f = 0; f < 4; f++) {
-			n[f] = text(mLib.shimmer_host_core_dock_names(dock(), f));
+			n[f] = text(mLib.shimmer_host_core_logandstream_dock_names(dock(), f));
 			if (n[f] == null) {
 				return null;
 			}
@@ -361,7 +361,7 @@ public final class DockProtocol implements AutoCloseable {
 
 	/** Why the record {@link #readNames} last read is not valid; null if it is, or before one is read. */
 	public String getNamesProblem() {
-		return text(mLib.shimmer_host_core_dock_names_problem(dock()));
+		return text(mLib.shimmer_host_core_logandstream_dock_names_problem(dock()));
 	}
 
 	/**
@@ -371,30 +371,30 @@ public final class DockProtocol implements AutoCloseable {
 	 */
 	public byte[] buildNames(Names names) {
 		IntByReference len = new IntByReference();
-		Pointer record = mLib.shimmer_host_core_dock_build_names(dock(), names.btClassic, names.ble,
+		Pointer record = mLib.shimmer_host_core_logandstream_dock_build_names(dock(), names.btClassic, names.ble,
 				names.usbProduct, names.usbManufacturer, len);
 		return record == null ? null : record.getByteArray(0, len.getValue());
 	}
 
 	/** As {@link LogAndStreamProtocol#nameLimit}, for the docked device. */
 	public int nameLimit(int field) {
-		return mLib.shimmer_host_core_dock_name_limit(dock(), field);
+		return mLib.shimmer_host_core_logandstream_dock_name_limit(dock(), field);
 	}
 
 	/** As {@link LogAndStreamProtocol#nameProblem}, for the docked device. */
 	public String nameProblem(int field, String text) {
-		return text(mLib.shimmer_host_core_dock_name_problem(dock(), field, text));
+		return text(mLib.shimmer_host_core_logandstream_dock_name_problem(dock(), field, text));
 	}
 
 	/** As {@link LogAndStreamProtocol#namePreview}, with the MAC the device answered READ MAC with. */
 	public String namePreview(int field, String text) {
-		String name = text(mLib.shimmer_host_core_dock_name_preview(dock(), field, text));
+		String name = text(mLib.shimmer_host_core_logandstream_dock_name_preview(dock(), field, text));
 		return name == null ? "" : name;
 	}
 
 	/** As {@link LogAndStreamProtocol#stockName}, for the docked device. */
 	public String stockName(int field) {
-		String name = text(mLib.shimmer_host_core_dock_stock_name(dock(), field));
+		String name = text(mLib.shimmer_host_core_logandstream_dock_stock_name(dock(), field));
 		return name == null ? "" : name;
 	}
 
@@ -402,7 +402,7 @@ public final class DockProtocol implements AutoCloseable {
 	@Override
 	public void close() {
 		if (mDock != null) {
-			mLib.shimmer_host_core_dock_free(mDock);
+			mLib.shimmer_host_core_logandstream_dock_free(mDock);
 			mDock = null;
 		}
 	}
@@ -430,23 +430,23 @@ public final class DockProtocol implements AutoCloseable {
 		Pointer d = dock();
 		IntByReference len = new IntByReference();
 		List<byte[]> writes = new ArrayList<byte[]>();
-		for (Pointer w = mLib.shimmer_host_core_dock_next_write(d, len); w != null; w = mLib.shimmer_host_core_dock_next_write(d, len)) {
+		for (Pointer w = mLib.shimmer_host_core_logandstream_dock_next_write(d, len); w != null; w = mLib.shimmer_host_core_logandstream_dock_next_write(d, len)) {
 			writes.add(w.getByteArray(0, len.getValue()));
 		}
 		List<Event> events = new ArrayList<Event>();
-		for (int kind = mLib.shimmer_host_core_dock_next_event(d); kind != NativeLibrary.EVENT_NONE; kind = mLib.shimmer_host_core_dock_next_event(d)) {
+		for (int kind = mLib.shimmer_host_core_logandstream_dock_next_event(d); kind != NativeLibrary.EVENT_NONE; kind = mLib.shimmer_host_core_logandstream_dock_next_event(d)) {
 			events.add(event(d, kind, len));
 		}
 		return new Output(writes, events);
 	}
 
 	private Event event(Pointer d, int kind, IntByReference len) {
-		String message = text(mLib.shimmer_host_core_dock_event_text(d));
-		Pointer values = mLib.shimmer_host_core_dock_event_values(d, len);
+		String message = text(mLib.shimmer_host_core_logandstream_dock_event_text(d));
+		Pointer values = mLib.shimmer_host_core_logandstream_dock_event_values(d, len);
 		double[] v = values == null ? null : values.getDoubleArray(0, len.getValue());
 		switch (kind) {
 		case NativeLibrary.EVENT_STATE_CHANGED:
-			return new Event(Event.Type.STATE_CHANGED, STATES[mLib.shimmer_host_core_dock_event_state(d)], null, null, null);
+			return new Event(Event.Type.STATE_CHANGED, STATES[mLib.shimmer_host_core_logandstream_dock_event_state(d)], null, null, null);
 		case NativeLibrary.EVENT_INITIALISED:
 			return new Event(Event.Type.INITIALISED, null, message, null, null);
 		case NativeLibrary.EVENT_ERROR:
@@ -462,7 +462,7 @@ public final class DockProtocol implements AutoCloseable {
 		case NativeLibrary.EVENT_FACTORY_TEST_RESULT:
 			return new Event(Event.Type.FACTORY_TEST_RESULT, null, message, v, null);
 		case NativeLibrary.EVENT_EXPANSION_BOARD_MEMORY: {
-			Pointer bytes = mLib.shimmer_host_core_dock_event_bytes(d, len);
+			Pointer bytes = mLib.shimmer_host_core_logandstream_dock_event_bytes(d, len);
 			return new Event(Event.Type.EXPANSION_BOARD_MEMORY, null, null, v, bytes.getByteArray(0, len.getValue()));
 		}
 		case NativeLibrary.EVENT_DOCK_RESULT:

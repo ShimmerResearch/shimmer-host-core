@@ -7,46 +7,47 @@ use crate::ffi::*;
 // A configuration handle edits a device's configuration bytes as the Java driver changes them
 // (`configure::Configuration`): settings by name, sensors on and off with the driver's rules, the
 // sampling rate. Nothing reaches the device until the host writes the bytes
-// (`shimmer_host_core_write_configuration`). The settings and their options can change with an
+// (`shimmer_host_core_logandstream_write_configuration`). The settings and their options can change with an
 // edit (a rate's options follow the low-power mode): read them by index after the edit.
 
 /// The configuration a connected device holds, as its handshake read it, to edit; null before the
-/// handshake has read it. Free it with `shimmer_host_core_config_free`; it does not depend on
+/// handshake has read it. Free it with `shimmer_host_core_logandstream_config_free`; it does not depend on
 /// the protocol afterwards.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_config_new_from_device(
-    p: *mut ShimmerHostCore,
-) -> *mut ShimmerConfiguration {
+pub extern "C" fn shimmer_host_core_logandstream_config_new_from_device(
+    p: *mut ShimmerLogAndStream,
+) -> *mut ShimmerLogAndStreamConfiguration {
     with(p, ptr::null_mut(), |p| {
-        Configuration::of(p.protocol.model()).map_or(ptr::null_mut(), ShimmerConfiguration::new)
+        Configuration::of(p.protocol.model())
+            .map_or(ptr::null_mut(), ShimmerLogAndStreamConfiguration::new)
     })
 }
 
 /// The settings a connected Shimmer3 before LogAndStream v0.5.4 holds, which has no configuration
 /// memory, as its handshake read them by their own commands, in the configuration's layout, to
-/// edit and write with `shimmer_host_core_configure`: only the settings and sensors a command
+/// edit and write with `shimmer_host_core_logandstream_configure`: only the settings and sensors a command
 /// carries are offered. Null before the handshake has read them, and on a release with
 /// configuration memory (`config_new_from_device` is its configuration). Free it with
-/// `shimmer_host_core_config_free`.
+/// `shimmer_host_core_logandstream_config_free`.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_config_new_from_older_device(
-    p: *mut ShimmerHostCore,
-) -> *mut ShimmerConfiguration {
+pub extern "C" fn shimmer_host_core_logandstream_config_new_from_older_device(
+    p: *mut ShimmerLogAndStream,
+) -> *mut ShimmerLogAndStreamConfiguration {
     with(p, ptr::null_mut(), |p| {
         Configuration::of_older(p.protocol.model())
-            .map_or(ptr::null_mut(), ShimmerConfiguration::new)
+            .map_or(ptr::null_mut(), ShimmerLogAndStreamConfiguration::new)
     })
 }
 
 /// Configuration bytes read some other way (a docked device's, a file's), from a LogAndStream
 /// device with this hardware version, firmware version and expansion board (as
-/// `shimmer_host_core_device` gives them), to edit; null for bytes too short to be a
+/// `shimmer_host_core_logandstream_device` gives them), to edit; null for bytes too short to be a
 /// configuration, or hardware or firmware the library does not support.
 ///
 /// # Safety
 /// `data` must point at `len` readable bytes (it may be null if `len` is 0).
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_host_core_config_new(
+pub unsafe extern "C" fn shimmer_host_core_logandstream_config_new(
     hardware: u32,
     firmware_major: u32,
     firmware_minor: u32,
@@ -56,7 +57,7 @@ pub unsafe extern "C" fn shimmer_host_core_config_new(
     board_special: u32,
     data: *const u8,
     len: u32,
-) -> *mut ShimmerConfiguration {
+) -> *mut ShimmerLogAndStreamConfiguration {
     let Some(bytes) = bytes(data, len) else {
         return ptr::null_mut();
     };
@@ -84,15 +85,17 @@ pub unsafe extern "C" fn shimmer_host_core_config_new(
     })
     .ok()
     .flatten()
-    .map_or(ptr::null_mut(), ShimmerConfiguration::new)
+    .map_or(ptr::null_mut(), ShimmerLogAndStreamConfiguration::new)
 }
 
 /// Frees a configuration handle; null is ignored.
 ///
 /// # Safety
-/// `c` must be null or a handle from `shimmer_host_core_config_new*`, not yet freed.
+/// `c` must be null or a handle from `shimmer_host_core_logandstream_config_new*`, not yet freed.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_host_core_config_free(c: *mut ShimmerConfiguration) {
+pub unsafe extern "C" fn shimmer_host_core_logandstream_config_free(
+    c: *mut ShimmerLogAndStreamConfiguration,
+) {
     if !c.is_null() {
         drop(Box::from_raw(c));
     }
@@ -104,8 +107,8 @@ pub unsafe extern "C" fn shimmer_host_core_config_free(c: *mut ShimmerConfigurat
 /// # Safety
 /// `len` must point at a writable u32.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_host_core_config_bytes(
-    c: *mut ShimmerConfiguration,
+pub unsafe extern "C" fn shimmer_host_core_logandstream_config_bytes(
+    c: *mut ShimmerLogAndStreamConfiguration,
     len: *mut u32,
 ) -> *const u8 {
     let Some(len) = len.as_mut() else {
@@ -120,15 +123,17 @@ pub unsafe extern "C" fn shimmer_host_core_config_bytes(
 
 /// The sampling rate the bytes hold, in Hz.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_config_sampling_rate(c: *mut ShimmerConfiguration) -> f64 {
+pub extern "C" fn shimmer_host_core_logandstream_config_sampling_rate(
+    c: *mut ShimmerLogAndStreamConfiguration,
+) -> f64 {
     with(c, f64::NAN, |c| c.config.sampling_rate())
 }
 
 /// Sets the sampling rate as the Java driver does: corrected to one the device's clock divides
 /// to, and every sensor's own rate re-derived from it.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_config_set_sampling_rate(
-    c: *mut ShimmerConfiguration,
+pub extern "C" fn shimmer_host_core_logandstream_config_set_sampling_rate(
+    c: *mut ShimmerLogAndStreamConfiguration,
     rate_hz: f64,
 ) -> i32 {
     if c.is_null() {
@@ -142,14 +147,16 @@ pub extern "C" fn shimmer_host_core_config_set_sampling_rate(
 
 /// How many settings this configuration has (those its hardware, firmware and board carry).
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_config_setting_count(c: *mut ShimmerConfiguration) -> u32 {
+pub extern "C" fn shimmer_host_core_logandstream_config_setting_count(
+    c: *mut ShimmerLogAndStreamConfiguration,
+) -> u32 {
     with(c, 0, |c| c.config.settings().len() as u32)
 }
 
 /// Setting `i`'s name (e.g. "gyro_range"), the same in every release; null if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_config_setting_key(
-    c: *mut ShimmerConfiguration,
+pub extern "C" fn shimmer_host_core_logandstream_config_setting_key(
+    c: *mut ShimmerLogAndStreamConfiguration,
     i: u32,
 ) -> *const c_char {
     with(c, ptr::null(), |c| {
@@ -162,8 +169,8 @@ pub extern "C" fn shimmer_host_core_config_setting_key(
 
 /// Setting `i`'s label, as the Java driver names it; null if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_config_setting_label(
-    c: *mut ShimmerConfiguration,
+pub extern "C" fn shimmer_host_core_logandstream_config_setting_label(
+    c: *mut ShimmerLogAndStreamConfiguration,
     i: u32,
 ) -> *const c_char {
     with(c, ptr::null(), |c| {
@@ -176,8 +183,8 @@ pub extern "C" fn shimmer_host_core_config_setting_label(
 
 /// 1 if setting `i` is text (a name: `get_text`, `set_text`), 0 if a number; -1 if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_config_setting_is_text(
-    c: *mut ShimmerConfiguration,
+pub extern "C" fn shimmer_host_core_logandstream_config_setting_is_text(
+    c: *mut ShimmerLogAndStreamConfiguration,
     i: u32,
 ) -> i32 {
     with(c, -1, |c| {
@@ -190,8 +197,8 @@ pub extern "C" fn shimmer_host_core_config_setting_is_text(
 
 /// Why setting `i` can be read but not set; null if it can be set, or is out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_config_setting_read_only(
-    c: *mut ShimmerConfiguration,
+pub extern "C" fn shimmer_host_core_logandstream_config_setting_read_only(
+    c: *mut ShimmerLogAndStreamConfiguration,
     i: u32,
 ) -> *const c_char {
     with(c, ptr::null(), |c| {
@@ -210,8 +217,8 @@ pub extern "C" fn shimmer_host_core_config_setting_read_only(
 /// How many values setting `i` takes, where it is a choice; 0 for a number or text, or out of
 /// range.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_config_setting_option_count(
-    c: *mut ShimmerConfiguration,
+pub extern "C" fn shimmer_host_core_logandstream_config_setting_option_count(
+    c: *mut ShimmerLogAndStreamConfiguration,
     i: u32,
 ) -> u32 {
     with(c, 0, |c| {
@@ -224,8 +231,8 @@ pub extern "C" fn shimmer_host_core_config_setting_option_count(
 
 /// Option `j` of setting `i`: its value; 0 if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_config_setting_option_value(
-    c: *mut ShimmerConfiguration,
+pub extern "C" fn shimmer_host_core_logandstream_config_setting_option_value(
+    c: *mut ShimmerLogAndStreamConfiguration,
     i: u32,
     j: u32,
 ) -> i64 {
@@ -240,8 +247,8 @@ pub extern "C" fn shimmer_host_core_config_setting_option_value(
 
 /// Option `j` of setting `i`: its label, as the Java driver's; null if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_config_setting_option_label(
-    c: *mut ShimmerConfiguration,
+pub extern "C" fn shimmer_host_core_logandstream_config_setting_option_label(
+    c: *mut ShimmerLogAndStreamConfiguration,
     i: u32,
     j: u32,
 ) -> *const c_char {
@@ -263,8 +270,8 @@ pub extern "C" fn shimmer_host_core_config_setting_option_label(
 /// # Safety
 /// `key` must be a NUL-terminated string; `value` must point at a writable i64.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_host_core_config_get(
-    c: *mut ShimmerConfiguration,
+pub unsafe extern "C" fn shimmer_host_core_logandstream_config_get(
+    c: *mut ShimmerLogAndStreamConfiguration,
     key: *const c_char,
     value: *mut i64,
 ) -> i32 {
@@ -289,8 +296,8 @@ pub unsafe extern "C" fn shimmer_host_core_config_get(
 /// # Safety
 /// `key` must be a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_host_core_config_set(
-    c: *mut ShimmerConfiguration,
+pub unsafe extern "C" fn shimmer_host_core_logandstream_config_set(
+    c: *mut ShimmerLogAndStreamConfiguration,
     key: *const c_char,
     value: i64,
 ) -> i32 {
@@ -312,8 +319,8 @@ pub unsafe extern "C" fn shimmer_host_core_config_set(
 /// # Safety
 /// `key` must be a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_host_core_config_get_text(
-    c: *mut ShimmerConfiguration,
+pub unsafe extern "C" fn shimmer_host_core_logandstream_config_get_text(
+    c: *mut ShimmerLogAndStreamConfiguration,
     key: *const c_char,
 ) -> *const c_char {
     let Some(key) = host_str(key) else {
@@ -333,8 +340,8 @@ pub unsafe extern "C" fn shimmer_host_core_config_get_text(
 /// # Safety
 /// `key` and `text` must be NUL-terminated strings.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_host_core_config_set_text(
-    c: *mut ShimmerConfiguration,
+pub unsafe extern "C" fn shimmer_host_core_logandstream_config_set_text(
+    c: *mut ShimmerLogAndStreamConfiguration,
     key: *const c_char,
     text: *const c_char,
 ) -> i32 {
@@ -352,14 +359,16 @@ pub unsafe extern "C" fn shimmer_host_core_config_set_text(
 
 /// How many sensors this configuration's device can turn on.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_config_sensor_count(c: *mut ShimmerConfiguration) -> u32 {
+pub extern "C" fn shimmer_host_core_logandstream_config_sensor_count(
+    c: *mut ShimmerLogAndStreamConfiguration,
+) -> u32 {
     with(c, 0, |c| c.config.sensors().len() as u32)
 }
 
 /// Sensor `i`'s name (e.g. "gyro", "ecg"), the same in every release; null if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_config_sensor_key(
-    c: *mut ShimmerConfiguration,
+pub extern "C" fn shimmer_host_core_logandstream_config_sensor_key(
+    c: *mut ShimmerLogAndStreamConfiguration,
     i: u32,
 ) -> *const c_char {
     with(c, ptr::null(), |c| {
@@ -375,8 +384,8 @@ pub extern "C" fn shimmer_host_core_config_sensor_key(
 /// # Safety
 /// `key` must be a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_host_core_config_sensor_enabled(
-    c: *mut ShimmerConfiguration,
+pub unsafe extern "C" fn shimmer_host_core_logandstream_config_sensor_enabled(
+    c: *mut ShimmerLogAndStreamConfiguration,
     key: *const c_char,
 ) -> i32 {
     let Some(key) = host_str(key) else {
@@ -394,8 +403,8 @@ pub unsafe extern "C" fn shimmer_host_core_config_sensor_enabled(
 /// # Safety
 /// `key` must be a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_host_core_config_set_sensor_enabled(
-    c: *mut ShimmerConfiguration,
+pub unsafe extern "C" fn shimmer_host_core_logandstream_config_set_sensor_enabled(
+    c: *mut ShimmerLogAndStreamConfiguration,
     key: *const c_char,
     on: i32,
 ) -> i32 {
@@ -419,14 +428,16 @@ pub unsafe extern "C" fn shimmer_host_core_config_set_sensor_enabled(
 
 /// How many notes the last sensor change made.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_config_note_count(c: *mut ShimmerConfiguration) -> u32 {
+pub extern "C" fn shimmer_host_core_logandstream_config_note_count(
+    c: *mut ShimmerLogAndStreamConfiguration,
+) -> u32 {
     with(c, 0, |c| c.notes.len() as u32)
 }
 
 /// Note `i` of the last sensor change; null if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_config_note(
-    c: *mut ShimmerConfiguration,
+pub extern "C" fn shimmer_host_core_logandstream_config_note(
+    c: *mut ShimmerLogAndStreamConfiguration,
     i: u32,
 ) -> *const c_char {
     with(c, ptr::null(), |c| {
@@ -438,7 +449,9 @@ pub extern "C" fn shimmer_host_core_config_note(
 /// board lacks, an IMU slower than the sampling rate); each is then `config_problem`, until the
 /// next call to this function.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_config_problem_count(c: *mut ShimmerConfiguration) -> u32 {
+pub extern "C" fn shimmer_host_core_logandstream_config_problem_count(
+    c: *mut ShimmerLogAndStreamConfiguration,
+) -> u32 {
     with(c, 0, |c| {
         c.problems = c.config.problems().iter().map(|p| c_string(p)).collect();
         c.problems.len() as u32
@@ -447,8 +460,8 @@ pub extern "C" fn shimmer_host_core_config_problem_count(c: *mut ShimmerConfigur
 
 /// Problem `i`, as `config_problem_count` last found them; null if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_config_problem(
-    c: *mut ShimmerConfiguration,
+pub extern "C" fn shimmer_host_core_logandstream_config_problem(
+    c: *mut ShimmerLogAndStreamConfiguration,
     i: u32,
 ) -> *const c_char {
     with(c, ptr::null(), |c| {
@@ -467,8 +480,8 @@ pub extern "C" fn shimmer_host_core_config_problem(
 /// # Safety
 /// `key` must be a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_host_core_config_sensor_unavailable(
-    c: *mut ShimmerConfiguration,
+pub unsafe extern "C" fn shimmer_host_core_logandstream_config_sensor_unavailable(
+    c: *mut ShimmerLogAndStreamConfiguration,
     key: *const c_char,
 ) -> *const c_char {
     let Some(key) = host_str(key) else {
@@ -486,37 +499,45 @@ pub unsafe extern "C" fn shimmer_host_core_config_sensor_unavailable(
 /// How many ExG modes this device has (ECG, EMG, test signal and so on, in a picker's order); 0
 /// for a device without ExG.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_config_exg_mode_count(c: *mut ShimmerConfiguration) -> u32 {
+pub extern "C" fn shimmer_host_core_logandstream_config_exg_mode_count(
+    c: *mut ShimmerLogAndStreamConfiguration,
+) -> u32 {
     with(c, 0, |c| c.config.exg_modes().len() as u32)
 }
 
 /// ExG mode `i`'s label ("ECG", "EMG", "Test signal"...); null if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_config_exg_mode_label(
-    c: *mut ShimmerConfiguration,
+pub extern "C" fn shimmer_host_core_logandstream_config_exg_mode_label(
+    c: *mut ShimmerLogAndStreamConfiguration,
     i: u32,
 ) -> *const c_char {
-    with(c, ptr::null(), |c| match c.config.exg_modes().get(i as usize) {
-        Some(&(_, label)) => c.name(label),
-        None => ptr::null(),
+    with(c, ptr::null(), |c| {
+        match c.config.exg_modes().get(i as usize) {
+            Some(&(_, label)) => c.name(label),
+            None => ptr::null(),
+        }
     })
 }
 
 /// ExG mode `i`'s sensor key (the one `config_set_sensor_enabled` takes); null if out of range.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_config_exg_mode_sensor(
-    c: *mut ShimmerConfiguration,
+pub extern "C" fn shimmer_host_core_logandstream_config_exg_mode_sensor(
+    c: *mut ShimmerLogAndStreamConfiguration,
     i: u32,
 ) -> *const c_char {
-    with(c, ptr::null(), |c| match c.config.exg_modes().get(i as usize) {
-        Some(&(key, _)) => c.name(key),
-        None => ptr::null(),
+    with(c, ptr::null(), |c| {
+        match c.config.exg_modes().get(i as usize) {
+            Some(&(key, _)) => c.name(key),
+            None => ptr::null(),
+        }
     })
 }
 
 /// The ExG mode the chips are in: its index, or -1 for none (and for a device without ExG).
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_config_exg_mode(c: *mut ShimmerConfiguration) -> i32 {
+pub extern "C" fn shimmer_host_core_logandstream_config_exg_mode(
+    c: *mut ShimmerLogAndStreamConfiguration,
+) -> i32 {
     with(c, -1, |c| c.config.exg_mode().map_or(-1, |i| i as i32))
 }
 
@@ -525,8 +546,8 @@ pub extern "C" fn shimmer_host_core_config_exg_mode(c: *mut ShimmerConfiguration
 /// turned off with it, so two are never on together. What else it changed is in the notes
 /// (`config_note_count`). Refused for an index the device does not have.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_config_set_exg_mode(
-    c: *mut ShimmerConfiguration,
+pub extern "C" fn shimmer_host_core_logandstream_config_set_exg_mode(
+    c: *mut ShimmerLogAndStreamConfiguration,
     i: i32,
 ) -> i32 {
     if c.is_null() {
@@ -552,7 +573,9 @@ pub extern "C" fn shimmer_host_core_config_set_exg_mode(
 /// How many rows of rates there are: each enabled sensor that has a rate of its own, the gyroscope,
 /// the wide-range accelerometer and the magnetometer, against the sampling rate.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_config_rate_row_count(c: *mut ShimmerConfiguration) -> u32 {
+pub extern "C" fn shimmer_host_core_logandstream_config_rate_row_count(
+    c: *mut ShimmerLogAndStreamConfiguration,
+) -> u32 {
     with(c, 0, |c| c.config.rate_rows().len() as u32)
 }
 
@@ -564,8 +587,8 @@ pub extern "C" fn shimmer_host_core_config_rate_row_count(c: *mut ShimmerConfigu
 /// # Safety
 /// `sensor`, `hz` and `covers` must point at writable storage.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_host_core_config_rate_row(
-    c: *mut ShimmerConfiguration,
+pub unsafe extern "C" fn shimmer_host_core_logandstream_config_rate_row(
+    c: *mut ShimmerLogAndStreamConfiguration,
     i: u32,
     sensor: *mut *const c_char,
     hz: *mut f64,
@@ -600,8 +623,8 @@ pub unsafe extern "C" fn shimmer_host_core_config_rate_row(
 /// # Safety
 /// `key` must be a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn shimmer_host_core_config_setting_gate(
-    c: *mut ShimmerConfiguration,
+pub unsafe extern "C" fn shimmer_host_core_logandstream_config_setting_gate(
+    c: *mut ShimmerLogAndStreamConfiguration,
     key: *const c_char,
 ) -> *const c_char {
     let Some(key) = host_str(key) else {
@@ -615,8 +638,8 @@ pub unsafe extern "C" fn shimmer_host_core_config_setting_gate(
 
 /// Why the last change was refused (SHIMMER_ERROR_REFUSED); empty after one that was not.
 #[no_mangle]
-pub extern "C" fn shimmer_host_core_config_message(
-    c: *mut ShimmerConfiguration,
+pub extern "C" fn shimmer_host_core_logandstream_config_message(
+    c: *mut ShimmerLogAndStreamConfiguration,
 ) -> *const c_char {
     with(c, ptr::null(), |c| c.message.as_ptr())
 }

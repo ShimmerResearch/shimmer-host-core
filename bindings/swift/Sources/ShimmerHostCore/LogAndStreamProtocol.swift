@@ -22,14 +22,14 @@ public final class LogAndStreamProtocol {
     public private(set) var channels: [Channel] = []
 
     public init() {
-        guard let p = shimmer_host_core_new() else {
+        guard let p = shimmer_host_core_logandstream_new() else {
             preconditionFailure("the shimmer-host-core library could not make a protocol")
         }
         self.p = p
     }
 
     deinit {
-        shimmer_host_core_free(p)
+        shimmer_host_core_logandstream_free(p)
     }
 
     /// The core's protocol, for a call on another object that takes this one
@@ -40,27 +40,27 @@ public final class LogAndStreamProtocol {
 
     /// Call once the link is open. The handshake starts from `tick()` once it is quiet.
     public func connect(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
-        try call(monotonicMs, wallMs) { shimmer_host_core_connect($0, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_logandstream_connect($0, $1, $2) }
     }
 
     /// Bytes received from the device, in the order they arrived.
     public func receive(_ data: Data, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
         try call(monotonicMs, wallMs) { p, m, w in
-            withBytes(data) { shimmer_host_core_receive(p, $0, $1, m, w) }
+            withBytes(data) { shimmer_host_core_logandstream_receive(p, $0, $1, m, w) }
         }
     }
 
     /// Starts the handshake once the link is quiet, and fires a command timeout if one is due.
     public func tick(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
-        try call(monotonicMs, wallMs) { shimmer_host_core_tick($0, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_logandstream_tick($0, $1, $2) }
     }
 
     public func startStreaming(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
-        try call(monotonicMs, wallMs) { shimmer_host_core_start_streaming($0, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_logandstream_start_streaming($0, $1, $2) }
     }
 
     public func stopStreaming(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
-        try call(monotonicMs, wallMs) { shimmer_host_core_stop_streaming($0, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_logandstream_stop_streaming($0, $1, $2) }
     }
 
     /// Runs the firmware's data-rate test for `durationMs`, from READY: the device sends test
@@ -71,7 +71,7 @@ public final class LogAndStreamProtocol {
     public func startDataRateTest(
         durationMs: UInt32, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil
     ) throws -> Output {
-        try call(monotonicMs, wallMs) { shimmer_host_core_start_data_rate_test($0, durationMs, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_logandstream_start_data_rate_test($0, durationMs, $1, $2) }
     }
 
     /// Sets the sampling rate, from READY, as the Java driver's writeShimmerAndSensorsSamplingRate
@@ -83,7 +83,7 @@ public final class LogAndStreamProtocol {
     public func setSamplingRate(_ rateHz: Double, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws
         -> Output
     {
-        try call(monotonicMs, wallMs) { shimmer_host_core_set_sampling_rate($0, rateHz, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_logandstream_set_sampling_rate($0, rateHz, $1, $2) }
     }
 
     /// Writes configuration bytes the host built, from READY, as the Java driver's writeConfigBytes
@@ -94,7 +94,7 @@ public final class LogAndStreamProtocol {
         -> Output
     {
         try call(monotonicMs, wallMs) { p, m, w in
-            withBytes(data) { shimmer_host_core_write_configuration(p, $0, $1, m, w) }
+            withBytes(data) { shimmer_host_core_logandstream_write_configuration(p, $0, $1, m, w) }
         }
     }
 
@@ -107,7 +107,7 @@ public final class LogAndStreamProtocol {
         -> Output
     {
         try call(monotonicMs, wallMs) { p, m, w in
-            withBytes(registers) { shimmer_host_core_write_exg_registers(p, $0, $1, m, w) }
+            withBytes(registers) { shimmer_host_core_logandstream_write_exg_registers(p, $0, $1, m, w) }
         }
     }
 
@@ -129,7 +129,7 @@ public final class LogAndStreamProtocol {
             offset.withUnsafeBufferPointer { o in
                 sensitivity.withUnsafeBufferPointer { s in
                     alignment.withUnsafeBufferPointer { a in
-                        shimmer_host_core_write_calibration(
+                        shimmer_host_core_logandstream_write_calibration(
                             p, sensorId, range, o.baseAddress, s.baseAddress, a.baseAddress, m, w)
                     }
                 }
@@ -140,13 +140,13 @@ public final class LogAndStreamProtocol {
     /// Reads the device's clock, from READY, as the Java driver's readRealTimeClock: a
     /// REAL_TIME_CLOCK event when the reply comes.
     public func readRealTimeClock(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
-        try call(monotonicMs, wallMs) { shimmer_host_core_read_real_time_clock($0, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_logandstream_read_real_time_clock($0, $1, $2) }
     }
 
     /// Sets the device's clock to the wall clock, from READY, as the handshake does for a device not
     /// logging (the Java driver's writeRealTimeClock).
     public func setRealTimeClock(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
-        try call(monotonicMs, wallMs) { shimmer_host_core_set_real_time_clock($0, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_logandstream_set_real_time_clock($0, $1, $2) }
     }
 
     /// Sets the device's clock to `atMs`, milliseconds since the Unix epoch, from READY (C ABI 27), as
@@ -154,7 +154,7 @@ public final class LogAndStreamProtocol {
     /// in the device's ticks. It goes as `setRealTimeClock` goes: no event; unanswered, the protocol
     /// fails.
     public func setRealTimeClockAt(_ atMs: UInt64, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
-        try call(monotonicMs, wallMs) { shimmer_host_core_set_real_time_clock_at($0, atMs, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_logandstream_set_real_time_clock_at($0, atMs, $1, $2) }
     }
 
     /// Whether the protocol sets the device's clock on its own (C ABI 27), as the Java driver does: at
@@ -164,8 +164,8 @@ public final class LogAndStreamProtocol {
     /// the next handshake or logging start: before `connect`, for the handshake to leave the clock
     /// alone.
     public var autoClock: Bool {
-        get { shimmer_host_core_auto_clock(p) == 1 }
-        set { _ = shimmer_host_core_set_auto_clock(p, newValue ? 1 : 0) }
+        get { shimmer_host_core_logandstream_auto_clock(p) == 1 }
+        set { _ = shimmer_host_core_logandstream_set_auto_clock(p, newValue ? 1 : 0) }
     }
 
     /// Whether the protocol keeps a quiet READY link awake (C ABI 38), as the Java driver's status
@@ -175,8 +175,8 @@ public final class LogAndStreamProtocol {
     /// over `BleLink`. A status asked for (`readStatus`) is read either way. Setting it sends
     /// nothing, and it can change at any time.
     public var keepAlive: Bool {
-        get { shimmer_host_core_keep_alive(p) == 1 }
-        set { _ = shimmer_host_core_set_keep_alive(p, newValue ? 1 : 0) }
+        get { shimmer_host_core_logandstream_keep_alive(p) == 1 }
+        set { _ = shimmer_host_core_logandstream_set_keep_alive(p, newValue ? 1 : 0) }
     }
 
     /// Whether the protocol writes to the device every 2 s while streaming (C ABI 39), so that the
@@ -186,8 +186,8 @@ public final class LogAndStreamProtocol {
     /// streaming link, and BLE has no sniff mode. It writes DUMMY_COMMAND where the firmware takes it
     /// unanswered, otherwise a status read. Setting it sends nothing, and it can change at any time.
     public var streamKeepAlive: Bool {
-        get { shimmer_host_core_stream_keep_alive(p) == 1 }
-        set { _ = shimmer_host_core_set_stream_keep_alive(p, newValue ? 1 : 0) }
+        get { shimmer_host_core_logandstream_stream_keep_alive(p) == 1 }
+        set { _ = shimmer_host_core_logandstream_set_stream_keep_alive(p, newValue ? 1 : 0) }
     }
 
     /// Whether the first command after a Shimmer3R's handshake, whichever it is, waits until the
@@ -201,8 +201,8 @@ public final class LogAndStreamProtocol {
     /// has had such a spell, and a Shimmer3 is never held. The name is the first case it covered,
     /// a stream's start. Setting it sends nothing, and it can change at any time.
     public var firstStreamQuiet: Bool {
-        get { shimmer_host_core_first_stream_quiet(p) == 1 }
-        set { _ = shimmer_host_core_set_first_stream_quiet(p, newValue ? 1 : 0) }
+        get { shimmer_host_core_logandstream_first_stream_quiet(p) == 1 }
+        set { _ = shimmer_host_core_logandstream_set_first_stream_quiet(p, newValue ? 1 : 0) }
     }
 
     /// Whether a Bluetooth stream gets the RealTime channel (C ABI 32): each sample's time on the
@@ -213,8 +213,8 @@ public final class LogAndStreamProtocol {
     /// inquiry): set it before `connect`. The last clock read before the stream
     /// (`readRealTimeClock`) anchors it; `timeline` says how.
     public var sensorClockTime: Bool {
-        get { shimmer_host_core_sensor_clock_time(p) == 1 }
-        set { _ = shimmer_host_core_set_sensor_clock_time(p, newValue ? 1 : 0) }
+        get { shimmer_host_core_logandstream_sensor_clock_time(p) == 1 }
+        set { _ = shimmer_host_core_logandstream_set_sensor_clock_time(p, newValue ? 1 : 0) }
     }
 
     /// Starts logging to the device's SD card, from READY or while streaming, as the Java driver's
@@ -225,13 +225,13 @@ public final class LogAndStreamProtocol {
     /// only if it can: an SD card in and usable, not docked), so read its status (`readStatus()`).
     /// A start the device does not acknowledge ends not complete, and the link is kept.
     public func startLogging(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
-        try call(monotonicMs, wallMs) { shimmer_host_core_start_logging($0, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_logandstream_start_logging($0, $1, $2) }
     }
 
     /// Stops logging to the device's SD card, from READY or while streaming, as the Java driver's
     /// stopSDLogging (STOP_LOGGING_ONLY); it ends as `startLogging()` ends.
     public func stopLogging(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
-        try call(monotonicMs, wallMs) { shimmer_host_core_stop_logging($0, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_logandstream_stop_logging($0, $1, $2) }
     }
 
     /// Starts streaming and logging to the device's SD card together, from READY, as the Java
@@ -239,14 +239,14 @@ public final class LogAndStreamProtocol {
     /// ACK is taken for logging too. The firmware logs only if it can (an SD card in and usable, not
     /// docked) and says nothing more, so read its status (`readStatus()`).
     public func startStreamingAndLogging(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
-        try call(monotonicMs, wallMs) { shimmer_host_core_start_streaming_and_logging($0, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_logandstream_start_streaming_and_logging($0, $1, $2) }
     }
 
     /// Stops streaming and logging together, as the Java driver's stopStreamingAndLogging
     /// (STOP_SDBT): while streaming it goes as `stopStreaming()` goes; from READY it stops logging
     /// alone, and ends as `stopLogging()` ends, with one LOGGING_RESULT.
     public func stopStreamingAndLogging(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
-        try call(monotonicMs, wallMs) { shimmer_host_core_stop_streaming_and_logging($0, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_logandstream_stop_streaming_and_logging($0, $1, $2) }
     }
 
     /// Runs the firmware's factory self-test, from READY: SET_FACTORY_TEST with the suite, 0
@@ -263,7 +263,7 @@ public final class LogAndStreamProtocol {
     public func startFactoryTest(suite: UInt32, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws
         -> Output
     {
-        try call(monotonicMs, wallMs) { shimmer_host_core_start_factory_test($0, suite, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_logandstream_start_factory_test($0, suite, $1, $2) }
     }
 
     /// Reads the Bluetooth module's version, from READY, as the Java driver's readBtFwVersion
@@ -271,7 +271,7 @@ public final class LogAndStreamProtocol {
     /// module's own text, whole (an RN4678's ends in CR LF), or empty if the firmware has none.
     /// Unanswered, the protocol fails.
     public func readBluetoothModuleVersion(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
-        try call(monotonicMs, wallMs) { shimmer_host_core_read_bluetooth_module_version($0, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_logandstream_read_bluetooth_module_version($0, $1, $2) }
     }
 
     /// Flips the red LED, from READY or while streaming, as the Java driver's toggleLed
@@ -279,7 +279,7 @@ public final class LogAndStreamProtocol {
     /// on: to set it, read the status and toggle if it differs. Unanswered, the protocol fails from
     /// READY; while streaming, the result is not complete after 2 s and the stream carries on.
     public func toggleLed(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
-        try call(monotonicMs, wallMs) { shimmer_host_core_toggle_led($0, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_logandstream_toggle_led($0, $1, $2) }
     }
 
     /// Has the device rewrite the configuration file on its SD card, from READY (UPD_SDLOG_CFG): it
@@ -287,7 +287,7 @@ public final class LogAndStreamProtocol {
     /// it is not docked. It ends with one COMMAND_RESULT, not complete if the device refuses it (it
     /// does while logging to its SD card). Unanswered, the protocol fails.
     public func updateSdLogConfig(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
-        try call(monotonicMs, wallMs) { shimmer_host_core_update_sd_log_config($0, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_logandstream_update_sd_log_config($0, $1, $2) }
     }
 
     // MARK: The last small commands (C ABI 21)
@@ -300,15 +300,15 @@ public final class LogAndStreamProtocol {
     /// with one COMMAND_RESULT; a mode the firmware does not take ends with one at once, not
     /// complete, saying why, and nothing is sent.
     public func setCrcMode(_ mode: UInt32, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
-        try call(monotonicMs, wallMs) { shimmer_host_core_set_crc_mode($0, mode, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_logandstream_set_crc_mode($0, mode, $1, $2) }
     }
 
     /// The link's checksum mode in force: 0 off, or the bytes each frame carries, 1 or 2.
-    public var crcMode: Int { Int(shimmer_host_core_crc_mode(p)) }
+    public var crcMode: Int { Int(shimmer_host_core_logandstream_crc_mode(p)) }
 
     /// The checksum mode the handshake turns on (C ABI 28), as `setHandshakeCrcMode` left it: 1
     /// unless chosen otherwise.
-    public var handshakeCrcMode: Int { Int(shimmer_host_core_handshake_crc_mode(p)) }
+    public var handshakeCrcMode: Int { Int(shimmer_host_core_logandstream_handshake_crc_mode(p)) }
 
     /// Chooses the checksum mode the handshake turns on (C ABI 28), for a host that wants the link in
     /// its own mode from the start, without a second SET_CRC (`setCrcMode`) after the handshake: 1
@@ -328,27 +328,27 @@ public final class LogAndStreamProtocol {
         guard (0...2).contains(mode) else {
             throw LogAndStreamError.invalidArgument("the handshake's checksum mode is 0, 1 or 2, not \(mode)")
         }
-        try check(shimmer_host_core_set_handshake_crc_mode(p, UInt32(mode)))
+        try check(shimmer_host_core_logandstream_set_handshake_crc_mode(p, UInt32(mode)))
     }
 
     /// How many frames from the device failed their checksum on this link: data packets and
     /// in-stream replies, each dropped, and replies to commands, reported but not enforced; a
     /// damaged frame once. With checksums off nothing is checked, and it does not move.
-    public var crcFailures: UInt64 { shimmer_host_core_crc_failures(p) }
+    public var crcFailures: UInt64 { shimmer_host_core_logandstream_crc_failures(p) }
 
     /// Has the device apply its calibration dump again (UPD_CALIB_DUMP), then reads the
     /// configuration back as a configuration write does: one CONFIGURATION_RESULT saying how many
     /// configuration bytes changed. Not complete if the device refuses it (while logging); refused
     /// unsent on a Shimmer3 before LogAndStream v0.6.7.
     public func updateCalibrationDump(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
-        try call(monotonicMs, wallMs) { shimmer_host_core_update_calibration_dump($0, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_logandstream_update_calibration_dump($0, $1, $2) }
     }
 
     /// Reads the device's whole configuration memory again and replaces the held configuration with
     /// it (C ABI 34): one COMMAND_RESULT (0x8E) saying how many bytes differ from what was held.
     /// Nothing is written. READY only; refused unsent on a Shimmer3 before LogAndStream v0.5.4.
     public func readConfiguration(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
-        try call(monotonicMs, wallMs) { shimmer_host_core_read_configuration($0, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_logandstream_read_configuration($0, $1, $2) }
     }
 
     /// Asks the device for its channels again, from READY (C ABI 27): INQUIRY alone, as a
@@ -356,7 +356,7 @@ public final class LogAndStreamProtocol {
     /// CONFIGURING meanwhile; then READY, INITIALISED (the channels may have changed) and one
     /// COMMAND_RESULT (0x01). Unanswered, the protocol fails, the result first, not complete.
     public func inquire(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
-        try call(monotonicMs, wallMs) { shimmer_host_core_inquire($0, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_logandstream_inquire($0, $1, $2) }
     }
 
     /// Reads the calibration dump again, from READY (C ABI 27): GET_CALIB_DUMP's pages alone, taken in
@@ -366,7 +366,7 @@ public final class LogAndStreamProtocol {
     /// at once and not complete, on a Shimmer3 before LogAndStream v0.6.7. Unanswered, the protocol
     /// fails, the result first, not complete.
     public func readCalibrationDump(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
-        try call(monotonicMs, wallMs) { shimmer_host_core_read_calibration_dump($0, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_logandstream_read_calibration_dump($0, $1, $2) }
     }
 
     /// Sets what the device runs (C ABI 35) by the setting commands the Java
@@ -387,9 +387,9 @@ public final class LogAndStreamProtocol {
         let power: Int32 = internalExpPower.map { $0 ? 1 : 0 } ?? -1
         return try call(monotonicMs, wallMs) { p, m, w in
             guard let sensors else {
-                return shimmer_host_core_write_running_settings(p, rateHz, nil, 0, gsr, power, m, w)
+                return shimmer_host_core_logandstream_write_running_settings(p, rateHz, nil, 0, gsr, power, m, w)
             }
-            return withBytes(sensors) { shimmer_host_core_write_running_settings(p, rateHz, $0, $1, gsr, power, m, w) }
+            return withBytes(sensors) { shimmer_host_core_logandstream_write_running_settings(p, rateHz, $0, $1, gsr, power, m, w) }
         }
     }
 
@@ -404,7 +404,7 @@ public final class LogAndStreamProtocol {
     /// first two say how many follow them, as the firmware takes a dump whole.
     public func writeCalibrationDump(_ data: Data, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
         try call(monotonicMs, wallMs) { p, m, w in
-            withBytes(data) { shimmer_host_core_write_calibration_dump(p, $0, $1, m, w) }
+            withBytes(data) { shimmer_host_core_logandstream_write_calibration_dump(p, $0, $1, m, w) }
         }
     }
 
@@ -414,7 +414,7 @@ public final class LogAndStreamProtocol {
     public func readConfigurationMemory(
         offset: UInt32, length: UInt32, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil
     ) throws -> Output {
-        try call(monotonicMs, wallMs) { shimmer_host_core_read_configuration_memory($0, offset, length, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_logandstream_read_configuration_memory($0, offset, length, $1, $2) }
     }
 
     /// Puts the bytes into the device's configuration at `offset` and writes it as
@@ -423,7 +423,7 @@ public final class LogAndStreamProtocol {
         offset: UInt32, _ data: Data, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil
     ) throws -> Output {
         try call(monotonicMs, wallMs) { p, m, w in
-            withBytes(data) { shimmer_host_core_write_configuration_memory(p, offset, $0, $1, m, w) }
+            withBytes(data) { shimmer_host_core_logandstream_write_configuration_memory(p, offset, $0, $1, m, w) }
         }
     }
 
@@ -433,7 +433,7 @@ public final class LogAndStreamProtocol {
     public func readExpansionBoardMemory(
         offset: UInt32, length: UInt32, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil
     ) throws -> Output {
-        try call(monotonicMs, wallMs) { shimmer_host_core_read_expansion_board_memory($0, offset, length, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_logandstream_read_expansion_board_memory($0, offset, length, $1, $2) }
     }
 
     /// Writes the bytes to the expansion board's EEPROM at host `offset`, in chunks of 128
@@ -443,7 +443,7 @@ public final class LogAndStreamProtocol {
         offset: UInt32, _ data: Data, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil
     ) throws -> Output {
         try call(monotonicMs, wallMs) { p, m, w in
-            withBytes(data) { shimmer_host_core_write_expansion_board_memory(p, offset, $0, $1, m, w) }
+            withBytes(data) { shimmer_host_core_logandstream_write_expansion_board_memory(p, offset, $0, $1, m, w) }
         }
     }
 
@@ -459,16 +459,16 @@ public final class LogAndStreamProtocol {
         boardId: UInt32, revision: UInt32, specialRevision: UInt32, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil
     ) throws -> Output {
         try call(monotonicMs, wallMs) {
-            shimmer_host_core_write_expansion_board($0, boardId, revision, specialRevision, $1, $2)
+            shimmer_host_core_logandstream_write_expansion_board($0, boardId, revision, specialRevision, $1, $2)
         }
     }
 
     /// What the last complete read by address read; nil before one.
     public var memoryRead: MemoryRead? {
         var count: UInt32 = 0
-        guard let bytes = shimmer_host_core_memory_read(p, &count) else { return nil }
+        guard let bytes = shimmer_host_core_logandstream_memory_read(p, &count) else { return nil }
         let read = data(bytes, count)
-        let v = doubles(shimmer_host_core_memory_read_values(p, &count), count)
+        let v = doubles(shimmer_host_core_logandstream_memory_read_values(p, &count), count)
         return MemoryRead(command: Int(v[0]), offset: Int(v[1]), bytes: read)
     }
 
@@ -480,7 +480,7 @@ public final class LogAndStreamProtocol {
     /// command carries are refused unsent.
     public func configure(_ data: Data, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
         try call(monotonicMs, wallMs) { p, m, w in
-            withBytes(data) { shimmer_host_core_configure(p, $0, $1, m, w) }
+            withBytes(data) { shimmer_host_core_logandstream_configure(p, $0, $1, m, w) }
         }
     }
 
@@ -500,7 +500,7 @@ public final class LogAndStreamProtocol {
     /// the firmware has none; firmware older than SET_FEATURE (a Shimmer3 before LogAndStream
     /// v1.00.017, a Shimmer3R before v1.00.052) is not sent it, and has none.
     public func probeEventChannel(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
-        try call(monotonicMs, wallMs) { shimmer_host_core_probe_event_channel($0, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_logandstream_probe_event_channel($0, $1, $2) }
     }
 
     /// Opts this link in to the event channel's records (`enabled` true) or out: one
@@ -511,14 +511,14 @@ public final class LogAndStreamProtocol {
     /// the factory test, so opt out before either. It lasts for this link only. A record can come
     /// after packets sampled later than its edge: order by its ticks.
     public func setEventStream(_ enabled: Bool, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
-        try call(monotonicMs, wallMs) { shimmer_host_core_set_event_stream($0, enabled ? 1 : 0, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_logandstream_set_event_stream($0, enabled ? 1 : 0, $1, $2) }
     }
 
     /// Reads the event channel's status (GET_EVENT_CHANNEL_STATUS): an EVENT_CHANNEL_STATUS
     /// (`Event.eventChannelStatus`). It is sent only once the device has said it has the event
     /// channel (`probeEventChannel()`); otherwise a DISCARDED says so.
     public func readEventChannelStatus(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
-        try call(monotonicMs, wallMs) { shimmer_host_core_read_event_channel_status($0, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_logandstream_read_event_channel_status($0, $1, $2) }
     }
 
     /// Asks whether the firmware records audio: one AUDIO_SUPPORT (`Event.audioSupport`), and
@@ -527,7 +527,7 @@ public final class LogAndStreamProtocol {
     /// v1.01.025 is sent GET_AUDIO_STATUS: a reply within a second says yes, silence no, and does
     /// not fail the protocol. Raw audio records speech: see `Configuration.audioModeRecordsSpeech(_:)`.
     public func probeAudio(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
-        try call(monotonicMs, wallMs) { shimmer_host_core_probe_audio($0, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_logandstream_probe_audio($0, $1, $2) }
     }
 
     /// Reads the audio recorder's status (GET_AUDIO_STATUS): an AUDIO_STATUS (`Event.audioStatus`).
@@ -535,20 +535,20 @@ public final class LogAndStreamProtocol {
     /// DISCARDED says so. The STATUS event carries the recorder too (`DeviceStatus.audioRecording`
     /// and `audioFault`), which a device pushes whenever either changes.
     public func readAudioStatus(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
-        try call(monotonicMs, wallMs) { shimmer_host_core_read_audio_status($0, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_logandstream_read_audio_status($0, $1, $2) }
     }
 
     /// Whether the firmware has the event channel and configuration byte 232, as the device
     /// answered `probeEventChannel()`; nil until it has been asked.
     public var eventChannel: Bool? {
-        let answer = shimmer_host_core_event_channel(p)
+        let answer = shimmer_host_core_logandstream_event_channel(p)
         return answer < 0 ? nil : answer == 1
     }
 
     /// Whether the firmware records audio and has configuration byte 233, as `probeAudio()` found;
     /// nil until the device has been asked.
     public var audio: Bool? {
-        let answer = shimmer_host_core_audio(p)
+        let answer = shimmer_host_core_logandstream_audio(p)
         return answer < 0 ? nil : answer == 1
     }
 
@@ -563,7 +563,7 @@ public final class LogAndStreamProtocol {
     /// KiB. The device mounts and reads the card's filesystem, which can take seconds. Unanswered
     /// within 20 s, the protocol fails.
     public func sdFreeSpace(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
-        try call(monotonicMs, wallMs) { shimmer_host_core_sd_free_space($0, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_logandstream_sd_free_space($0, $1, $2) }
     }
 
     /// Up to 16 entries of a directory from the `start`th (SD_LIST_DIR): the result's entries, and
@@ -573,7 +573,7 @@ public final class LogAndStreamProtocol {
         _ path: String, start: UInt16 = 0, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil
     ) throws -> Output {
         try call(monotonicMs, wallMs) { p, m, w in
-            path.withCString { shimmer_host_core_sd_list_directory(p, $0, UInt32(start), m, w) }
+            path.withCString { shimmer_host_core_logandstream_sd_list_directory(p, $0, UInt32(start), m, w) }
         }
     }
 
@@ -581,7 +581,7 @@ public final class LogAndStreamProtocol {
     /// named by its path.
     public func sdFileInfo(_ path: String, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
         try call(monotonicMs, wallMs) { p, m, w in
-            path.withCString { shimmer_host_core_sd_file_info(p, $0, m, w) }
+            path.withCString { shimmer_host_core_logandstream_sd_file_info(p, $0, m, w) }
         }
     }
 
@@ -590,7 +590,7 @@ public final class LogAndStreamProtocol {
     /// else.
     public func sdDelete(_ path: String, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
         try call(monotonicMs, wallMs) { p, m, w in
-            path.withCString { shimmer_host_core_sd_delete(p, $0, m, w) }
+            path.withCString { shimmer_host_core_logandstream_sd_delete(p, $0, m, w) }
         }
     }
 
@@ -603,14 +603,14 @@ public final class LogAndStreamProtocol {
         _ path: String, offset: UInt64 = 0, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil
     ) throws -> Output {
         try call(monotonicMs, wallMs) { p, m, w in
-            path.withCString { shimmer_host_core_sd_download(p, $0, offset, m, w) }
+            path.withCString { shimmer_host_core_logandstream_sd_download(p, $0, offset, m, w) }
         }
     }
 
     /// Stops a download under way (SD_TRANSFER_ABORT): the window's status and the abort's
     /// ACK, in either order, or 2 s, end it.
     public func sdAbort(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
-        try call(monotonicMs, wallMs) { shimmer_host_core_sd_abort($0, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_logandstream_sd_abort($0, $1, $2) }
     }
 
     /// Where a file downloaded from `cardPath` goes for Consensys to import it ("Import Data From
@@ -620,7 +620,7 @@ public final class LogAndStreamProtocol {
     /// a host chose (`..`, an empty name, a `\` or a `:` in one, and the like): write no file for it.
     public func sdBackupPath(_ cardPath: String, importStamp: String) -> String {
         cardPath.withCString { card in
-            importStamp.withCString { string(shimmer_host_core_sd_backup_path(p, card, $0)) }
+            importStamp.withCString { string(shimmer_host_core_logandstream_sd_backup_path(p, card, $0)) }
         } ?? ""
     }
 
@@ -636,9 +636,9 @@ public final class LogAndStreamProtocol {
     /// initial timestamp (`FileRecords`).
     public func sdCompanionPath(_ dataPath: String, kind: Int, fileExtension: Int? = nil) -> String? {
         guard let kindIndex = UInt32(exactly: kind) else { return nil }
-        let extensionIndex: Int32 = fileExtension.map { Int32(clamping: $0) } ?? SHIMMER_SD_COMPANION_NO_EXTENSION
+        let extensionIndex: Int32 = fileExtension.map { Int32(clamping: $0) } ?? SHIMMER_LOGANDSTREAM_SD_COMPANION_NO_EXTENSION
         return dataPath.withCString {
-            string(shimmer_host_core_sd_companion_path(p, $0, kindIndex, extensionIndex))
+            string(shimmer_host_core_logandstream_sd_companion_path(p, $0, kindIndex, extensionIndex))
         }
     }
 
@@ -646,7 +646,7 @@ public final class LogAndStreamProtocol {
     /// `sdCompanionPath(_:kind:fileExtension:)`: `audio/T_1/S-000/001.AFP` is `data/T_1/S-000/001`.
     /// Nil when `path` is under no kind's root.
     public func sdDataPath(forCompanion path: String) -> String? {
-        path.withCString { string(shimmer_host_core_sd_data_path_for_companion(p, $0)) }
+        path.withCString { string(shimmer_host_core_logandstream_sd_data_path_for_companion(p, $0)) }
     }
 
     // MARK: The device's names
@@ -657,7 +657,7 @@ public final class LogAndStreamProtocol {
 
     /// Reads the name record (GET_DAUGHTER_CARD_MEM): a NAMES_RESULT, and the record is `names`.
     public func readNames(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
-        try call(monotonicMs, wallMs) { shimmer_host_core_read_names($0, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_logandstream_read_names($0, $1, $2) }
     }
 
     /// Writes the names (SET_DAUGHTER_CARD_MEM), then reads them back: a NAMES_RESULT, complete if
@@ -668,7 +668,7 @@ public final class LogAndStreamProtocol {
             names.btClassic.withCString { c in
                 names.ble.withCString { b in
                     names.usbProduct.withCString { u in
-                        names.usbManufacturer.withCString { shimmer_host_core_write_names(p, c, b, u, $0, m, w) }
+                        names.usbManufacturer.withCString { shimmer_host_core_logandstream_write_names(p, c, b, u, $0, m, w) }
                     }
                 }
             }
@@ -677,29 +677,29 @@ public final class LogAndStreamProtocol {
 
     /// Writes this hardware's stock names, as `writeNames` does.
     public func restoreStockNames(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
-        try call(monotonicMs, wallMs) { shimmer_host_core_restore_stock_names($0, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_logandstream_restore_stock_names($0, $1, $2) }
     }
 
     /// Arms (or disarms) the device's reboot when the link drops (SET_FEATURE), so that it takes
     /// new names: one-shot, skipped while it is sensing. A COMMAND_RESULT.
     public func setRebootOnDisconnect(_ arm: Bool, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
-        try call(monotonicMs, wallMs) { shimmer_host_core_set_reboot_on_disconnect($0, arm ? 1 : 0, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_logandstream_set_reboot_on_disconnect($0, arm ? 1 : 0, $1, $2) }
     }
 
     /// The name record last read, or read back after a write; nil before.
     public var names: NameRecord? {
-        let valid = shimmer_host_core_names_valid(p)
+        let valid = shimmer_host_core_logandstream_names_valid(p)
         guard valid >= 0 else { return nil }
         var names = Names(btClassic: "", ble: "", usbProduct: "", usbManufacturer: "")
         for f in NameField.allCases {
-            names[f] = string(shimmer_host_core_names(p, f.rawValue)) ?? ""
+            names[f] = string(shimmer_host_core_logandstream_names(p, f.rawValue)) ?? ""
         }
         return NameRecord(names: names, valid: valid == 1)
     }
 
     /// The most characters of `field` this device carries (8 for a Shimmer3's BLE prefix).
     public func nameLimit(_ field: NameField) -> Int {
-        Int(shimmer_host_core_name_limit(p, field.rawValue))
+        Int(shimmer_host_core_logandstream_name_limit(p, field.rawValue))
     }
 
     /// Why this device's Bluetooth module may not be updated; nil if it may (a Shimmer3R on
@@ -717,17 +717,17 @@ public final class LogAndStreamProtocol {
     /// Why `text` cannot be `field` on this device: empty, too long, not printable ASCII, a comma;
     /// nil if it can.
     public func nameProblem(_ field: NameField, _ text: String) -> String? {
-        text.withCString { string(shimmer_host_core_name_problem(p, field.rawValue, $0)) }
+        text.withCString { string(shimmer_host_core_logandstream_name_problem(p, field.rawValue, $0)) }
     }
 
     /// The name `text` makes on this device, e.g. "Acme-2F31-BT" (XXXX before the MAC is known).
     public func namePreview(_ field: NameField, _ text: String) -> String {
-        text.withCString { string(shimmer_host_core_name_preview(p, field.rawValue, $0)) } ?? ""
+        text.withCString { string(shimmer_host_core_logandstream_name_preview(p, field.rawValue, $0)) } ?? ""
     }
 
     /// This hardware's stock name.
     public func stockName(_ field: NameField) -> String {
-        string(shimmer_host_core_stock_name(p, field.rawValue)) ?? ""
+        string(shimmer_host_core_logandstream_stock_name(p, field.rawValue)) ?? ""
     }
 
     /// Reads the battery now, as the Java driver's readBattery: a BATTERY event when the reply
@@ -735,19 +735,19 @@ public final class LogAndStreamProtocol {
     /// STREAMING, it is read once the device is READY or streaming again. A read already on its way
     /// is not asked for twice.
     public func readBattery(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
-        try call(monotonicMs, wallMs) { shimmer_host_core_read_battery($0, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_logandstream_read_battery($0, $1, $2) }
     }
 
     /// Reads the device's status now, as the Java driver's readStatusLogAndStream: a STATUS event
     /// when the reply comes. As `readBattery()`.
     public func readStatus(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
-        try call(monotonicMs, wallMs) { shimmer_host_core_read_status($0, $1, $2) }
+        try call(monotonicMs, wallMs) { shimmer_host_core_logandstream_read_status($0, $1, $2) }
     }
 
     /// The host lost the link. The protocol then stays DISCONNECTED.
     public func linkLost(reason: String, monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
         try call(monotonicMs, wallMs) { p, m, w in
-            reason.withCString { shimmer_host_core_link_lost(p, $0, m, w) }
+            reason.withCString { shimmer_host_core_logandstream_link_lost(p, $0, m, w) }
         }
     }
 
@@ -755,7 +755,7 @@ public final class LogAndStreamProtocol {
 
     public var state: State {
         get throws {
-            let code = shimmer_host_core_state(p)
+            let code = shimmer_host_core_logandstream_state(p)
             try check(code)
             guard let state = State(rawValue: code) else { throw LogAndStreamError.unknownState(code) }
             return state
@@ -764,20 +764,20 @@ public final class LogAndStreamProtocol {
 
     /// When to call `tick()` next, on the monotonic clock; nil if nothing is pending.
     public var nextDeadline: UInt64? {
-        let deadline = shimmer_host_core_next_deadline(p)
+        let deadline = shimmer_host_core_logandstream_next_deadline(p)
         return deadline < 0 ? nil : UInt64(deadline)
     }
 
     /// The sampling rate in Hz, from the handshake; NaN before.
     public var samplingRate: Double {
-        shimmer_host_core_sampling_rate(p)
+        shimmer_host_core_logandstream_sampling_rate(p)
     }
 
     /// The configuration bytes the device holds, as the handshake or the last write read them back;
     /// empty before. See `writeConfiguration(_:)`.
     public var configuration: Data {
         var count: UInt32 = 0
-        let bytes = shimmer_host_core_configuration(p, &count)
+        let bytes = shimmer_host_core_logandstream_configuration(p, &count)
         return data(bytes, count)
     }
 
@@ -789,7 +789,7 @@ public final class LogAndStreamProtocol {
     /// erased calibration memory) or more than is read, which leaves the dump unapplied.
     public var calibrationDump: Data? {
         var count: UInt32 = 0
-        guard let bytes = shimmer_host_core_calibration_dump(p, &count) else { return nil }
+        guard let bytes = shimmer_host_core_logandstream_calibration_dump(p, &count) else { return nil }
         return data(bytes, count)
     }
 
@@ -800,7 +800,7 @@ public final class LogAndStreamProtocol {
     /// packet order. Nil before an inquiry is answered.
     public var inquiryResponse: Data? {
         var count: UInt32 = 0
-        guard let bytes = shimmer_host_core_inquiry_response(p, &count) else { return nil }
+        guard let bytes = shimmer_host_core_logandstream_inquiry_response(p, &count) else { return nil }
         return data(bytes, count)
     }
 
@@ -808,7 +808,7 @@ public final class LogAndStreamProtocol {
     /// device with no sensor on, nil before an inquiry is answered.
     public var inquiryChannelIds: Data? {
         var count: UInt32 = 0
-        guard let bytes = shimmer_host_core_inquiry_channel_ids(p, &count) else { return nil }
+        guard let bytes = shimmer_host_core_logandstream_inquiry_channel_ids(p, &count) else { return nil }
         return data(bytes, count)
     }
 
@@ -821,7 +821,7 @@ public final class LogAndStreamProtocol {
     /// `statusPushed`, are already the second's.
     public var statusBytes: Data? {
         var count: UInt32 = 0
-        guard let bytes = shimmer_host_core_status_bytes(p, &count) else { return nil }
+        guard let bytes = shimmer_host_core_logandstream_status_bytes(p, &count) else { return nil }
         return data(bytes, count)
     }
 
@@ -831,18 +831,18 @@ public final class LogAndStreamProtocol {
     /// and one that arrives when none is awaited as pushed, even the late reply to a read it gave
     /// up on.
     public var statusPushed: Bool? {
-        let pushed = shimmer_host_core_status_pushed(p)
+        let pushed = shimmer_host_core_logandstream_status_pushed(p)
         return pushed < 0 ? nil : pushed == 1
     }
 
     /// The configuration bytes the firmware rewrites itself on a write (the Bluetooth MAC address and
     /// the SD configuration-file flag's bit), for this device's layout; empty before the handshake.
     public var configRewrittenRanges: [RewrittenRange] {
-        (0..<shimmer_host_core_config_rewritten_range_count(p)).map { i in
+        (0..<shimmer_host_core_logandstream_config_rewritten_range_count(p)).map { i in
             RewrittenRange(
-                start: Int(shimmer_host_core_config_rewritten_range_start(p, i)),
-                length: Int(shimmer_host_core_config_rewritten_range_length(p, i)),
-                mask: Int(shimmer_host_core_config_rewritten_range_mask(p, i)))
+                start: Int(shimmer_host_core_logandstream_config_rewritten_range_start(p, i)),
+                length: Int(shimmer_host_core_logandstream_config_rewritten_range_length(p, i)),
+                mask: Int(shimmer_host_core_logandstream_config_rewritten_range_mask(p, i)))
         }
     }
 
@@ -850,22 +850,22 @@ public final class LogAndStreamProtocol {
     /// upper-case hex digits, e.g. "E747AA7D2F31". Nil before the handshake has read the
     /// configuration, and for a unit not provisioned (all 0xFF).
     public var macAddress: String? {
-        string(shimmer_host_core_mac_address(p))
+        string(shimmer_host_core_logandstream_mac_address(p))
     }
 
     /// The device's calibrations, as the handshake read them over each sensor's defaults: one for
     /// every inertial sensor and range it has, by the calibration dump's sensor ID then range; empty
     /// before the handshake. Listed afresh each time: a calibration write is read back.
     public var calibrations: [Calibration] {
-        (0..<shimmer_host_core_calibration_count(p)).map { i in
+        (0..<shimmer_host_core_logandstream_calibration_count(p)).map { i in
             var count: UInt32 = 0
-            let v = shimmer_host_core_calibration_values(p, i, &count)
+            let v = shimmer_host_core_logandstream_calibration_values(p, i, &count)
                 .map { Array(UnsafeBufferPointer(start: $0, count: Int(count))) } ?? []
             return Calibration(
-                sensorId: Int(shimmer_host_core_calibration_sensor_id(p, i)),
-                range: Int(shimmer_host_core_calibration_range(p, i)),
-                sensor: string(shimmer_host_core_calibration_sensor_key(p, i)) ?? "",
-                rangeLabel: string(shimmer_host_core_calibration_range_label(p, i)) ?? "",
+                sensorId: Int(shimmer_host_core_logandstream_calibration_sensor_id(p, i)),
+                range: Int(shimmer_host_core_logandstream_calibration_range(p, i)),
+                sensor: string(shimmer_host_core_logandstream_calibration_sensor_key(p, i)) ?? "",
+                rangeLabel: string(shimmer_host_core_logandstream_calibration_range_label(p, i)) ?? "",
                 values: v)
         }
     }
@@ -875,10 +875,10 @@ public final class LogAndStreamProtocol {
     /// the handshake. Found afresh each time. The calibrations stay in force, so decoded values are
     /// unchanged: show each once a connection. See `CalibrationWarning`.
     public var calibrationWarnings: [CalibrationWarning] {
-        (0..<shimmer_host_core_calibration_warning_count(p)).map { i in
+        (0..<shimmer_host_core_logandstream_calibration_warning_count(p)).map { i in
             CalibrationWarning(
-                key: string(shimmer_host_core_calibration_warning_key(p, i)) ?? "",
-                message: string(shimmer_host_core_calibration_warning(p, i)) ?? "")
+                key: string(shimmer_host_core_logandstream_calibration_warning_key(p, i)) ?? "",
+                message: string(shimmer_host_core_logandstream_calibration_warning(p, i)) ?? "")
         }
     }
 
@@ -890,13 +890,13 @@ public final class LogAndStreamProtocol {
     /// (`Timeline.recoveredWraps`); Timestamp is left as the Java driver computes it.
     public var timeline: Timeline? {
         var count: UInt32 = 0
-        return Timeline(values: doubles(shimmer_host_core_timeline_values(p, &count), count))
+        return Timeline(values: doubles(shimmer_host_core_logandstream_timeline_values(p, &count), count))
     }
 
     /// The device's hardware, firmware and expansion board; nil before the handshake has read them.
     public var deviceIdentity: DeviceIdentity? {
-        let items = (Int32(SHIMMER_DEVICE_HARDWARE_VERSION)...Int32(SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL))
-            .map { Int(shimmer_host_core_device(p, $0)) }
+        let items = (Int32(SHIMMER_DEVICE_HARDWARE_VERSION)...Int32(SHIMMER_LOGANDSTREAM_DEVICE_EXPANSION_BOARD_SPECIAL))
+            .map { Int(shimmer_host_core_logandstream_device(p, $0)) }
         guard items.allSatisfy({ $0 >= 0 }) else { return nil }
         return DeviceIdentity(
             hardwareVersion: items[0], firmwareIdentifier: items[1], firmwareMajor: items[2],
@@ -910,7 +910,7 @@ public final class LogAndStreamProtocol {
     /// where the device had said it has the event channel (`eventChannel`) when this was called,
     /// and byte 233's where it had said it records audio (`audio`): take it again after a probe.
     public func editConfiguration() -> Configuration? {
-        shimmer_host_core_config_new_from_device(p).map(Configuration.init(handle:))
+        shimmer_host_core_logandstream_config_new_from_device(p).map(Configuration.init(handle:))
     }
 
     /// A Shimmer3 before LogAndStream v0.5.4's settings, as its handshake read them by their own
@@ -918,7 +918,7 @@ public final class LogAndStreamProtocol {
     /// carries are offered. Nil before the handshake has read them, and on a release with
     /// configuration memory (`editConfiguration()` is its).
     public func editOlderConfiguration() -> Configuration? {
-        shimmer_host_core_config_new_from_older_device(p).map(Configuration.init(handle:))
+        shimmer_host_core_logandstream_config_new_from_older_device(p).map(Configuration.init(handle:))
     }
 
     /// Where a channel is in `Event.values`; nil if there is none.
@@ -939,11 +939,11 @@ public final class LogAndStreamProtocol {
     private func drain() throws -> Output {
         var count: UInt32 = 0
         var writes: [Data] = []
-        while let write = shimmer_host_core_next_write(p, &count) {
+        while let write = shimmer_host_core_logandstream_next_write(p, &count) {
             writes.append(data(write, count))
         }
         var events: [Event] = []
-        while case let kind = shimmer_host_core_next_event(p), kind != SHIMMER_EVENT_NONE {
+        while case let kind = shimmer_host_core_logandstream_next_event(p), kind != SHIMMER_EVENT_NONE {
             events.append(try event(kind))
         }
         return Output(writes: writes, events: events)
@@ -952,27 +952,27 @@ public final class LogAndStreamProtocol {
     private func event(_ kind: Int32) throws -> Event {
         guard let type = EventType(rawValue: kind) else { throw LogAndStreamError.unknownEvent(kind) }
         if type == .stateChanged {
-            let code = shimmer_host_core_event_state(p)
+            let code = shimmer_host_core_logandstream_event_state(p)
             guard let state = State(rawValue: code) else { throw LogAndStreamError.unknownState(code) }
             return Event(type: type, state: state)
         }
         if type == .initialised {
             channels = try readChannels(
-                count: shimmer_host_core_channel_count(p),
-                name: { shimmer_host_core_channel_name(self.p, $0) },
-                units: { shimmer_host_core_channel_units(self.p, $0) },
-                format: { shimmer_host_core_channel_format(self.p, $0) })
+                count: shimmer_host_core_logandstream_channel_count(p),
+                name: { shimmer_host_core_logandstream_channel_name(self.p, $0) },
+                units: { shimmer_host_core_logandstream_channel_units(self.p, $0) },
+                format: { shimmer_host_core_logandstream_channel_format(self.p, $0) })
         }
         var count: UInt32 = 0
-        let values = doubles(shimmer_host_core_event_values(p, &count), count)
-        let packet = shimmer_host_core_event_packet(p, &count).map { data($0, count) }
-        let entries = (0..<shimmer_host_core_sd_entry_count(p)).map { i in
+        let values = doubles(shimmer_host_core_logandstream_event_values(p, &count), count)
+        let packet = shimmer_host_core_logandstream_event_packet(p, &count).map { data($0, count) }
+        let entries = (0..<shimmer_host_core_logandstream_sd_entry_count(p)).map { i in
             SdEntry(
-                name: string(shimmer_host_core_sd_entry_name(p, i)) ?? "",
-                values: doubles(shimmer_host_core_sd_entry_values(p, i, &count), count))
+                name: string(shimmer_host_core_logandstream_sd_entry_name(p, i)) ?? "",
+                values: doubles(shimmer_host_core_logandstream_sd_entry_values(p, i, &count), count))
         }
         return Event(
-            type: type, message: string(shimmer_host_core_event_text(p)), values: values, packet: packet,
+            type: type, message: string(shimmer_host_core_logandstream_event_text(p)), values: values, packet: packet,
             sdEntries: entries)
     }
 }

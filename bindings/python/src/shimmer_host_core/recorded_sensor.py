@@ -44,7 +44,7 @@ request's header), or the bytes it starts with."""
 
 _PROTOCOLS = {
     _native.RECORDED_DOCK: "dock",
-    _native.RECORDED_SMART_DOCK: "smart_dock",
+    _native.RECORDED_SMARTDOCK: "smart_dock",
     _native.RECORDED_VERISENSE: "Verisense",
 }
 _DROPPED = "the link dropped"

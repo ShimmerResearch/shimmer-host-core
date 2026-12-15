@@ -45,7 +45,7 @@ class SmartDockProtocol:
 
     def __init__(self) -> None:
         self._lib = _native.lib()
-        self._b = self._lib.shimmer_host_core_smart_dock_new()
+        self._b = self._lib.shimmer_host_core_smartdock_new()
         self._len = ctypes.c_uint32()
 
     # --- Calls from the host ---------------------------------------------------------------
@@ -53,7 +53,7 @@ class SmartDockProtocol:
     def connect(self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None) -> Output:
         """Call once the port is open: SDV$, the base's version (a Base15's or a Base6's), then
         SDQ$; an OCCUPANCY, READY and INITIALISED naming the base, or an ERROR and FAILED."""
-        return self._call(self._lib.shimmer_host_core_smart_dock_connect, monotonic_ms, wall_ms)
+        return self._call(self._lib.shimmer_host_core_smartdock_connect, monotonic_ms, wall_ms)
 
     def receive(
         self, data: bytes, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
@@ -61,7 +61,7 @@ class SmartDockProtocol:
         """Bytes read from the port, in the order they arrived."""
         data = bytes(data)
         return self._call(
-            lambda b, m, w: self._lib.shimmer_host_core_smart_dock_receive(b, data, len(data), m, w),
+            lambda b, m, w: self._lib.shimmer_host_core_smartdock_receive(b, data, len(data), m, w),
             monotonic_ms,
             wall_ms,
         )
@@ -69,7 +69,7 @@ class SmartDockProtocol:
     def tick(self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None) -> Output:
         """Call when ``next_deadline`` is due: a command unanswered, a command to send again, or a slot
         settled."""
-        return self._call(self._lib.shimmer_host_core_smart_dock_tick, monotonic_ms, wall_ms)
+        return self._call(self._lib.shimmer_host_core_smartdock_tick, monotonic_ms, wall_ms)
 
     def link_lost(
         self, reason: str, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
@@ -77,18 +77,18 @@ class SmartDockProtocol:
         """The port went: every request not yet ended ends unfinished; DISCONNECTED for good."""
         encoded = reason.encode("utf-8")
         return self._call(
-            lambda b, m, w: self._lib.shimmer_host_core_smart_dock_link_lost(b, encoded, m, w),
+            lambda b, m, w: self._lib.shimmer_host_core_smartdock_link_lost(b, encoded, m, w),
             monotonic_ms,
             wall_ms,
         )
 
     def read_occupancy(self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None) -> Output:
         """SDQ$: an OCCUPANCY, then its result."""
-        return self._call(self._lib.shimmer_host_core_smart_dock_read_occupancy, monotonic_ms, wall_ms)
+        return self._call(self._lib.shimmer_host_core_smartdock_read_occupancy, monotonic_ms, wall_ms)
 
     def read_active_slot(self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None) -> Output:
         """SDP$: an ACTIVE_SLOT, then its result."""
-        return self._call(self._lib.shimmer_host_core_smart_dock_read_active_slot, monotonic_ms, wall_ms)
+        return self._call(self._lib.shimmer_host_core_smartdock_read_active_slot, monotonic_ms, wall_ms)
 
     def select_slot(
         self,
@@ -102,48 +102,48 @@ class SmartDockProtocol:
         slot the base does not have fails the protocol."""
         code = int(SlotAccess(access))
         return self._call(
-            lambda b, m, w: self._lib.shimmer_host_core_smart_dock_select_slot(b, slot, code, m, w),
+            lambda b, m, w: self._lib.shimmer_host_core_smartdock_select_slot(b, slot, code, m, w),
             monotonic_ms,
             wall_ms,
         )
 
     def disconnect_all_slots(self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None) -> Output:
         """SDD$, routing no slot: an ACTIVE_SLOT of none, then its result."""
-        return self._call(self._lib.shimmer_host_core_smart_dock_disconnect_all_slots, monotonic_ms, wall_ms)
+        return self._call(self._lib.shimmer_host_core_smartdock_disconnect_all_slots, monotonic_ms, wall_ms)
 
     # --- Queries ---------------------------------------------------------------------------
 
     @property
     def state(self) -> State:
         """DISCONNECTED, CONNECTING, READY or FAILED."""
-        code = self._lib.shimmer_host_core_smart_dock_state(self._base())
+        code = self._lib.shimmer_host_core_smartdock_state(self._base())
         self._check(code)
         return State(code)
 
     @property
     def next_deadline(self) -> Optional[int]:
         """When to call ``tick()`` next, on the monotonic clock; None if nothing is pending."""
-        deadline = self._lib.shimmer_host_core_smart_dock_next_deadline(self._base())
+        deadline = self._lib.shimmer_host_core_smartdock_next_deadline(self._base())
         return None if deadline < 0 else deadline
 
     @property
     def base_version(self) -> Optional[BaseVersion]:
         """The base's version as SDV$ gave it; None before."""
         b = self._base()
-        items = [self._lib.shimmer_host_core_smart_dock_base(b, _native.DEVICE_HARDWARE_VERSION + i) for i in range(5)]
+        items = [self._lib.shimmer_host_core_smartdock_base(b, _native.DEVICE_HARDWARE_VERSION + i) for i in range(5)]
         return None if min(items) < 0 else BaseVersion(*items)
 
     @property
     def slot_count(self) -> int:
         """How many slots the base has: 15 or 6 once identified, else 0."""
-        count = self._lib.shimmer_host_core_smart_dock_slot_count(self._base())
+        count = self._lib.shimmer_host_core_smartdock_slot_count(self._base())
         self._check(count)
         return count
 
     def close(self) -> None:
         """Frees the core's base. Further calls raise; closing again does nothing."""
         if self._b:
-            self._lib.shimmer_host_core_smart_dock_free(self._b)
+            self._lib.shimmer_host_core_smartdock_free(self._b)
             self._b = None
 
     def __enter__(self) -> "SmartDockProtocol":
@@ -180,13 +180,13 @@ class SmartDockProtocol:
         lib, n = self._lib, self._len
         writes = []
         while True:
-            w = lib.shimmer_host_core_smart_dock_next_write(b, ctypes.byref(n))
+            w = lib.shimmer_host_core_smartdock_next_write(b, ctypes.byref(n))
             if not w:
                 break
             writes.append(ctypes.string_at(w, n.value))
         events = []
         while True:
-            kind = lib.shimmer_host_core_smart_dock_next_event(b)
+            kind = lib.shimmer_host_core_smartdock_next_event(b)
             if kind == _native.EVENT_NONE:
                 break
             events.append(self._event(b, kind))
@@ -194,11 +194,11 @@ class SmartDockProtocol:
 
     def _event(self, b: int, kind: int) -> Event:
         lib, n = self._lib, self._len
-        message = _text(lib.shimmer_host_core_smart_dock_event_text(b))
-        ptr = lib.shimmer_host_core_smart_dock_event_values(b, ctypes.byref(n))
+        message = _text(lib.shimmer_host_core_smartdock_event_text(b))
+        ptr = lib.shimmer_host_core_smartdock_event_values(b, ctypes.byref(n))
         values = tuple(ptr[: n.value]) if ptr else None
         if kind == _native.EVENT_STATE_CHANGED:
-            return Event(EventType.STATE_CHANGED, state=State(lib.shimmer_host_core_smart_dock_event_state(b)))
+            return Event(EventType.STATE_CHANGED, state=State(lib.shimmer_host_core_smartdock_event_state(b)))
         if kind == _native.EVENT_OCCUPANCY:
             return Event(EventType.OCCUPANCY, values=values, occupancy=tuple(v != 0 for v in values))
         if kind == _native.EVENT_ACTIVE_SLOT:

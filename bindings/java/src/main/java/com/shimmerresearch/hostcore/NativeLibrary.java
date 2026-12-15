@@ -29,370 +29,370 @@ interface NativeLibrary extends Library {
 
 	String shimmer_host_core_version();
 
-	Pointer shimmer_host_core_new();
+	Pointer shimmer_host_core_logandstream_new();
 
-	void shimmer_host_core_free(Pointer protocol);
+	void shimmer_host_core_logandstream_free(Pointer protocol);
 
-	int shimmer_host_core_connect(Pointer protocol, long monotonicMs, long wallMs);
+	int shimmer_host_core_logandstream_connect(Pointer protocol, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_receive(Pointer protocol, byte[] data, int len, long monotonicMs, long wallMs);
+	int shimmer_host_core_logandstream_receive(Pointer protocol, byte[] data, int len, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_tick(Pointer protocol, long monotonicMs, long wallMs);
+	int shimmer_host_core_logandstream_tick(Pointer protocol, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_start_streaming(Pointer protocol, long monotonicMs, long wallMs);
+	int shimmer_host_core_logandstream_start_streaming(Pointer protocol, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_stop_streaming(Pointer protocol, long monotonicMs, long wallMs);
+	int shimmer_host_core_logandstream_stop_streaming(Pointer protocol, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_start_data_rate_test(Pointer protocol, int durationMs, long monotonicMs,
+	int shimmer_host_core_logandstream_start_data_rate_test(Pointer protocol, int durationMs, long monotonicMs,
 			long wallMs);
 
-	int shimmer_host_core_set_sampling_rate(Pointer protocol, double rateHz, long monotonicMs, long wallMs);
+	int shimmer_host_core_logandstream_set_sampling_rate(Pointer protocol, double rateHz, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_read_battery(Pointer protocol, long monotonicMs, long wallMs);
+	int shimmer_host_core_logandstream_read_battery(Pointer protocol, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_read_status(Pointer protocol, long monotonicMs, long wallMs);
+	int shimmer_host_core_logandstream_read_status(Pointer protocol, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_link_lost(Pointer protocol, String reason, long monotonicMs, long wallMs);
+	int shimmer_host_core_logandstream_link_lost(Pointer protocol, String reason, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_state(Pointer protocol);
+	int shimmer_host_core_logandstream_state(Pointer protocol);
 
-	long shimmer_host_core_next_deadline(Pointer protocol);
+	long shimmer_host_core_logandstream_next_deadline(Pointer protocol);
 
-	double shimmer_host_core_sampling_rate(Pointer protocol);
+	double shimmer_host_core_logandstream_sampling_rate(Pointer protocol);
 
-	int shimmer_host_core_channel_count(Pointer protocol);
+	int shimmer_host_core_logandstream_channel_count(Pointer protocol);
 
-	Pointer shimmer_host_core_channel_name(Pointer protocol, int i);
+	Pointer shimmer_host_core_logandstream_channel_name(Pointer protocol, int i);
 
-	Pointer shimmer_host_core_channel_units(Pointer protocol, int i);
+	Pointer shimmer_host_core_logandstream_channel_units(Pointer protocol, int i);
 
-	int shimmer_host_core_channel_format(Pointer protocol, int i);
+	int shimmer_host_core_logandstream_channel_format(Pointer protocol, int i);
 
-	Pointer shimmer_host_core_next_write(Pointer protocol, IntByReference len);
+	Pointer shimmer_host_core_logandstream_next_write(Pointer protocol, IntByReference len);
 
-	int shimmer_host_core_next_event(Pointer protocol);
+	int shimmer_host_core_logandstream_next_event(Pointer protocol);
 
-	int shimmer_host_core_event_state(Pointer protocol);
+	int shimmer_host_core_logandstream_event_state(Pointer protocol);
 
-	Pointer shimmer_host_core_event_text(Pointer protocol);
+	Pointer shimmer_host_core_logandstream_event_text(Pointer protocol);
 
-	Pointer shimmer_host_core_event_values(Pointer protocol, IntByReference count);
+	Pointer shimmer_host_core_logandstream_event_values(Pointer protocol, IntByReference count);
 
-	Pointer shimmer_host_core_event_packet(Pointer protocol, IntByReference len);
+	Pointer shimmer_host_core_logandstream_event_packet(Pointer protocol, IntByReference len);
 
 	// Configuration bytes from the host (ABI 6)
 
-	int shimmer_host_core_write_configuration(Pointer protocol, byte[] data, int len, long monotonicMs,
+	int shimmer_host_core_logandstream_write_configuration(Pointer protocol, byte[] data, int len, long monotonicMs,
 			long wallMs);
 
-	Pointer shimmer_host_core_configuration(Pointer protocol, IntByReference len);
+	Pointer shimmer_host_core_logandstream_configuration(Pointer protocol, IntByReference len);
 
-	int shimmer_host_core_device(Pointer protocol, int item);
+	int shimmer_host_core_logandstream_device(Pointer protocol, int item);
 
 	// The bytes the firmware rewrites on a write (ABI 34)
 
-	int shimmer_host_core_config_rewritten_range_count(Pointer protocol);
+	int shimmer_host_core_logandstream_config_rewritten_range_count(Pointer protocol);
 
-	int shimmer_host_core_config_rewritten_range_start(Pointer protocol, int i);
+	int shimmer_host_core_logandstream_config_rewritten_range_start(Pointer protocol, int i);
 
-	int shimmer_host_core_config_rewritten_range_length(Pointer protocol, int i);
+	int shimmer_host_core_logandstream_config_rewritten_range_length(Pointer protocol, int i);
 
-	int shimmer_host_core_config_rewritten_range_mask(Pointer protocol, int i);
+	int shimmer_host_core_logandstream_config_rewritten_range_mask(Pointer protocol, int i);
 
 	// What a host shows beside a configuration (ABI 34)
 
-	Pointer shimmer_host_core_config_sensor_unavailable(Pointer config, String key);
+	Pointer shimmer_host_core_logandstream_config_sensor_unavailable(Pointer config, String key);
 
-	int shimmer_host_core_config_exg_mode_count(Pointer config);
+	int shimmer_host_core_logandstream_config_exg_mode_count(Pointer config);
 
-	Pointer shimmer_host_core_config_exg_mode_label(Pointer config, int i);
+	Pointer shimmer_host_core_logandstream_config_exg_mode_label(Pointer config, int i);
 
-	Pointer shimmer_host_core_config_exg_mode_sensor(Pointer config, int i);
+	Pointer shimmer_host_core_logandstream_config_exg_mode_sensor(Pointer config, int i);
 
-	int shimmer_host_core_config_exg_mode(Pointer config);
+	int shimmer_host_core_logandstream_config_exg_mode(Pointer config);
 
-	int shimmer_host_core_config_set_exg_mode(Pointer config, int i);
+	int shimmer_host_core_logandstream_config_set_exg_mode(Pointer config, int i);
 
-	int shimmer_host_core_config_rate_row_count(Pointer config);
+	int shimmer_host_core_logandstream_config_rate_row_count(Pointer config);
 
-	int shimmer_host_core_config_rate_row(Pointer config, int i, PointerByReference sensor,
+	int shimmer_host_core_logandstream_config_rate_row(Pointer config, int i, PointerByReference sensor,
 			DoubleByReference hz, IntByReference covers);
 
-	Pointer shimmer_host_core_config_setting_gate(Pointer config, String key);
+	Pointer shimmer_host_core_logandstream_config_setting_gate(Pointer config, String key);
 
 	// The ExG registers, a calibration and the device's clock (ABI 7)
 
-	int shimmer_host_core_write_exg_registers(Pointer protocol, byte[] data, int len, long monotonicMs,
+	int shimmer_host_core_logandstream_write_exg_registers(Pointer protocol, byte[] data, int len, long monotonicMs,
 			long wallMs);
 
-	int shimmer_host_core_write_calibration(Pointer protocol, int sensorId, int range, double[] offset,
+	int shimmer_host_core_logandstream_write_calibration(Pointer protocol, int sensorId, int range, double[] offset,
 			double[] sensitivity, double[] alignment, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_read_real_time_clock(Pointer protocol, long monotonicMs, long wallMs);
+	int shimmer_host_core_logandstream_read_real_time_clock(Pointer protocol, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_set_real_time_clock(Pointer protocol, long monotonicMs, long wallMs);
+	int shimmer_host_core_logandstream_set_real_time_clock(Pointer protocol, long monotonicMs, long wallMs);
 
 	// The clock set to a given time, and the core's own clock set made optional (ABI 27)
 
-	int shimmer_host_core_set_real_time_clock_at(Pointer protocol, long atMs, long monotonicMs, long wallMs);
+	int shimmer_host_core_logandstream_set_real_time_clock_at(Pointer protocol, long atMs, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_set_auto_clock(Pointer protocol, int on);
+	int shimmer_host_core_logandstream_set_auto_clock(Pointer protocol, int on);
 
-	int shimmer_host_core_auto_clock(Pointer protocol);
-
-	/** ABI 38. */
-	int shimmer_host_core_set_keep_alive(Pointer protocol, int on);
+	int shimmer_host_core_logandstream_auto_clock(Pointer protocol);
 
 	/** ABI 38. */
-	int shimmer_host_core_keep_alive(Pointer protocol);
+	int shimmer_host_core_logandstream_set_keep_alive(Pointer protocol, int on);
+
+	/** ABI 38. */
+	int shimmer_host_core_logandstream_keep_alive(Pointer protocol);
 
 	/** ABI 39. */
-	int shimmer_host_core_set_stream_keep_alive(Pointer protocol, int on);
+	int shimmer_host_core_logandstream_set_stream_keep_alive(Pointer protocol, int on);
 
 	/** ABI 39. */
-	int shimmer_host_core_stream_keep_alive(Pointer protocol);
+	int shimmer_host_core_logandstream_stream_keep_alive(Pointer protocol);
 
 	/** ABI 40. */
-	int shimmer_host_core_set_first_stream_quiet(Pointer protocol, int on);
+	int shimmer_host_core_logandstream_set_first_stream_quiet(Pointer protocol, int on);
 
 	/** ABI 40. */
-	int shimmer_host_core_first_stream_quiet(Pointer protocol);
+	int shimmer_host_core_logandstream_first_stream_quiet(Pointer protocol);
 
 	// Each streamed sample's time on the device's clock, and how the stream was placed (ABI 32)
 
-	int shimmer_host_core_set_sensor_clock_time(Pointer protocol, int on);
+	int shimmer_host_core_logandstream_set_sensor_clock_time(Pointer protocol, int on);
 
-	int shimmer_host_core_sensor_clock_time(Pointer protocol);
+	int shimmer_host_core_logandstream_sensor_clock_time(Pointer protocol);
 
-	Pointer shimmer_host_core_timeline_values(Pointer protocol, IntByReference count);
+	Pointer shimmer_host_core_logandstream_timeline_values(Pointer protocol, IntByReference count);
 
 	// SD logging (ABI 8)
 
-	int shimmer_host_core_start_logging(Pointer protocol, long monotonicMs, long wallMs);
+	int shimmer_host_core_logandstream_start_logging(Pointer protocol, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_stop_logging(Pointer protocol, long monotonicMs, long wallMs);
+	int shimmer_host_core_logandstream_stop_logging(Pointer protocol, long monotonicMs, long wallMs);
 
 	// Streaming and logging together (ABI 19)
 
-	int shimmer_host_core_start_streaming_and_logging(Pointer protocol, long monotonicMs, long wallMs);
+	int shimmer_host_core_logandstream_start_streaming_and_logging(Pointer protocol, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_stop_streaming_and_logging(Pointer protocol, long monotonicMs, long wallMs);
+	int shimmer_host_core_logandstream_stop_streaming_and_logging(Pointer protocol, long monotonicMs, long wallMs);
 
 	// The factory test (ABI 9)
 
-	int shimmer_host_core_start_factory_test(Pointer protocol, int suite, long monotonicMs, long wallMs);
+	int shimmer_host_core_logandstream_start_factory_test(Pointer protocol, int suite, long monotonicMs, long wallMs);
 
 	// The Bluetooth module's version, the red LED, the SD configuration file and the MAC (ABI 10)
 
-	int shimmer_host_core_read_bluetooth_module_version(Pointer protocol, long monotonicMs, long wallMs);
+	int shimmer_host_core_logandstream_read_bluetooth_module_version(Pointer protocol, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_toggle_led(Pointer protocol, long monotonicMs, long wallMs);
+	int shimmer_host_core_logandstream_toggle_led(Pointer protocol, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_update_sd_log_config(Pointer protocol, long monotonicMs, long wallMs);
+	int shimmer_host_core_logandstream_update_sd_log_config(Pointer protocol, long monotonicMs, long wallMs);
 
 	// The last small commands, and a Shimmer3 before LogAndStream v0.5.4 (ABI 21)
 
-	int shimmer_host_core_set_crc_mode(Pointer protocol, int mode, long monotonicMs, long wallMs);
+	int shimmer_host_core_logandstream_set_crc_mode(Pointer protocol, int mode, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_crc_mode(Pointer protocol);
+	int shimmer_host_core_logandstream_crc_mode(Pointer protocol);
 
-	long shimmer_host_core_crc_failures(Pointer protocol);
+	long shimmer_host_core_logandstream_crc_failures(Pointer protocol);
 
 	// The checksum mode the handshake turns on (ABI 28)
 
-	int shimmer_host_core_set_handshake_crc_mode(Pointer protocol, int mode);
+	int shimmer_host_core_logandstream_set_handshake_crc_mode(Pointer protocol, int mode);
 
-	int shimmer_host_core_handshake_crc_mode(Pointer protocol);
+	int shimmer_host_core_logandstream_handshake_crc_mode(Pointer protocol);
 
-	int shimmer_host_core_update_calibration_dump(Pointer protocol, long monotonicMs, long wallMs);
+	int shimmer_host_core_logandstream_update_calibration_dump(Pointer protocol, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_read_configuration(Pointer protocol, long monotonicMs, long wallMs);
+	int shimmer_host_core_logandstream_read_configuration(Pointer protocol, long monotonicMs, long wallMs);
 
 	// The inquiry and the calibration dump read again (ABI 27)
 
-	int shimmer_host_core_inquire(Pointer protocol, long monotonicMs, long wallMs);
+	int shimmer_host_core_logandstream_inquire(Pointer protocol, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_read_calibration_dump(Pointer protocol, long monotonicMs, long wallMs);
+	int shimmer_host_core_logandstream_read_calibration_dump(Pointer protocol, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_write_running_settings(Pointer protocol, double rateHz, byte[] sensors, int sensorsLen,
+	int shimmer_host_core_logandstream_write_running_settings(Pointer protocol, double rateHz, byte[] sensors, int sensorsLen,
 			int gsrRange, int internalExpPower, long monotonicMs, long wallMs);
 
 	// The bytes the protocol last read, and the calibration dump's write (ABI 26)
 
-	int shimmer_host_core_write_calibration_dump(Pointer protocol, byte[] data, int len, long monotonicMs,
+	int shimmer_host_core_logandstream_write_calibration_dump(Pointer protocol, byte[] data, int len, long monotonicMs,
 			long wallMs);
 
-	Pointer shimmer_host_core_calibration_dump(Pointer protocol, IntByReference len);
+	Pointer shimmer_host_core_logandstream_calibration_dump(Pointer protocol, IntByReference len);
 
-	Pointer shimmer_host_core_inquiry_response(Pointer protocol, IntByReference len);
+	Pointer shimmer_host_core_logandstream_inquiry_response(Pointer protocol, IntByReference len);
 
-	Pointer shimmer_host_core_inquiry_channel_ids(Pointer protocol, IntByReference len);
+	Pointer shimmer_host_core_logandstream_inquiry_channel_ids(Pointer protocol, IntByReference len);
 
-	Pointer shimmer_host_core_status_bytes(Pointer protocol, IntByReference len);
+	Pointer shimmer_host_core_logandstream_status_bytes(Pointer protocol, IntByReference len);
 
-	int shimmer_host_core_status_pushed(Pointer protocol);
+	int shimmer_host_core_logandstream_status_pushed(Pointer protocol);
 
 	// The SR number (ABI 24)
 
-	int shimmer_host_core_write_expansion_board(Pointer protocol, int boardId, int revision, int specialRevision,
+	int shimmer_host_core_logandstream_write_expansion_board(Pointer protocol, int boardId, int revision, int specialRevision,
 			long monotonicMs, long wallMs);
 
-	int shimmer_host_core_dock_write_expansion_board(Pointer dock, int boardId, int revision,
+	int shimmer_host_core_logandstream_dock_write_expansion_board(Pointer dock, int boardId, int revision,
 			int specialRevision, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_sr_board_count(int hardware);
+	int shimmer_host_core_logandstream_sr_board_count(int hardware);
 
-	int shimmer_host_core_sr_board_id(int hardware, int i);
+	int shimmer_host_core_logandstream_sr_board_id(int hardware, int i);
 
-	Pointer shimmer_host_core_sr_board_name(int hardware, int i);
+	Pointer shimmer_host_core_logandstream_sr_board_name(int hardware, int i);
 
-	Pointer shimmer_host_core_sr_board_label(int hardware, int i);
+	Pointer shimmer_host_core_logandstream_sr_board_label(int hardware, int i);
 
-	int shimmer_host_core_read_configuration_memory(Pointer protocol, int offset, int length, long monotonicMs,
+	int shimmer_host_core_logandstream_read_configuration_memory(Pointer protocol, int offset, int length, long monotonicMs,
 			long wallMs);
 
-	int shimmer_host_core_write_configuration_memory(Pointer protocol, int offset, byte[] data, int len,
+	int shimmer_host_core_logandstream_write_configuration_memory(Pointer protocol, int offset, byte[] data, int len,
 			long monotonicMs, long wallMs);
 
-	int shimmer_host_core_read_expansion_board_memory(Pointer protocol, int offset, int length,
+	int shimmer_host_core_logandstream_read_expansion_board_memory(Pointer protocol, int offset, int length,
 			long monotonicMs, long wallMs);
 
-	int shimmer_host_core_write_expansion_board_memory(Pointer protocol, int offset, byte[] data, int len,
+	int shimmer_host_core_logandstream_write_expansion_board_memory(Pointer protocol, int offset, byte[] data, int len,
 			long monotonicMs, long wallMs);
 
-	Pointer shimmer_host_core_memory_read(Pointer protocol, IntByReference len);
+	Pointer shimmer_host_core_logandstream_memory_read(Pointer protocol, IntByReference len);
 
-	Pointer shimmer_host_core_memory_read_values(Pointer protocol, IntByReference count);
+	Pointer shimmer_host_core_logandstream_memory_read_values(Pointer protocol, IntByReference count);
 
-	int shimmer_host_core_configure(Pointer protocol, byte[] data, int len, long monotonicMs, long wallMs);
+	int shimmer_host_core_logandstream_configure(Pointer protocol, byte[] data, int len, long monotonicMs, long wallMs);
 
-	Pointer shimmer_host_core_config_new_from_older_device(Pointer protocol);
+	Pointer shimmer_host_core_logandstream_config_new_from_older_device(Pointer protocol);
 
-	Pointer shimmer_host_core_mac_address(Pointer protocol);
+	Pointer shimmer_host_core_logandstream_mac_address(Pointer protocol);
 
 	// The SD card over Bluetooth (ABI 14)
 
-	int shimmer_host_core_sd_free_space(Pointer protocol, long monotonicMs, long wallMs);
+	int shimmer_host_core_logandstream_sd_free_space(Pointer protocol, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_sd_list_directory(Pointer protocol, String path, int start, long monotonicMs, long wallMs);
+	int shimmer_host_core_logandstream_sd_list_directory(Pointer protocol, String path, int start, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_sd_file_info(Pointer protocol, String path, long monotonicMs, long wallMs);
+	int shimmer_host_core_logandstream_sd_file_info(Pointer protocol, String path, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_sd_delete(Pointer protocol, String path, long monotonicMs, long wallMs);
+	int shimmer_host_core_logandstream_sd_delete(Pointer protocol, String path, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_sd_download(Pointer protocol, String path, long offset, long monotonicMs, long wallMs);
+	int shimmer_host_core_logandstream_sd_download(Pointer protocol, String path, long offset, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_sd_abort(Pointer protocol, long monotonicMs, long wallMs);
+	int shimmer_host_core_logandstream_sd_abort(Pointer protocol, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_sd_entry_count(Pointer protocol);
+	int shimmer_host_core_logandstream_sd_entry_count(Pointer protocol);
 
-	Pointer shimmer_host_core_sd_entry_name(Pointer protocol, int i);
+	Pointer shimmer_host_core_logandstream_sd_entry_name(Pointer protocol, int i);
 
-	Pointer shimmer_host_core_sd_entry_values(Pointer protocol, int i, IntByReference count);
+	Pointer shimmer_host_core_logandstream_sd_entry_values(Pointer protocol, int i, IntByReference count);
 
-	Pointer shimmer_host_core_sd_backup_path(Pointer protocol, String cardPath, String importStamp);
+	Pointer shimmer_host_core_logandstream_sd_backup_path(Pointer protocol, String cardPath, String importStamp);
 
 	// The device's names (ABI 15)
 
-	int shimmer_host_core_read_names(Pointer protocol, long monotonicMs, long wallMs);
+	int shimmer_host_core_logandstream_read_names(Pointer protocol, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_write_names(Pointer protocol, String btClassic, String ble, String usbProduct,
+	int shimmer_host_core_logandstream_write_names(Pointer protocol, String btClassic, String ble, String usbProduct,
 			String usbManufacturer, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_restore_stock_names(Pointer protocol, long monotonicMs, long wallMs);
+	int shimmer_host_core_logandstream_restore_stock_names(Pointer protocol, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_set_reboot_on_disconnect(Pointer protocol, int arm, long monotonicMs, long wallMs);
+	int shimmer_host_core_logandstream_set_reboot_on_disconnect(Pointer protocol, int arm, long monotonicMs, long wallMs);
 
-	Pointer shimmer_host_core_names(Pointer protocol, int field);
+	Pointer shimmer_host_core_logandstream_names(Pointer protocol, int field);
 
-	int shimmer_host_core_names_valid(Pointer protocol);
+	int shimmer_host_core_logandstream_names_valid(Pointer protocol);
 
-	int shimmer_host_core_name_limit(Pointer protocol, int field);
+	int shimmer_host_core_logandstream_name_limit(Pointer protocol, int field);
 
-	Pointer shimmer_host_core_name_problem(Pointer protocol, int field, String text);
+	Pointer shimmer_host_core_logandstream_name_problem(Pointer protocol, int field, String text);
 
-	Pointer shimmer_host_core_name_preview(Pointer protocol, int field, String text);
+	Pointer shimmer_host_core_logandstream_name_preview(Pointer protocol, int field, String text);
 
-	Pointer shimmer_host_core_stock_name(Pointer protocol, int field);
+	Pointer shimmer_host_core_logandstream_stock_name(Pointer protocol, int field);
 
 	// The device's calibrations (ABI 13)
 
-	int shimmer_host_core_calibration_count(Pointer protocol);
+	int shimmer_host_core_logandstream_calibration_count(Pointer protocol);
 
-	int shimmer_host_core_calibration_sensor_id(Pointer protocol, int i);
+	int shimmer_host_core_logandstream_calibration_sensor_id(Pointer protocol, int i);
 
-	int shimmer_host_core_calibration_range(Pointer protocol, int i);
+	int shimmer_host_core_logandstream_calibration_range(Pointer protocol, int i);
 
-	Pointer shimmer_host_core_calibration_sensor_key(Pointer protocol, int i);
+	Pointer shimmer_host_core_logandstream_calibration_sensor_key(Pointer protocol, int i);
 
-	Pointer shimmer_host_core_calibration_range_label(Pointer protocol, int i);
+	Pointer shimmer_host_core_logandstream_calibration_range_label(Pointer protocol, int i);
 
-	Pointer shimmer_host_core_calibration_values(Pointer protocol, int i, IntByReference count);
+	Pointer shimmer_host_core_logandstream_calibration_values(Pointer protocol, int i, IntByReference count);
 
 	// What to tell a person about the device's calibrations (ABI 30)
 
-	int shimmer_host_core_calibration_warning_count(Pointer protocol);
+	int shimmer_host_core_logandstream_calibration_warning_count(Pointer protocol);
 
-	Pointer shimmer_host_core_calibration_warning_key(Pointer protocol, int i);
+	Pointer shimmer_host_core_logandstream_calibration_warning_key(Pointer protocol, int i);
 
-	Pointer shimmer_host_core_calibration_warning(Pointer protocol, int i);
+	Pointer shimmer_host_core_logandstream_calibration_warning(Pointer protocol, int i);
 
 	// Editing a configuration (ABI 7)
 
-	Pointer shimmer_host_core_config_new_from_device(Pointer protocol);
+	Pointer shimmer_host_core_logandstream_config_new_from_device(Pointer protocol);
 
-	Pointer shimmer_host_core_config_new(int hardware, int firmwareMajor, int firmwareMinor, int firmwareInternal,
+	Pointer shimmer_host_core_logandstream_config_new(int hardware, int firmwareMajor, int firmwareMinor, int firmwareInternal,
 			int boardId, int boardRevision, int boardSpecial, byte[] data, int len);
 
-	void shimmer_host_core_config_free(Pointer config);
+	void shimmer_host_core_logandstream_config_free(Pointer config);
 
-	Pointer shimmer_host_core_config_bytes(Pointer config, IntByReference len);
+	Pointer shimmer_host_core_logandstream_config_bytes(Pointer config, IntByReference len);
 
-	double shimmer_host_core_config_sampling_rate(Pointer config);
+	double shimmer_host_core_logandstream_config_sampling_rate(Pointer config);
 
-	int shimmer_host_core_config_set_sampling_rate(Pointer config, double rateHz);
+	int shimmer_host_core_logandstream_config_set_sampling_rate(Pointer config, double rateHz);
 
-	int shimmer_host_core_config_setting_count(Pointer config);
+	int shimmer_host_core_logandstream_config_setting_count(Pointer config);
 
-	Pointer shimmer_host_core_config_setting_key(Pointer config, int i);
+	Pointer shimmer_host_core_logandstream_config_setting_key(Pointer config, int i);
 
-	Pointer shimmer_host_core_config_setting_label(Pointer config, int i);
+	Pointer shimmer_host_core_logandstream_config_setting_label(Pointer config, int i);
 
-	int shimmer_host_core_config_setting_is_text(Pointer config, int i);
+	int shimmer_host_core_logandstream_config_setting_is_text(Pointer config, int i);
 
-	Pointer shimmer_host_core_config_setting_read_only(Pointer config, int i);
+	Pointer shimmer_host_core_logandstream_config_setting_read_only(Pointer config, int i);
 
-	int shimmer_host_core_config_setting_option_count(Pointer config, int i);
+	int shimmer_host_core_logandstream_config_setting_option_count(Pointer config, int i);
 
-	long shimmer_host_core_config_setting_option_value(Pointer config, int i, int j);
+	long shimmer_host_core_logandstream_config_setting_option_value(Pointer config, int i, int j);
 
-	Pointer shimmer_host_core_config_setting_option_label(Pointer config, int i, int j);
+	Pointer shimmer_host_core_logandstream_config_setting_option_label(Pointer config, int i, int j);
 
-	int shimmer_host_core_config_get(Pointer config, String key, LongByReference value);
+	int shimmer_host_core_logandstream_config_get(Pointer config, String key, LongByReference value);
 
-	int shimmer_host_core_config_set(Pointer config, String key, long value);
+	int shimmer_host_core_logandstream_config_set(Pointer config, String key, long value);
 
-	Pointer shimmer_host_core_config_get_text(Pointer config, String key);
+	Pointer shimmer_host_core_logandstream_config_get_text(Pointer config, String key);
 
-	int shimmer_host_core_config_set_text(Pointer config, String key, String text);
+	int shimmer_host_core_logandstream_config_set_text(Pointer config, String key, String text);
 
-	int shimmer_host_core_config_sensor_count(Pointer config);
+	int shimmer_host_core_logandstream_config_sensor_count(Pointer config);
 
-	Pointer shimmer_host_core_config_sensor_key(Pointer config, int i);
+	Pointer shimmer_host_core_logandstream_config_sensor_key(Pointer config, int i);
 
-	int shimmer_host_core_config_sensor_enabled(Pointer config, String key);
+	int shimmer_host_core_logandstream_config_sensor_enabled(Pointer config, String key);
 
-	int shimmer_host_core_config_set_sensor_enabled(Pointer config, String key, int on);
+	int shimmer_host_core_logandstream_config_set_sensor_enabled(Pointer config, String key, int on);
 
-	int shimmer_host_core_config_note_count(Pointer config);
+	int shimmer_host_core_logandstream_config_note_count(Pointer config);
 
-	Pointer shimmer_host_core_config_note(Pointer config, int i);
+	Pointer shimmer_host_core_logandstream_config_note(Pointer config, int i);
 
-	int shimmer_host_core_config_problem_count(Pointer config);
+	int shimmer_host_core_logandstream_config_problem_count(Pointer config);
 
-	Pointer shimmer_host_core_config_problem(Pointer config, int i);
+	Pointer shimmer_host_core_logandstream_config_problem(Pointer config, int i);
 
-	Pointer shimmer_host_core_config_message(Pointer config);
+	Pointer shimmer_host_core_logandstream_config_message(Pointer config);
 
 	// A Verisense's messages (ABI 11)
 
@@ -551,81 +551,81 @@ interface NativeLibrary extends Library {
 
 	// SD data files (ABI 3)
 
-	Pointer shimmer_host_core_sd_data_file_new();
+	Pointer shimmer_host_core_logandstream_sd_data_file_new();
 
-	void shimmer_host_core_sd_data_file_free(Pointer file);
+	void shimmer_host_core_logandstream_sd_data_file_free(Pointer file);
 
-	int shimmer_host_core_sd_data_file_receive(Pointer file, byte[] data, int len);
+	int shimmer_host_core_logandstream_sd_data_file_receive(Pointer file, byte[] data, int len);
 
-	int shimmer_host_core_sd_data_file_finish(Pointer file);
+	int shimmer_host_core_logandstream_sd_data_file_finish(Pointer file);
 
-	double shimmer_host_core_sd_data_file_sampling_rate(Pointer file);
+	double shimmer_host_core_logandstream_sd_data_file_sampling_rate(Pointer file);
 
-	int shimmer_host_core_sd_data_file_records(Pointer file);
+	int shimmer_host_core_logandstream_sd_data_file_records(Pointer file);
 
-	int shimmer_host_core_sd_data_file_dropped_records(Pointer file);
+	int shimmer_host_core_logandstream_sd_data_file_dropped_records(Pointer file);
 
-	int shimmer_host_core_sd_data_file_channel_count(Pointer file);
+	int shimmer_host_core_logandstream_sd_data_file_channel_count(Pointer file);
 
-	Pointer shimmer_host_core_sd_data_file_channel_name(Pointer file, int i);
+	Pointer shimmer_host_core_logandstream_sd_data_file_channel_name(Pointer file, int i);
 
-	Pointer shimmer_host_core_sd_data_file_channel_units(Pointer file, int i);
+	Pointer shimmer_host_core_logandstream_sd_data_file_channel_units(Pointer file, int i);
 
-	int shimmer_host_core_sd_data_file_channel_format(Pointer file, int i);
+	int shimmer_host_core_logandstream_sd_data_file_channel_format(Pointer file, int i);
 
-	int shimmer_host_core_sd_data_file_next_event(Pointer file);
+	int shimmer_host_core_logandstream_sd_data_file_next_event(Pointer file);
 
-	Pointer shimmer_host_core_sd_data_file_event_text(Pointer file);
+	Pointer shimmer_host_core_logandstream_sd_data_file_event_text(Pointer file);
 
-	Pointer shimmer_host_core_sd_data_file_event_values(Pointer file, IntByReference count);
+	Pointer shimmer_host_core_logandstream_sd_data_file_event_values(Pointer file, IntByReference count);
 
-	Pointer shimmer_host_core_sd_data_file_event_packet(Pointer file, IntByReference len);
+	Pointer shimmer_host_core_logandstream_sd_data_file_event_packet(Pointer file, IntByReference len);
 
 	// SD sessions (ABI 19)
 
-	Pointer shimmer_host_core_sd_session_new();
+	Pointer shimmer_host_core_logandstream_sd_session_new();
 
-	void shimmer_host_core_sd_session_free(Pointer session);
+	void shimmer_host_core_logandstream_sd_session_free(Pointer session);
 
-	int shimmer_host_core_sd_session_choose_files(Pointer session, String names);
+	int shimmer_host_core_logandstream_sd_session_choose_files(Pointer session, String names);
 
-	Pointer shimmer_host_core_sd_session_file_name(Pointer session, int i);
+	Pointer shimmer_host_core_logandstream_sd_session_file_name(Pointer session, int i);
 
-	Pointer shimmer_host_core_sd_session_refusal(Pointer session);
+	Pointer shimmer_host_core_logandstream_sd_session_refusal(Pointer session);
 
-	int shimmer_host_core_sd_session_start_file(Pointer session, String name);
+	int shimmer_host_core_logandstream_sd_session_start_file(Pointer session, String name);
 
-	int shimmer_host_core_sd_session_receive(Pointer session, byte[] data, int len);
+	int shimmer_host_core_logandstream_sd_session_receive(Pointer session, byte[] data, int len);
 
-	int shimmer_host_core_sd_session_finish_file(Pointer session);
+	int shimmer_host_core_logandstream_sd_session_finish_file(Pointer session);
 
-	int shimmer_host_core_sd_session_finish(Pointer session);
+	int shimmer_host_core_logandstream_sd_session_finish(Pointer session);
 
-	double shimmer_host_core_sd_session_sampling_rate(Pointer session);
+	double shimmer_host_core_logandstream_sd_session_sampling_rate(Pointer session);
 
-	int shimmer_host_core_sd_session_records(Pointer session);
+	int shimmer_host_core_logandstream_sd_session_records(Pointer session);
 
-	int shimmer_host_core_sd_session_dropped_records(Pointer session);
+	int shimmer_host_core_logandstream_sd_session_dropped_records(Pointer session);
 
-	int shimmer_host_core_sd_session_channel_count(Pointer session);
+	int shimmer_host_core_logandstream_sd_session_channel_count(Pointer session);
 
-	Pointer shimmer_host_core_sd_session_channel_name(Pointer session, int i);
+	Pointer shimmer_host_core_logandstream_sd_session_channel_name(Pointer session, int i);
 
-	Pointer shimmer_host_core_sd_session_channel_units(Pointer session, int i);
+	Pointer shimmer_host_core_logandstream_sd_session_channel_units(Pointer session, int i);
 
-	int shimmer_host_core_sd_session_channel_format(Pointer session, int i);
+	int shimmer_host_core_logandstream_sd_session_channel_format(Pointer session, int i);
 
-	int shimmer_host_core_sd_session_next_event(Pointer session);
+	int shimmer_host_core_logandstream_sd_session_next_event(Pointer session);
 
-	Pointer shimmer_host_core_sd_session_event_text(Pointer session);
+	Pointer shimmer_host_core_logandstream_sd_session_event_text(Pointer session);
 
-	Pointer shimmer_host_core_sd_session_event_values(Pointer session, IntByReference count);
+	Pointer shimmer_host_core_logandstream_sd_session_event_values(Pointer session, IntByReference count);
 
-	Pointer shimmer_host_core_sd_session_event_packet(Pointer session, IntByReference len);
+	Pointer shimmer_host_core_logandstream_sd_session_event_packet(Pointer session, IntByReference len);
 
 	// The factory test report (ABI 19)
 
-	Pointer shimmer_host_core_factory_test_report_parse(String text);
+	Pointer shimmer_host_core_logandstream_factory_test_report_parse(String text);
 
 	void shimmer_host_core_factory_test_report_free(Pointer report);
 
@@ -686,165 +686,165 @@ interface NativeLibrary extends Library {
 
 	// The dock protocol (ABI 17): a handle per serial port.
 
-	Pointer shimmer_host_core_dock_new();
+	Pointer shimmer_host_core_logandstream_dock_new();
 
-	void shimmer_host_core_dock_free(Pointer dock);
+	void shimmer_host_core_logandstream_dock_free(Pointer dock);
 
-	int shimmer_host_core_dock_connect(Pointer dock, long monotonicMs, long wallMs);
+	int shimmer_host_core_logandstream_dock_connect(Pointer dock, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_dock_receive(Pointer dock, byte[] data, int len, long monotonicMs, long wallMs);
+	int shimmer_host_core_logandstream_dock_receive(Pointer dock, byte[] data, int len, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_dock_tick(Pointer dock, long monotonicMs, long wallMs);
+	int shimmer_host_core_logandstream_dock_tick(Pointer dock, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_dock_link_lost(Pointer dock, String reason, long monotonicMs, long wallMs);
+	int shimmer_host_core_logandstream_dock_link_lost(Pointer dock, String reason, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_dock_read_battery(Pointer dock, long monotonicMs, long wallMs);
+	int shimmer_host_core_logandstream_dock_read_battery(Pointer dock, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_dock_read_real_time_clock(Pointer dock, long monotonicMs, long wallMs);
+	int shimmer_host_core_logandstream_dock_read_real_time_clock(Pointer dock, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_dock_set_real_time_clock(Pointer dock, long monotonicMs, long wallMs);
+	int shimmer_host_core_logandstream_dock_set_real_time_clock(Pointer dock, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_dock_read_configuration(Pointer dock, long monotonicMs, long wallMs);
+	int shimmer_host_core_logandstream_dock_read_configuration(Pointer dock, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_dock_write_configuration(Pointer dock, byte[] data, int len, long monotonicMs,
+	int shimmer_host_core_logandstream_dock_write_configuration(Pointer dock, byte[] data, int len, long monotonicMs,
 			long wallMs);
 
 	// Whether a configuration write sets the device's clock first, as Consensys does (ABI 31)
 
-	int shimmer_host_core_dock_set_clock_with_configuration(Pointer dock, int on);
+	int shimmer_host_core_logandstream_dock_set_clock_with_configuration(Pointer dock, int on);
 
-	int shimmer_host_core_dock_clock_with_configuration(Pointer dock);
+	int shimmer_host_core_logandstream_dock_clock_with_configuration(Pointer dock);
 
-	int shimmer_host_core_dock_read_expansion_board_memory(Pointer dock, int offset, int length,
+	int shimmer_host_core_logandstream_dock_read_expansion_board_memory(Pointer dock, int offset, int length,
 			long monotonicMs, long wallMs);
 
-	int shimmer_host_core_dock_write_expansion_board_memory(Pointer dock, int offset, byte[] data, int len,
+	int shimmer_host_core_logandstream_dock_write_expansion_board_memory(Pointer dock, int offset, byte[] data, int len,
 			long monotonicMs, long wallMs);
 
-	int shimmer_host_core_dock_read_bluetooth_module_version(Pointer dock, long monotonicMs, long wallMs);
+	int shimmer_host_core_logandstream_dock_read_bluetooth_module_version(Pointer dock, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_dock_start_factory_test(Pointer dock, int suite, long monotonicMs, long wallMs);
+	int shimmer_host_core_logandstream_dock_start_factory_test(Pointer dock, int suite, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_dock_read_clock_set_time(Pointer dock, long monotonicMs, long wallMs);
+	int shimmer_host_core_logandstream_dock_read_clock_set_time(Pointer dock, long monotonicMs, long wallMs);
 
-	double shimmer_host_core_dock_clock_set_time(Pointer dock);
+	double shimmer_host_core_logandstream_dock_clock_set_time(Pointer dock);
 
-	int shimmer_host_core_dock_write_expansion_board_id(Pointer dock, int offset, byte[] data, int len,
+	int shimmer_host_core_logandstream_dock_write_expansion_board_id(Pointer dock, int offset, byte[] data, int len,
 			long monotonicMs, long wallMs);
 
-	int shimmer_host_core_dock_enter_bootloader(Pointer dock, int seconds, long monotonicMs, long wallMs);
+	int shimmer_host_core_logandstream_dock_enter_bootloader(Pointer dock, int seconds, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_dock_state(Pointer dock);
+	int shimmer_host_core_logandstream_dock_state(Pointer dock);
 
-	long shimmer_host_core_dock_next_deadline(Pointer dock);
+	long shimmer_host_core_logandstream_dock_next_deadline(Pointer dock);
 
-	Pointer shimmer_host_core_dock_mac_address(Pointer dock);
+	Pointer shimmer_host_core_logandstream_dock_mac_address(Pointer dock);
 
-	Pointer shimmer_host_core_dock_configuration(Pointer dock, IntByReference len);
+	Pointer shimmer_host_core_logandstream_dock_configuration(Pointer dock, IntByReference len);
 
-	int shimmer_host_core_dock_device(Pointer dock, int item);
+	int shimmer_host_core_logandstream_dock_device(Pointer dock, int item);
 
-	Pointer shimmer_host_core_config_new_from_dock(Pointer dock);
+	Pointer shimmer_host_core_logandstream_config_new_from_dock(Pointer dock);
 
-	Pointer shimmer_host_core_dock_next_write(Pointer dock, IntByReference len);
+	Pointer shimmer_host_core_logandstream_dock_next_write(Pointer dock, IntByReference len);
 
-	int shimmer_host_core_dock_next_event(Pointer dock);
+	int shimmer_host_core_logandstream_dock_next_event(Pointer dock);
 
-	int shimmer_host_core_dock_event_state(Pointer dock);
+	int shimmer_host_core_logandstream_dock_event_state(Pointer dock);
 
-	Pointer shimmer_host_core_dock_event_text(Pointer dock);
+	Pointer shimmer_host_core_logandstream_dock_event_text(Pointer dock);
 
-	Pointer shimmer_host_core_dock_event_values(Pointer dock, IntByReference count);
+	Pointer shimmer_host_core_logandstream_dock_event_values(Pointer dock, IntByReference count);
 
-	Pointer shimmer_host_core_dock_event_bytes(Pointer dock, IntByReference len);
+	Pointer shimmer_host_core_logandstream_dock_event_bytes(Pointer dock, IntByReference len);
 
-	Pointer shimmer_host_core_dock_names_unsupported(Pointer dock);
+	Pointer shimmer_host_core_logandstream_dock_names_unsupported(Pointer dock);
 
-	int shimmer_host_core_dock_read_names(Pointer dock, byte[] data, int len);
+	int shimmer_host_core_logandstream_dock_read_names(Pointer dock, byte[] data, int len);
 
-	Pointer shimmer_host_core_dock_names(Pointer dock, int field);
+	Pointer shimmer_host_core_logandstream_dock_names(Pointer dock, int field);
 
-	Pointer shimmer_host_core_dock_names_problem(Pointer dock);
+	Pointer shimmer_host_core_logandstream_dock_names_problem(Pointer dock);
 
-	Pointer shimmer_host_core_dock_build_names(Pointer dock, String btClassic, String ble, String usbProduct,
+	Pointer shimmer_host_core_logandstream_dock_build_names(Pointer dock, String btClassic, String ble, String usbProduct,
 			String usbManufacturer, IntByReference len);
 
-	int shimmer_host_core_dock_name_limit(Pointer dock, int field);
+	int shimmer_host_core_logandstream_dock_name_limit(Pointer dock, int field);
 
-	Pointer shimmer_host_core_dock_name_problem(Pointer dock, int field, String text);
+	Pointer shimmer_host_core_logandstream_dock_name_problem(Pointer dock, int field, String text);
 
-	Pointer shimmer_host_core_dock_name_preview(Pointer dock, int field, String text);
+	Pointer shimmer_host_core_logandstream_dock_name_preview(Pointer dock, int field, String text);
 
-	Pointer shimmer_host_core_dock_stock_name(Pointer dock, int field);
+	Pointer shimmer_host_core_logandstream_dock_stock_name(Pointer dock, int field);
 
 	// The docked device's calibrations, their warnings and the bytes its firmware rewrites (ABI 36)
 
-	int shimmer_host_core_dock_calibration_count(Pointer dock);
+	int shimmer_host_core_logandstream_dock_calibration_count(Pointer dock);
 
-	int shimmer_host_core_dock_calibration_sensor_id(Pointer dock, int i);
+	int shimmer_host_core_logandstream_dock_calibration_sensor_id(Pointer dock, int i);
 
-	int shimmer_host_core_dock_calibration_range(Pointer dock, int i);
+	int shimmer_host_core_logandstream_dock_calibration_range(Pointer dock, int i);
 
-	Pointer shimmer_host_core_dock_calibration_sensor_key(Pointer dock, int i);
+	Pointer shimmer_host_core_logandstream_dock_calibration_sensor_key(Pointer dock, int i);
 
-	Pointer shimmer_host_core_dock_calibration_range_label(Pointer dock, int i);
+	Pointer shimmer_host_core_logandstream_dock_calibration_range_label(Pointer dock, int i);
 
-	Pointer shimmer_host_core_dock_calibration_values(Pointer dock, int i, IntByReference count);
+	Pointer shimmer_host_core_logandstream_dock_calibration_values(Pointer dock, int i, IntByReference count);
 
-	int shimmer_host_core_dock_calibration_warning_count(Pointer dock);
+	int shimmer_host_core_logandstream_dock_calibration_warning_count(Pointer dock);
 
-	Pointer shimmer_host_core_dock_calibration_warning_key(Pointer dock, int i);
+	Pointer shimmer_host_core_logandstream_dock_calibration_warning_key(Pointer dock, int i);
 
-	Pointer shimmer_host_core_dock_calibration_warning(Pointer dock, int i);
+	Pointer shimmer_host_core_logandstream_dock_calibration_warning(Pointer dock, int i);
 
-	int shimmer_host_core_dock_config_rewritten_range_count(Pointer dock);
+	int shimmer_host_core_logandstream_dock_config_rewritten_range_count(Pointer dock);
 
-	int shimmer_host_core_dock_config_rewritten_range_start(Pointer dock, int i);
+	int shimmer_host_core_logandstream_dock_config_rewritten_range_start(Pointer dock, int i);
 
-	int shimmer_host_core_dock_config_rewritten_range_length(Pointer dock, int i);
+	int shimmer_host_core_logandstream_dock_config_rewritten_range_length(Pointer dock, int i);
 
-	int shimmer_host_core_dock_config_rewritten_range_mask(Pointer dock, int i);
+	int shimmer_host_core_logandstream_dock_config_rewritten_range_mask(Pointer dock, int i);
 
 	// A multi-slot dock's own protocol (ABI 18): a handle per base's command port.
 
-	Pointer shimmer_host_core_smart_dock_new();
+	Pointer shimmer_host_core_smartdock_new();
 
-	void shimmer_host_core_smart_dock_free(Pointer base);
+	void shimmer_host_core_smartdock_free(Pointer base);
 
-	int shimmer_host_core_smart_dock_connect(Pointer base, long monotonicMs, long wallMs);
+	int shimmer_host_core_smartdock_connect(Pointer base, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_smart_dock_receive(Pointer base, byte[] data, int len, long monotonicMs, long wallMs);
+	int shimmer_host_core_smartdock_receive(Pointer base, byte[] data, int len, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_smart_dock_tick(Pointer base, long monotonicMs, long wallMs);
+	int shimmer_host_core_smartdock_tick(Pointer base, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_smart_dock_link_lost(Pointer base, String reason, long monotonicMs, long wallMs);
+	int shimmer_host_core_smartdock_link_lost(Pointer base, String reason, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_smart_dock_read_occupancy(Pointer base, long monotonicMs, long wallMs);
+	int shimmer_host_core_smartdock_read_occupancy(Pointer base, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_smart_dock_read_active_slot(Pointer base, long monotonicMs, long wallMs);
+	int shimmer_host_core_smartdock_read_active_slot(Pointer base, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_smart_dock_select_slot(Pointer base, int slot, int access, long monotonicMs,
+	int shimmer_host_core_smartdock_select_slot(Pointer base, int slot, int access, long monotonicMs,
 			long wallMs);
 
-	int shimmer_host_core_smart_dock_disconnect_all_slots(Pointer base, long monotonicMs, long wallMs);
+	int shimmer_host_core_smartdock_disconnect_all_slots(Pointer base, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_smart_dock_state(Pointer base);
+	int shimmer_host_core_smartdock_state(Pointer base);
 
-	long shimmer_host_core_smart_dock_next_deadline(Pointer base);
+	long shimmer_host_core_smartdock_next_deadline(Pointer base);
 
-	int shimmer_host_core_smart_dock_base(Pointer base, int item);
+	int shimmer_host_core_smartdock_base(Pointer base, int item);
 
-	int shimmer_host_core_smart_dock_slot_count(Pointer base);
+	int shimmer_host_core_smartdock_slot_count(Pointer base);
 
-	Pointer shimmer_host_core_smart_dock_next_write(Pointer base, IntByReference len);
+	Pointer shimmer_host_core_smartdock_next_write(Pointer base, IntByReference len);
 
-	int shimmer_host_core_smart_dock_next_event(Pointer base);
+	int shimmer_host_core_smartdock_next_event(Pointer base);
 
-	int shimmer_host_core_smart_dock_event_state(Pointer base);
+	int shimmer_host_core_smartdock_event_state(Pointer base);
 
-	Pointer shimmer_host_core_smart_dock_event_text(Pointer base);
+	Pointer shimmer_host_core_smartdock_event_text(Pointer base);
 
-	Pointer shimmer_host_core_smart_dock_event_values(Pointer base, IntByReference count);
+	Pointer shimmer_host_core_smartdock_event_values(Pointer base, IntByReference count);
 
 	// A Verisense on one link (ABI 20)
 
@@ -1004,37 +1004,37 @@ interface NativeLibrary extends Library {
 
 	// The event channel and audio recording (ABI 22)
 
-	int shimmer_host_core_probe_event_channel(Pointer protocol, long monotonicMs, long wallMs);
+	int shimmer_host_core_logandstream_probe_event_channel(Pointer protocol, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_set_event_stream(Pointer protocol, int enabled, long monotonicMs, long wallMs);
+	int shimmer_host_core_logandstream_set_event_stream(Pointer protocol, int enabled, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_read_event_channel_status(Pointer protocol, long monotonicMs, long wallMs);
+	int shimmer_host_core_logandstream_read_event_channel_status(Pointer protocol, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_probe_audio(Pointer protocol, long monotonicMs, long wallMs);
+	int shimmer_host_core_logandstream_probe_audio(Pointer protocol, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_read_audio_status(Pointer protocol, long monotonicMs, long wallMs);
+	int shimmer_host_core_logandstream_read_audio_status(Pointer protocol, long monotonicMs, long wallMs);
 
-	int shimmer_host_core_event_channel(Pointer protocol);
+	int shimmer_host_core_logandstream_event_channel(Pointer protocol);
 
-	int shimmer_host_core_audio(Pointer protocol);
+	int shimmer_host_core_logandstream_audio(Pointer protocol);
 
 	// Configuration bytes 232 and 233 (ABI 22)
 
-	int shimmer_host_core_config_set_event_channel(Pointer config, int on);
+	int shimmer_host_core_logandstream_config_set_event_channel(Pointer config, int on);
 
-	int shimmer_host_core_config_set_audio(Pointer config, int on);
+	int shimmer_host_core_logandstream_config_set_audio(Pointer config, int on);
 
-	int shimmer_host_core_config_apply_firmware_rules(Pointer protocol, Pointer config);
+	int shimmer_host_core_logandstream_config_apply_firmware_rules(Pointer protocol, Pointer config);
 
-	int shimmer_host_core_audio_mode_records_speech(int value);
+	int shimmer_host_core_logandstream_audio_mode_records_speech(int value);
 
 	// The files written beside a data file (ABI 22)
 
-	Pointer shimmer_host_core_event_file_parse(byte[] data, int len);
+	Pointer shimmer_host_core_logandstream_event_file_parse(byte[] data, int len);
 
-	Pointer shimmer_host_core_audio_wav_header_parse(byte[] data, int len, long fileLength);
+	Pointer shimmer_host_core_logandstream_audio_wav_header_parse(byte[] data, int len, long fileLength);
 
-	Pointer shimmer_host_core_audio_fingerprint_file_parse(byte[] data, int len);
+	Pointer shimmer_host_core_logandstream_audio_fingerprint_file_parse(byte[] data, int len);
 
 	void shimmer_host_core_file_records_free(Pointer records);
 
@@ -1050,33 +1050,33 @@ interface NativeLibrary extends Library {
 
 	Pointer shimmer_host_core_file_records_field_text(Pointer records, int record, int i);
 
-	int shimmer_host_core_sd_companion_kind_count();
+	int shimmer_host_core_logandstream_sd_companion_kind_count();
 
-	Pointer shimmer_host_core_sd_companion_kind_name(int kind);
+	Pointer shimmer_host_core_logandstream_sd_companion_kind_name(int kind);
 
-	int shimmer_host_core_sd_companion_extension_count(int kind);
+	int shimmer_host_core_logandstream_sd_companion_extension_count(int kind);
 
-	Pointer shimmer_host_core_sd_companion_extension(int kind, int i);
+	Pointer shimmer_host_core_logandstream_sd_companion_extension(int kind, int i);
 
-	Pointer shimmer_host_core_sd_companion_path(Pointer protocol, String dataPath, int kind, int extension);
+	Pointer shimmer_host_core_logandstream_sd_companion_path(Pointer protocol, String dataPath, int kind, int extension);
 
-	Pointer shimmer_host_core_sd_data_path_for_companion(Pointer protocol, String path);
+	Pointer shimmer_host_core_logandstream_sd_data_path_for_companion(Pointer protocol, String path);
 
-	int shimmer_host_core_sd_data_file_button_log_mode(Pointer file);
+	int shimmer_host_core_logandstream_sd_data_file_button_log_mode(Pointer file);
 
-	int shimmer_host_core_sd_data_file_audio_mode(Pointer file);
+	int shimmer_host_core_logandstream_sd_data_file_audio_mode(Pointer file);
 
 	// What to tell a person about an SD data file header's calibrations (ABI 30)
 
-	int shimmer_host_core_sd_data_file_calibration_warning_count(Pointer file);
+	int shimmer_host_core_logandstream_sd_data_file_calibration_warning_count(Pointer file);
 
-	Pointer shimmer_host_core_sd_data_file_calibration_warning_key(Pointer file, int i);
+	Pointer shimmer_host_core_logandstream_sd_data_file_calibration_warning_key(Pointer file, int i);
 
-	Pointer shimmer_host_core_sd_data_file_calibration_warning(Pointer file, int i);
+	Pointer shimmer_host_core_logandstream_sd_data_file_calibration_warning(Pointer file, int i);
 
-	int shimmer_host_core_sd_session_button_log_mode(Pointer session);
+	int shimmer_host_core_logandstream_sd_session_button_log_mode(Pointer session);
 
-	int shimmer_host_core_sd_session_audio_mode(Pointer session);
+	int shimmer_host_core_logandstream_sd_session_audio_mode(Pointer session);
 
 	// A Verisense session's operations (ABI 23)
 
@@ -1095,21 +1095,21 @@ interface NativeLibrary extends Library {
 
 	// The button mode in two parts (ABI 23)
 
-	int shimmer_host_core_button_mode_records_presses(int raw);
+	int shimmer_host_core_logandstream_button_mode_records_presses(int raw);
 
-	int shimmer_host_core_button_mode_logging(int raw);
+	int shimmer_host_core_logandstream_button_mode_logging(int raw);
 
-	int shimmer_host_core_join_button_mode(int recordsPresses, int logging);
+	int shimmer_host_core_logandstream_join_button_mode(int recordsPresses, int logging);
 
-	int shimmer_host_core_can_record_presses_with(int logging);
+	int shimmer_host_core_logandstream_can_record_presses_with(int logging);
 
-	int shimmer_host_core_with_press_recording(int raw, int userButtonEnable);
+	int shimmer_host_core_logandstream_with_press_recording(int raw, int userButtonEnable);
 
-	int shimmer_host_core_button_logging_option_count();
+	int shimmer_host_core_logandstream_button_logging_option_count();
 
-	int shimmer_host_core_button_logging_option_value(int i);
+	int shimmer_host_core_logandstream_button_logging_option_value(int i);
 
-	Pointer shimmer_host_core_button_logging_option_label(int i);
+	Pointer shimmer_host_core_logandstream_button_logging_option_label(int i);
 
 	// A Verisense host's utilities (ABI 23): those that take a Verisense's messages keep their text
 	// there, and verisense_refusal says why where the library refused.
@@ -1230,7 +1230,7 @@ interface NativeLibrary extends Library {
 
 	Pointer shimmer_host_core_reconnector_action_values(Pointer reconnector, IntByReference count);
 
-	int shimmer_host_core_plan_stream_resume(int streamingBefore, int sdLoggingBefore, int streamingAfter,
+	int shimmer_host_core_logandstream_plan_stream_resume(int streamingBefore, int sdLoggingBefore, int streamingAfter,
 			int sdLoggingAfter);
 
 	// The NeuroLynQ Span (ABI 41): a handle per Span's port (SpanProtocol).
@@ -1312,7 +1312,7 @@ interface NativeLibrary extends Library {
 	// on a handle of its own, its seven events, and how each of its requests ended.
 	// A NeuroLynQ node, its files, a trial's plan and the port probe (ABI 42), which this binding
 	// does not carry yet.
-	int ABI_VERSION = 42;
+	int ABI_VERSION = 43;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;

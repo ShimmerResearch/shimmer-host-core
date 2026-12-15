@@ -81,11 +81,11 @@ def test_the_event_channel_and_audio_codes_are_the_header_s() -> None:
         fields = line.split()
         if len(fields) >= 3 and fields[0] == "#define" and fields[2].strip("()").lstrip("-").isdigit():
             defined[fields[1]] = int(fields[2].strip("()"))
-    assert defined["SHIMMER_HOST_CORE_ABI_VERSION"] == _native.ABI_VERSION == 42
+    assert defined["SHIMMER_HOST_CORE_ABI_VERSION"] == _native.ABI_VERSION == 43
     for name in ("EVENT_STREAM_RESULT", "EVENT_RECORD", "EVENT_CHANNEL_STATUS", "AUDIO_SUPPORT", "AUDIO_STATUS"):
-        assert defined[f"SHIMMER_EVENT_{name}"] == EventType[name].value
+        assert defined[f"SHIMMER_EVENT_LOGANDSTREAM_{name}"] == EventType[name].value
     assert EventType.AUDIO_STATUS.value == 34
-    assert defined["SHIMMER_SD_COMPANION_NO_EXTENSION"] == _native.SD_COMPANION_NO_EXTENSION == -1
+    assert defined["SHIMMER_LOGANDSTREAM_SD_COMPANION_NO_EXTENSION"] == _native.SD_COMPANION_NO_EXTENSION == -1
 
 
 def test_the_event_channel_and_audio_calls_before_the_handshake() -> None:

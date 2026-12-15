@@ -14,7 +14,7 @@ namespace ShimmerResearch.HostCore.Interop
     public static class Abi
     {
         /// <summary>The ABI version this binding declares (SHIMMER_HOST_CORE_ABI_VERSION).</summary>
-        public const uint Version = 42;
+        public const uint Version = 43;
 
         public const int Ok = 0;
         public const int ErrorArgument = -1;
@@ -319,28 +319,28 @@ namespace ShimmerResearch.HostCore.Interop
         public const int SpanSettingWindowTicks = 3;
     }
 
-    /// <summary>A protocol (ShimmerHostCore *), freed with shimmer_host_core_free.</summary>
+    /// <summary>A protocol (ShimmerLogAndStream *), freed with shimmer_host_core_logandstream_free.</summary>
     public sealed class ProtocolHandle : SafeHandle
     {
         public ProtocolHandle() : base(IntPtr.Zero, true) { }
         public override bool IsInvalid => handle == IntPtr.Zero;
-        protected override bool ReleaseHandle() { Native.shimmer_host_core_free(handle); return true; }
+        protected override bool ReleaseHandle() { Native.shimmer_host_core_logandstream_free(handle); return true; }
     }
 
-    /// <summary>An SD data file's reader (ShimmerSdDataFile *).</summary>
+    /// <summary>An SD data file's reader (ShimmerLogAndStreamSdDataFile *).</summary>
     public sealed class SdDataFileHandle : SafeHandle
     {
         public SdDataFileHandle() : base(IntPtr.Zero, true) { }
         public override bool IsInvalid => handle == IntPtr.Zero;
-        protected override bool ReleaseHandle() { Native.shimmer_host_core_sd_data_file_free(handle); return true; }
+        protected override bool ReleaseHandle() { Native.shimmer_host_core_logandstream_sd_data_file_free(handle); return true; }
     }
 
-    /// <summary>An SD session's reader (ShimmerSdSession *).</summary>
+    /// <summary>An SD session's reader (ShimmerLogAndStreamSdSession *).</summary>
     public sealed class SdSessionHandle : SafeHandle
     {
         public SdSessionHandle() : base(IntPtr.Zero, true) { }
         public override bool IsInvalid => handle == IntPtr.Zero;
-        protected override bool ReleaseHandle() { Native.shimmer_host_core_sd_session_free(handle); return true; }
+        protected override bool ReleaseHandle() { Native.shimmer_host_core_logandstream_sd_session_free(handle); return true; }
     }
 
     /// <summary>A factory test report, read (ShimmerFactoryTestReport *).</summary>
@@ -399,12 +399,12 @@ namespace ShimmerResearch.HostCore.Interop
         protected override bool ReleaseHandle() { Native.shimmer_host_core_verisense_calibration_free(handle); return true; }
     }
 
-    /// <summary>A configuration under edit (ShimmerConfiguration *).</summary>
+    /// <summary>A configuration under edit (ShimmerLogAndStreamConfiguration *).</summary>
     public sealed class ConfigurationHandle : SafeHandle
     {
         public ConfigurationHandle() : base(IntPtr.Zero, true) { }
         public override bool IsInvalid => handle == IntPtr.Zero;
-        protected override bool ReleaseHandle() { Native.shimmer_host_core_config_free(handle); return true; }
+        protected override bool ReleaseHandle() { Native.shimmer_host_core_logandstream_config_free(handle); return true; }
     }
 
     /// <summary>A Bluetooth module update (ShimmerIf820Update *).</summary>
@@ -415,12 +415,12 @@ namespace ShimmerResearch.HostCore.Interop
         protected override bool ReleaseHandle() { Native.shimmer_host_core_if820_update_free(handle); return true; }
     }
 
-    /// <summary>A dock protocol (ShimmerDock *).</summary>
+    /// <summary>A dock protocol (ShimmerLogAndStreamDock *).</summary>
     public sealed class DockHandle : SafeHandle
     {
         public DockHandle() : base(IntPtr.Zero, true) { }
         public override bool IsInvalid => handle == IntPtr.Zero;
-        protected override bool ReleaseHandle() { Native.shimmer_host_core_dock_free(handle); return true; }
+        protected override bool ReleaseHandle() { Native.shimmer_host_core_logandstream_dock_free(handle); return true; }
     }
 
     /// <summary>A base's command port (ShimmerSmartDock *).</summary>
@@ -428,7 +428,7 @@ namespace ShimmerResearch.HostCore.Interop
     {
         public SmartDockHandle() : base(IntPtr.Zero, true) { }
         public override bool IsInvalid => handle == IntPtr.Zero;
-        protected override bool ReleaseHandle() { Native.shimmer_host_core_smart_dock_free(handle); return true; }
+        protected override bool ReleaseHandle() { Native.shimmer_host_core_smartdock_free(handle); return true; }
     }
 
     /// <summary>A NeuroLynQ Span's port (ShimmerNeuroLynqSpan *).</summary>
@@ -500,216 +500,216 @@ namespace ShimmerResearch.HostCore.Interop
         [DllImport(Lib)] public static extern IntPtr shimmer_host_core_version();
 
         // A protocol's life
-        [DllImport(Lib)] public static extern ProtocolHandle shimmer_host_core_new();
-        [DllImport(Lib)] public static extern void shimmer_host_core_free(IntPtr protocol);
+        [DllImport(Lib)] public static extern ProtocolHandle shimmer_host_core_logandstream_new();
+        [DllImport(Lib)] public static extern void shimmer_host_core_logandstream_free(IntPtr protocol);
 
         // Input
-        [DllImport(Lib)] public static extern int shimmer_host_core_connect(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_receive(ProtocolHandle p, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_tick(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_start_streaming(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_stop_streaming(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_start_data_rate_test(ProtocolHandle p, uint durationMs, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_set_sampling_rate(ProtocolHandle p, double rateHz, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_read_battery(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_read_status(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_write_configuration(ProtocolHandle p, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_write_exg_registers(ProtocolHandle p, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_write_calibration(ProtocolHandle p, uint sensorId, uint range, double[] offset, double[] sensitivity, double[] alignment, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_connect(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_receive(ProtocolHandle p, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_tick(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_start_streaming(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_stop_streaming(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_start_data_rate_test(ProtocolHandle p, uint durationMs, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_set_sampling_rate(ProtocolHandle p, double rateHz, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_read_battery(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_read_status(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_write_configuration(ProtocolHandle p, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_write_exg_registers(ProtocolHandle p, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_write_calibration(ProtocolHandle p, uint sensorId, uint range, double[] offset, double[] sensitivity, double[] alignment, ulong monotonicMs, ulong wallMs);
         // The bytes the firmware rewrites on a write (ABI 34)
-        [DllImport(Lib)] public static extern uint shimmer_host_core_config_rewritten_range_count(ProtocolHandle p);
-        [DllImport(Lib)] public static extern int shimmer_host_core_config_rewritten_range_start(ProtocolHandle p, uint i);
-        [DllImport(Lib)] public static extern int shimmer_host_core_config_rewritten_range_length(ProtocolHandle p, uint i);
-        [DllImport(Lib)] public static extern int shimmer_host_core_config_rewritten_range_mask(ProtocolHandle p, uint i);
-        [DllImport(Lib)] public static extern int shimmer_host_core_read_real_time_clock(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_set_real_time_clock(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_set_real_time_clock_at(ProtocolHandle p, ulong atMs, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_set_auto_clock(ProtocolHandle p, int on);
-        [DllImport(Lib)] public static extern int shimmer_host_core_auto_clock(ProtocolHandle p);
-        [DllImport(Lib)] public static extern int shimmer_host_core_set_keep_alive(ProtocolHandle p, int on);
-        [DllImport(Lib)] public static extern int shimmer_host_core_keep_alive(ProtocolHandle p);
-        [DllImport(Lib)] public static extern int shimmer_host_core_set_stream_keep_alive(ProtocolHandle p, int on);
-        [DllImport(Lib)] public static extern int shimmer_host_core_stream_keep_alive(ProtocolHandle p);
-        [DllImport(Lib)] public static extern int shimmer_host_core_set_first_stream_quiet(ProtocolHandle p, int on);
-        [DllImport(Lib)] public static extern int shimmer_host_core_first_stream_quiet(ProtocolHandle p);
+        [DllImport(Lib)] public static extern uint shimmer_host_core_logandstream_config_rewritten_range_count(ProtocolHandle p);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_config_rewritten_range_start(ProtocolHandle p, uint i);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_config_rewritten_range_length(ProtocolHandle p, uint i);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_config_rewritten_range_mask(ProtocolHandle p, uint i);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_read_real_time_clock(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_set_real_time_clock(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_set_real_time_clock_at(ProtocolHandle p, ulong atMs, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_set_auto_clock(ProtocolHandle p, int on);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_auto_clock(ProtocolHandle p);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_set_keep_alive(ProtocolHandle p, int on);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_keep_alive(ProtocolHandle p);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_set_stream_keep_alive(ProtocolHandle p, int on);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_stream_keep_alive(ProtocolHandle p);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_set_first_stream_quiet(ProtocolHandle p, int on);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_first_stream_quiet(ProtocolHandle p);
         // Whether a stream gets the RealTime channel, each sample's time on the device's clock (ABI 32):
         // on 0 no (the default), anything else yes; it sends nothing. The query gives 1, 0, or -1 for a null handle
-        [DllImport(Lib)] public static extern int shimmer_host_core_set_sensor_clock_time(ProtocolHandle p, int on);
-        [DllImport(Lib)] public static extern int shimmer_host_core_sensor_clock_time(ProtocolHandle p);
-        [DllImport(Lib)] public static extern int shimmer_host_core_start_logging(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_stop_logging(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_start_streaming_and_logging(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_stop_streaming_and_logging(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_start_factory_test(ProtocolHandle p, uint suite, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_read_bluetooth_module_version(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_toggle_led(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_update_sd_log_config(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_set_sensor_clock_time(ProtocolHandle p, int on);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_sensor_clock_time(ProtocolHandle p);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_start_logging(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_stop_logging(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_start_streaming_and_logging(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_stop_streaming_and_logging(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_start_factory_test(ProtocolHandle p, uint suite, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_read_bluetooth_module_version(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_toggle_led(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_update_sd_log_config(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
         // The last small commands, and a Shimmer3 before LogAndStream v0.5.4 (ABI 21)
-        [DllImport(Lib)] public static extern int shimmer_host_core_set_crc_mode(ProtocolHandle p, uint mode, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_crc_mode(ProtocolHandle p);
-        [DllImport(Lib)] public static extern ulong shimmer_host_core_crc_failures(ProtocolHandle p);
-        [DllImport(Lib)] public static extern int shimmer_host_core_set_handshake_crc_mode(ProtocolHandle p, uint mode);
-        [DllImport(Lib)] public static extern int shimmer_host_core_handshake_crc_mode(ProtocolHandle p);
-        [DllImport(Lib)] public static extern int shimmer_host_core_update_calibration_dump(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_read_configuration(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_inquire(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_read_calibration_dump(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_set_crc_mode(ProtocolHandle p, uint mode, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_crc_mode(ProtocolHandle p);
+        [DllImport(Lib)] public static extern ulong shimmer_host_core_logandstream_crc_failures(ProtocolHandle p);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_set_handshake_crc_mode(ProtocolHandle p, uint mode);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_handshake_crc_mode(ProtocolHandle p);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_update_calibration_dump(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_read_configuration(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_inquire(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_read_calibration_dump(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
         // The bytes the protocol last read, and the calibration dump's write (ABI 26)
-        [DllImport(Lib)] public static extern int shimmer_host_core_write_calibration_dump(ProtocolHandle p, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern byte* shimmer_host_core_calibration_dump(ProtocolHandle p, out uint len);
-        [DllImport(Lib)] public static extern byte* shimmer_host_core_inquiry_response(ProtocolHandle p, out uint len);
-        [DllImport(Lib)] public static extern byte* shimmer_host_core_inquiry_channel_ids(ProtocolHandle p, out uint len);
-        [DllImport(Lib)] public static extern byte* shimmer_host_core_status_bytes(ProtocolHandle p, out uint len);
-        [DllImport(Lib)] public static extern int shimmer_host_core_status_pushed(ProtocolHandle p);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_write_calibration_dump(ProtocolHandle p, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern byte* shimmer_host_core_logandstream_calibration_dump(ProtocolHandle p, out uint len);
+        [DllImport(Lib)] public static extern byte* shimmer_host_core_logandstream_inquiry_response(ProtocolHandle p, out uint len);
+        [DllImport(Lib)] public static extern byte* shimmer_host_core_logandstream_inquiry_channel_ids(ProtocolHandle p, out uint len);
+        [DllImport(Lib)] public static extern byte* shimmer_host_core_logandstream_status_bytes(ProtocolHandle p, out uint len);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_status_pushed(ProtocolHandle p);
         // The running device's own setting commands (ABI 35)
-        [DllImport(Lib)] public static extern int shimmer_host_core_write_running_settings(ProtocolHandle p, double rateHz, byte[]? sensors, uint sensorsLen, int gsrRange, int internalExpPower, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_write_running_settings(ProtocolHandle p, double rateHz, byte[]? sensors, uint sensorsLen, int gsrRange, int internalExpPower, ulong monotonicMs, ulong wallMs);
         // The SR number (ABI 24)
-        [DllImport(Lib)] public static extern int shimmer_host_core_write_expansion_board(ProtocolHandle p, uint boardId, uint revision, uint specialRevision, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_read_configuration_memory(ProtocolHandle p, uint offset, uint length, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_write_configuration_memory(ProtocolHandle p, uint offset, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_read_expansion_board_memory(ProtocolHandle p, uint offset, uint length, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_write_expansion_board_memory(ProtocolHandle p, uint offset, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern byte* shimmer_host_core_memory_read(ProtocolHandle p, out uint len);
-        [DllImport(Lib)] public static extern double* shimmer_host_core_memory_read_values(ProtocolHandle p, out uint count);
-        [DllImport(Lib)] public static extern int shimmer_host_core_configure(ProtocolHandle p, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern ConfigurationHandle shimmer_host_core_config_new_from_older_device(ProtocolHandle p);
-        [DllImport(Lib)] public static extern int shimmer_host_core_sd_free_space(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_sd_list_directory(ProtocolHandle p, byte[] path, uint start, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_sd_file_info(ProtocolHandle p, byte[] path, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_sd_delete(ProtocolHandle p, byte[] path, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_sd_download(ProtocolHandle p, byte[] path, ulong offset, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_sd_abort(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_read_names(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_write_names(ProtocolHandle p, byte[] btClassic, byte[] ble, byte[] usbProduct, byte[] usbManufacturer, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_restore_stock_names(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_set_reboot_on_disconnect(ProtocolHandle p, uint arm, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_link_lost(ProtocolHandle p, byte[]? reason, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_write_expansion_board(ProtocolHandle p, uint boardId, uint revision, uint specialRevision, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_read_configuration_memory(ProtocolHandle p, uint offset, uint length, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_write_configuration_memory(ProtocolHandle p, uint offset, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_read_expansion_board_memory(ProtocolHandle p, uint offset, uint length, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_write_expansion_board_memory(ProtocolHandle p, uint offset, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern byte* shimmer_host_core_logandstream_memory_read(ProtocolHandle p, out uint len);
+        [DllImport(Lib)] public static extern double* shimmer_host_core_logandstream_memory_read_values(ProtocolHandle p, out uint count);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_configure(ProtocolHandle p, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern ConfigurationHandle shimmer_host_core_logandstream_config_new_from_older_device(ProtocolHandle p);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_sd_free_space(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_sd_list_directory(ProtocolHandle p, byte[] path, uint start, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_sd_file_info(ProtocolHandle p, byte[] path, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_sd_delete(ProtocolHandle p, byte[] path, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_sd_download(ProtocolHandle p, byte[] path, ulong offset, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_sd_abort(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_read_names(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_write_names(ProtocolHandle p, byte[] btClassic, byte[] ble, byte[] usbProduct, byte[] usbManufacturer, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_restore_stock_names(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_set_reboot_on_disconnect(ProtocolHandle p, uint arm, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_link_lost(ProtocolHandle p, byte[]? reason, ulong monotonicMs, ulong wallMs);
 
         // Queries
-        [DllImport(Lib)] public static extern int shimmer_host_core_state(ProtocolHandle p);
-        [DllImport(Lib)] public static extern long shimmer_host_core_next_deadline(ProtocolHandle p);
-        [DllImport(Lib)] public static extern double shimmer_host_core_sampling_rate(ProtocolHandle p);
-        [DllImport(Lib)] public static extern uint shimmer_host_core_channel_count(ProtocolHandle p);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_channel_name(ProtocolHandle p, uint i);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_channel_units(ProtocolHandle p, uint i);
-        [DllImport(Lib)] public static extern int shimmer_host_core_channel_format(ProtocolHandle p, uint i);
-        [DllImport(Lib)] public static extern byte* shimmer_host_core_configuration(ProtocolHandle p, out uint len);
-        [DllImport(Lib)] public static extern int shimmer_host_core_device(ProtocolHandle p, int item);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_mac_address(ProtocolHandle p);
-        [DllImport(Lib)] public static extern uint shimmer_host_core_calibration_count(ProtocolHandle p);
-        [DllImport(Lib)] public static extern int shimmer_host_core_calibration_sensor_id(ProtocolHandle p, uint i);
-        [DllImport(Lib)] public static extern int shimmer_host_core_calibration_range(ProtocolHandle p, uint i);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_calibration_sensor_key(ProtocolHandle p, uint i);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_calibration_range_label(ProtocolHandle p, uint i);
-        [DllImport(Lib)] public static extern double* shimmer_host_core_calibration_values(ProtocolHandle p, uint i, out uint count);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_state(ProtocolHandle p);
+        [DllImport(Lib)] public static extern long shimmer_host_core_logandstream_next_deadline(ProtocolHandle p);
+        [DllImport(Lib)] public static extern double shimmer_host_core_logandstream_sampling_rate(ProtocolHandle p);
+        [DllImport(Lib)] public static extern uint shimmer_host_core_logandstream_channel_count(ProtocolHandle p);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_channel_name(ProtocolHandle p, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_channel_units(ProtocolHandle p, uint i);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_channel_format(ProtocolHandle p, uint i);
+        [DllImport(Lib)] public static extern byte* shimmer_host_core_logandstream_configuration(ProtocolHandle p, out uint len);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_device(ProtocolHandle p, int item);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_mac_address(ProtocolHandle p);
+        [DllImport(Lib)] public static extern uint shimmer_host_core_logandstream_calibration_count(ProtocolHandle p);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_calibration_sensor_id(ProtocolHandle p, uint i);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_calibration_range(ProtocolHandle p, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_calibration_sensor_key(ProtocolHandle p, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_calibration_range_label(ProtocolHandle p, uint i);
+        [DllImport(Lib)] public static extern double* shimmer_host_core_logandstream_calibration_values(ProtocolHandle p, uint i, out uint count);
         // What to tell a person about the device's calibrations (ABI 30): the count found afresh, then
         // each warning's key and message, null out of range; the strings last as long as the library
-        [DllImport(Lib)] public static extern uint shimmer_host_core_calibration_warning_count(ProtocolHandle p);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_calibration_warning_key(ProtocolHandle p, uint i);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_calibration_warning(ProtocolHandle p, uint i);
+        [DllImport(Lib)] public static extern uint shimmer_host_core_logandstream_calibration_warning_count(ProtocolHandle p);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_calibration_warning_key(ProtocolHandle p, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_calibration_warning(ProtocolHandle p, uint i);
         // How the stream's RealTime values were placed (ABI 32): 5 values (the source, 0 not placed yet;
         // the first sample's ms since 1970; its uncertainty; the wraps added back; the wrap margin), valid
         // until the next call; null for a null handle
-        [DllImport(Lib)] public static extern double* shimmer_host_core_timeline_values(ProtocolHandle p, out uint count);
-        [DllImport(Lib)] public static extern uint shimmer_host_core_sd_entry_count(ProtocolHandle p);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_sd_entry_name(ProtocolHandle p, uint i);
-        [DllImport(Lib)] public static extern double* shimmer_host_core_sd_entry_values(ProtocolHandle p, uint i, out uint count);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_sd_backup_path(ProtocolHandle p, byte[] cardPath, byte[] importStamp);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_names(ProtocolHandle p, uint field);
-        [DllImport(Lib)] public static extern int shimmer_host_core_names_valid(ProtocolHandle p);
-        [DllImport(Lib)] public static extern int shimmer_host_core_name_limit(ProtocolHandle p, uint field);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_name_problem(ProtocolHandle p, uint field, byte[] text);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_name_preview(ProtocolHandle p, uint field, byte[] text);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_stock_name(ProtocolHandle p, uint field);
+        [DllImport(Lib)] public static extern double* shimmer_host_core_logandstream_timeline_values(ProtocolHandle p, out uint count);
+        [DllImport(Lib)] public static extern uint shimmer_host_core_logandstream_sd_entry_count(ProtocolHandle p);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_sd_entry_name(ProtocolHandle p, uint i);
+        [DllImport(Lib)] public static extern double* shimmer_host_core_logandstream_sd_entry_values(ProtocolHandle p, uint i, out uint count);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_sd_backup_path(ProtocolHandle p, byte[] cardPath, byte[] importStamp);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_names(ProtocolHandle p, uint field);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_names_valid(ProtocolHandle p);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_name_limit(ProtocolHandle p, uint field);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_name_problem(ProtocolHandle p, uint field, byte[] text);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_name_preview(ProtocolHandle p, uint field, byte[] text);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_stock_name(ProtocolHandle p, uint field);
 
         // Output
-        [DllImport(Lib)] public static extern byte* shimmer_host_core_next_write(ProtocolHandle p, out uint len);
-        [DllImport(Lib)] public static extern int shimmer_host_core_next_event(ProtocolHandle p);
-        [DllImport(Lib)] public static extern int shimmer_host_core_event_state(ProtocolHandle p);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_event_text(ProtocolHandle p);
-        [DllImport(Lib)] public static extern double* shimmer_host_core_event_values(ProtocolHandle p, out uint count);
-        [DllImport(Lib)] public static extern byte* shimmer_host_core_event_packet(ProtocolHandle p, out uint len);
+        [DllImport(Lib)] public static extern byte* shimmer_host_core_logandstream_next_write(ProtocolHandle p, out uint len);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_next_event(ProtocolHandle p);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_event_state(ProtocolHandle p);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_event_text(ProtocolHandle p);
+        [DllImport(Lib)] public static extern double* shimmer_host_core_logandstream_event_values(ProtocolHandle p, out uint count);
+        [DllImport(Lib)] public static extern byte* shimmer_host_core_logandstream_event_packet(ProtocolHandle p, out uint len);
 
         // Editing a configuration (ABI 7)
-        [DllImport(Lib)] public static extern ConfigurationHandle shimmer_host_core_config_new_from_device(ProtocolHandle p);
-        [DllImport(Lib)] public static extern ConfigurationHandle shimmer_host_core_config_new(uint hardware, uint firmwareMajor, uint firmwareMinor, uint firmwareInternal, uint boardId, uint boardRevision, uint boardSpecial, byte[] data, uint len);
-        [DllImport(Lib)] public static extern void shimmer_host_core_config_free(IntPtr config);
-        [DllImport(Lib)] public static extern byte* shimmer_host_core_config_bytes(ConfigurationHandle c, out uint len);
-        [DllImport(Lib)] public static extern double shimmer_host_core_config_sampling_rate(ConfigurationHandle c);
-        [DllImport(Lib)] public static extern int shimmer_host_core_config_set_sampling_rate(ConfigurationHandle c, double rateHz);
-        [DllImport(Lib)] public static extern uint shimmer_host_core_config_setting_count(ConfigurationHandle c);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_config_setting_key(ConfigurationHandle c, uint i);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_config_setting_label(ConfigurationHandle c, uint i);
-        [DllImport(Lib)] public static extern int shimmer_host_core_config_setting_is_text(ConfigurationHandle c, uint i);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_config_setting_read_only(ConfigurationHandle c, uint i);
-        [DllImport(Lib)] public static extern uint shimmer_host_core_config_setting_option_count(ConfigurationHandle c, uint i);
-        [DllImport(Lib)] public static extern long shimmer_host_core_config_setting_option_value(ConfigurationHandle c, uint i, uint j);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_config_setting_option_label(ConfigurationHandle c, uint i, uint j);
-        [DllImport(Lib)] public static extern int shimmer_host_core_config_get(ConfigurationHandle c, byte[] key, out long value);
-        [DllImport(Lib)] public static extern int shimmer_host_core_config_set(ConfigurationHandle c, byte[] key, long value);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_config_get_text(ConfigurationHandle c, byte[] key);
-        [DllImport(Lib)] public static extern int shimmer_host_core_config_set_text(ConfigurationHandle c, byte[] key, byte[] text);
-        [DllImport(Lib)] public static extern uint shimmer_host_core_config_sensor_count(ConfigurationHandle c);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_config_sensor_key(ConfigurationHandle c, uint i);
-        [DllImport(Lib)] public static extern int shimmer_host_core_config_sensor_enabled(ConfigurationHandle c, byte[] key);
-        [DllImport(Lib)] public static extern int shimmer_host_core_config_set_sensor_enabled(ConfigurationHandle c, byte[] key, int on);
-        [DllImport(Lib)] public static extern uint shimmer_host_core_config_note_count(ConfigurationHandle c);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_config_note(ConfigurationHandle c, uint i);
-        [DllImport(Lib)] public static extern uint shimmer_host_core_config_problem_count(ConfigurationHandle c);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_config_problem(ConfigurationHandle c, uint i);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_config_message(ConfigurationHandle c);
+        [DllImport(Lib)] public static extern ConfigurationHandle shimmer_host_core_logandstream_config_new_from_device(ProtocolHandle p);
+        [DllImport(Lib)] public static extern ConfigurationHandle shimmer_host_core_logandstream_config_new(uint hardware, uint firmwareMajor, uint firmwareMinor, uint firmwareInternal, uint boardId, uint boardRevision, uint boardSpecial, byte[] data, uint len);
+        [DllImport(Lib)] public static extern void shimmer_host_core_logandstream_config_free(IntPtr config);
+        [DllImport(Lib)] public static extern byte* shimmer_host_core_logandstream_config_bytes(ConfigurationHandle c, out uint len);
+        [DllImport(Lib)] public static extern double shimmer_host_core_logandstream_config_sampling_rate(ConfigurationHandle c);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_config_set_sampling_rate(ConfigurationHandle c, double rateHz);
+        [DllImport(Lib)] public static extern uint shimmer_host_core_logandstream_config_setting_count(ConfigurationHandle c);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_config_setting_key(ConfigurationHandle c, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_config_setting_label(ConfigurationHandle c, uint i);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_config_setting_is_text(ConfigurationHandle c, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_config_setting_read_only(ConfigurationHandle c, uint i);
+        [DllImport(Lib)] public static extern uint shimmer_host_core_logandstream_config_setting_option_count(ConfigurationHandle c, uint i);
+        [DllImport(Lib)] public static extern long shimmer_host_core_logandstream_config_setting_option_value(ConfigurationHandle c, uint i, uint j);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_config_setting_option_label(ConfigurationHandle c, uint i, uint j);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_config_get(ConfigurationHandle c, byte[] key, out long value);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_config_set(ConfigurationHandle c, byte[] key, long value);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_config_get_text(ConfigurationHandle c, byte[] key);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_config_set_text(ConfigurationHandle c, byte[] key, byte[] text);
+        [DllImport(Lib)] public static extern uint shimmer_host_core_logandstream_config_sensor_count(ConfigurationHandle c);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_config_sensor_key(ConfigurationHandle c, uint i);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_config_sensor_enabled(ConfigurationHandle c, byte[] key);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_config_set_sensor_enabled(ConfigurationHandle c, byte[] key, int on);
+        [DllImport(Lib)] public static extern uint shimmer_host_core_logandstream_config_note_count(ConfigurationHandle c);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_config_note(ConfigurationHandle c, uint i);
+        [DllImport(Lib)] public static extern uint shimmer_host_core_logandstream_config_problem_count(ConfigurationHandle c);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_config_problem(ConfigurationHandle c, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_config_message(ConfigurationHandle c);
         // Host views of a configuration (ABI 34)
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_config_sensor_unavailable(ConfigurationHandle c, byte[] key);
-        [DllImport(Lib)] public static extern uint shimmer_host_core_config_exg_mode_count(ConfigurationHandle c);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_config_exg_mode_label(ConfigurationHandle c, uint i);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_config_exg_mode_sensor(ConfigurationHandle c, uint i);
-        [DllImport(Lib)] public static extern int shimmer_host_core_config_exg_mode(ConfigurationHandle c);
-        [DllImport(Lib)] public static extern int shimmer_host_core_config_set_exg_mode(ConfigurationHandle c, int i);
-        [DllImport(Lib)] public static extern uint shimmer_host_core_config_rate_row_count(ConfigurationHandle c);
-        [DllImport(Lib)] public static extern int shimmer_host_core_config_rate_row(ConfigurationHandle c, uint i, out IntPtr sensor, out double hz, out int covers);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_config_setting_gate(ConfigurationHandle c, byte[] key);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_config_sensor_unavailable(ConfigurationHandle c, byte[] key);
+        [DllImport(Lib)] public static extern uint shimmer_host_core_logandstream_config_exg_mode_count(ConfigurationHandle c);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_config_exg_mode_label(ConfigurationHandle c, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_config_exg_mode_sensor(ConfigurationHandle c, uint i);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_config_exg_mode(ConfigurationHandle c);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_config_set_exg_mode(ConfigurationHandle c, int i);
+        [DllImport(Lib)] public static extern uint shimmer_host_core_logandstream_config_rate_row_count(ConfigurationHandle c);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_config_rate_row(ConfigurationHandle c, uint i, out IntPtr sensor, out double hz, out int covers);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_config_setting_gate(ConfigurationHandle c, byte[] key);
 
         // SD data files (ABI 3)
-        [DllImport(Lib)] public static extern SdDataFileHandle shimmer_host_core_sd_data_file_new();
-        [DllImport(Lib)] public static extern void shimmer_host_core_sd_data_file_free(IntPtr file);
-        [DllImport(Lib)] public static extern int shimmer_host_core_sd_data_file_receive(SdDataFileHandle f, byte[] data, uint len);
-        [DllImport(Lib)] public static extern int shimmer_host_core_sd_data_file_finish(SdDataFileHandle f);
-        [DllImport(Lib)] public static extern double shimmer_host_core_sd_data_file_sampling_rate(SdDataFileHandle f);
-        [DllImport(Lib)] public static extern uint shimmer_host_core_sd_data_file_records(SdDataFileHandle f);
-        [DllImport(Lib)] public static extern uint shimmer_host_core_sd_data_file_dropped_records(SdDataFileHandle f);
-        [DllImport(Lib)] public static extern uint shimmer_host_core_sd_data_file_channel_count(SdDataFileHandle f);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_sd_data_file_channel_name(SdDataFileHandle f, uint i);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_sd_data_file_channel_units(SdDataFileHandle f, uint i);
-        [DllImport(Lib)] public static extern int shimmer_host_core_sd_data_file_channel_format(SdDataFileHandle f, uint i);
-        [DllImport(Lib)] public static extern int shimmer_host_core_sd_data_file_next_event(SdDataFileHandle f);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_sd_data_file_event_text(SdDataFileHandle f);
-        [DllImport(Lib)] public static extern double* shimmer_host_core_sd_data_file_event_values(SdDataFileHandle f, out uint count);
-        [DllImport(Lib)] public static extern byte* shimmer_host_core_sd_data_file_event_packet(SdDataFileHandle f, out uint len);
+        [DllImport(Lib)] public static extern SdDataFileHandle shimmer_host_core_logandstream_sd_data_file_new();
+        [DllImport(Lib)] public static extern void shimmer_host_core_logandstream_sd_data_file_free(IntPtr file);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_sd_data_file_receive(SdDataFileHandle f, byte[] data, uint len);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_sd_data_file_finish(SdDataFileHandle f);
+        [DllImport(Lib)] public static extern double shimmer_host_core_logandstream_sd_data_file_sampling_rate(SdDataFileHandle f);
+        [DllImport(Lib)] public static extern uint shimmer_host_core_logandstream_sd_data_file_records(SdDataFileHandle f);
+        [DllImport(Lib)] public static extern uint shimmer_host_core_logandstream_sd_data_file_dropped_records(SdDataFileHandle f);
+        [DllImport(Lib)] public static extern uint shimmer_host_core_logandstream_sd_data_file_channel_count(SdDataFileHandle f);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_sd_data_file_channel_name(SdDataFileHandle f, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_sd_data_file_channel_units(SdDataFileHandle f, uint i);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_sd_data_file_channel_format(SdDataFileHandle f, uint i);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_sd_data_file_next_event(SdDataFileHandle f);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_sd_data_file_event_text(SdDataFileHandle f);
+        [DllImport(Lib)] public static extern double* shimmer_host_core_logandstream_sd_data_file_event_values(SdDataFileHandle f, out uint count);
+        [DllImport(Lib)] public static extern byte* shimmer_host_core_logandstream_sd_data_file_event_packet(SdDataFileHandle f, out uint len);
 
         // SD sessions (ABI 19)
-        [DllImport(Lib)] public static extern SdSessionHandle shimmer_host_core_sd_session_new();
-        [DllImport(Lib)] public static extern void shimmer_host_core_sd_session_free(IntPtr session);
-        [DllImport(Lib)] public static extern int shimmer_host_core_sd_session_choose_files(SdSessionHandle s, byte[] names);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_sd_session_file_name(SdSessionHandle s, uint i);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_sd_session_refusal(SdSessionHandle s);
-        [DllImport(Lib)] public static extern int shimmer_host_core_sd_session_start_file(SdSessionHandle s, byte[] name);
-        [DllImport(Lib)] public static extern int shimmer_host_core_sd_session_receive(SdSessionHandle s, byte[] data, uint len);
-        [DllImport(Lib)] public static extern int shimmer_host_core_sd_session_finish_file(SdSessionHandle s);
-        [DllImport(Lib)] public static extern int shimmer_host_core_sd_session_finish(SdSessionHandle s);
-        [DllImport(Lib)] public static extern double shimmer_host_core_sd_session_sampling_rate(SdSessionHandle s);
-        [DllImport(Lib)] public static extern uint shimmer_host_core_sd_session_records(SdSessionHandle s);
-        [DllImport(Lib)] public static extern uint shimmer_host_core_sd_session_dropped_records(SdSessionHandle s);
-        [DllImport(Lib)] public static extern uint shimmer_host_core_sd_session_channel_count(SdSessionHandle s);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_sd_session_channel_name(SdSessionHandle s, uint i);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_sd_session_channel_units(SdSessionHandle s, uint i);
-        [DllImport(Lib)] public static extern int shimmer_host_core_sd_session_channel_format(SdSessionHandle s, uint i);
-        [DllImport(Lib)] public static extern int shimmer_host_core_sd_session_next_event(SdSessionHandle s);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_sd_session_event_text(SdSessionHandle s);
-        [DllImport(Lib)] public static extern double* shimmer_host_core_sd_session_event_values(SdSessionHandle s, out uint count);
-        [DllImport(Lib)] public static extern byte* shimmer_host_core_sd_session_event_packet(SdSessionHandle s, out uint len);
+        [DllImport(Lib)] public static extern SdSessionHandle shimmer_host_core_logandstream_sd_session_new();
+        [DllImport(Lib)] public static extern void shimmer_host_core_logandstream_sd_session_free(IntPtr session);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_sd_session_choose_files(SdSessionHandle s, byte[] names);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_sd_session_file_name(SdSessionHandle s, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_sd_session_refusal(SdSessionHandle s);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_sd_session_start_file(SdSessionHandle s, byte[] name);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_sd_session_receive(SdSessionHandle s, byte[] data, uint len);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_sd_session_finish_file(SdSessionHandle s);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_sd_session_finish(SdSessionHandle s);
+        [DllImport(Lib)] public static extern double shimmer_host_core_logandstream_sd_session_sampling_rate(SdSessionHandle s);
+        [DllImport(Lib)] public static extern uint shimmer_host_core_logandstream_sd_session_records(SdSessionHandle s);
+        [DllImport(Lib)] public static extern uint shimmer_host_core_logandstream_sd_session_dropped_records(SdSessionHandle s);
+        [DllImport(Lib)] public static extern uint shimmer_host_core_logandstream_sd_session_channel_count(SdSessionHandle s);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_sd_session_channel_name(SdSessionHandle s, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_sd_session_channel_units(SdSessionHandle s, uint i);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_sd_session_channel_format(SdSessionHandle s, uint i);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_sd_session_next_event(SdSessionHandle s);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_sd_session_event_text(SdSessionHandle s);
+        [DllImport(Lib)] public static extern double* shimmer_host_core_logandstream_sd_session_event_values(SdSessionHandle s, out uint count);
+        [DllImport(Lib)] public static extern byte* shimmer_host_core_logandstream_sd_session_event_packet(SdSessionHandle s, out uint len);
 
         // The factory test report (ABI 19)
-        [DllImport(Lib)] public static extern FactoryTestReportHandle shimmer_host_core_factory_test_report_parse(byte[] text);
+        [DllImport(Lib)] public static extern FactoryTestReportHandle shimmer_host_core_logandstream_factory_test_report_parse(byte[] text);
         [DllImport(Lib)] public static extern void shimmer_host_core_factory_test_report_free(IntPtr report);
         [DllImport(Lib)] public static extern uint shimmer_host_core_factory_test_report_record_count(FactoryTestReportHandle r);
         [DllImport(Lib)] public static extern uint shimmer_host_core_factory_test_report_field_count(FactoryTestReportHandle r, uint record);
@@ -904,107 +904,107 @@ namespace ShimmerResearch.HostCore.Interop
         [DllImport(Lib)] public static extern int shimmer_host_core_if820_update_available(byte[] banner, byte[] latest);
 
         // The dock protocol (ABI 17)
-        [DllImport(Lib)] public static extern DockHandle shimmer_host_core_dock_new();
-        [DllImport(Lib)] public static extern void shimmer_host_core_dock_free(IntPtr dock);
-        [DllImport(Lib)] public static extern int shimmer_host_core_dock_connect(DockHandle d, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_dock_receive(DockHandle d, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_dock_tick(DockHandle d, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_dock_link_lost(DockHandle d, byte[]? reason, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_dock_read_battery(DockHandle d, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_dock_read_real_time_clock(DockHandle d, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_dock_set_real_time_clock(DockHandle d, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_dock_read_configuration(DockHandle d, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_dock_write_configuration(DockHandle d, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern DockHandle shimmer_host_core_logandstream_dock_new();
+        [DllImport(Lib)] public static extern void shimmer_host_core_logandstream_dock_free(IntPtr dock);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_dock_connect(DockHandle d, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_dock_receive(DockHandle d, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_dock_tick(DockHandle d, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_dock_link_lost(DockHandle d, byte[]? reason, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_dock_read_battery(DockHandle d, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_dock_read_real_time_clock(DockHandle d, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_dock_set_real_time_clock(DockHandle d, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_dock_read_configuration(DockHandle d, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_dock_write_configuration(DockHandle d, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
         // Whether a configuration write sets the device's clock first (ABI 31): on 0 leaves it alone,
         // any other value sets it (the default), sending nothing; the getter 1 or 0, -1 for a null handle
-        [DllImport(Lib)] public static extern int shimmer_host_core_dock_set_clock_with_configuration(DockHandle d, int on);
-        [DllImport(Lib)] public static extern int shimmer_host_core_dock_clock_with_configuration(DockHandle d);
-        [DllImport(Lib)] public static extern int shimmer_host_core_dock_read_expansion_board_memory(DockHandle d, uint offset, uint length, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_dock_write_expansion_board_memory(DockHandle d, uint offset, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_dock_read_bluetooth_module_version(DockHandle d, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_dock_start_factory_test(DockHandle d, uint suite, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_dock_read_clock_set_time(DockHandle d, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern double shimmer_host_core_dock_clock_set_time(DockHandle d);
-        [DllImport(Lib)] public static extern int shimmer_host_core_dock_write_expansion_board_id(DockHandle d, uint offset, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_dock_enter_bootloader(DockHandle d, uint seconds, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_dock_write_expansion_board(DockHandle d, uint boardId, uint revision, uint specialRevision, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_dock_state(DockHandle d);
-        [DllImport(Lib)] public static extern long shimmer_host_core_dock_next_deadline(DockHandle d);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_dock_mac_address(DockHandle d);
-        [DllImport(Lib)] public static extern byte* shimmer_host_core_dock_configuration(DockHandle d, out uint len);
-        [DllImport(Lib)] public static extern int shimmer_host_core_dock_device(DockHandle d, int item);
-        [DllImport(Lib)] public static extern ConfigurationHandle shimmer_host_core_config_new_from_dock(DockHandle d);
-        [DllImport(Lib)] public static extern byte* shimmer_host_core_dock_next_write(DockHandle d, out uint len);
-        [DllImport(Lib)] public static extern int shimmer_host_core_dock_next_event(DockHandle d);
-        [DllImport(Lib)] public static extern int shimmer_host_core_dock_event_state(DockHandle d);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_dock_event_text(DockHandle d);
-        [DllImport(Lib)] public static extern double* shimmer_host_core_dock_event_values(DockHandle d, out uint count);
-        [DllImport(Lib)] public static extern byte* shimmer_host_core_dock_event_bytes(DockHandle d, out uint len);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_dock_names_unsupported(DockHandle d);
-        [DllImport(Lib)] public static extern int shimmer_host_core_dock_read_names(DockHandle d, byte[] data, uint len);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_dock_names(DockHandle d, uint field);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_dock_names_problem(DockHandle d);
-        [DllImport(Lib)] public static extern byte* shimmer_host_core_dock_build_names(DockHandle d, byte[] btClassic, byte[] ble, byte[] usbProduct, byte[] usbManufacturer, out uint len);
-        [DllImport(Lib)] public static extern int shimmer_host_core_dock_name_limit(DockHandle d, uint field);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_dock_name_problem(DockHandle d, uint field, byte[] text);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_dock_name_preview(DockHandle d, uint field, byte[] text);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_dock_stock_name(DockHandle d, uint field);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_dock_set_clock_with_configuration(DockHandle d, int on);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_dock_clock_with_configuration(DockHandle d);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_dock_read_expansion_board_memory(DockHandle d, uint offset, uint length, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_dock_write_expansion_board_memory(DockHandle d, uint offset, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_dock_read_bluetooth_module_version(DockHandle d, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_dock_start_factory_test(DockHandle d, uint suite, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_dock_read_clock_set_time(DockHandle d, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern double shimmer_host_core_logandstream_dock_clock_set_time(DockHandle d);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_dock_write_expansion_board_id(DockHandle d, uint offset, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_dock_enter_bootloader(DockHandle d, uint seconds, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_dock_write_expansion_board(DockHandle d, uint boardId, uint revision, uint specialRevision, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_dock_state(DockHandle d);
+        [DllImport(Lib)] public static extern long shimmer_host_core_logandstream_dock_next_deadline(DockHandle d);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_dock_mac_address(DockHandle d);
+        [DllImport(Lib)] public static extern byte* shimmer_host_core_logandstream_dock_configuration(DockHandle d, out uint len);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_dock_device(DockHandle d, int item);
+        [DllImport(Lib)] public static extern ConfigurationHandle shimmer_host_core_logandstream_config_new_from_dock(DockHandle d);
+        [DllImport(Lib)] public static extern byte* shimmer_host_core_logandstream_dock_next_write(DockHandle d, out uint len);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_dock_next_event(DockHandle d);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_dock_event_state(DockHandle d);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_dock_event_text(DockHandle d);
+        [DllImport(Lib)] public static extern double* shimmer_host_core_logandstream_dock_event_values(DockHandle d, out uint count);
+        [DllImport(Lib)] public static extern byte* shimmer_host_core_logandstream_dock_event_bytes(DockHandle d, out uint len);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_dock_names_unsupported(DockHandle d);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_dock_read_names(DockHandle d, byte[] data, uint len);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_dock_names(DockHandle d, uint field);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_dock_names_problem(DockHandle d);
+        [DllImport(Lib)] public static extern byte* shimmer_host_core_logandstream_dock_build_names(DockHandle d, byte[] btClassic, byte[] ble, byte[] usbProduct, byte[] usbManufacturer, out uint len);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_dock_name_limit(DockHandle d, uint field);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_dock_name_problem(DockHandle d, uint field, byte[] text);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_dock_name_preview(DockHandle d, uint field, byte[] text);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_dock_stock_name(DockHandle d, uint field);
         // The docked device's calibrations, their warnings and the bytes its firmware rewrites (ABI 36),
         // as a protocol's calls give a connection's
-        [DllImport(Lib)] public static extern uint shimmer_host_core_dock_calibration_count(DockHandle d);
-        [DllImport(Lib)] public static extern int shimmer_host_core_dock_calibration_sensor_id(DockHandle d, uint i);
-        [DllImport(Lib)] public static extern int shimmer_host_core_dock_calibration_range(DockHandle d, uint i);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_dock_calibration_sensor_key(DockHandle d, uint i);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_dock_calibration_range_label(DockHandle d, uint i);
-        [DllImport(Lib)] public static extern double* shimmer_host_core_dock_calibration_values(DockHandle d, uint i, out uint count);
-        [DllImport(Lib)] public static extern uint shimmer_host_core_dock_calibration_warning_count(DockHandle d);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_dock_calibration_warning_key(DockHandle d, uint i);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_dock_calibration_warning(DockHandle d, uint i);
-        [DllImport(Lib)] public static extern uint shimmer_host_core_dock_config_rewritten_range_count(DockHandle d);
-        [DllImport(Lib)] public static extern int shimmer_host_core_dock_config_rewritten_range_start(DockHandle d, uint i);
-        [DllImport(Lib)] public static extern int shimmer_host_core_dock_config_rewritten_range_length(DockHandle d, uint i);
-        [DllImport(Lib)] public static extern int shimmer_host_core_dock_config_rewritten_range_mask(DockHandle d, uint i);
+        [DllImport(Lib)] public static extern uint shimmer_host_core_logandstream_dock_calibration_count(DockHandle d);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_dock_calibration_sensor_id(DockHandle d, uint i);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_dock_calibration_range(DockHandle d, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_dock_calibration_sensor_key(DockHandle d, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_dock_calibration_range_label(DockHandle d, uint i);
+        [DllImport(Lib)] public static extern double* shimmer_host_core_logandstream_dock_calibration_values(DockHandle d, uint i, out uint count);
+        [DllImport(Lib)] public static extern uint shimmer_host_core_logandstream_dock_calibration_warning_count(DockHandle d);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_dock_calibration_warning_key(DockHandle d, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_dock_calibration_warning(DockHandle d, uint i);
+        [DllImport(Lib)] public static extern uint shimmer_host_core_logandstream_dock_config_rewritten_range_count(DockHandle d);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_dock_config_rewritten_range_start(DockHandle d, uint i);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_dock_config_rewritten_range_length(DockHandle d, uint i);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_dock_config_rewritten_range_mask(DockHandle d, uint i);
 
         // A multi-slot dock's own protocol (ABI 18)
-        [DllImport(Lib)] public static extern SmartDockHandle shimmer_host_core_smart_dock_new();
-        [DllImport(Lib)] public static extern void shimmer_host_core_smart_dock_free(IntPtr b);
-        [DllImport(Lib)] public static extern int shimmer_host_core_smart_dock_connect(SmartDockHandle b, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_smart_dock_receive(SmartDockHandle b, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_smart_dock_tick(SmartDockHandle b, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_smart_dock_link_lost(SmartDockHandle b, byte[]? reason, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_smart_dock_read_occupancy(SmartDockHandle b, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_smart_dock_read_active_slot(SmartDockHandle b, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_smart_dock_select_slot(SmartDockHandle b, uint slot, int access, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_smart_dock_disconnect_all_slots(SmartDockHandle b, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_smart_dock_state(SmartDockHandle b);
-        [DllImport(Lib)] public static extern long shimmer_host_core_smart_dock_next_deadline(SmartDockHandle b);
-        [DllImport(Lib)] public static extern int shimmer_host_core_smart_dock_base(SmartDockHandle b, int item);
-        [DllImport(Lib)] public static extern int shimmer_host_core_smart_dock_slot_count(SmartDockHandle b);
-        [DllImport(Lib)] public static extern byte* shimmer_host_core_smart_dock_next_write(SmartDockHandle b, out uint len);
-        [DllImport(Lib)] public static extern int shimmer_host_core_smart_dock_next_event(SmartDockHandle b);
-        [DllImport(Lib)] public static extern int shimmer_host_core_smart_dock_event_state(SmartDockHandle b);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_smart_dock_event_text(SmartDockHandle b);
-        [DllImport(Lib)] public static extern double* shimmer_host_core_smart_dock_event_values(SmartDockHandle b, out uint count);
+        [DllImport(Lib)] public static extern SmartDockHandle shimmer_host_core_smartdock_new();
+        [DllImport(Lib)] public static extern void shimmer_host_core_smartdock_free(IntPtr b);
+        [DllImport(Lib)] public static extern int shimmer_host_core_smartdock_connect(SmartDockHandle b, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_smartdock_receive(SmartDockHandle b, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_smartdock_tick(SmartDockHandle b, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_smartdock_link_lost(SmartDockHandle b, byte[]? reason, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_smartdock_read_occupancy(SmartDockHandle b, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_smartdock_read_active_slot(SmartDockHandle b, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_smartdock_select_slot(SmartDockHandle b, uint slot, int access, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_smartdock_disconnect_all_slots(SmartDockHandle b, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_smartdock_state(SmartDockHandle b);
+        [DllImport(Lib)] public static extern long shimmer_host_core_smartdock_next_deadline(SmartDockHandle b);
+        [DllImport(Lib)] public static extern int shimmer_host_core_smartdock_base(SmartDockHandle b, int item);
+        [DllImport(Lib)] public static extern int shimmer_host_core_smartdock_slot_count(SmartDockHandle b);
+        [DllImport(Lib)] public static extern byte* shimmer_host_core_smartdock_next_write(SmartDockHandle b, out uint len);
+        [DllImport(Lib)] public static extern int shimmer_host_core_smartdock_next_event(SmartDockHandle b);
+        [DllImport(Lib)] public static extern int shimmer_host_core_smartdock_event_state(SmartDockHandle b);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_smartdock_event_text(SmartDockHandle b);
+        [DllImport(Lib)] public static extern double* shimmer_host_core_smartdock_event_values(SmartDockHandle b, out uint count);
 
         // The event channel and audio recording (ABI 22)
-        [DllImport(Lib)] public static extern int shimmer_host_core_probe_event_channel(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_set_event_stream(ProtocolHandle p, uint enabled, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_read_event_channel_status(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_probe_audio(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_read_audio_status(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
-        [DllImport(Lib)] public static extern int shimmer_host_core_event_channel(ProtocolHandle p);
-        [DllImport(Lib)] public static extern int shimmer_host_core_audio(ProtocolHandle p);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_probe_event_channel(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_set_event_stream(ProtocolHandle p, uint enabled, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_read_event_channel_status(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_probe_audio(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_read_audio_status(ProtocolHandle p, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_event_channel(ProtocolHandle p);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_audio(ProtocolHandle p);
 
         // Configuration bytes 232 and 233 (ABI 22)
-        [DllImport(Lib)] public static extern int shimmer_host_core_config_set_event_channel(ConfigurationHandle c, uint on);
-        [DllImport(Lib)] public static extern int shimmer_host_core_config_set_audio(ConfigurationHandle c, uint on);
-        [DllImport(Lib)] public static extern int shimmer_host_core_config_apply_firmware_rules(ProtocolHandle p, ConfigurationHandle c);
-        [DllImport(Lib)] public static extern int shimmer_host_core_audio_mode_records_speech(uint value);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_config_set_event_channel(ConfigurationHandle c, uint on);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_config_set_audio(ConfigurationHandle c, uint on);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_config_apply_firmware_rules(ProtocolHandle p, ConfigurationHandle c);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_audio_mode_records_speech(uint value);
 
         // The files written beside a data file (ABI 22)
-        [DllImport(Lib)] public static extern FileRecordsHandle shimmer_host_core_event_file_parse(byte[] data, uint len);
-        [DllImport(Lib)] public static extern FileRecordsHandle shimmer_host_core_audio_wav_header_parse(byte[] data, uint len, ulong fileLength);
-        [DllImport(Lib)] public static extern FileRecordsHandle shimmer_host_core_audio_fingerprint_file_parse(byte[] data, uint len);
+        [DllImport(Lib)] public static extern FileRecordsHandle shimmer_host_core_logandstream_event_file_parse(byte[] data, uint len);
+        [DllImport(Lib)] public static extern FileRecordsHandle shimmer_host_core_logandstream_audio_wav_header_parse(byte[] data, uint len, ulong fileLength);
+        [DllImport(Lib)] public static extern FileRecordsHandle shimmer_host_core_logandstream_audio_fingerprint_file_parse(byte[] data, uint len);
         [DllImport(Lib)] public static extern void shimmer_host_core_file_records_free(IntPtr records);
         [DllImport(Lib)] public static extern IntPtr shimmer_host_core_file_records_refusal(FileRecordsHandle r);
         [DllImport(Lib)] public static extern uint shimmer_host_core_file_records_record_count(FileRecordsHandle r);
@@ -1012,21 +1012,21 @@ namespace ShimmerResearch.HostCore.Interop
         [DllImport(Lib)] public static extern IntPtr shimmer_host_core_file_records_field_key(FileRecordsHandle r, uint record, uint i);
         [DllImport(Lib)] public static extern double shimmer_host_core_file_records_field_number(FileRecordsHandle r, uint record, uint i);
         [DllImport(Lib)] public static extern IntPtr shimmer_host_core_file_records_field_text(FileRecordsHandle r, uint record, uint i);
-        [DllImport(Lib)] public static extern uint shimmer_host_core_sd_companion_kind_count();
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_sd_companion_kind_name(uint kind);
-        [DllImport(Lib)] public static extern uint shimmer_host_core_sd_companion_extension_count(uint kind);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_sd_companion_extension(uint kind, uint i);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_sd_companion_path(ProtocolHandle p, byte[] dataPath, uint kind, int extension);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_sd_data_path_for_companion(ProtocolHandle p, byte[] path);
-        [DllImport(Lib)] public static extern int shimmer_host_core_sd_data_file_button_log_mode(SdDataFileHandle f);
-        [DllImport(Lib)] public static extern int shimmer_host_core_sd_data_file_audio_mode(SdDataFileHandle f);
-        [DllImport(Lib)] public static extern int shimmer_host_core_sd_session_button_log_mode(SdSessionHandle s);
-        [DllImport(Lib)] public static extern int shimmer_host_core_sd_session_audio_mode(SdSessionHandle s);
+        [DllImport(Lib)] public static extern uint shimmer_host_core_logandstream_sd_companion_kind_count();
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_sd_companion_kind_name(uint kind);
+        [DllImport(Lib)] public static extern uint shimmer_host_core_logandstream_sd_companion_extension_count(uint kind);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_sd_companion_extension(uint kind, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_sd_companion_path(ProtocolHandle p, byte[] dataPath, uint kind, int extension);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_sd_data_path_for_companion(ProtocolHandle p, byte[] path);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_sd_data_file_button_log_mode(SdDataFileHandle f);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_sd_data_file_audio_mode(SdDataFileHandle f);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_sd_session_button_log_mode(SdSessionHandle s);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_sd_session_audio_mode(SdSessionHandle s);
         // What to tell a person about an SD data file header's calibrations (ABI 30), as for a
         // connection; the count 0 until the header is read
-        [DllImport(Lib)] public static extern uint shimmer_host_core_sd_data_file_calibration_warning_count(SdDataFileHandle f);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_sd_data_file_calibration_warning_key(SdDataFileHandle f, uint i);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_sd_data_file_calibration_warning(SdDataFileHandle f, uint i);
+        [DllImport(Lib)] public static extern uint shimmer_host_core_logandstream_sd_data_file_calibration_warning_count(SdDataFileHandle f);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_sd_data_file_calibration_warning_key(SdDataFileHandle f, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_sd_data_file_calibration_warning(SdDataFileHandle f, uint i);
 
         // A Verisense session's operations (ABI 23)
         [DllImport(Lib)] public static extern int shimmer_host_core_verisense_session_read_calibration(VerisenseSessionHandle s, ulong monotonicMs);
@@ -1036,19 +1036,19 @@ namespace ShimmerResearch.HostCore.Interop
         [DllImport(Lib)] public static extern int shimmer_host_core_verisense_session_run_factory_test_report(VerisenseSessionHandle s, uint hardwareMajor, uint hardwareMinor, uint hardwareInternal, uint suite, ulong quietMs, ulong monotonicMs);
 
         // The button mode in two parts (ABI 23)
-        [DllImport(Lib)] public static extern int shimmer_host_core_button_mode_records_presses(uint raw);
-        [DllImport(Lib)] public static extern int shimmer_host_core_button_mode_logging(uint raw);
-        [DllImport(Lib)] public static extern int shimmer_host_core_join_button_mode(uint recordsPresses, int logging);
-        [DllImport(Lib)] public static extern int shimmer_host_core_can_record_presses_with(int logging);
-        [DllImport(Lib)] public static extern int shimmer_host_core_with_press_recording(uint raw, uint userButtonEnable);
-        [DllImport(Lib)] public static extern uint shimmer_host_core_button_logging_option_count();
-        [DllImport(Lib)] public static extern int shimmer_host_core_button_logging_option_value(uint i);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_button_logging_option_label(uint i);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_button_mode_records_presses(uint raw);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_button_mode_logging(uint raw);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_join_button_mode(uint recordsPresses, int logging);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_can_record_presses_with(int logging);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_with_press_recording(uint raw, uint userButtonEnable);
+        [DllImport(Lib)] public static extern uint shimmer_host_core_logandstream_button_logging_option_count();
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_button_logging_option_value(uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_button_logging_option_label(uint i);
         // The boards a host offers for the SR number (ABI 24): -1 and null out of range
-        [DllImport(Lib)] public static extern uint shimmer_host_core_sr_board_count(uint hardware);
-        [DllImport(Lib)] public static extern int shimmer_host_core_sr_board_id(uint hardware, uint i);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_sr_board_name(uint hardware, uint i);
-        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_sr_board_label(uint hardware, uint i);
+        [DllImport(Lib)] public static extern uint shimmer_host_core_logandstream_sr_board_count(uint hardware);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_sr_board_id(uint hardware, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_sr_board_name(uint hardware, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_sr_board_label(uint hardware, uint i);
 
         // A Verisense host's utilities (ABI 23), each text valid until the handle's next utility call
         [DllImport(Lib)] public static extern IntPtr shimmer_host_core_verisense_pairing_pin(VerisenseMessagesHandle m, byte[] uniqueId);
@@ -1112,7 +1112,7 @@ namespace ShimmerResearch.HostCore.Interop
         // The current action's 3 values; valid until the next next_action
         [DllImport(Lib)] public static extern double* shimmer_host_core_reconnector_action_values(ReconnectorHandle r, out uint count);
         // Before, 0 or not; after, 1, 0, or -1 unknown (both -1: no status)
-        [DllImport(Lib)] public static extern int shimmer_host_core_plan_stream_resume(int streamingBefore, int sdLoggingBefore, int streamingAfter, int sdLoggingAfter);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_plan_stream_resume(int streamingBefore, int sdLoggingBefore, int streamingAfter, int sdLoggingAfter);
 
         // The NeuroLynQ Span (ABI 41): fed and drained as a protocol is; after each call, every write,
         // then every event

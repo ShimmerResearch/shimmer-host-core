@@ -35,7 +35,7 @@ impl Handle for ShimmerVerisenseMessages {
 }
 
 /// A Verisense's operational configuration under edit, and the strings it has returned, as a
-/// `ShimmerConfiguration` keeps them: the fixed names and labels, the notes the last change made,
+/// `ShimmerLogAndStreamConfiguration` keeps them: the fixed names and labels, the notes the last change made,
 /// why the last change was refused, and the algorithm hub's issues as `verisense_config_issue_count`
 /// last found them.
 pub struct ShimmerVerisenseConfig {

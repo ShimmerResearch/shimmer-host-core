@@ -13,24 +13,24 @@ import 'native.dart';
 import 'types.dart';
 
 final _finalizer = NativeFinalizer(
-  Native.addressOf<NativeFunction<Void Function(Pointer<ShimmerDock>)>>(shimmer_host_core_dock_free).cast(),
+  Native.addressOf<NativeFunction<Void Function(Pointer<ShimmerLogAndStreamDock>)>>(shimmer_host_core_logandstream_dock_free).cast(),
 );
 
 /// What a [DockProtocol] call asked, by the C ABI's fixed codes (SHIMMER_DOCK_REQUEST_).
 enum DockRequest {
-  readBattery(SHIMMER_DOCK_REQUEST_READ_BATTERY),
-  readRealTimeClock(SHIMMER_DOCK_REQUEST_READ_REAL_TIME_CLOCK),
-  setRealTimeClock(SHIMMER_DOCK_REQUEST_SET_REAL_TIME_CLOCK),
-  readConfiguration(SHIMMER_DOCK_REQUEST_READ_CONFIGURATION),
-  writeConfiguration(SHIMMER_DOCK_REQUEST_WRITE_CONFIGURATION),
-  readExpansionBoardMemory(SHIMMER_DOCK_REQUEST_READ_EXPANSION_BOARD_MEMORY),
-  writeExpansionBoardMemory(SHIMMER_DOCK_REQUEST_WRITE_EXPANSION_BOARD_MEMORY),
-  readBluetoothModuleVersion(SHIMMER_DOCK_REQUEST_READ_BLUETOOTH_MODULE_VERSION),
+  readBattery(SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_BATTERY),
+  readRealTimeClock(SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_REAL_TIME_CLOCK),
+  setRealTimeClock(SHIMMER_LOGANDSTREAM_DOCK_REQUEST_SET_REAL_TIME_CLOCK),
+  readConfiguration(SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_CONFIGURATION),
+  writeConfiguration(SHIMMER_LOGANDSTREAM_DOCK_REQUEST_WRITE_CONFIGURATION),
+  readExpansionBoardMemory(SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_EXPANSION_BOARD_MEMORY),
+  writeExpansionBoardMemory(SHIMMER_LOGANDSTREAM_DOCK_REQUEST_WRITE_EXPANSION_BOARD_MEMORY),
+  readBluetoothModuleVersion(SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_BLUETOOTH_MODULE_VERSION),
 
   /// C ABI 21.
-  readClockSetTime(SHIMMER_DOCK_REQUEST_READ_CLOCK_SET_TIME),
-  writeExpansionBoardId(SHIMMER_DOCK_REQUEST_WRITE_EXPANSION_BOARD_ID),
-  enterBootloader(SHIMMER_DOCK_REQUEST_ENTER_BOOTLOADER);
+  readClockSetTime(SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_CLOCK_SET_TIME),
+  writeExpansionBoardId(SHIMMER_LOGANDSTREAM_DOCK_REQUEST_WRITE_EXPANSION_BOARD_ID),
+  enterBootloader(SHIMMER_LOGANDSTREAM_DOCK_REQUEST_ENTER_BOOTLOADER);
 
   const DockRequest(this.code);
   final int code;
@@ -40,28 +40,28 @@ enum DockRequest {
 
 /// How it ended, by the C ABI's fixed codes (SHIMMER_DOCK_).
 enum DockOutcome {
-  complete(SHIMMER_DOCK_COMPLETE),
+  complete(SHIMMER_LOGANDSTREAM_DOCK_COMPLETE),
 
   /// BAD_CMD: the device does not take that component and property.
-  badCommand(SHIMMER_DOCK_BAD_COMMAND),
+  badCommand(SHIMMER_LOGANDSTREAM_DOCK_BAD_COMMAND),
 
   /// BAD_ARG: it takes that property with another length or argument.
-  badArgument(SHIMMER_DOCK_BAD_ARGUMENT),
+  badArgument(SHIMMER_LOGANDSTREAM_DOCK_BAD_ARGUMENT),
 
   /// BAD_CRC: it received the request damaged; asking again may work.
-  badCrc(SHIMMER_DOCK_BAD_CRC),
+  badCrc(SHIMMER_LOGANDSTREAM_DOCK_BAD_CRC),
 
   /// No reply within 500 ms.
-  unanswered(SHIMMER_DOCK_UNANSWERED),
+  unanswered(SHIMMER_LOGANDSTREAM_DOCK_UNANSWERED),
 
   /// The reply's own CRC failed.
-  damagedReply(SHIMMER_DOCK_DAMAGED_REPLY),
+  damagedReply(SHIMMER_LOGANDSTREAM_DOCK_DAMAGED_REPLY),
 
   /// The reply does not hold what its property holds.
-  malformedReply(SHIMMER_DOCK_MALFORMED_REPLY),
+  malformedReply(SHIMMER_LOGANDSTREAM_DOCK_MALFORMED_REPLY),
 
   /// The link was lost, or the protocol failed, first.
-  unfinished(SHIMMER_DOCK_UNFINISHED);
+  unfinished(SHIMMER_LOGANDSTREAM_DOCK_UNFINISHED);
 
   const DockOutcome(this.code);
   final int code;
@@ -114,31 +114,31 @@ final class DockProtocol implements Finalizable {
     _finalizer.attach(this, _d.cast(), detach: this);
   }
 
-  static Pointer<ShimmerDock> _make() {
+  static Pointer<ShimmerLogAndStreamDock> _make() {
     checkAbi();
-    final d = shimmer_host_core_dock_new();
+    final d = shimmer_host_core_logandstream_dock_new();
     if (d == nullptr) throw StateError('the shimmer-host-core library could not make a dock');
     return d;
   }
 
   /// The expansion board memory the dock reaches: host offsets 0 to 2031.
-  static const expansionBoardMemorySize = SHIMMER_DOCK_EXPANSION_BOARD_MEMORY_SIZE;
+  static const expansionBoardMemorySize = SHIMMER_LOGANDSTREAM_DOCK_EXPANSION_BOARD_MEMORY_SIZE;
 
   /// Where the name record is in that memory, and its size.
-  static const nameRecordOffset = SHIMMER_NAME_RECORD_OFFSET;
-  static const nameRecordSize = SHIMMER_NAME_RECORD_SIZE;
+  static const nameRecordOffset = SHIMMER_LOGANDSTREAM_NAME_RECORD_OFFSET;
+  static const nameRecordSize = SHIMMER_LOGANDSTREAM_NAME_RECORD_SIZE;
 
-  Pointer<ShimmerDock> _d;
+  Pointer<ShimmerLogAndStreamDock> _d;
 
   /// Frees the core's dock now. The object cannot be used afterwards.
   void dispose() {
     if (_d == nullptr) return;
     _finalizer.detach(this);
-    shimmer_host_core_dock_free(_d);
+    shimmer_host_core_logandstream_dock_free(_d);
     _d = nullptr;
   }
 
-  Pointer<ShimmerDock> get _handle {
+  Pointer<ShimmerLogAndStreamDock> get _handle {
     if (_d == nullptr) throw StateError('this dock has been disposed of');
     return _d;
   }
@@ -149,41 +149,41 @@ final class DockProtocol implements Finalizable {
   /// versions and expansion board) and reads its configuration; INITIALISED and READY, or an ERROR
   /// and FAILED.
   Output connect({int? monotonicMs, int? wallMs}) =>
-      _call(monotonicMs, wallMs, (d, m, w) => shimmer_host_core_dock_connect(d, m, w));
+      _call(monotonicMs, wallMs, (d, m, w) => shimmer_host_core_logandstream_dock_connect(d, m, w));
 
   /// Bytes read from the port, in the order they arrived.
   Output receive(List<int> data, {int? monotonicMs, int? wallMs}) => _call(
     monotonicMs,
     wallMs,
-    (d, m, w) => using((a) => shimmer_host_core_dock_receive(d, bytesIn(a, data), data.length, m, w)),
+    (d, m, w) => using((a) => shimmer_host_core_logandstream_dock_receive(d, bytesIn(a, data), data.length, m, w)),
   );
 
   /// Call when [nextDeadline] is due: a reply not come in 500 ms ends its request.
   Output tick({int? monotonicMs, int? wallMs}) =>
-      _call(monotonicMs, wallMs, (d, m, w) => shimmer_host_core_dock_tick(d, m, w));
+      _call(monotonicMs, wallMs, (d, m, w) => shimmer_host_core_logandstream_dock_tick(d, m, w));
 
   /// The port went: every request not yet ended ends unfinished; DISCONNECTED for good.
   Output linkLost(String reason, {int? monotonicMs, int? wallMs}) => _call(
     monotonicMs,
     wallMs,
-    (d, m, w) => using((a) => shimmer_host_core_dock_link_lost(d, stringIn(a, reason), m, w)),
+    (d, m, w) => using((a) => shimmer_host_core_logandstream_dock_link_lost(d, stringIn(a, reason), m, w)),
   );
 
   /// READ BAT VALUE, as the Java driver's readBattStatus: a BATTERY, then its result.
   Output readBattery({int? monotonicMs, int? wallMs}) =>
-      _call(monotonicMs, wallMs, (d, m, w) => shimmer_host_core_dock_read_battery(d, m, w));
+      _call(monotonicMs, wallMs, (d, m, w) => shimmer_host_core_logandstream_dock_read_battery(d, m, w));
 
   /// READ CURR_LOCAL_TIME, as the Java driver's readCurrentTime: a REAL_TIME_CLOCK, then its result.
   Output readRealTimeClock({int? monotonicMs, int? wallMs}) =>
-      _call(monotonicMs, wallMs, (d, m, w) => shimmer_host_core_dock_read_real_time_clock(d, m, w));
+      _call(monotonicMs, wallMs, (d, m, w) => shimmer_host_core_logandstream_dock_read_real_time_clock(d, m, w));
 
   /// Sets the device's clock to `wallMs` when the frame is sent (WRITE RTC_CFG_TIME).
   Output setRealTimeClock({int? monotonicMs, int? wallMs}) =>
-      _call(monotonicMs, wallMs, (d, m, w) => shimmer_host_core_dock_set_real_time_clock(d, m, w));
+      _call(monotonicMs, wallMs, (d, m, w) => shimmer_host_core_logandstream_dock_set_real_time_clock(d, m, w));
 
   /// Reads the configuration again, as [connect] reads it, into [configuration].
   Output readConfiguration({int? monotonicMs, int? wallMs}) =>
-      _call(monotonicMs, wallMs, (d, m, w) => shimmer_host_core_dock_read_configuration(d, m, w));
+      _call(monotonicMs, wallMs, (d, m, w) => shimmer_host_core_logandstream_dock_read_configuration(d, m, w));
 
   /// Writes the device's whole configuration as the host built it ([editConfiguration]): the
   /// 128-byte chunks that differ from what it holds, then read back. Its result counts the chunks
@@ -193,17 +193,17 @@ final class DockProtocol implements Finalizable {
   Output writeConfiguration(List<int> data, {int? monotonicMs, int? wallMs}) => _call(
     monotonicMs,
     wallMs,
-    (d, m, w) => using((a) => shimmer_host_core_dock_write_configuration(d, bytesIn(a, data), data.length, m, w)),
+    (d, m, w) => using((a) => shimmer_host_core_logandstream_dock_write_configuration(d, bytesIn(a, data), data.length, m, w)),
   );
 
   /// Whether [writeConfiguration] sets the device's clock to the wall clock first (WRITE
   /// RTC_CFG_TIME, stamped when sent), as Consensys writes a docked device's configuration
   /// (BasicDock.CallableWriteConfig; C ABI 31). True unless turned off. Setting it sends nothing;
   /// a write takes it as it is when the write is called.
-  bool get clockWithConfiguration => shimmer_host_core_dock_clock_with_configuration(_handle) == 1;
+  bool get clockWithConfiguration => shimmer_host_core_logandstream_dock_clock_with_configuration(_handle) == 1;
 
   set clockWithConfiguration(bool on) =>
-      check(shimmer_host_core_dock_set_clock_with_configuration(_handle, on ? 1 : 0));
+      check(shimmer_host_core_logandstream_dock_set_clock_with_configuration(_handle, on ? 1 : 0));
 
   /// Reads [length] bytes of the expansion board's memory from host [offset] (0 to 2031), in chunks
   /// of 128: an EXPANSION_BOARD_MEMORY, then its result. A range outside the memory fails the
@@ -211,7 +211,7 @@ final class DockProtocol implements Finalizable {
   Output readExpansionBoardMemory(int offset, int length, {int? monotonicMs, int? wallMs}) => _call(
     monotonicMs,
     wallMs,
-    (d, m, w) => shimmer_host_core_dock_read_expansion_board_memory(d, offset, length, m, w),
+    (d, m, w) => shimmer_host_core_logandstream_dock_read_expansion_board_memory(d, offset, length, m, w),
   );
 
   /// Writes bytes to the expansion board's memory at host [offset], in chunks of 128.
@@ -219,25 +219,25 @@ final class DockProtocol implements Finalizable {
     monotonicMs,
     wallMs,
     (d, m, w) => using(
-      (a) => shimmer_host_core_dock_write_expansion_board_memory(d, offset, bytesIn(a, data), data.length, m, w),
+      (a) => shimmer_host_core_logandstream_dock_write_expansion_board_memory(d, offset, bytesIn(a, data), data.length, m, w),
     ),
   );
 
   /// READ RADIO_BLUETOOTH BT_FW_VER, as the Java driver's readBtFwVersion: complete, the result's
   /// message is the module's own text (empty if the firmware has none).
   Output readBluetoothModuleVersion({int? monotonicMs, int? wallMs}) =>
-      _call(monotonicMs, wallMs, (d, m, w) => shimmer_host_core_dock_read_bluetooth_module_version(d, m, w));
+      _call(monotonicMs, wallMs, (d, m, w) => shimmer_host_core_logandstream_dock_read_bluetooth_module_version(d, m, w));
 
   /// Runs the factory self-test's [suite] (0 everything, 1 the LEDs, 2 the chips, 3 the LED states),
   /// as over Bluetooth: FACTORY_TESTING, then one FACTORY_TEST_RESULT with the report, then READY.
   /// Calls made meanwhile wait.
   Output startFactoryTest(int suite, {int? monotonicMs, int? wallMs}) =>
-      _call(monotonicMs, wallMs, (d, m, w) => shimmer_host_core_dock_start_factory_test(d, suite, m, w));
+      _call(monotonicMs, wallMs, (d, m, w) => shimmer_host_core_logandstream_dock_start_factory_test(d, suite, m, w));
 
   /// READ RTC_CFG_TIME, as the Java driver's readRealWorldClockConfigTime: the time the device's
   /// clock was last set to, the result's message, and [clockSetTime] then (C ABI 21).
   Output readClockSetTime({int? monotonicMs, int? wallMs}) =>
-      _call(monotonicMs, wallMs, (d, m, w) => shimmer_host_core_dock_read_clock_set_time(d, m, w));
+      _call(monotonicMs, wallMs, (d, m, w) => shimmer_host_core_logandstream_dock_read_clock_set_time(d, m, w));
 
   /// WRITE CARD_ID, as the Java driver's writeDaughterCardId: bytes into the expansion board's
   /// 16-byte identity page at [offset], then the page read back and the board it names taken into
@@ -246,7 +246,7 @@ final class DockProtocol implements Finalizable {
     monotonicMs,
     wallMs,
     (d, m, w) => using(
-      (a) => shimmer_host_core_dock_write_expansion_board_id(d, offset, bytesIn(a, data), data.length, m, w),
+      (a) => shimmer_host_core_logandstream_dock_write_expansion_board_id(d, offset, bytesIn(a, data), data.length, m, w),
     ),
   );
 
@@ -255,7 +255,7 @@ final class DockProtocol implements Finalizable {
   /// and a Shimmer3R before LogAndStream v1.00.027, are not sent it: [DockOutcome.badCommand] at
   /// once.
   Output enterBootloader(int seconds, {int? monotonicMs, int? wallMs}) =>
-      _call(monotonicMs, wallMs, (d, m, w) => shimmer_host_core_dock_enter_bootloader(d, seconds, m, w));
+      _call(monotonicMs, wallMs, (d, m, w) => shimmer_host_core_logandstream_dock_enter_bootloader(d, seconds, m, w));
 
   /// Programs the board's identity, its SR number (C ABI 24), as Consensys's factory build does
   /// (DockManager.writeExpansionBoardId): the whole 16-byte identity page at offset 0, written and
@@ -267,7 +267,7 @@ final class DockProtocol implements Finalizable {
     return _call(
       monotonicMs,
       wallMs,
-      (d, m, w) => shimmer_host_core_dock_write_expansion_board(d, boardId, revision, specialRevision, m, w),
+      (d, m, w) => shimmer_host_core_logandstream_dock_write_expansion_board(d, boardId, revision, specialRevision, m, w),
     );
   }
 
@@ -275,39 +275,39 @@ final class DockProtocol implements Finalizable {
 
   /// DISCONNECTED, CONNECTING, READY, FAILED or FACTORY_TESTING.
   State get state {
-    final code = shimmer_host_core_dock_state(_handle);
+    final code = shimmer_host_core_logandstream_dock_state(_handle);
     check(code);
     return State.fromCode(code) ?? (throw UnknownState(code));
   }
 
   /// When to call [tick] next, on the monotonic clock; null if nothing is pending.
   int? get nextDeadline {
-    final d = shimmer_host_core_dock_next_deadline(_handle);
+    final d = shimmer_host_core_logandstream_dock_next_deadline(_handle);
     return d < 0 ? null : d;
   }
 
   /// The MAC the device answered READ MAC with, 12 upper-case hex digits; null before.
-  String? get macAddress => string(shimmer_host_core_dock_mac_address(_handle));
+  String? get macAddress => string(shimmer_host_core_logandstream_dock_mac_address(_handle));
 
   /// The time the device's clock was last set to, in milliseconds since 1970, as
   /// [readClockSetTime] last read it; null before.
   int? get clockSetTime {
-    final ms = shimmer_host_core_dock_clock_set_time(_handle);
+    final ms = shimmer_host_core_logandstream_dock_clock_set_time(_handle);
     return ms.isNaN ? null : ms.toInt();
   }
 
   /// The configuration bytes the device holds, as last read; empty before.
   Uint8List get configuration => using((a) {
     final count = a<Uint32>();
-    final bytes = shimmer_host_core_dock_configuration(_handle, count);
+    final bytes = shimmer_host_core_logandstream_dock_configuration(_handle, count);
     return bytesOf(bytes, count.value);
   });
 
   /// The device's hardware, firmware and expansion board; null before the configuration is read.
   DeviceIdentity? get deviceIdentity {
     final items = [
-      for (var item = SHIMMER_DEVICE_HARDWARE_VERSION; item <= SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL; item++)
-        shimmer_host_core_dock_device(_handle, item),
+      for (var item = SHIMMER_DEVICE_HARDWARE_VERSION; item <= SHIMMER_LOGANDSTREAM_DEVICE_EXPANSION_BOARD_SPECIAL; item++)
+        shimmer_host_core_logandstream_dock_device(_handle, item),
     ];
     if (items.any((v) => v < 0)) return null;
     return DeviceIdentity(
@@ -325,7 +325,7 @@ final class DockProtocol implements Finalizable {
   /// The configuration the device holds, to edit as [LogAndStreamProtocol.editConfiguration] gives
   /// a Bluetooth device's; null before it is read. Write its bytes with [writeConfiguration].
   Configuration? editConfiguration() {
-    final c = shimmer_host_core_config_new_from_dock(_handle);
+    final c = shimmer_host_core_logandstream_config_new_from_dock(_handle);
     return c == nullptr ? null : Configuration.fromHandle(c);
   }
 
@@ -337,12 +337,12 @@ final class DockProtocol implements Finalizable {
   /// time.
   List<Calibration> get calibrations => using((a) {
     final count = a<Uint32>();
-    return List.generate(shimmer_host_core_dock_calibration_count(_handle), (i) {
-      final sensorId = shimmer_host_core_dock_calibration_sensor_id(_handle, i);
-      final range = shimmer_host_core_dock_calibration_range(_handle, i);
-      final sensor = string(shimmer_host_core_dock_calibration_sensor_key(_handle, i)) ?? '';
-      final label = string(shimmer_host_core_dock_calibration_range_label(_handle, i)) ?? '';
-      final values = doublesOf(shimmer_host_core_dock_calibration_values(_handle, i, count), count.value);
+    return List.generate(shimmer_host_core_logandstream_dock_calibration_count(_handle), (i) {
+      final sensorId = shimmer_host_core_logandstream_dock_calibration_sensor_id(_handle, i);
+      final range = shimmer_host_core_logandstream_dock_calibration_range(_handle, i);
+      final sensor = string(shimmer_host_core_logandstream_dock_calibration_sensor_key(_handle, i)) ?? '';
+      final label = string(shimmer_host_core_logandstream_dock_calibration_range_label(_handle, i)) ?? '';
+      final values = doublesOf(shimmer_host_core_logandstream_dock_calibration_values(_handle, i, count), count.value);
       return Calibration.fromC(sensorId, range, sensor, label, values);
     });
   });
@@ -350,10 +350,10 @@ final class DockProtocol implements Finalizable {
   /// What to tell a person about those calibrations, as [LogAndStreamProtocol.calibrationWarnings]
   /// gives a connection's. Empty before the configuration is read; found afresh each time.
   List<CalibrationWarning> get calibrationWarnings => List.generate(
-    shimmer_host_core_dock_calibration_warning_count(_handle),
+    shimmer_host_core_logandstream_dock_calibration_warning_count(_handle),
     (i) => CalibrationWarning(
-      key: string(shimmer_host_core_dock_calibration_warning_key(_handle, i)) ?? '',
-      message: string(shimmer_host_core_dock_calibration_warning(_handle, i)) ?? '',
+      key: string(shimmer_host_core_logandstream_dock_calibration_warning_key(_handle, i)) ?? '',
+      message: string(shimmer_host_core_logandstream_dock_calibration_warning(_handle, i)) ?? '',
     ),
   );
 
@@ -361,24 +361,24 @@ final class DockProtocol implements Finalizable {
   /// [LogAndStreamProtocol.configRewrittenRanges] gives a connection's. Empty before the device's
   /// versions are read.
   List<RewrittenRange> get configRewrittenRanges => [
-    for (var i = 0; i < shimmer_host_core_dock_config_rewritten_range_count(_handle); i++)
+    for (var i = 0; i < shimmer_host_core_logandstream_dock_config_rewritten_range_count(_handle); i++)
       RewrittenRange(
-        start: shimmer_host_core_dock_config_rewritten_range_start(_handle, i),
-        length: shimmer_host_core_dock_config_rewritten_range_length(_handle, i),
-        mask: shimmer_host_core_dock_config_rewritten_range_mask(_handle, i),
+        start: shimmer_host_core_logandstream_dock_config_rewritten_range_start(_handle, i),
+        length: shimmer_host_core_logandstream_dock_config_rewritten_range_length(_handle, i),
+        mask: shimmer_host_core_logandstream_dock_config_rewritten_range_mask(_handle, i),
       ),
   ];
 
   // The names, in the expansion board's memory
 
   /// Why this device's firmware has no name record; null if it has one (and before [connect]).
-  String? get namesUnsupported => string(shimmer_host_core_dock_names_unsupported(_handle));
+  String? get namesUnsupported => string(shimmer_host_core_logandstream_dock_names_unsupported(_handle));
 
   /// Reads a name record, the bytes an EXPANSION_BOARD_MEMORY at [nameRecordOffset] gave: true if
   /// the firmware takes it (it uses its stock names otherwise). The record is then [names], and why
   /// it is not valid [namesProblem].
   bool readNames(List<int> record) {
-    final valid = using((a) => shimmer_host_core_dock_read_names(_handle, bytesIn(a, record), record.length));
+    final valid = using((a) => shimmer_host_core_logandstream_dock_read_names(_handle, bytesIn(a, record), record.length));
     check(valid);
     return valid == 1;
   }
@@ -386,7 +386,7 @@ final class DockProtocol implements Finalizable {
   /// The record [readNames] last read: its names, as far as they could be read, and whether the
   /// firmware takes it; null before.
   NameRecord? get names {
-    String? name(NameField f) => string(shimmer_host_core_dock_names(_handle, f.index));
+    String? name(NameField f) => string(shimmer_host_core_logandstream_dock_names(_handle, f.index));
     final fields = [for (final f in NameField.values) name(f)];
     if (fields.contains(null)) return null;
     return NameRecord(
@@ -396,14 +396,14 @@ final class DockProtocol implements Finalizable {
   }
 
   /// Why the record [readNames] last read is not valid; null if it is, or before one is read.
-  String? get namesProblem => string(shimmer_host_core_dock_names_problem(_handle));
+  String? get namesProblem => string(shimmer_host_core_logandstream_dock_names_problem(_handle));
 
   /// The 80-byte record of these names for this device, to write at [nameRecordOffset] with
   /// [writeExpansionBoardMemory]; null before the device is identified, or for a name it would not
   /// take ([nameProblem] says why).
   Uint8List? buildNames(Names names) => using((a) {
     final count = a<Uint32>();
-    final record = shimmer_host_core_dock_build_names(
+    final record = shimmer_host_core_logandstream_dock_build_names(
       _handle,
       stringIn(a, names.btClassic),
       stringIn(a, names.ble),
@@ -415,22 +415,22 @@ final class DockProtocol implements Finalizable {
   });
 
   /// As [LogAndStreamProtocol.nameLimit], for the docked device.
-  int nameLimit(NameField field) => shimmer_host_core_dock_name_limit(_handle, field.index);
+  int nameLimit(NameField field) => shimmer_host_core_logandstream_dock_name_limit(_handle, field.index);
 
   /// As [LogAndStreamProtocol.nameProblem], for the docked device.
   String? nameProblem(NameField field, String text) =>
-      using((a) => string(shimmer_host_core_dock_name_problem(_handle, field.index, stringIn(a, text))));
+      using((a) => string(shimmer_host_core_logandstream_dock_name_problem(_handle, field.index, stringIn(a, text))));
 
   /// As [LogAndStreamProtocol.namePreview], with the MAC the device answered READ MAC with.
   String namePreview(NameField field, String text) =>
-      using((a) => string(shimmer_host_core_dock_name_preview(_handle, field.index, stringIn(a, text))) ?? '');
+      using((a) => string(shimmer_host_core_logandstream_dock_name_preview(_handle, field.index, stringIn(a, text))) ?? '');
 
   /// As [LogAndStreamProtocol.stockName], for the docked device.
-  String stockName(NameField field) => string(shimmer_host_core_dock_stock_name(_handle, field.index)) ?? '';
+  String stockName(NameField field) => string(shimmer_host_core_logandstream_dock_stock_name(_handle, field.index)) ?? '';
 
   // Internals
 
-  Output _call(int? monotonic, int? wall, int Function(Pointer<ShimmerDock>, int, int) f) {
+  Output _call(int? monotonic, int? wall, int Function(Pointer<ShimmerLogAndStreamDock>, int, int) f) {
     check(f(_handle, monotonic ?? monotonicMs(), wall ?? wallMs()));
     return _drain();
   }
@@ -441,17 +441,17 @@ final class DockProtocol implements Finalizable {
     final count = a<Uint32>();
     final writes = <Uint8List>[];
     for (
-      var w = shimmer_host_core_dock_next_write(d, count);
+      var w = shimmer_host_core_logandstream_dock_next_write(d, count);
       w != nullptr;
-      w = shimmer_host_core_dock_next_write(d, count)
+      w = shimmer_host_core_logandstream_dock_next_write(d, count)
     ) {
       writes.add(bytesOf(w, count.value));
     }
     final events = <Event>[];
     for (
-      var kind = shimmer_host_core_dock_next_event(d);
+      var kind = shimmer_host_core_logandstream_dock_next_event(d);
       kind != SHIMMER_EVENT_NONE;
-      kind = shimmer_host_core_dock_next_event(d)
+      kind = shimmer_host_core_logandstream_dock_next_event(d)
     ) {
       events.add(_event(kind, count));
     }
@@ -462,14 +462,14 @@ final class DockProtocol implements Finalizable {
     final d = _handle;
     final type = EventType.fromCode(kind) ?? (throw UnknownEvent(kind));
     if (type == EventType.stateChanged) {
-      final code = shimmer_host_core_dock_event_state(d);
+      final code = shimmer_host_core_logandstream_dock_event_state(d);
       return Event(type, state: State.fromCode(code) ?? (throw UnknownState(code)));
     }
-    final values = doublesOf(shimmer_host_core_dock_event_values(d, count), count.value);
-    final bytes = shimmer_host_core_dock_event_bytes(d, count);
+    final values = doublesOf(shimmer_host_core_logandstream_dock_event_values(d, count), count.value);
+    final bytes = shimmer_host_core_logandstream_dock_event_bytes(d, count);
     return Event(
       type,
-      message: string(shimmer_host_core_dock_event_text(d)),
+      message: string(shimmer_host_core_logandstream_dock_event_text(d)),
       values: values,
       packet: bytes == nullptr ? null : bytesOf(bytes, count.value),
     );
