@@ -11,8 +11,9 @@
 - **Units:** Shimmer3R-2F31, GSR+ (SR48-8-1), LogAndStream v1.01.031, 51.2 Hz, radio CYW20820
   v01.04.16.16; Shimmer3-3E36, radio RN4678 v1.23, no handshake finished. The two units of
   [the Windows gate run](2026-12-09-windows11-laptop-hil-python-gate.md)
-- **Links:** BLE only. Bluetooth Classic was not run: at this tag the suite finds a unit's Classic
-  port only by its MAC in a Windows hardware ID
+- **Links:** BLE, and later the same day Bluetooth Classic. At this tag the suite finds a unit's
+  Classic port only by its MAC in a Windows hardware ID, so the Classic run has one change to the
+  runner (below)
 
 ## The HIL, over BLE
 
@@ -37,6 +38,35 @@ Shimmer3R-2F31's eight items, from the `-m quick` run and the `sd.abort` run:
 | `stream.in_stream` | passed: 501 samples, 0 missing; battery 3.84 V, 61 %; status read while streaming |
 | `stream.in_stream_overlap` | passed: 3 rounds of battery and status asked together, 1,016 samples, 0 missing |
 | `sd.abort` | passed, in its own run once the unit was undocked |
+
+## The HIL, over Bluetooth Classic
+
+Later the same day, both units undocked, the adapter back in BlueZ's dual mode. The library and
+the binding are the tag's. The runner has one change, in `hil/conftest.py` alone: a unit's
+`classic_port` in the rig names its serial port, the change of
+[#254](https://github.com/ShimmerResearch/shimmer-host-core/pull/254), made by hand on the tag's
+file. The report gives the commit as `86953532+dirty` for that reason.
+
+Each unit was paired with `bluetoothctl` and its serial port bound with `rfcomm bind`, to the
+channel `sdptool browse` gave: channel 6 on the Shimmer3 (`SerialPort`), channel 2 on the
+Shimmer3R (`SPP SERVER`).
+
+`python -m pytest hil --rig <rig> --transport classic -m quick`: 15 passed in 531 s, and `sd.abort`
+on the Shimmer3 not covered.
+
+| Item | Shimmer3R-2F31 | Shimmer3-3E36 |
+|---|---|---|
+| `classic.idle_start` | passed: a start after 40 s idle took 28 ms | passed: 102 ms |
+| `link.data_rate` | passed: 824,941 bytes in 5,001 ms, 161.09 KiB/s, 164,988 packets, 0 missing | passed: 196,556 bytes in 5,006 ms, 38.34 KiB/s, 39,311 packets, 0 missing |
+| `link.reconnect_loop` | passed: 5 cycles | passed: 5 cycles |
+| `link.start_on_connected` | passed: first sample 303 ms after READY, 505 samples, 0 missing | passed: 151 ms, 1,025 samples, 0 missing |
+| `stream.rest` | passed: 1,017 samples, 0 missing, 51.200 Hz | passed: 2,048 samples, 0 missing, 102.400 Hz |
+| `stream.in_stream` | passed: 508 samples, 0 missing; battery 3.75 V, 38 % | passed: 1,031 samples, 0 missing; battery 4.06 V, 91 % |
+| `stream.in_stream_overlap` | passed: 3 rounds, 1,022 samples, 0 missing | passed: 3 rounds, 2,058 samples, 0 missing |
+| `sd.abort` | passed: an 86,856-byte file, 5 aborts, the closing frame first in 3 and an ACK first in 2; 1 download finished before its abort could be sent | not covered: a Shimmer3 has no SD file transfer |
+
+Eight of eight items passed, the count of
+[the Windows gate run](2026-12-09-windows11-laptop-hil-python-gate.md) over Classic.
 
 ## The wheel
 
@@ -73,12 +103,20 @@ two tests that failed on 4 virtual CPUs on 2026-12-14 do.
     and the transparent UART's 128-bit entries began part-way through it. One answer may hold
     entries of one length only. BlueZ sent nothing more, the device's `ServicesResolved` stayed false, bleak returned a
     connected client with no services, and the binding found no serial service to open.
-  - **Not established:** why Windows is not affected (the same unit passed there on 2026-12-09);
-    and whether a smaller MTU (`ExchangeMTU = 23`), at which 21 bytes is all one answer can hold,
-    lets the search finish. That was set up and not run. This is one unit and one module firmware.
+  - **The cause is the width of the search, at an MTU above 23.** Found later the same day with
+    `gatttool`, which does its own search and leaves BlueZ's daemon out
+    ([below](#the-shimmer3s-characteristic-search-by-hand)). A host that searches one service
+    at a time never sends such a request. That would explain why the same unit passed on Windows
+    on 2026-12-09, but Windows' search was not captured. This is one unit and one module firmware.
   - **The unit's state.** Before the `-m quick` run it advertised as `RN4678-3E36`, the module's
     own name. After the attempts above it stopped advertising until it was power cycled. It then
     advertised as `Shimmer3-3E36`, and a connection ended the same way.
+- **A Shimmer3 works from Linux over Bluetooth Classic**, as the table above shows. Only its BLE
+  side is out of reach.
+- **A Shimmer3R pairs over BLE unless told otherwise.** It answers on one address for BLE and
+  Classic. `bluetoothctl`'s `pair` after an ordinary scan bonded it over BLE, and the unit then did
+  not answer Classic (`sdptool`: host is down). Removing it, scanning with `transport bredr` and
+  pairing again gave a Classic bond with the serial port service.
 - **A Shimmer3R is not affected.** It advertises over BLE on its own name (`Shimmer3R-2F31-BLE`).
   Seven of its items passed with the adapter in dual mode, and `sd.abort` with it LE only.
 - **`sd.abort` needs the unit undocked**, as on the other platforms: docked, it was not covered.
@@ -86,11 +124,44 @@ two tests that failed on 4 virtual CPUs on 2026-12-14 do.
   firmware loaded. With 1 the adapter came up in 2 of 5 attempts, both with it attached to a
   guest that had booted and gone idle. The guest froze when the adapter was attached at boot, on a
   restart of `bluetooth.service`, and once when attached idle. VirtualBox's USB 3 controller
-  panicked the guest at boot with nothing attached. Every run above is from the two spells in
+  panicked the guest at boot with nothing attached. The HIL runs above are from the two spells in
   which the adapter was up.
+- **`ExchangeMTU = 23` and the guest's freezes went together.** Later the same day, with that
+  line in `/etc/bluetooth/main.conf`, the guest froze as BlueZ's daemon started on the adapter:
+  5 of 5, on attaching the adapter or on a restart of `bluetooth.service`. With the line
+  commented out again the adapter came up 2 of 2. The cause was not looked for, and it is not
+  known whether a Linux machine that is not a VM does the same. So the binding was never run
+  against the Shimmer3 at MTU 23.
+
+## The Shimmer3's characteristic search, by hand
+
+`gatttool` (BlueZ 5.85) against Shimmer3-3E36, the adapter LE only, `btmon` capturing. It asks for
+characteristics with the same request BlueZ's daemon uses, over a handle range it is given.
+
+| MTU | Range asked for | The unit's answers |
+|---|---|---|
+| 23 (no exchange) | `0x0001`-`0xffff` | **well formed:** four answers of 7-byte entries (3, 3, 3 and 2: the eleven characteristics of `0x1800` and `0x180a`), then six answers of one 21-byte entry each (the transparent UART's six). All 17 listed |
+| 160 | `0x0030`-`0x0040`, the transparent UART alone | **well formed:** one answer, 127 bytes, six 21-byte entries |
+| 160 | `0x0001`-`0x0020`, the two 16-bit services | **well formed:** one answer, 78 bytes, eleven 7-byte entries |
+| 160 | `0x0001`-`0x0040`, all three | **malformed:** one answer, 141 bytes, its entry length given as 21, holding the eleven 7-byte entries and then three 21-byte ones. `gatttool` reports an I/O error |
+
+So the module answers correctly at an MTU of 23, and at 160 when one request covers entries of one
+size. At 160 it joins the 7-byte and the 21-byte entries in one answer, which the length byte
+cannot describe. BlueZ's daemon agrees a large MTU and asks across every service at once, so it
+always gets the last row.
+
+**What follows for a Linux host:**
+
+- The library and the binding have nothing to change: the search is BlueZ's, before the binding
+  sees the link.
+- `ExchangeMTU = 23` in `/etc/bluetooth/main.conf` should make the daemon's search the first row.
+  It is a setting for the whole machine, it was not run through the binding here (above), and
+  the throughput at that MTU was not measured.
+- `ControllerMode = le` is needed as well, for the first cause.
 
 ## Not run
 
-- **Bluetooth Classic**, on either unit: the suite cannot find a Classic port on Linux at this tag.
-- **The Shimmer3's items**: no link opened.
+- **Bluetooth Classic with the tag's runner unchanged**: it cannot find a Classic port on Linux.
+- **The Shimmer3's items**: no link opened. Not run at an MTU of 23 either: the guest froze with
+  that setting.
 - **The web binding in Chrome on Linux**: the VM has no desktop.
