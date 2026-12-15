@@ -71,10 +71,10 @@
   - `web.data_rate` measured 6.53 then 4.48 KiB/s from the unit, where its stream needs 1.3 KiB/s.
   - The unit read docked, 17 to 18 %, "charger suspended", with an SD error, in both runs. 3E36, on
     the same firmware, was undocked and at 84 %.
-- **Not found:** why BE69 loses samples. The other Shimmer3 on the same firmware, from the same Mac
-  and Chrome, passed, so the cause is more likely the unit or its state than the library or macOS.
-  BE69 passed 6 of 6 from this Mac on 2026-11-05, on LogAndStream v1.01.009 at 256 Hz. It was not
-  run again undocked and charged.
+- **Off the dock, BE69 passed 8 of 8** at the same code, its SD error still set:
+  [the rerun](2026-12-15-macmini-m4-hil-web-be69-undocked.md). The loss came with the dock, not
+  the library, macOS or the card error. Why a docked Shimmer3 streaming ExG loses samples was not
+  found.
 - **The binding's own tests** passed at this commit on this Mac: `cargo build --release --target
   wasm32-unknown-unknown`, then in `bindings/typescript` `npm ci`, `npm run typecheck` (clean) and
   `npm test`, 638 of 638.
