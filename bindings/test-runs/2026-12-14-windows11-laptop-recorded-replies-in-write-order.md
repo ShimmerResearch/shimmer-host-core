@@ -84,9 +84,9 @@ restored after it.
 
 ## After merging `main` (2026-12-15)
 
-`main` was merged into this branch at `23b1a965`, bringing in #245, #246 and #252 to #256. The only conflict was
-`bindings/TESTED.md`, where both sides had added results to the same cells. Everything was run again on the
-merged tree, as above:
+`main` was merged into this branch twice: at `23b1a965`, bringing in #245, #246 and #252 to #256, then at
+`342958cf`, bringing in #258 and #260. Each time the only conflict was `bindings/TESTED.md`, where both sides had
+added results to the same cells. Everything was run again on the merged tree, as above:
 
 | Run | Result |
 |---|---|
@@ -96,15 +96,19 @@ merged tree, as above:
 | WebAssembly, `node conformance/run_traces.mjs` | 404 of 404 traces and 9 of 9 Verisense vector files replayed identically (ABI 40) |
 | Python 3.10.11, `python -m pytest -q` in `bindings/python` | 699 passed, none skipped |
 | C#, `dotnet test -c Release` in `bindings/csharp` | library 520, Capture 55, Capture UI 7: all passed |
-| TypeScript, `npm ci`, `npm run typecheck`, `npm test` | typecheck clean; 639 of 639 |
+| TypeScript, `npm ci`, `npm run typecheck`, `npm test` | typecheck clean; 640 of 640 |
 | React Native, `npm test` in `bindings/typescript/react-native` | 71 of 71 |
 | Java, `gradlew test checkJar captureTest` on JDK 21 | 544 passed; checkJar passed; Capture's tests 101 passed |
 | Android Capture, JVM, as above | 137 of 137 |
 | Dart 3.13.7, `dart test` in `bindings/dart`, the GNU toolchain as above, restored after | 535 passed |
 
-The run was on the merge with `main` at `8085a8dd`. `23b1a965` (#256) came after it and changes only test-run
-records and two cells of `TESTED.md`, so the code tested is the code merged. The load runs below were on this
-branch before the merge; nothing `main` brought in touches `src/recorded.rs` or the C# tests.
+- **Most suites** were run on the merge with `main` at `8085a8dd`. What came after it changes no code those
+  suites build or run: #256 adds test-run records and changes two cells of `TESTED.md`. #258 and #260 also change
+  the TypeScript Capture example's Web Serial HIL runner and its test.
+- **TypeScript** was run again, typecheck and tests, on the merge with `main` at `342958cf`, because `npm test`
+  runs that test. Its 640 include #260's new one.
+- **The load runs below** were on this branch before the first merge. Nothing `main` brought in touches
+  `src/recorded.rs` or the C# tests.
 
 ## Under load: DEV-1740's runs again (2026-12-15)
 
