@@ -56,12 +56,12 @@ public class SmartDockProtocolTest {
 	@Test
 	public void theBaseIsReadAsItsVersionAndSlots() {
 		try (SmartDockProtocol b = new SmartDockProtocol()) {
-			assertNull(b.getBaseVersion());
+			assertNull(b.getSmartDockVersion());
 			assertEquals(0, b.getSlotCount());
 		}
 		try (SmartDockProtocol b = base6()) {
-			BaseVersion v = b.getBaseVersion();
-			assertEquals(BaseVersion.BASE6, v.hardware);
+			SmartDockVersion v = b.getSmartDockVersion();
+			assertEquals(SmartDockVersion.BASE6, v.hardware);
 			assertEquals("Base6", v.getName());
 			assertEquals("0.5.0", v.getFirmwareText());
 			assertEquals(6, b.getSlotCount());
@@ -76,9 +76,9 @@ public class SmartDockProtocolTest {
 			assertEquals(MONO + 5 + 6000, b.nextDeadline());
 			Output out = b.tick(MONO + 5 + 6000, WALL + 5 + 6000);
 			assertEquals(new ActiveSlot(4, SlotAccess.WITH_SD_CARD), ActiveSlot.of(last(out, Event.Type.ACTIVE_SLOT)));
-			BaseResult result = BaseResult.of(last(out, Event.Type.BASE_RESULT));
-			assertEquals(BaseResult.Request.SELECT_SLOT, result.request);
-			assertEquals(BaseResult.Outcome.COMPLETE, result.outcome);
+			SmartDockResult result = SmartDockResult.of(last(out, Event.Type.SMARTDOCK_RESULT));
+			assertEquals(SmartDockResult.Request.SELECT_SLOT, result.request);
+			assertEquals(SmartDockResult.Outcome.COMPLETE, result.outcome);
 			assertEquals("SDP,02$", written(b.selectSlot(2, SlotAccess.WITHOUT_SD_CARD, MONO + 7000, WALL + 7000)));
 		}
 	}
@@ -114,31 +114,31 @@ public class SmartDockProtocolTest {
 		try (SmartDockProtocol b = base6()) {
 			long[] clock = { MONO };
 			b.readOccupancy(MONO, WALL);
-			BaseResult refused = BaseResult.of(last(everyTry(b, "E\r\n", clock), Event.Type.BASE_RESULT));
-			assertEquals(BaseResult.Request.READ_OCCUPANCY, refused.request);
-			assertEquals(BaseResult.Outcome.REFUSED, refused.outcome);
+			SmartDockResult refused = SmartDockResult.of(last(everyTry(b, "E\r\n", clock), Event.Type.SMARTDOCK_RESULT));
+			assertEquals(SmartDockResult.Request.READ_OCCUPANCY, refused.request);
+			assertEquals(SmartDockResult.Outcome.REFUSED, refused.outcome);
 			assertEquals("occupancy read: SDQ$: refused (E), try 15 of 15", refused.message);
 			assertEquals(MONO + 14 * 2000, clock[0]);
 			b.readActiveSlot(clock[0], WALL);
-			BaseResult unanswered = BaseResult.of(last(everyTry(b, null, clock), Event.Type.BASE_RESULT));
-			assertEquals(BaseResult.Request.READ_ACTIVE_SLOT, unanswered.request);
-			assertEquals(BaseResult.Outcome.UNANSWERED, unanswered.outcome);
+			SmartDockResult unanswered = SmartDockResult.of(last(everyTry(b, null, clock), Event.Type.SMARTDOCK_RESULT));
+			assertEquals(SmartDockResult.Request.READ_ACTIVE_SLOT, unanswered.request);
+			assertEquals(SmartDockResult.Outcome.UNANSWERED, unanswered.outcome);
 			long t = clock[0];
 			b.selectSlot(3, SlotAccess.WITHOUT_SD_CARD, t, WALL);
 			Output out = everyTry(b, "P,05\r\n", clock);
 			assertEquals(new ActiveSlot(5, SlotAccess.WITHOUT_SD_CARD), ActiveSlot.of(last(out, Event.Type.ACTIVE_SLOT)));
-			assertEquals(BaseResult.Outcome.OTHER_SLOT, BaseResult.of(last(out, Event.Type.BASE_RESULT)).outcome);
+			assertEquals(SmartDockResult.Outcome.OTHER_SLOT, SmartDockResult.of(last(out, Event.Type.SMARTDOCK_RESULT)).outcome);
 			t = clock[0];
 			b.disconnectAllSlots(t, WALL);
 			out = b.receive(ascii("D\r\n"), t, WALL);
 			assertNull(ActiveSlot.of(last(out, Event.Type.ACTIVE_SLOT)));
-			assertEquals(BaseResult.Request.DISCONNECT_ALL_SLOTS, BaseResult.of(last(out, Event.Type.BASE_RESULT)).request);
+			assertEquals(SmartDockResult.Request.DISCONNECT_ALL_SLOTS, SmartDockResult.of(last(out, Event.Type.SMARTDOCK_RESULT)).request);
 			b.readOccupancy(t, WALL);
 			out = b.receive(ascii("Q,1101\r\n"), t, WALL);
-			assertEquals(BaseResult.Outcome.MALFORMED_REPLY, BaseResult.of(last(out, Event.Type.BASE_RESULT)).outcome);
+			assertEquals(SmartDockResult.Outcome.MALFORMED_REPLY, SmartDockResult.of(last(out, Event.Type.SMARTDOCK_RESULT)).outcome);
 			b.readOccupancy(t, WALL);
 			List<Event> lost = b.linkLost("unplugged", t, WALL).getEvents();
-			assertEquals(BaseResult.Outcome.UNFINISHED, BaseResult.of(lost.get(0)).outcome);
+			assertEquals(SmartDockResult.Outcome.UNFINISHED, SmartDockResult.of(lost.get(0)).outcome);
 		}
 	}
 
@@ -149,13 +149,13 @@ public class SmartDockProtocolTest {
 			assertEquals("SDC,02$", written(b.selectSlot(2, SlotAccess.WITH_SD_CARD, MONO, WALL)));
 			Output out = b.receive(ascii("E\r\n"), MONO + 15, WALL + 15);
 			assertEquals("SDC,02$: refused (E), try 1 of 15; sent again in 2000 ms", last(out, Event.Type.DISCARDED).message);
-			assertNull(last(out, Event.Type.BASE_RESULT));
+			assertNull(last(out, Event.Type.SMARTDOCK_RESULT));
 			assertEquals(MONO + 15 + 2000, b.nextDeadline());
 			assertEquals("SDC,02$", written(b.tick(MONO + 15 + 2000, WALL + 15 + 2000)));
 			b.receive(ascii("C,02\r\n"), MONO + 3500, WALL + 3500);
 			out = b.tick(MONO + 3500 + 6000, WALL + 3500 + 6000);
-			BaseResult result = BaseResult.of(last(out, Event.Type.BASE_RESULT));
-			assertEquals(BaseResult.Outcome.COMPLETE, result.outcome);
+			SmartDockResult result = SmartDockResult.of(last(out, Event.Type.SMARTDOCK_RESULT));
+			assertEquals(SmartDockResult.Outcome.COMPLETE, result.outcome);
 			assertEquals("slot 2 with its SD card routed on try 2 of 15, settled 6000 ms; the Shimmer's UART is its Shimmer's",
 					result.message);
 		}
@@ -171,7 +171,7 @@ public class SmartDockProtocolTest {
 				// SHIMMER_ERROR_ARGUMENT, and nothing sent
 			}
 			assertEquals(State.READY, b.getState());
-			assertEquals(Event.Type.BASE_RESTARTED,
+			assertEquals(Event.Type.SMARTDOCK_RESTARTED,
 					b.receive(ascii("Shimmer SmartDock Initialised\r\n"), MONO, WALL).getEvents().get(0).type);
 		}
 	}

@@ -17,7 +17,7 @@ package com.shimmerresearch.hostcore;
  * {@link com.shimmerresearch.hostcore.logandstream.EventChannelStatus#of EventChannelStatus} and
  * {@link com.shimmerresearch.hostcore.logandstream.AudioStatus#of AudioStatus};</li>
  * <li>smartdock: {@link com.shimmerresearch.hostcore.smartdock.ActiveSlot#of ActiveSlot} and
- * {@link com.shimmerresearch.hostcore.smartdock.BaseResult#of BaseResult};</li>
+ * {@link com.shimmerresearch.hostcore.smartdock.SmartDockResult#of SmartDockResult};</li>
  * <li>neurolynq: {@link com.shimmerresearch.hostcore.neurolynq.SpanSettings#of SpanSettings},
  * {@link com.shimmerresearch.hostcore.neurolynq.RadioFrame#of RadioFrame},
  * {@link com.shimmerresearch.hostcore.neurolynq.NodeData#of NodeData},
@@ -132,13 +132,13 @@ public final class Event {
 		OCCUPANCY,
 		/**
 		 * The slot a base routes to the Shimmer's UART, or none, just before a slot change's or
-		 * {@code SmartDockProtocol.readActiveSlot}'s {@link #BASE_RESULT}; see {@code ActiveSlot.of}.
+		 * {@code SmartDockProtocol.readActiveSlot}'s {@link #SMARTDOCK_RESULT}; see {@code ActiveSlot.of}.
 		 */
 		ACTIVE_SLOT,
 		/** The base restarted, and routes no slot. */
-		BASE_RESTARTED,
-		/** How a {@code SmartDockProtocol} request ended; see {@code BaseResult.of}. */
-		BASE_RESULT,
+		SMARTDOCK_RESTARTED,
+		/** How a {@code SmartDockProtocol} request ended; see {@code SmartDockResult.of}. */
+		SMARTDOCK_RESULT,
 		/**
 		 * How {@code LogAndStreamProtocol.probeEventChannel} or {@code setEventStream} ended (C ABI 22);
 		 * each ends with exactly one. See {@code EventStreamResult.of}, and {@link #message} for what
@@ -322,7 +322,7 @@ public final class Event {
 			return type + " " + realTimeClockMs;
 		case OCCUPANCY:
 			return type + " " + java.util.Arrays.toString(occupancy);
-		case BASE_RESTARTED:
+		case SMARTDOCK_RESTARTED:
 		case POWER_ON_RESET:
 			return type.toString();
 		case SPECTRUM:

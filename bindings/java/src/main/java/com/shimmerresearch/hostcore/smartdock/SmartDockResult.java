@@ -3,17 +3,17 @@ package com.shimmerresearch.hostcore.smartdock;
 import com.shimmerresearch.hostcore.Event;
 
 /**
- * How a {@link SmartDockProtocol} request ended (C ABI 18, BASE_RESULT): every call but
+ * How a {@link SmartDockProtocol} request ended (C ABI 18, SMARTDOCK_RESULT): every call but
  * {@link SmartDockProtocol#connect} ends with exactly one, in the order the calls were made.
  */
-public final class BaseResult {
+public final class SmartDockResult {
 
-	/** What was asked, by the C ABI's fixed codes (SHIMMER_BASE_REQUEST_), in their order. */
+	/** What was asked, by the C ABI's fixed codes (SHIMMER_SMARTDOCK_REQUEST_), in their order. */
 	public enum Request {
 		READ_OCCUPANCY, READ_ACTIVE_SLOT, SELECT_SLOT, DISCONNECT_ALL_SLOTS
 	}
 
-	/** How it ended, by the C ABI's fixed codes (SHIMMER_BASE_), in their order. */
+	/** How it ended, by the C ABI's fixed codes (SHIMMER_SMARTDOCK_), in their order. */
 	public enum Outcome {
 		COMPLETE,
 		/** The base answered E. */
@@ -33,12 +33,12 @@ public final class BaseResult {
 	/** What was done, or why not. */
 	public final String message;
 
-	/** A BASE_RESULT's result; null for any other event. */
-	public static BaseResult of(Event event) {
-		return event.type == Event.Type.BASE_RESULT ? new BaseResult(event.values, event.message) : null;
+	/** A SMARTDOCK_RESULT's result; null for any other event. */
+	public static SmartDockResult of(Event event) {
+		return event.type == Event.Type.SMARTDOCK_RESULT ? new SmartDockResult(event.values, event.message) : null;
 	}
 
-	BaseResult(double[] values, String message) {
+	SmartDockResult(double[] values, String message) {
 		this.request = Request.values()[(int) values[0]];
 		this.outcome = Outcome.values()[(int) values[1]];
 		this.message = message;

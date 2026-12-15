@@ -18,7 +18,10 @@ imports):
 | What more than one family uses (`Event`, `State`, `Reconnector`, `RecordedDevice`, ...) | `com.shimmerresearch.hostcore` |
 
 An event's family value comes from that family's class: `DeviceStatus.of(event)` for a STATUS,
-`SdResult.of(event)` for an SD_RESULT, `BaseResult.of(event)`, `SpanResult.of(event)` and so on.
+`SdResult.of(event)` for an SD_RESULT, `SmartDockResult.of(event)`, `SpanResult.of(event)` and so on.
+The smart dock's names say SmartDock, as the C ABI's do: `SmartDockResult`, `SmartDockVersion`,
+`getSmartDockVersion()` and the `SMARTDOCK_RESULT` and `SMARTDOCK_RESTARTED` events were
+`BaseResult`, `BaseVersion`, `getBaseVersion()`, `BASE_RESULT` and `BASE_RESTARTED`.
 
 The transport is the app's: Android's own Bluetooth (`BluetoothGatt`, or a library over it) passes
 each notification to `LogAndStreamSession.onBytes` and writes what the session asks it to write.

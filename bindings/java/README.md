@@ -44,7 +44,7 @@ import com.shimmerresearch.hostcore.logandstream.LogAndStreamProtocol;
   - `logandstream`: `DataRate.of(event)`, `DeviceStatus.of`, `SdResult.of`, `NamesResult.of`,
     `DockResult.of`, `EventStreamResult.of`, `EventRecord.of`, `EventChannelStatus.of` and
     `AudioStatus.of`;
-  - `smartdock`: `ActiveSlot.of` and `BaseResult.of`;
+  - `smartdock`: `ActiveSlot.of` and `SmartDockResult.of`;
   - `neurolynq`: `SpanSettings.of`, `RadioFrame.of`, `NodeData.of`, `NodeStatus.of` and
     `SpanResult.of`.
 
@@ -56,6 +56,11 @@ import com.shimmerresearch.hostcore.logandstream.LogAndStreamProtocol;
   `Setting` and `SettingOption`, which a Verisense's operational configuration uses too.
 - **Moved into a family:** `Reconnector.planStreamResume` is `StreamResumeAction.plan`, in
   `logandstream`, as it reads a Shimmer's status.
+- **Renamed, so that the smart dock's names say SmartDock as the C ABI's do:** `BaseResult` is
+  `SmartDockResult`, `BaseVersion` is `SmartDockVersion`, `SmartDockProtocol.getBaseVersion()` is
+  `getSmartDockVersion()`, and the event types `BASE_RESULT` and `BASE_RESTARTED` are
+  `SMARTDOCK_RESULT` and `SMARTDOCK_RESTARTED`. `ActiveSlot`, `SlotAccess` and `OCCUPANCY` keep
+  their names.
 
 Every other class kept its name and moved to its family's package, as the table above places it.
 

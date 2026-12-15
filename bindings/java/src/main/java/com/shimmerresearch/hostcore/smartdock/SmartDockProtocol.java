@@ -17,11 +17,12 @@ import com.shimmerresearch.hostcore.internal.NativeLibrary;
  * base's version, which slots hold a Shimmer, which slot is routed to the Shimmer's UART, and
  * routing a slot, with or without its SD card, or none.
  * <p>
- * Driven as {@link com.shimmerresearch.hostcore.logandstream.DockProtocol} is: the host opens the command port (bindings/HOST.md), calls
- * {@link #connect}, passes every chunk it reads to {@link #receive}, calls {@link #tick} at
- * {@link #nextDeadline()}, writes each of {@link Output#getWrites()} as one write, and calls
- * {@link #linkLost} when the port goes. Every request ends with one {@link Event.Type#BASE_RESULT}
- * ({@link BaseResult#of}), in the order made; calls made while one is under way wait their turn.
+ * Driven as {@link com.shimmerresearch.hostcore.logandstream.DockProtocol} is: the host opens the
+ * command port (bindings/HOST.md), calls {@link #connect}, passes every chunk it reads to
+ * {@link #receive}, calls {@link #tick} at {@link #nextDeadline()}, writes each of
+ * {@link Output#getWrites()} as one write, and calls {@link #linkLost} when the port goes. Every
+ * request ends with one {@link Event.Type#SMARTDOCK_RESULT} ({@link SmartDockResult#of}), in the
+ * order made; calls made while one is under way wait their turn.
  * <p>
  * The hand-over: once {@link #selectSlot} has ended complete, the base's other port, the Shimmer's
  * UART, is that slot's Shimmer's. The host connects a new {@link com.shimmerresearch.hostcore.logandstream.DockProtocol} on it, and ends that
@@ -114,7 +115,7 @@ public final class SmartDockProtocol implements AutoCloseable {
 	}
 
 	/** The base's versions, as SDV$ gave them; null before. */
-	public BaseVersion getBaseVersion() {
+	public SmartDockVersion getSmartDockVersion() {
 		int[] items = new int[5];
 		for (int i = 0; i < items.length; i++) {
 			items[i] = mLib.shimmer_host_core_smartdock_base(base(), NativeLibrary.DEVICE_HARDWARE_VERSION + i);
@@ -122,7 +123,7 @@ public final class SmartDockProtocol implements AutoCloseable {
 				return null;
 			}
 		}
-		return new BaseVersion(items);
+		return new SmartDockVersion(items);
 	}
 
 	/** How many slots the base has: 15 or 6 once identified, else 0. */
@@ -193,10 +194,10 @@ public final class SmartDockProtocol implements AutoCloseable {
 			return new Event(Event.Type.OCCUPANCY, null, null, v, null);
 		case NativeLibrary.EVENT_ACTIVE_SLOT:
 			return new Event(Event.Type.ACTIVE_SLOT, null, null, v, null);
-		case NativeLibrary.EVENT_BASE_RESTARTED:
-			return new Event(Event.Type.BASE_RESTARTED, null, null, null, null);
-		case NativeLibrary.EVENT_BASE_RESULT:
-			return new Event(Event.Type.BASE_RESULT, null, message, v, null);
+		case NativeLibrary.EVENT_SMARTDOCK_RESTARTED:
+			return new Event(Event.Type.SMARTDOCK_RESTARTED, null, null, null, null);
+		case NativeLibrary.EVENT_SMARTDOCK_RESULT:
+			return new Event(Event.Type.SMARTDOCK_RESULT, null, message, v, null);
 		default:
 			throw new IllegalStateException("unknown base event kind " + kind + " from the shimmer-host-core library");
 		}

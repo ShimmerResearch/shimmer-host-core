@@ -1,7 +1,7 @@
 package com.shimmerresearch.hostcore.smartdock;
 
-/** A base's versions, as it answers SDV$ (C ABI 18, smart_dock_base). */
-public final class BaseVersion {
+/** A base's versions, as it answers SDV$ (C ABI 18, smartdock_base). */
+public final class SmartDockVersion {
 
 	/** The hardware of a Base15, and of a Base6. */
 	public static final int BASE15 = 1;
@@ -13,7 +13,7 @@ public final class BaseVersion {
 	public final int minor;
 	public final int internal;
 
-	BaseVersion(int[] items) {
+	SmartDockVersion(int[] items) {
 		this.hardware = items[0];
 		this.firmwareIdentifier = items[1];
 		this.major = items[2];

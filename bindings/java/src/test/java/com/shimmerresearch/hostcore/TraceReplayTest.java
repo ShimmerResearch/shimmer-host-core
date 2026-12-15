@@ -49,10 +49,10 @@ import com.shimmerresearch.hostcore.neurolynq.SpanResult;
 import com.shimmerresearch.hostcore.neurolynq.SpanSettings;
 import com.shimmerresearch.hostcore.neurolynq.SpanVersion;
 import com.shimmerresearch.hostcore.smartdock.ActiveSlot;
-import com.shimmerresearch.hostcore.smartdock.BaseResult;
-import com.shimmerresearch.hostcore.smartdock.BaseVersion;
 import com.shimmerresearch.hostcore.smartdock.SlotAccess;
 import com.shimmerresearch.hostcore.smartdock.SmartDockProtocol;
+import com.shimmerresearch.hostcore.smartdock.SmartDockResult;
+import com.shimmerresearch.hostcore.smartdock.SmartDockVersion;
 import com.shimmerresearch.hostcore.verisense.VerisenseConnectRetry;
 import com.shimmerresearch.hostcore.verisense.VerisenseDfu;
 import com.shimmerresearch.hostcore.verisense.VerisenseDfuAttempts;
@@ -956,7 +956,7 @@ public class TraceReplayTest {
 						out = b.disconnectAllSlots(mono, wall);
 						break;
 					case "base": {
-						BaseVersion v = b.getBaseVersion();
+						SmartDockVersion v = b.getSmartDockVersion();
 						String version = v == null ? "none"
 								: v.hardware + "\t" + v.firmwareIdentifier + "\t" + v.major + "\t" + v.minor + "\t" + v.internal;
 						got.add("base\t" + version + "\t" + b.getSlotCount());
@@ -1778,11 +1778,11 @@ public class TraceReplayTest {
 			case ACTIVE_SLOT:
 				lines.add("event\tactiveslot\t" + bits(activeSlotValues(ActiveSlot.of(e))));
 				break;
-			case BASE_RESTARTED:
+			case SMARTDOCK_RESTARTED:
 				lines.add("event\trestarted");
 				break;
-			case BASE_RESULT:
-				lines.add("event\tbaseresult\t" + bits(BaseResult.of(e).values()) + "\t" + BaseResult.of(e).message);
+			case SMARTDOCK_RESULT:
+				lines.add("event\tbaseresult\t" + bits(SmartDockResult.of(e).values()) + "\t" + SmartDockResult.of(e).message);
 				break;
 			// A Span's (C ABI 41), each from its typed fields, so that their reading of the values is
 			// checked too.
