@@ -18,8 +18,8 @@ public enum RecordedProtocol: Int32, CaseIterable, Sendable {
     case verisense = 4
 }
 
-/// How the recorded Bluetooth module update channel behaves: a healthy IF820's by default. What is
-/// nil stays as it was.
+/// How the recorded Bluetooth module update channel (`RecordedUpdateChannel`, in ShimmerIf820)
+/// behaves: a healthy IF820's by default. What is nil stays as it was.
 public struct RecordedUpdateOptions: Equatable, Sendable {
     /// A data write longer than this many bytes is never written, as on a link short of airtime.
     public var stallAbove: Int?
@@ -45,6 +45,17 @@ public struct RecordedSensorError: Error, Equatable, Sendable, CustomStringConve
     public init(_ description: String) {
         self.description = description
     }
+}
+
+/// What the sensor tells its Bluetooth module update channel (`RecordedUpdateChannel`, in
+/// ShimmerIf820), on its queue, as the core's module does it.
+package protocol RecordedUpdateHandler: AnyObject, Sendable {
+    /// The channel opened, after its time.
+    func opened()
+    /// The oldest write still pending was written.
+    func written()
+    /// A status byte from the module.
+    func status(_ status: UInt8)
 }
 
 /// The writes a `RecordedSensor.holdReplies(_:)` holds.
@@ -99,12 +110,12 @@ public final class RecordedSensor: @unchecked Sendable {
 
     // Everything below is read and changed only on `queue`, where the core is called (its handle is
     // not thread-safe) and every send waits for its time.
-    fileprivate let queue = DispatchQueue(label: "com.shimmerresearch.hostcore.recorded")
+    package let queue = DispatchQueue(label: "com.shimmerresearch.hostcore.recorded")
     private let onItsQueue = DispatchSpecificKey<Bool>()
-    fileprivate let s: OpaquePointer
+    package let s: OpaquePointer
     private var _writes: [Data] = []
     private var current: TraceSensor?
-    fileprivate weak var update: RecordedUpdateChannel?
+    package weak var update: (any RecordedUpdateHandler)?
 
     /// `traces` are the text of each trace, the first taking precedence where two record a write. A
     /// trace with no header line is taken as a protocol trace's writes and receives. `minReplyMs` is
@@ -221,13 +232,6 @@ public final class RecordedSensor: @unchecked Sendable {
         if let v = options.refuseVerify { try option(SHIMMER_RECORDED_UPDATE_REFUSE_VERIFY, v ? 1 : 0) }
     }
 
-    /// A Bluetooth module update channel answering as a healthy IF820 would (bindings/CAPTURE.md):
-    /// any image taken, checked against VERIFY's CRC-32, and after a good VERIFY the module restarts,
-    /// which drops the link. `setUpdateOptions(_:)` makes it less healthy.
-    public func moduleUpdate() -> RecordedUpdateChannel {
-        RecordedUpdateChannel(sensor: self)
-    }
-
     // MARK: Internals
 
     private func option(_ option: Int32, _ value: UInt64) throws {
@@ -237,7 +241,7 @@ public final class RecordedSensor: @unchecked Sendable {
 
     /// Runs `body` on `queue`: at once if already on it (from a link's `onBytes` or `onLost`), else
     /// waiting for it.
-    fileprivate func onQueue<T>(_ body: () throws -> T) rethrows -> T {
+    package func onQueue<T>(_ body: () throws -> T) rethrows -> T {
         if DispatchQueue.getSpecific(key: onItsQueue) == true {
             return try body()
         }
@@ -282,7 +286,7 @@ public final class RecordedSensor: @unchecked Sendable {
     }
 
     /// Carries out what the device does, in order: after every call into the core. On `queue`.
-    fileprivate func carryOut() {
+    package func carryOut() {
         while case let kind = shimmer_host_core_recorded_next_action(s), kind != SHIMMER_RECORDED_ACTION_NONE {
             let after = DispatchTime.now() + .milliseconds(Int(shimmer_host_core_recorded_action_after_ms(s)))
             switch kind {
@@ -416,11 +420,6 @@ public final class TraceSensor: @unchecked Sendable {
         }
     }
 
-    /// The Bluetooth module's update channel on the device (`RecordedSensor.moduleUpdate()`).
-    public func moduleUpdate() -> RecordedUpdateChannel {
-        sensor.moduleUpdate()
-    }
-
     /// Sends what `bytes` gives at `deadline`, unless cancelled or the link has ended. On the
     /// sensor's queue.
     fileprivate func schedule(at deadline: DispatchTime, _ bytes: @escaping @Sendable () -> Data) {
@@ -448,113 +447,5 @@ public final class TraceSensor: @unchecked Sendable {
     fileprivate func ended() {
         closed = true
         cancel()
-    }
-}
-
-/// The recorded sensor's Bluetooth module update channel: the core's module, on the sensor's
-/// queue. Shaped as a BLE link's update channel (`ModuleUpdateChannel` in ShimmerHostCoreBLE),
-/// which this package does not depend on.
-public final class RecordedUpdateChannel: @unchecked Sendable {
-    private let sensor: RecordedSensor
-    // On the sensor's queue.
-    private var onStatus: (@Sendable (UInt8) -> Void)?
-    private var openings: [CheckedContinuation<If820Service, Error>] = []
-    private var pending: [CheckedContinuation<Void, Error>] = []
-    private var closed = false
-
-    fileprivate init(sensor: RecordedSensor) {
-        self.sensor = sensor
-    }
-
-    /// Opens the channel, its plain service; from then on `onStatus` gets each status byte, in order.
-    public func open(onStatus: @escaping @Sendable (UInt8) -> Void) async throws -> If820Service {
-        try await withCheckedThrowingContinuation { (c: CheckedContinuation<If820Service, Error>) in
-            self.sensor.queue.async {
-                self.onStatus = onStatus
-                self.opening(c) { shimmer_host_core_recorded_update_open($0, monotonicMs()) }
-            }
-        }
-    }
-
-    /// Opens the channel again, as after a stall, its transfer kept.
-    public func reconnect() async throws -> If820Service {
-        try await withCheckedThrowingContinuation { (c: CheckedContinuation<If820Service, Error>) in
-            self.sensor.queue.async {
-                // A write the module never took (a stall) is abandoned: its completion must not go
-                // to a later write.
-                let stalled = RecordedSensorError("the update channel was opened again")
-                for p in self.pending { p.resume(throwing: stalled) }
-                self.pending = []
-                self.opening(c) { shimmer_host_core_recorded_update_reconnect($0, monotonicMs()) }
-            }
-        }
-    }
-
-    /// Writes to the data characteristic, or else the control point; returns once the module has
-    /// taken it.
-    public func write(toData: Bool, _ bytes: Data) async throws {
-        try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
-            self.sensor.queue.async {
-                self.pending.append(c)
-                let code = withBytes(bytes) {
-                    shimmer_host_core_recorded_update_write(self.sensor.s, toData ? 1 : 0, $0, $1, monotonicMs())
-                }
-                do {
-                    try check(code)
-                } catch {
-                    self.pending.removeLast()
-                    c.resume(throwing: error)
-                    return
-                }
-                self.sensor.carryOut()
-            }
-        }
-    }
-
-    /// Drops the link, at the update's asking.
-    public func drop() {
-        sensor.drop("the link was dropped for the Bluetooth module's update")
-    }
-
-    /// Closes the channel: nothing from it is passed on afterwards, and what is still pending fails.
-    public func close() async {
-        sensor.onQueue { () -> Void in
-            self.closed = true
-            _ = shimmer_host_core_recorded_update_close(self.sensor.s)
-            let error = RecordedSensorError("the update channel was closed")
-            for c in self.openings { c.resume(throwing: error) }
-            for c in self.pending { c.resume(throwing: error) }
-            self.openings = []
-            self.pending = []
-        }
-    }
-
-    /// On the sensor's queue.
-    private func opening(_ c: CheckedContinuation<If820Service, Error>, _ call: (OpaquePointer) -> Int32) {
-        sensor.update = self
-        openings.append(c)
-        do {
-            try check(call(sensor.s))
-        } catch {
-            openings.removeLast()
-            c.resume(throwing: error)
-            return
-        }
-        sensor.carryOut()
-    }
-
-    /// The channel opened, after its time. On the sensor's queue.
-    fileprivate func opened() {
-        if !openings.isEmpty { openings.removeFirst().resume(returning: .plain) }
-    }
-
-    /// The oldest write still pending was written. On the sensor's queue.
-    fileprivate func written() {
-        if !pending.isEmpty { pending.removeFirst().resume() }
-    }
-
-    /// A status from the module; none once the channel is closed. On the sensor's queue.
-    fileprivate func status(_ status: UInt8) {
-        if !closed { onStatus?(status) }
     }
 }

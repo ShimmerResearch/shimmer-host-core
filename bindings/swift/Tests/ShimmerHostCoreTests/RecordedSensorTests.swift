@@ -7,6 +7,7 @@
 
 import Foundation
 import ShimmerHostCore
+import ShimmerIf820
 import Testing
 
 /// A trace's text, from conformance/traces or another folder of conformance/.

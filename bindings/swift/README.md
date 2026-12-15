@@ -31,21 +31,25 @@ family. A host depends on and imports `ShimmerHostCore` and the families of the 
 | Consensys Base6 and Base15 | `ShimmerSmartDock` | `SmartDockProtocol` |
 | Verisense | `ShimmerVerisense` | `VerisenseSession`, `VerisenseMessages`, `VerisenseDataFile`, `VerisenseDfu`, `VerisenseUtilities` |
 | NeuroLynQ Span | `ShimmerNeuroLynq` | `SpanProtocol` |
-| A Shimmer3R's Bluetooth module (IF820) update | `ShimmerIf820` | `If820Update` |
+| A Shimmer3R's Bluetooth module (IF820) update | `ShimmerIf820` | `If820Update`, `If820Service`, `RecordedUpdateChannel` |
 
 `ShimmerHostCore` holds what they share: `Event`, `EventType`, `State`, `Output`,
 `LogAndStreamError`, the clocks (`monotonicMs()`, `wallMs()`), the library's version, `Setting`,
 `FieldRecord`, `FactoryTestReport`, `FileRecords`, `SdEntry`, `Reconnector` and `RecordedSensor`.
-Each family module depends on it. Every device's events are the one `Event`, and a family's module
-adds its accessors: `Event.sd` and `Event.status` come with `ShimmerLogAndStream`, `Event.occupancy`
-with `ShimmerSmartDock`, `Event.spectrum` with `ShimmerNeuroLynq`, `Event.verisenseResult` with
-`ShimmerVerisense`. `ShimmerHostCoreBLE`, the CoreBluetooth link, depends on none of them.
+Each family module depends on it. The rule is the library's own: `ShimmerHostCore` names no
+family's type, and a family's module names only `ShimmerHostCore`'s. Every device's events are the
+one `Event`, and a family's module adds its accessors: `Event.sd` and `Event.status` come with
+`ShimmerLogAndStream`, `Event.occupancy` with `ShimmerSmartDock`, `Event.spectrum` with
+`ShimmerNeuroLynq`, `Event.verisenseResult` with `ShimmerVerisense`. The same way, the recorded
+sensor is common, and its Bluetooth module update channel (`moduleUpdate()`, a
+`RecordedUpdateChannel`) comes with `ShimmerIf820`. `ShimmerHostCoreBLE`, the CoreBluetooth link,
+depends on none of them.
 
 Before C ABI 43 everything was in `ShimmerHostCore`: code written then keeps that import and adds
 its families'. Three names changed with the split: `VerisenseRecord`, `VerisenseField` and
 `VerisenseValue` are `FieldRecord`, `Field` and `FieldValue`, the records that Verisense payloads,
-factory test reports and file records all read into; and `If820Update.Service` is the shared
-`If820Service`, the old name still standing for it.
+factory test reports and file records all read into. `If820Update.Service` has a second name,
+`If820Service`, in the same module.
 
 ## Using it
 
@@ -297,7 +301,7 @@ checksum mode (each link starts with none), its memory read back as written, its
 in the status, and the Bluetooth module's version after an update (`setVersionAfterUpdate(_:)`). Its
 test hooks are the device's: `holdReplies(_:)` (a `HeldReplies`: `held`, `release()`),
 `failNext(_:reply:)`, `push(_:)` and `drop(_:)`, each matching a write by the bytes it starts with or
-its first byte. `moduleUpdate()` is a `RecordedUpdateChannel`, the Bluetooth module's update channel
+its first byte. `moduleUpdate()` (`import ShimmerIf820`) is a `RecordedUpdateChannel`, the Bluetooth module's update channel
 answering as a healthy IF820, shaped as `ModuleUpdateChannel` (which is in the BLE product, so the
 package does not conform to it); `setUpdateOptions(_:)` makes it stall, write slowly, restart late or
 refuse VERIFY. This binding only keeps time and moves bytes. It was written on Windows and has not
