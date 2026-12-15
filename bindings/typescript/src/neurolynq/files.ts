@@ -3,8 +3,8 @@
  * GQ-format file a Verisense NeuroLynQ node writes (a ShimmerGQ's SD file, byte for byte), checked
  * from its bytes, with a node's records; the plan of a node's download into NeuroLynQ's Backup
  * tree, and each downloaded file checked against it before it is published; and the storage states
- * a download refuses. Made through `LogAndStream`: `checkGqFile`, `nodeRecords`, `planNodeBackup`,
- * `verifyNodeBackupFile` and `nodeStorageRefusal`.
+ * a download refuses: `checkGqFile`, `nodeRecords`, `planNodeBackup`, `verifyNodeBackupFile` and
+ * `nodeStorageRefusal`, each over the library (a `HostCore`).
  *
  * The format is verisense-firmware's `docs/VERISENSE_NEUROLYNQ_STORAGE.md` section 3, after the
  * ShimmerGQ's own writer: a 256-byte header, then blocks of records, each block a 9-byte sync field
@@ -12,7 +12,8 @@
  * file's is the caller's (13, for GSR, ECG and the heart rate).
  */
 
-import { ERROR_REFUSED, OK, type Core, type Handle } from "./core.ts";
+import { ERROR_REFUSED, OK, type Core, type Handle } from "../core.ts";
+import type { HostCore } from "../library.ts";
 
 /** The GQ-format file's constants (storage spec section 3). */
 export const GQ_FILE = Object.freeze({
@@ -217,8 +218,15 @@ function withGqFile<T>(core: Core, bytes: Uint8Array, opts: CheckGqFileOptions, 
   }
 }
 
-/** @internal Use `LogAndStream.checkGqFile()`. */
-export function checkGqFile(core: Core, bytes: Uint8Array, opts: CheckGqFileOptions = {}): GqFileCheck {
+/** A GQ-format file, whole, checked from its bytes (C ABI 42): a NeuroLynQ node's, or a
+ * ShimmerGQ's SD file. Its header against itself and against `mac`, the MAC the device answered
+ * over `$`; its length against its blocks; every record's timestamp against the one before.
+ * `recordBytes` is the record size for a file whose header does not give it (a ShimmerGQ's: 13
+ * with GSR, ECG and the heart rate); a node's is taken from its header. What is wrong with the file is
+ * in `problems`; throws only for a file shorter than its header, or a record size no block can
+ * hold. */
+export function checkGqFile(lib: HostCore, bytes: Uint8Array, opts: CheckGqFileOptions = {}): GqFileCheck {
+  const core = lib.core;
   return withGqFile(core, bytes, opts, (f) => {
     const v = fieldsOf(core, f);
     const n = (key: string): number => v.get(key) as number;
@@ -273,8 +281,10 @@ export function checkGqFile(core: Core, bytes: Uint8Array, opts: CheckGqFileOpti
   });
 }
 
-/** @internal Use `LogAndStream.nodeRecords()`. */
-export function nodeRecords(core: Core, bytes: Uint8Array, opts: CheckGqFileOptions = {}): NodeRecord[] {
+/** Every record of a node's file, each whole block's in order (C ABI 42). Throws for a file that
+ * is not a node's, a ShimmerGQ's own included, or that `checkGqFile` would throw for. */
+export function nodeRecords(lib: HostCore, bytes: Uint8Array, opts: CheckGqFileOptions = {}): NodeRecord[] {
+  const core = lib.core;
   return withGqFile(core, bytes, opts, (f) => {
     const count = core.neurolynqGqFileRecordCount(f);
     if (count === 0) throw new Error("GQ file: not a node's file with records");
@@ -329,13 +339,20 @@ function withPlan<T>(
   }
 }
 
-/** @internal Use `LogAndStream.planNodeBackup()`. */
+/** Where each file a NeuroLynQ node listed goes below NeuroLynQ's Backup root (C ABI 42):
+ * `<stamp>/<mac>/data/<trialName>_<configTime>/<shimmerName>-<NNN>/<NNN>`, for the device whose
+ * MAC is `macId` (as `$ MAC` answered it) and the import stamp `stamp` (this host's local time,
+ * yyyy-MM-dd_HH.mm.ss, by default now). Throws `NodeStorageError` for a MAC that is not six bytes
+ * of hex; a stamp that is not one folder's name; a folder name the node should never have sent:
+ * one a host's folder cannot have, one longer than 24 bytes, or one that is not
+ * `<trialName>_<n>` and `<shimmerName>-<NNN>`; and two files with one path, case aside. */
 export function planNodeBackup<S extends NodeBackupSession>(
-  core: Core,
+  lib: HostCore,
   macId: string,
   listed: readonly { session: S; files: readonly NodeBackupFileEntry[] }[],
   stamp: string = backupStamp(),
 ): NodeBackupPlan<S> {
+  const core = lib.core;
   return withPlan(core, macId, listed, stamp, (p) => {
     const files = Array.from({ length: core.neurolynqNodeBackupPlanFileCount(p) }, (_, i): NodeBackupFile<S> => {
       const sessionIndex = core.neurolynqNodeBackupPlanFileSession(p, i);
@@ -357,14 +374,19 @@ export function planNodeBackup<S extends NodeBackupSession>(
   });
 }
 
-/** @internal Use `LogAndStream.verifyNodeBackupFile()`. */
+/** Checks file `index` of a plan, downloaded whole, before it is staged for publishing (C ABI
+ * 42): its own header and blocks, the device it came off (`deviceMac`, as `$ MAC` answered it),
+ * and the trial and session it was listed under. Throws `NodeStorageError`, its path from
+ * `data/` on and every problem, for a file that is not to be published; then nothing staged is
+ * to be published. */
 export function verifyNodeBackupFile(
-  core: Core,
+  lib: HostCore,
   plan: NodeBackupPlan,
   index: number,
   data: Uint8Array,
   deviceMac: string,
 ): void {
+  const core = lib.core;
   if (!Number.isInteger(index) || index < 0 || index >= plan.files.length) {
     throw new RangeError(`the plan has no file ${index}`);
   }
@@ -375,4 +397,11 @@ export function verifyNodeBackupFile(
   // The plan's files are listed session by session, so file `index` keeps its place.
   const why = withPlan(core, plan.mac, listed, plan.stamp, (p) => core.neurolynqNodeBackupPlanVerify(p, index, data, deviceMac));
   if (why !== null) throw new NodeStorageError(why);
+}
+
+/** Why a NeuroLynQ node's storage cannot be downloaded in the state and flags its INFO gives (C
+ * ABI 42): the orphaned flag, stock Verisense data, logging, formatting or checking, or any state
+ * but READY and UNFORMATTED; null for a state a download runs in. */
+export function nodeStorageRefusal(lib: HostCore, state: number, flags: number): string | null {
+  return lib.core.neurolynqNodeStorageRefusal(state, flags);
 }

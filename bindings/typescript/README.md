@@ -1,20 +1,40 @@
 # The TypeScript binding
 
-The Shimmer LogAndStream protocol and device model, and the SD data file reader, from the core
+The Shimmer devices' protocols and device models, and the SD data file reader, from the core
 built as WebAssembly: for browsers, workers and Node. The module needs no imports, so the same
 `shimmer_host_core.wasm` runs everywhere. The API is the Python binding's, in TypeScript's
 spelling: `LogAndStreamProtocol`, `SdDataFile`, the same events and the same values.
 
 The classes reach the core through `Core` (`src/core.ts`): the C ABI one to one, with values where
 it has pointers. `WasmCore` (`src/wasm.ts`) is the WebAssembly one, and holds all the work with
-the module's memory; `loadWasm` loads the library on it. Another engine is `new LogAndStream(core)`:
-React Native's, which has no WebAssembly, is a native module: the package in `react-native/`
-(`REACT_NATIVE.md`).
+the module's memory; `loadWasm` loads the library on it, a `HostCore`. Another engine is
+`new HostCore(core)`: React Native's, which has no WebAssembly, is a native module: the package in
+`react-native/` (`REACT_NATIVE.md`).
 
-The package has three entry points, so that an app carries only what its platform runs:
-- `@shimmerresearch/host-core`: what every platform shares. The protocol, the session
-  (`ShimmerSession`, `src/session.ts`) and `HOST.md`'s link (`src/link.ts`), the configuration, the
-  SD data file reader, the Verisense classes, `TraceSensor`, the types and `Core`.
+The package's entry points follow the library's product families, so that an app imports what its
+devices speak, and its platforms, so that it carries only what its platform runs. What every
+family shares is the package's root:
+- `@shimmerresearch/host-core`: `HostCore` (the library on a `Core`: its `core`, `version` and
+  `abiVersion`), `Core` and `ABI_VERSION`, `HOST.md`'s link (`src/link.ts`, the GATT services and
+  the names a scan matches), `Event` and the values every family's events carry (`State`,
+  `EventType`, `Battery`, `BaseVersion`, `Setting`, the factory test's verdicts), the reconnect
+  (`Reconnector`, `startAutoReconnect`), the files' records (`FileRecords`), `TraceSensor` and
+  `RecordedSensor`.
+- A module per product family, each with its protocols, its sessions and the functions that were
+  the library object's methods, each taking the library first:
+
+  | Product | Family | Module | For example |
+  |---|---|---|---|
+  | Shimmer3, Shimmer3R (Bluetooth, and USB through a dock) | LogAndStream | `@shimmerresearch/host-core/logandstream` | `LogAndStreamProtocol`, `ShimmerSession`, `ReconnectingSession`, `DockProtocol`, `DockSession`, `Configuration`, `SdDataFile`, `SdSession`, `planStreamResume` |
+  | Consensys Base6, Base15 | SmartDock | `@shimmerresearch/host-core/smartdock` | `SmartDockProtocol`, `SmartDockSession`, `SlotAccess` |
+  | Verisense | Verisense | `@shimmerresearch/host-core/verisense` | `VerisenseMessages`, `VerisenseSession`, `VerisenseDataStream`, `VerisenseDfu`, `VerisenseUtilities`, `readVerisenseFile` |
+  | NeuroLynQ: the Span, ShimmerGQ and Verisense nodes | NeuroLynQ | `@shimmerresearch/host-core/neurolynq` | `SpanProtocol`, `SpanSession`, `NodeProtocol`, `NodeSession`, `NeuroLynqPlanner`, `probePort`, `checkGqFile` |
+  | A Shimmer3R's Bluetooth module (the IF820) | IF820 | `@shimmerresearch/host-core/if820` | `If820Update`, `if820UpdateAvailable` |
+
+  A family's module is the library's family of the same name (`src/logandstream/` and the rest).
+  The root imports no family's, apart from the types its `Event` names (`test/api.test.ts` holds it
+  to that); `/logandstream` imports `/if820`, for `ShimmerSession.updateModule()`, and no other
+  family imports another's.
 - `@shimmerresearch/host-core/wasm`: the WebAssembly engine, `WasmCore` and `loadWasm`.
 - `@shimmerresearch/host-core/capture`: what Shimmer Capture computes and writes, apart from how
   it shows it (`src/capture.ts`): a stream's figures, the recording's name, columns and rows, the
@@ -25,12 +45,39 @@ The package has three entry points, so that an app carries only what its platfor
 - `@shimmerresearch/host-core/web`: the browser's links, `BleLink` with `requestShimmer` (Web
   Bluetooth) and `SerialLink` with `requestSerialPort` (Web Serial).
 
+Each subpath is in `exports`, and in `typesVersions` for a project still on `moduleResolution:
+node`, which reads no `exports`.
+
+Before C ABI 43 the package's root held every family's classes, and the library, then
+`LogAndStream`, made each (`lib.protocol()`). Each is now its family's, made by its own constructor:
+
+| Was | Is |
+|---|---|
+| `import { LogAndStream } from "@shimmerresearch/host-core"` | `import { HostCore } from "@shimmerresearch/host-core"` |
+| `import { ShimmerSession } from "@shimmerresearch/host-core"` (and every LogAndStream class) | `import { ShimmerSession } from "@shimmerresearch/host-core/logandstream"` |
+| `lib.protocol()`, `lib.dock()`, `lib.sdDataFile()`, `lib.sdSession()` | `new LogAndStreamProtocol(lib)`, `new DockProtocol(lib)`, `new SdDataFile(lib)`, `new SdSession(lib)` |
+| `lib.configuration(bytes, device)` | `Configuration.fromBytes(lib, bytes, device)` |
+| `lib.smartDock()` | `new SmartDockProtocol(lib)` (`/smartdock`) |
+| `lib.span()`, `lib.node()`, `lib.neurolynqPlanner` | `new SpanProtocol(lib)`, `new NodeProtocol(lib)`, `new NeuroLynqPlanner(lib)` (`/neurolynq`) |
+| `lib.verisenseMessages()`, `lib.verisenseSession()`, `lib.verisenseDataStream(c)`, `lib.verisenseDfu(o)`, `lib.verisenseUtilities` | `new VerisenseMessages(lib)`, `new VerisenseSession(lib)`, `new VerisenseDataStream(lib, c)`, `new VerisenseDfu(lib, o)`, `new VerisenseUtilities(lib)` (`/verisense`) |
+| `lib.verisenseOperationalConfig(bytes, board)`, `lib.verisenseButtonlessEntry()` | `VerisenseOperationalConfig.fromBytes(lib, bytes, board)`, `VerisenseDfu.buttonlessEntry(lib)` |
+| `lib.if820Update(image)` | `new If820Update(lib, image)` (`/if820`) |
+| `lib.reconnector(nowMs)` | `new Reconnector(lib, nowMs)` (the root) |
+| `lib.sdCompanionKinds` | `sdCompanionKinds(lib)` |
+| any other of its methods, `lib.f(...)` | `f(lib, ...)`, from the family's module: `chooseSessionFiles`, `srBoards`, `checkGqFile`, `parseVerisenseCalibration`, `if820UpdateAvailable` and the rest |
+| `SdSession.chooseFiles(core, names)` | `chooseSessionFiles(lib, names)` |
+| `planStreamResume(core, before, after)` | `planStreamResume(lib, before, after)` (`/logandstream`) |
+
+`Core`'s functions take C ABI 43's names (`logandstreamNew`, `smartdockConnect`), as the C header's
+do: each is named for its family.
+
 ```ts
 import { EventType, State } from "@shimmerresearch/host-core";
+import { LogAndStreamProtocol } from "@shimmerresearch/host-core/logandstream";
 import { loadWasm } from "@shimmerresearch/host-core/wasm";
 
 const lib = await loadWasm(fetch("shimmer_host_core.wasm")); // Node: readFile(path)
-const p = lib.protocol();
+const p = new LogAndStreamProtocol(lib);
 let out = p.connect();              // once the link is open
 out = p.receive(notification);      // every chunk of bytes from the device
 out = p.tick();                     // when p.nextDeadline is due
@@ -49,7 +96,7 @@ gives a name). Writes come out as their own copies, ready for `writeValueWithout
 A file the firmware logged to its SD card:
 
 ```ts
-const f = lib.sdDataFile();
+const f = new SdDataFile(lib);
 for (const chunk of chunks) for (const e of f.receive(chunk)) { /* INITIALISED, SAMPLE, DISCARDED */ }
 f.finish();   // a file this library does not read throws SdDataFileError
 f.close();
@@ -60,8 +107,8 @@ folder (C ABI 19). A file whose header is not the first's is refused with an ERR
 returned rather than thrown, since the session goes on with the next file:
 
 ```ts
-const s = lib.sdSession();
-for (const name of lib.chooseSessionFiles(folderNames)) {   // by number; throws why for a bad list
+const s = new SdSession(lib);
+for (const name of chooseSessionFiles(lib, folderNames)) {   // by number; throws why for a bad list
   s.startFile(name);
   for (const chunk of chunksOf(name)) for (const e of s.receive(chunk)) { /* as a file's, and ERROR */ }
 }
@@ -72,7 +119,7 @@ s.close();
 A device's configuration, edited with `Configuration` as the Java driver changes it, then written:
 
 ```ts
-const c = p.editConfiguration()!;  // once READY; or lib.configuration(bytes, p.deviceIdentity!)
+const c = p.editConfiguration()!;  // once READY; or Configuration.fromBytes(lib, bytes, p.deviceIdentity!)
 c.set("gsr_range", 1);             // c.settings: each key, label, options, read-only reason
 const notes = c.setSensorEnabled("gsr", true); // what else the rules changed: the expansion power
 out = p.writeConfiguration(c.bytes);           // then INITIALISED and one CONFIGURATION_RESULT
@@ -109,18 +156,18 @@ NAMES_RESULT, the record then `names`; `setRebootOnDisconnect` has the device ta
 link drops. `nameLimit`, `nameProblem`, `namePreview` and `stockName` say what each name may be on
 this device and what it makes.
 
-A Verisense speaks its own protocol over BLE. `lib.verisenseMessages()` builds each request it takes
+A Verisense speaks its own protocol over BLE. `new VerisenseMessages(lib)` builds each request it takes
 (`request`, and `writeTime`, `writeOperationalConfig` and the others that take something), joins the
 messages it sends from its notifications (`receive`, and `reset` as each request is written), and
 reads every payload the same way, as named fields (`parsePayload`: a `VerisensePayload`, its
-`fields` and `entries` objects of numbers and text). `lib.verisenseOperationalConfig(bytes, board)`
+`fields` and `entries` objects of numbers and text). `VerisenseOperationalConfig.fromBytes(lib, bytes, board)`
 edits its operational configuration, on the board and firmware the production configuration gives:
 
 ```ts
-const m = lib.verisenseMessages();
+const m = new VerisenseMessages(lib);
 const p = m.parsePayload(VerisensePayloadKind.PRODUCTION_CONFIG, productionPayload);
 const n = (key: string) => p.fields[key] as number;
-const c = lib.verisenseOperationalConfig(operationalPayload, {
+const c = VerisenseOperationalConfig.fromBytes(lib, operationalPayload, {
   hardwareMajor: n("hardware_major"), hardwareMinor: n("hardware_minor"),
   firmwareMajor: n("firmware_major"), firmwareMinor: n("firmware_minor"), firmwareInternal: n("firmware_internal"),
 });
@@ -140,20 +187,20 @@ hub sending nothing, or the PPG empty or saturated, each a `{ key, message }` fo
 Its data comes as `VerisenseDataBlock`s of samples, each value calibrated with its sensor's default
 calibration: a block's `fields` (its sensor, its last sample's time, whether it follows on from the
 one before), its `channels` (names and units), and its samples in bulk, `times` and each channel's
-`calibrated` and `raw` values as a `Float64Array`. `lib.verisenseDataStream(config)` decodes each
+`calibrated` and `raw` values as a `Float64Array`. `new VerisenseDataStream(lib, config)` decodes each
 STREAMING message's payload in turn, with the operational configuration's sensors; a payload it
-cannot decode throws a `RangeError` with why. `lib.readVerisenseFile(bytes)` reads a file the device
+cannot decode throws a `RangeError` with why. `readVerisenseFile(lib, bytes)` reads a file the device
 logged into its `payloads` (each with its `fields` and `blocks`) and its `problems`, and
-`lib.recoverVerisenseRtc(files)` reads one device's files together, giving the payloads stored
+`recoverVerisenseRtc(lib, files)` reads one device's files together, giving the payloads stored
 before its clock was set their real-world time:
 
 ```ts
-const s = lib.verisenseDataStream(c);
+const s = new VerisenseDataStream(lib, c);
 const block = s.decode(streamPayload);              // a STREAMING message's payload
 const x = block.calibrated[block.channels.findIndex((ch) => ch.name === "Accel1_X")];
 s.close();
 
-const f = lib.readVerisenseFile(await readFile("data.bin"));
+const f = readVerisenseFile(lib, await readFile("data.bin"));
 const problems = f.problems.map((p) => p["kind"]);  // CUT_SHORT, CRC, ...
 ```
 
@@ -168,7 +215,7 @@ are the shared link's (`src/gatt.ts`, `GattLink` over a `GattDevice`), which Rea
 `ShimmerSession` opens the link and drives the protocol over it, each step a promise:
 
 ```ts
-import { ShimmerSession } from "@shimmerresearch/host-core";
+import { ShimmerSession } from "@shimmerresearch/host-core/logandstream";
 import { BleLink, requestShimmer } from "@shimmerresearch/host-core/web";
 
 const link = new BleLink(await requestShimmer());   // from a click: the browser's chooser
@@ -228,13 +275,13 @@ that calls `requestDevice` itself must list `IF820_UPDATE_GATT`'s. One update ru
 
 ### Reconnecting after a lost link
 
-A session whose link is lost stays ended. `ReconnectingSession` (`src/reconnectingSession.ts`) is
+A session whose link is lost stays ended. `ReconnectingSession` (`src/logandstream/reconnectingSession.ts`) is
 the optional auto-reconnect `bindings/HOST.md` describes: one `ShimmerSession` at a time, each on a
 new link from a factory the page gives it, the tries timed by the library's `Reconnector` (C ABI 33,
 below), and what was running put back once the link is back.
 
 ```ts
-import { ReconnectingSession } from "@shimmerresearch/host-core";
+import { ReconnectingSession } from "@shimmerresearch/host-core/logandstream";
 import { bleLinkFactory, requestShimmer } from "@shimmerresearch/host-core/web";
 
 const rs = new ReconnectingSession(lib, bleLinkFactory(await requestShimmer()), {
@@ -273,28 +320,28 @@ clock (`clock`). Not run on a device yet.
 **C ABI 19.** `p.startStreamingAndLogging()` and `p.stopStreamingAndLogging()` start and stop
 streaming and SD logging together, as the Java driver's ShimmerBluetooth.startDataLogAndStreaming and
 stopStreamingAndLogging do. `p.startFactoryTest(suite)` reads the device's status first, and does not
-send the test to a device that is sensing, which would refuse it. `lib.parseFactoryTestReport(text)`
+send the test to a device that is sensing, which would refuse it. `parseFactoryTestReport(lib, text)`
 reads the report a FACTORY_TEST_RESULT carries test by test: `fields` (the board, the model, the
 MCU, the verdict, the mask as printed and as meant, the report's own values), `tests` (each its
 `number`, `test`, `verdict`, `detail` and `fields`) and `failed`, named as every binding names them.
 
-**C ABI 20: a Verisense's session, firmware update, calibration and report.** `lib.verisenseSession()`
+**C ABI 20: a Verisense's session, firmware update, calibration and report.** `new VerisenseSession(lib)`
 is a `VerisenseSession`, a Verisense on one link driven as a protocol is, on the monotonic clock:
 `connect()` (the bootstrap, a "ready" event with the production configuration's fields and the
 operational configuration's bytes), `startStreaming()`, `stopStreaming()` (written with response:
 each `writes` entry says `withResponse`), `writeOperationalConfig(bytes)` (with the firmware's comms
 interlock and Bluetooth-off guard) and `sync()` (each data response that passes its CRC a "syncData"
-event, then "syncResult"); `lib.verisenseConnectRetry()` says whether to try a connection again after
-a session's "error". `lib.verisenseDfu({ transport, init, image })` is one attempt at updating the
+event, then "syncResult"); `new VerisenseConnectRetry(lib)` says whether to try a connection again after
+a session's "error". `new VerisenseDfu(lib, { transport, init, image })` is one attempt at updating the
 firmware with an application-only package (one carrying a SoftDevice or a bootloader finishes at its
-start), and `lib.verisenseButtonlessEntry()` the BLE way into the bootloader, each driven as
-`If820Update` is, by its steps; `lib.verisenseDfuAttempts(stage)` says whether to make another
-attempt. `VerisenseRequest.WRITE_DFU_MODE` asks for DFU mode, and `lib.verisenseUsbDfuRefused(header)`
-reads a NACK of it over USB (a unit on bootloader v2: update it over BLE). `lib.parseVerisenseCalibration(bytes)`
-and `lib.seedVerisenseCalibration(board)` give a `VerisenseCalibration` (its bytes, header, blocks
-and `imu(sensor, range)`), which `stream.setCalibration(c)`, `lib.readVerisenseFile(file, c)` and
-`lib.recoverVerisenseRtc(files, c)` calibrate the inertial sensors' samples with.
-`lib.parseVerisenseFactoryTestReport(text)` reads a Verisense's factory test report into the same
+start), and `VerisenseDfu.buttonlessEntry(lib)` the BLE way into the bootloader, each driven as
+`If820Update` is, by its steps; `new VerisenseDfuAttempts(lib, stage)` says whether to make another
+attempt. `VerisenseRequest.WRITE_DFU_MODE` asks for DFU mode, and `verisenseUsbDfuRefused(lib, header)`
+reads a NACK of it over USB (a unit on bootloader v2: update it over BLE). `parseVerisenseCalibration(lib, bytes)`
+and `seedVerisenseCalibration(lib, board)` give a `VerisenseCalibration` (its bytes, header, blocks
+and `imu(sensor, range)`), which `stream.setCalibration(c)`, `readVerisenseFile(lib, file, c)` and
+`recoverVerisenseRtc(lib, files, c)` calibrate the inertial sensors' samples with.
+`parseVerisenseFactoryTestReport(lib, text)` reads a Verisense's factory test report into the same
 `FactoryTestReport` a Shimmer's is.
 
 **C ABI 21: the last small commands.** On a protocol: `setCrcMode(mode)`, `crcMode` and `crcFailures`
@@ -328,7 +375,7 @@ The settings are the configuration's (bytes 232 and 233: `button_mode`, `log_tri
 afresh after the probes (`editConfiguration()`), or say so for bytes read some other way
 (`c.setEventChannel(on)`, `c.setAudio(on)`). `c.applyFirmwareRules(p)` makes the checks the
 connected device's firmware will make, and returns how many bytes it changed: call it before
-`writeConfiguration`. `lib.audioModeRecordsSpeech(value)` says whether an audio mode keeps raw audio,
+`writeConfiguration`. `audioModeRecordsSpeech(lib, value)` says whether an audio mode keeps raw audio,
 which records speech: ask before writing one.
 
 ```ts
@@ -342,15 +389,15 @@ c.close();
 await session.setEventStream(true);                 // EVENT_RECORDs to onEvent from now on
 ```
 
-The files written beside a data file: `lib.sdCompanionKinds` (events, and audio with .WAV and .AFP),
+The files written beside a data file: `sdCompanionKinds(lib)` (events, and audio with .WAV and .AFP),
 `p.sdCompanionPath(dataPath, kind, extension)` and `p.sdDataPathForCompanion(path)` pair them by
-path; `lib.parseEventFile(bytes)`, `lib.parseAudioWavHeader(bytes, fileLength)` and
-`lib.parseAudioFingerprintFile(bytes)` read each into a `FileRecords`, its `refusal` or its
+path; `parseEventFile(lib, bytes)`, `parseAudioWavHeader(lib, bytes, fileLength)` and
+`parseAudioFingerprintFile(lib, bytes)` read each into a `FileRecords`, its `refusal` or its
 `records`, each an object of the fields by name. An `SdDataFile` and an `SdSession` have
 `buttonLogMode` and `audioMode`, the header's bytes 225 and 226 (null until read, and `audioMode`
 for a Shimmer3).
 
-**C ABI 33: reconnecting after a lost link.** `lib.reconnector(nowMs, policy?)` is the library's
+**C ABI 33: reconnecting after a lost link.** `new Reconnector(lib, nowMs, policy?)` is the library's
 `Reconnector`, made when the link is lost: no I/O and no timers, driven as the protocol is. Pass
 the monotonic time to every call, `tick(nowMs)` when `nextDeadline` is due, and
 `attemptSucceeded(attempt, nowMs)` or `attemptFailed(attempt, nowMs)` for each try it started;
@@ -362,7 +409,7 @@ the monotonic time to every call, `tick(nowMs)` when `nextDeadline` is due, and
 `{ kind: "finished", outcome }` (`"connected"`, `"cancelled"` or `"gaveUp"`). A `ReconnectPolicy`
 gives the waits, the backoff, each try's time, the settle after an abandoned try, and the limits on
 tries and time (null for none); what it leaves out is `DEFAULT_RECONNECT_POLICY`'s.
-`lib.planStreamResume(before, after)` (or `planStreamResume(lib, before, after)`) says what to send
+`planStreamResume(lib, before, after)` (`/logandstream`) says what to send
 once back: `"none"`, `"startStreaming"` or `"startStreamingAndLogging"`, from what was running when
 the link was lost (`{ streaming, sdLogging }`) and the status read after (`{ streaming, sdLogging }`,
 null for what it does not say, or null for no status). The firmware stops a stream on a lost link
@@ -378,10 +425,10 @@ cancelled or connected too late, and its `done` resolves with the outcome. Shimm
 uses it; `test/autoReconnect.test.ts` runs it on a test's clock.
 
 ```ts
-const r = lib.reconnector(monotonicMs());            // the link was lost now
+const r = new Reconnector(lib, monotonicMs());            // the link was lost now
 r.tick(r.nextDeadline!);                             // [{ kind: "start", attempt: 1 }]
 r.attemptFailed(1, monotonicMs());                   // [{ kind: "failed", attempt: 1, timedOut: false, nextDelayMs: 2000 }]
-lib.planStreamResume({ streaming: true, sdLogging: true }, { streaming: false, sdLogging: false });
+planStreamResume(lib, { streaming: true, sdLogging: true }, { streaming: false, sdLogging: false });
 // "startStreamingAndLogging"
 r.close();
 ```
@@ -505,7 +552,7 @@ sent (false), told by when it came. Each is null until read. The session has `ca
 Bluetooth and reads it back (one "commandResult", command 0x64, complete only if the board reads
 back as written); `dock.writeExpansionBoard(...)` does it over the dock (the WRITE_EXPANSION_BOARD_ID
 request's result, MALFORMED_REPLY where the page reads back otherwise). An ID of 0 or 255 is refused
-unsent, and a value that is not a byte throws a RangeError. `lib.srBoards(hardwareVersion)` lists
+unsent, and a value that is not a byte throws a RangeError. `srBoards(lib, hardwareVersion)` lists
 the boards to offer (`SrBoard`: `id`, `name` and `label`, "ECG/EMG/Resp (SR47)").
 
 **C ABI 23: a Verisense session's operations, the button mode in two parts, a host's Verisense
@@ -513,7 +560,7 @@ utilities.** A `VerisenseSession` runs one operation at a time from READY, each 
 "operationResult" event (`operation`, a `VerisenseOperation`; `command`, the `VerisenseDebugCommand`
 where it is one; `complete` and `message`), the state left as it was: `readCalibration()` (a
 "calibration" event first: `blocks`, null where the bytes are not a blob, and `bytes`, for
-`lib.parseVerisenseCalibration`), `writeCalibration(blob)` (from firmware v2.00.006),
+`parseVerisenseCalibration`), `writeCalibration(blob)` (from firmware v2.00.006),
 `max86xxxLedTest(start)` (where it does not pass, a "ppgLedTestFailed" first: `failure`, a
 `VerisensePpgLedTestFailure`, and `hasMax86xxx`, true, false or null; PPG_COMMS is a PPG bus fault on
 a board with one, not dead LEDs), `debugCommand(command, arg0, arg1)` (the two the device answers
@@ -521,19 +568,19 @@ with a "debugReply", `command` and `bytes`; the payload CRC check then with "pay
 `bankIndexes`, at most `VERISENSE_PAYLOAD_CRC_CHECK_MOST`) and `runFactoryTestReport(hardwareMajor,
 hardwareMinor, hardwareInternal, suite, quietMs)` ("factoryTestReportText" events as the text comes,
 then "factoryTestReport": a `FactoryTestOutcome` and the whole report, for
-`lib.parseVerisenseFactoryTestReport`; given up after `VERISENSE_REPORT_QUIET_MS` of quiet by
+`parseVerisenseFactoryTestReport`; given up after `VERISENSE_REPORT_QUIET_MS` of quiet by
 default). A number out of its range throws a `RangeError`, nothing sent. `verisenseOperationName`,
 `verisenseDebugCommandName` and `verisensePpgLedTestFailureName` give the library's names
 ("led_test", "ppg-comms").
 
 Configuration byte 232's `button_mode` holds two settings a host can show apart:
-`lib.splitButtonMode(raw)` gives its `recordsPresses` and `logging` (a `ButtonLogging`: AS_BEFORE,
-NONE, SINGLE_PRESS, DOUBLE_PRESS), as the firmware reads the byte; `lib.joinButtonMode(recordsPresses,
+`splitButtonMode(lib, raw)` gives its `recordsPresses` and `logging` (a `ButtonLogging`: AS_BEFORE,
+NONE, SINGLE_PRESS, DOUBLE_PRESS), as the firmware reads the byte; `joinButtonMode(lib, recordsPresses,
 logging)` the `ButtonMode` to set, null where the firmware has none for the two
-(`lib.canRecordPressesWith(logging)`); `lib.withPressRecording(raw, userButtonEnable)` turns
-recording on in a value; `lib.buttonLoggingOptions()` lists the choices with their labels.
+(`canRecordPressesWith(lib, logging)`); `withPressRecording(lib, raw, userButtonEnable)` turns
+recording on in a value; `buttonLoggingOptions(lib)` lists the choices with their labels.
 
-`lib.verisenseUtilities` is a `VerisenseUtilities`, what a host does around a Verisense, named by
+`new VerisenseUtilities(lib)` makes a `VerisenseUtilities`, what a host does around a Verisense, named by
 the library so that every host does it the same: `parseAdvertisedName(name)` (prefix, passkeyId,
 uniqueId; null for a name that is not one), `buildAdvertisedName`, `macIdFromName`, `pairingPin(id)`,
 `defaultPasskeyForId`, `deviceFileTag`, `uploadBinaryFileName`, `calibrationFileName`,
@@ -543,14 +590,14 @@ uniqueId; null for a name that is not one), `buildAdvertisedName`, `macIdFromNam
 Where the library refuses, a `RangeError` says why in its words.
 
 ```ts
-const u = lib.verisenseUtilities;
+const u = new VerisenseUtilities(lib);
 const name = u.parseAdvertisedName("Verisense-01-2107150342A9"); // prefix, passkeyId, uniqueId
 const pin = u.pairingPin(name!.uniqueId);                         // "175169"
 s.runFactoryTestReport(68, 9, 258, 0);   // the device's own hardware version; then receive() and
                                          // tick() until its "operationResult"
 ```
 
-**The dock protocol** (C ABI 17): `lib.dock()` is a `DockProtocol`, what a Shimmer3R speaks over its
+**The dock protocol** (C ABI 17): `new DockProtocol(lib)` makes a `DockProtocol`, what a Shimmer3R speaks over its
 USB-C port and a docked Shimmer3 over its dock's UART, driven as `LogAndStreamProtocol` is. Each
 request ends with a DOCK_RESULT event (`dock`: a `DockRequest` and a `DockOutcome`), the battery, the
 clock and the factory test's result being the protocol's own events; `editConfiguration()` edits what
@@ -566,7 +613,7 @@ asserted, and DTR as Consensys sets it, from the port's USB vendor: deasserted o
 Shimmer3's dock or a base's, asserted on a Shimmer3R's USB-C port). `TraceSensor` given the dock
 traces answers as a sensor on USB (`test/dock.test.ts`).
 
-**A multi-slot dock** (C ABI 18): `lib.smartDock()` is a `SmartDockProtocol`, a Base6's or a
+**A multi-slot dock** (C ABI 18, `/smartdock`): `new SmartDockProtocol(lib)` makes a `SmartDockProtocol`, a Base6's or a
 Base15's command port, driven as `DockProtocol` is. `connect()` reads the base's version
 (`baseVersion`, `slotCount`) and its slots; `readOccupancy()`, `readActiveSlot()`,
 `selectSlot(slot, SlotAccess.WITHOUT_SD_CARD or WITH_SD_CARD)` and `disconnectAllSlots()` each end
@@ -579,7 +626,7 @@ which ends before the next slot change. `SmartDockSession` runs a base over a `L
 (`bindings/HOST.md`, the base's link). `TraceSensor` given the smart dock traces answers as a base
 (`test/smartDock.test.ts`).
 
-**The NeuroLynQ Span** (C ABI 41): `lib.span()` is a `SpanProtocol`, the USB dongle that polls
+**The NeuroLynQ Span** (C ABI 41, `/neurolynq`): `new SpanProtocol(lib)` makes a `SpanProtocol`, the USB dongle that polls
 NeuroLynQ's nodes over an 802.15.4 radio, on its own serial port (230400 baud, RTS on, DTR off),
 driven as `DockProtocol` is. `connect()` identifies the Span and reads its radio settings
 (`spanVersion`, `settings`: a SPAN_SETTINGS event); `readSettings()`, `writeSettings({ channel,
@@ -610,7 +657,7 @@ may already open, and the link refuses, before sending anything, a Nordic port t
 Span's: a Verisense reads a Span's frame as a write to its configuration (`notASpanPort`).
 
 ```ts
-import { SPAN_BROADCAST, SpanSession } from "@shimmerresearch/host-core";
+import { SPAN_BROADCAST, SpanSession } from "@shimmerresearch/host-core/neurolynq";
 import { SpanSerialLink, requestSpanPort } from "@shimmerresearch/host-core/web";
 
 const span = new SpanSession(lib, new SpanSerialLink(await requestSpanPort()));
@@ -624,7 +671,7 @@ await span.close();
 `test/spanSession.test.ts` runs a session over a scripted Span answering with captured bytes, and
 checks the port's settings and the refusal.
 
-**A NeuroLynQ node over its own link** (C ABI 42): `lib.node()` is a `NodeProtocol`, a ShimmerGQ in
+**A NeuroLynQ node over its own link** (C ABI 42): `new NodeProtocol(lib)` makes a `NodeProtocol`, a ShimmerGQ in
 its dock or a Verisense running NeuroLynQ's node firmware over USB, driven as `SpanProtocol` is
 (`bindings/HOST.md`, the node's own link). `connect()` identifies the node and reads its MAC, its
 identity page and its stored radio settings (`kind`, a `NodeKind`; `nodeVersion`, `mac`, `board`,
@@ -650,7 +697,7 @@ request as a write to its configuration. A Verisense's bootloader is sent nothin
 silent port and any other device are refused; a refused port is closed.
 
 ```ts
-import { NodeLed, NodeSession } from "@shimmerresearch/host-core";
+import { NodeLed, NodeSession } from "@shimmerresearch/host-core/neurolynq";
 import { NodeSerialLink, requestNodePort } from "@shimmerresearch/host-core/web";
 
 const node = new NodeSession(lib, new NodeSerialLink(lib, await requestNodePort()));
@@ -681,7 +728,7 @@ sessions are on its SD card, and every storage call to one is NOT_SENT.
 download's files only when it ends COMPLETE, then erase each session it listed:
 
 ```ts
-import { NodeStorageErase } from "@shimmerresearch/host-core";
+import { NodeStorageErase } from "@shimmerresearch/host-core/neurolynq";
 
 const download = await node.downloadStorage("2026-12-10_14.05.00");
 if (download.result.complete) {
@@ -698,22 +745,22 @@ session's `onEvent`.
 **A NeuroLynQ node's files** (C ABI 42). A Verisense NeuroLynQ node logs each session as the files a
 ShimmerGQ writes to its SD card, and a host downloads them into NeuroLynQ's Backup tree,
 `<stamp>/<mac>/data/<trialName>_<configTime>/<shimmerName>-<NNN>/<NNN>`, from which NeuroLynQ
-imports them. `lib.checkGqFile(bytes, { mac, recordBytes })` checks one from its bytes: the header
+imports them. `checkGqFile(lib, bytes, { mac, recordBytes })` checks one from its bytes: the header
 (`GqFileHeader`), the block layout, the records' timestamps, and `problems`, why it should not be
 imported (empty for a good file). A node's record size comes from its header; a ShimmerGQ's own
-file needs `recordBytes` (13 with GSR, ECG and the heart rate). `lib.nodeRecords(bytes)` reads a node's
-records. `lib.planNodeBackup(mac, listed, stamp)` lays out the sessions and files a node listed,
+file needs `recordBytes` (13 with GSR, ECG and the heart rate). `nodeRecords(lib, bytes)` reads a node's
+records. `planNodeBackup(lib, mac, listed, stamp)` lays out the sessions and files a node listed,
 and throws `NodeStorageError` for a MAC or a folder name no Backup folder can have;
-`lib.verifyNodeBackupFile(plan, i, data, mac)` checks each file once it is downloaded whole, and
-throws `NodeStorageError` for one not to be published; `lib.nodeStorageRefusal(state, flags)` says
+`verifyNodeBackupFile(lib, plan, i, data, mac)` checks each file once it is downloaded whole, and
+throws `NodeStorageError` for one not to be published; `nodeStorageRefusal(lib, state, flags)` says
 why a node's storage cannot be downloaded in the state its INFO gives. Reading the files off the
 node is a node session's.
 
 ```ts
-const plan = lib.planNodeBackup(mac, listed); // listed: [{ session, files: [{ file, size }] }]
+const plan = planNodeBackup(lib, mac, listed); // listed: [{ session, files: [{ file, size }] }]
 for (const [i, f] of plan.files.entries()) {
   const data = await readFromNode(f.session.handle, f.file, f.size);
-  lib.verifyNodeBackupFile(plan, i, data, mac); // throws NodeStorageError: publish nothing
+  verifyNodeBackupFile(lib, plan, i, data, mac); // throws NodeStorageError: publish nothing
   await stage(f.segments, data);
 }
 ```
@@ -721,7 +768,7 @@ for (const [i, f] of plan.files.entries()) {
 `test/neurolynqFiles.test.ts` checks a real ShimmerGQ file, the node firmware's golden files and
 files built here, the plan and its refusals.
 
-**A NeuroLynQ trial's plan** (C ABI 42): `lib.neurolynqPlanner` works out what the NeuroLynQ
+**A NeuroLynQ trial's plan** (C ABI 42): a `NeuroLynqPlanner` (`new NeuroLynqPlanner(lib)`) works out what the NeuroLynQ
 application works out when a trial starts, and sends nothing. Slots: a node answers a broadcast
 (low byte of its address - 1) x window after it (`slotIndex`, `expectedSlotOffsetMs`,
 `windowMsFromTicks`, `ticksFromWindowMs`, `sweepDurationMs`, `addressesCollide`), and
@@ -752,15 +799,16 @@ READ VER goes first. `usbHintOf(port)` gives a Web Serial port's ids, and `usbPo
 the link its role calls for.
 
 ```ts
-import { probePort, usbHintOf } from "@shimmerresearch/host-core";
+import { NeuroLynqPlanner, probePort, usbHintOf } from "@shimmerresearch/host-core/neurolynq";
 import { UsbSerialLink, requestUsbSerialPort } from "@shimmerresearch/host-core/web";
 
 const port = await requestUsbSerialPort();
 const found = await probePort(lib, new UsbSerialLink(port), { usb: usbHintOf(port) });
 
-const survey = lib.neurolynqPlanner.spectrumAccumulator();
+const planner = new NeuroLynqPlanner(lib);
+const survey = planner.spectrumAccumulator();
 while (!survey.complete) { await span.spectrumScan(); survey.add(span.spectrum!); }
-const plan = lib.neurolynqPlanner.planTrial(survey.reduce(), ["span-a"], ["node-1", "node-2"]);
+const plan = planner.planTrial(survey.reduce(), ["span-a"], ["node-1", "node-2"]);
 survey.close();
 ```
 
@@ -832,11 +880,11 @@ C ABI 35: `LogAndStreamProtocol.writeRunningSettings({ rateHz, sensors, gsrRange
 
 C ABI 34: `LogAndStreamProtocol.configRewrittenRanges` (`RewrittenRange`), on `ShimmerSession` too. The Capture app saves and loads the raw calibration dump (`calibrationDump`, `writeCalibrationDump`, C ABI 26) as a `.bin` and compares a configuration's read-back apart from the bytes the library lists.
 
-C ABI 42: `NodeProtocol`, a NeuroLynQ node over its own link (above); `lib.node()` makes one. `NodeSession` runs one over a link, and `/web`'s `NodeSerialLink` is a node's port.
+C ABI 42: `NodeProtocol`, a NeuroLynQ node over its own link (above); `new NodeProtocol(lib)` makes one. `NodeSession` runs one over a link, and `/web`'s `NodeSerialLink` is a node's port.
 
-C ABI 41: `SpanProtocol`, the NeuroLynQ Span (above); `lib.span()` makes one. `SpanSession` runs one over a link, and `/web`'s `SpanSerialLink` is a Span's port.
+C ABI 41: `SpanProtocol`, the NeuroLynQ Span (above); `new SpanProtocol(lib)` makes one. `SpanSession` runs one over a link, and `/web`'s `SpanSerialLink` is a Span's port.
 
-C ABI 42: a NeuroLynQ trial's plan (`lib.neurolynqPlanner`, `SpectrumAccumulator`) and a serial port's probe (`probePort`), above.
+C ABI 42: a NeuroLynQ trial's plan (`new NeuroLynqPlanner(lib)`, `SpectrumAccumulator`) and a serial port's probe (`probePort`), above.
 
 C ABI 39: `protocol.setStreamKeepAlive(true)` has the library write to the device every 2 s while streaming (DUMMY_COMMAND where the firmware takes it unanswered, otherwise a status read), and `protocol.streamKeepAlive` says whether it does; off by default. A host turns it on for an Android Bluetooth Classic link, which Android puts into sniff mode once the phone has written nothing for 5 s; Web Serial on a PC does not sniff a streaming link, and BLE has no sniff mode.
 

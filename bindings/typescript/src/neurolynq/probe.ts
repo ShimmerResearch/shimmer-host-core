@@ -1,9 +1,9 @@
 /** A serial port's probe (C ABI 42), from the shimmer-host-core library through its C ABI. */
 
-import { check } from "./core.ts";
-import type { LogAndStream } from "./library.ts";
-import type { Link } from "./link.ts";
-import { monotonicMs, type BaseVersion } from "./types.ts";
+import { check } from "../core.ts";
+import type { HostCore } from "../library.ts";
+import type { Link } from "../link.ts";
+import { monotonicMs, type BaseVersion } from "../types.ts";
 
 /** What a probe found at the other end of a port. */
 export type ProbeRole =
@@ -107,23 +107,23 @@ export function usbHintOf(port: { getInfo?(): { usbVendorId?: number; usbProduct
 }
 
 /** What a port's USB ids alone say about it. */
-export function usbPortKind(lib: LogAndStream, usb: UsbHint | undefined): UsbPortKind {
+export function usbPortKind(lib: HostCore, usb: UsbHint | undefined): UsbPortKind {
   return lib.core.neurolynqUsbPortKind(usb?.vendorId ?? 0, usb?.productId ?? 0) as UsbPortKind;
 }
 
 /** Whether the ids are a Verisense's bootloader's, which is sent nothing. */
-export function isVerisenseDfu(lib: LogAndStream, usb: UsbHint | undefined): boolean {
+export function isVerisenseDfu(lib: HostCore, usb: UsbHint | undefined): boolean {
   return usbPortKind(lib, usb) === UsbPortKind.VERISENSE_DFU;
 }
 
 /** Whether the vendor is Nordic's: a device that may speak the Verisense protocol. */
-export function isNordicVid(lib: LogAndStream, usb: UsbHint | undefined): boolean {
+export function isNordicVid(lib: HostCore, usb: UsbHint | undefined): boolean {
   const kind = usbPortKind(lib, usb);
   return kind === UsbPortKind.NORDIC || kind === UsbPortKind.VERISENSE_DFU;
 }
 
 /** Whether the ids are one of the FTDI bridges a Span, a dock or a base sits behind. */
-export function isShimmerBridge(lib: LogAndStream, usb: UsbHint | undefined): boolean {
+export function isShimmerBridge(lib: HostCore, usb: UsbHint | undefined): boolean {
   return usbPortKind(lib, usb) === UsbPortKind.SHIMMER_BRIDGE;
 }
 
@@ -158,7 +158,7 @@ export interface ProbeRun {
  * `NodeSerialLink` run their probes through this.
  */
 export function startProbe(
-  lib: LogAndStream,
+  lib: HostCore,
   write: (bytes: Uint8Array<ArrayBuffer>) => Promise<void>,
   options: ProbeOptions = {},
 ): ProbeRun {
@@ -258,7 +258,7 @@ export function startProbe(
  *     const port = await requestSpanPort();
  *     const result = await probePort(lib, new UsbSerialLink(port));
  */
-export async function probePort(lib: LogAndStream, link: Link, options: ProbeOptions = {}): Promise<ProbeResult> {
+export async function probePort(lib: HostCore, link: Link, options: ProbeOptions = {}): Promise<ProbeResult> {
   const withInfo = link as { getInfo?(): { usbVendorId?: number; usbProductId?: number } };
   const usb = options.usb ?? (withInfo.getInfo ? usbHintOf(withInfo) : undefined);
   let run: ProbeRun | null = null;

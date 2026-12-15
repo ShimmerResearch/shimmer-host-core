@@ -6,8 +6,6 @@
  * the web's (`BleLink`, `SerialLink`, from the package's `/web`) and `TraceSensor`.
  */
 
-import type { UpdateService } from "./if820Update.ts";
-
 /**
  * A byte link to one device: all a ShimmerSession needs from a transport, as bindings/HOST.md
  * defines a link in every binding. It moves bytes and does no protocol work. The session opens it.
@@ -143,3 +141,6 @@ export const IF820_UPDATE_GATT = {
   controlPoint: "a3dd50bf-f7a7-4e99-838e-570a086c661b",
   data: "a2e86c7a-d961-4091-b74f-2409e72efe26",
 } as const;
+
+/** Which of the two update services a link found: the plain one, or the one for signed images. */
+export type UpdateService = "plain" | "secure";

@@ -2,16 +2,17 @@
 
 `@shimmerresearch/host-core-react-native`: the core as a native module, under the TypeScript
 binding's classes. React Native's engine, Hermes, runs no WebAssembly (`../REACT_NATIVE.md`, spike
-S1), so an app there gives `LogAndStream` this `Core` instead of `WasmCore`, and the rest of the
+S1), so an app there gives `HostCore` this `Core` instead of `WasmCore`, and the rest of the
 binding (`ShimmerSession`, `Configuration`, `SdDataFile`, the Verisense classes, `TraceSensor`, the
-types) is the same code as on the web, from `@shimmerresearch/host-core`.
+types) is the same code as on the web, from `@shimmerresearch/host-core` and its product families'
+modules (`/logandstream`, `/smartdock`, `/neurolynq`, `/verisense`, `/if820`; `../README.md`).
 
 ```ts
 import { BleManager } from 'react-native-ble-plx';
-import { ShimmerSession } from '@shimmerresearch/host-core';
+import { ShimmerSession } from '@shimmerresearch/host-core/logandstream';
 import { BlePlxLink, loadNative, scanForShimmers } from '@shimmerresearch/host-core-react-native';
 
-const lib = loadNative();          // new LogAndStream(nativeCore())
+const lib = loadNative();          // new HostCore(nativeCore())
 const stop = scanForShimmers(new BleManager(), (device) => found.push(device));
 const session = new ShimmerSession(lib, new BlePlxLink(device));
 await session.start();             // the link opened, then the handshake: READY
@@ -156,7 +157,9 @@ streaming keep-alive turned on or off (`set_stream_keep_alive`, `stream_keep_ali
 functions; C ABI 40 a Shimmer3R's first command held for the link's quiet spell
 (`set_first_stream_quiet`, `first_stream_quiet`, no new Kind): 534 functions; C ABI 41 the
 NeuroLynQ Span (`neurolynq_span_*`, Kind::Span): 562 functions; C ABI 42 a NeuroLynQ node, its files, a
-trial's plan and the port probe (the rest of `neurolynq_*`): 674 functions, regenerated with `node scripts/generate-core.mjs`
+trial's plan and the port probe (the rest of `neurolynq_*`): 674 functions; C ABI 43 the same
+functions, each named for its product family (`logandstream_new`, `smartdock_new`; `Core`'s
+`logandstreamNew`, `smartdockNew`), regenerated with `node scripts/generate-core.mjs`
 and checked by `npm test` against the header and `Core`; likewise called on the WebAssembly core only, not yet on a device. On
 React Native a `ReconnectingSession` takes a factory of `BlePlxLink`s to the same device, each made
 once `whenModuleUpdateIdle(device)` has resolved.

@@ -26,7 +26,15 @@ config.watchFolders = [...config.watchFolders, path.join(binding, 'src'), path.j
 config.resolver.nodeModulesPaths = [path.join(__dirname, 'node_modules'), ...(config.resolver.nodeModulesPaths ?? [])];
 const resolveRequest = config.resolver.resolveRequest;
 config.resolver.resolveRequest = (context, name, platform) => {
-  const entries = { '@shimmerresearch/host-core': 'index.ts', '@shimmerresearch/host-core/capture': 'capture.ts' };
+  const entries = {
+    '@shimmerresearch/host-core': 'index.ts',
+    '@shimmerresearch/host-core/logandstream': 'logandstream.ts',
+    '@shimmerresearch/host-core/smartdock': 'smartdock.ts',
+    '@shimmerresearch/host-core/neurolynq': 'neurolynq.ts',
+    '@shimmerresearch/host-core/verisense': 'verisense.ts',
+    '@shimmerresearch/host-core/if820': 'if820.ts',
+    '@shimmerresearch/host-core/capture': 'capture.ts',
+  };
   if (entries[name]) return { type: 'sourceFile', filePath: path.join(binding, 'src', entries[name]) };
   return (resolveRequest ?? context.resolveRequest)(context, name, platform);
 };

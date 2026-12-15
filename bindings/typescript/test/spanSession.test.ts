@@ -11,16 +11,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
-import {
-  EventType,
-  SPAN_BROADCAST,
-  SpanOutcome,
-  SpanRequest,
-  SpanSession,
-  State,
-  type Event,
-  type Link,
-} from "../src/index.ts";
+import { EventType, State, type Event, type Link } from "../src/index.ts";
 import { loadWasm } from "../src/wasm.ts";
 import {
   SPAN_SERIAL_OPTIONS,
@@ -30,6 +21,7 @@ import {
   notASpanPort,
   type SerialPortLike,
 } from "../src/web.ts";
+import { SPAN_BROADCAST, SpanOutcome, SpanRequest, SpanSession } from "../src/neurolynq.ts";
 
 const root = new URL("../../../", import.meta.url);
 const wasm =

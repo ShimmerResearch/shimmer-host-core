@@ -8,35 +8,44 @@
  * Capture page and React Native's compute and write the same.
  */
 
-import type { Configuration } from "./configuration.ts";
-import type { DockSession } from "./dockSession.ts";
+import type { DockSession } from "./logandstream/dockSession.ts";
 import type { FileRecord } from "./fileRecords.ts";
-import type { LogAndStream } from "./library.ts";
-import type { LogAndStreamProtocol } from "./protocol.ts";
-import type { ConfigurationResult, ShimmerSession } from "./session.ts";
+import type { HostCore } from "./library.ts";
+import type { LogAndStreamProtocol } from "./logandstream/protocol.ts";
+import type { ConfigurationResult, ShimmerSession } from "./logandstream/session.ts";
+import { SdDataFile } from "./logandstream/sdDataFile.ts";
+import {
+  parseAudioFingerprintFile,
+  parseAudioWavHeader,
+  parseEventFile,
+  sdCompanionKinds,
+} from "./logandstream/sdCompanions.ts";
 import {
   EventType,
   FactoryTestOutcome,
   FactoryTestVerdict,
-  Format,
   State,
-  TimelineSource,
   type Battery,
+  type Event,
+  type Setting,
+} from "./types.ts";
+import { Configuration, audioModeRecordsSpeech } from "./logandstream/configuration.ts";
+import {
+  Format,
+  TimelineSource,
   type Calibration,
   type CalibrationWarning,
   type Channel,
   type DataRate,
   type DeviceIdentity,
   type DeviceStatus,
-  type Event,
   type EventRecord,
   type FactoryTestResult,
+  type RewrittenRange,
   type SdEntry,
   type SdResult,
-  type Setting,
-  type RewrittenRange,
   type Timeline,
-} from "./types.ts";
+} from "./logandstream/types.ts";
 
 // --- Formatting ---------------------------------------------------------------------------------
 
@@ -491,8 +500,8 @@ export const SPEECH_QUESTION =
 
 /** Whether a configuration's Audio Recording keeps raw audio; false where it has no such setting
  * (the firmware does not record audio, or has not been asked). */
-export function keepsRawAudio(lib: LogAndStream, c: Configuration): boolean {
-  return c.settings.some((s) => s.key === "audio_mode") && lib.audioModeRecordsSpeech(c.get("audio_mode"));
+export function keepsRawAudio(lib: HostCore, c: Configuration): boolean {
+  return c.settings.some((s) => s.key === "audio_mode") && audioModeRecordsSpeech(lib, c.get("audio_mode"));
 }
 
 /** What a checked write did. */
@@ -517,7 +526,7 @@ export interface CheckedWrite {
  * not complete throws its message.
  */
 export async function writeChecked(
-  lib: LogAndStream,
+  lib: HostCore,
   session: ShimmerSession,
   edit: Configuration,
   confirmSpeech: (question: string) => boolean | Promise<boolean>,
@@ -677,7 +686,7 @@ export function eventsCsvRow(source: EventSource, r: EventRecord, offsetTicks = 
 /** A record's `channel` for neither input. */
 export const EVENT_INPUT_NONE = 255;
 
-/** An event file's record (a `LogAndStream.parseEventFile` record after its header) as the device
+/** An event file's record (a `parseEventFile` record after its header) as the device
  * sends one live. */
 export function eventRecordOf(fields: FileRecord): EventRecord {
   const n = (key: string): number => Number(fields[key] ?? NaN);
@@ -815,12 +824,12 @@ export interface OpenedFile {
 /** Reads a file whole by the library's parser for what its name says it is: an event file
  * (`parseEventFile`), a WAV (`parseAudioWavHeader`, with its length) or a fingerprint file
  * (`parseAudioFingerprintFile`). */
-export function readOpenedFile(lib: LogAndStream, name: string, bytes: Uint8Array): OpenedFile {
+export function readOpenedFile(lib: HostCore, name: string, bytes: Uint8Array): OpenedFile {
   const kind = openedKind(name);
   const read =
-    kind === "WAV" ? lib.parseAudioWavHeader(bytes, bytes.length)
-    : kind === "fingerprint file" ? lib.parseAudioFingerprintFile(bytes)
-    : lib.parseEventFile(bytes);
+    kind === "WAV" ? parseAudioWavHeader(lib, bytes, bytes.length)
+    : kind === "fingerprint file" ? parseAudioFingerprintFile(lib, bytes)
+    : parseEventFile(lib, bytes);
   if (read.refusal !== null) return { name, kind, refusal: read.refusal, lines: [name, read.refusal], records: [] };
   const header = read.records[0] ?? {};
   const lines = [name, ...Object.entries(header).map(([key, value]) => `${key}: ${String(value)}`)];
@@ -860,7 +869,7 @@ export class MarkersView {
 
   /** Opens a file from this host, read whole by the library (`readOpenedFile`). An event file's
    * records replace the list; a file that does not read leaves it as it was. */
-  openFile(lib: LogAndStream, name: string, bytes: Uint8Array): OpenedFile {
+  openFile(lib: HostCore, name: string, bytes: Uint8Array): OpenedFile {
     const file = readOpenedFile(lib, name, bytes);
     this.opened = file;
     if (file.refusal === null && file.kind === "event file") {
@@ -925,9 +934,9 @@ export async function probeMarkersAndAudio(session: ShimmerSession): Promise<voi
 }
 
 /** Why a downloaded file is not the card's, or null: its size, and whether the library reads it. */
-export function sdUnverified(lib: LogAndStream, bytes: Uint8Array, size: number): string | null {
+export function sdUnverified(lib: HostCore, bytes: Uint8Array, size: number): string | null {
   if (bytes.length !== size) return `${bytes.length} bytes where the card has ${size}`;
-  const reader = lib.sdDataFile();
+  const reader = new SdDataFile(lib);
   try {
     reader.receive(bytes);
     reader.finish();
@@ -951,18 +960,18 @@ export interface SdFile {
 }
 
 /** The kinds of file written beside a data file that a device has (bindings/CAPTURE.md), by their
- * place in `LogAndStream.sdCompanionKinds`: the event file where it said it has the event channel,
+ * place in `sdCompanionKinds`: the event file where it said it has the event channel,
  * the WAV and the fingerprint file where it said it records audio; not asked, none. */
-export function sdCompanionKindsOf(lib: LogAndStream, has: { readonly eventChannel: boolean | null; readonly audio: boolean | null }): number[] {
+export function sdCompanionKindsOf(lib: HostCore, has: { readonly eventChannel: boolean | null; readonly audio: boolean | null }): number[] {
   const said: Readonly<Record<string, boolean | null>> = { events: has.eventChannel, audio: has.audio };
-  return lib.sdCompanionKinds.flatMap((k, i) => (said[k.name] === true ? [i] : []));
+  return sdCompanionKinds(lib).flatMap((k, i) => (said[k.name] === true ? [i] : []));
 }
 
 /** The roots a delete may leave a folder empty in, and take it: `data`, and each kind's the device
  * has. The firmware deletes nothing else. */
-export const sdDeletableRoots = (lib: LogAndStream, kinds: readonly number[]): string[] => [
+export const sdDeletableRoots = (lib: HostCore, kinds: readonly number[]): string[] => [
   "data",
-  ...kinds.map((k) => lib.sdCompanionKinds[k]!.name),
+  ...kinds.map((k) => sdCompanionKinds(lib)[k]!.name),
 ];
 
 /** Whether `path` is inside one of `roots`. */
@@ -975,7 +984,7 @@ export const sdInside = (path: string, roots: readonly string[]): boolean => roo
 export interface SdCompanionListing {
   /** The session's folder under `data/`. */
   readonly session: string;
-  /** The kind's place in `LogAndStream.sdCompanionKinds`. */
+  /** The kind's place in `sdCompanionKinds`. */
   readonly kind: number;
   /** The folder listed: the session's under the kind's root. */
   readonly path: string;
@@ -1046,13 +1055,13 @@ export async function sdListCompanions(
  * at its path, read by its kind's parser; with it on, it stays on the card. No file is taken twice.
  */
 export function sdDownloadPlan(
-  lib: LogAndStream,
+  lib: HostCore,
   protocol: Pick<LogAndStreamProtocol, "sdCompanionPath" | "sdDataPathForCompanion">,
   files: readonly SdFile[],
   listings: readonly SdCompanionListing[],
   consensys: boolean,
 ): { files: SdFile[]; left: number } {
-  const kinds = lib.sdCompanionKinds;
+  const kinds = sdCompanionKinds(lib);
   const out: SdFile[] = [];
   const seen = new Set<string>();
   const take = (f: SdFile): void => {
@@ -1132,7 +1141,7 @@ export async function sdDeleteVerified(
 /** Why a file written beside a data file and downloaded is not the card's, or null: its size, and
  * whether the library's parser for its kind reads it (`readOpenedFile`: the WAV by its header,
  * with its length). */
-export function sdCompanionUnverified(lib: LogAndStream, path: string, bytes: Uint8Array, size: number): string | null {
+export function sdCompanionUnverified(lib: HostCore, path: string, bytes: Uint8Array, size: number): string | null {
   if (bytes.length !== size) return `${bytes.length} bytes where the card has ${size}`;
   return readOpenedFile(lib, path, bytes).refusal;
 }
@@ -1791,7 +1800,7 @@ export function parseExgBank(text: string): number[] {
  * caller to close once it takes the new one.
  */
 export function editExgBank(
-  lib: LogAndStream,
+  lib: HostCore,
   edit: Configuration,
   identity: Omit<DeviceIdentity, "firmwareIdentifier">,
   chip: number,
@@ -1802,7 +1811,7 @@ export function editExgBank(
   const values = parseExgBank(text);
   const bytes = Uint8Array.from(edit.bytes);
   bytes.set(values, exgBankStart(chip));
-  const next = lib.configuration(bytes, identity);
+  const next = Configuration.fromBytes(lib, bytes, identity);
   if (firmware.eventChannel === true) next.setEventChannel(true);
   if (firmware.audio === true) next.setAudio(true);
   return next;

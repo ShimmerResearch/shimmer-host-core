@@ -13,17 +13,10 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
-import {
-  EventType,
-  RecordedSensor,
-  ShimmerSession,
-  monotonicMs,
-  State,
-  TraceSensor,
-  type VerisenseSession,
-  type VerisenseSessionEvent,
-} from "../src/index.ts";
+import { EventType, RecordedSensor, State, TraceSensor, monotonicMs } from "../src/index.ts";
 import { loadWasm } from "../src/wasm.ts";
+import { VerisenseSession, type VerisenseSessionEvent } from "../src/verisense.ts";
+import { ShimmerSession } from "../src/logandstream.ts";
 
 const root = new URL("../../../", import.meta.url);
 const wasm =
@@ -93,7 +86,7 @@ test("the binding's Verisense session runs its bootstrap and a calibration read 
   const sensor = await recorded();
   assert.equal(sensor.verisense, true);
   assert.equal(sensor.name, "Verisense (recorded)");
-  const session = lib.verisenseSession();
+  const session = new VerisenseSession(lib);
   const d = drive(session, sensor);
   try {
     await d.ready;

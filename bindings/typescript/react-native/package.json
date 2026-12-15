@@ -1,7 +1,7 @@
 {
   "name": "@shimmerresearch/host-core-react-native",
   "version": "0.1.0",
-  "description": "The Shimmer LogAndStream library on React Native: the core as a native module, under the TypeScript binding's classes, and its BLE link over react-native-ble-plx",
+  "description": "The shimmer-host-core library on React Native: the core as a native module, under the TypeScript binding's classes, and its BLE link over react-native-ble-plx",
   "private": true,
   "license": "BSD-3-Clause",
   "main": "./lib/module/index.js",

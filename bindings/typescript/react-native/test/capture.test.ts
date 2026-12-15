@@ -15,6 +15,7 @@ import { test } from "node:test";
 
 import { EventType } from "@shimmerresearch/host-core";
 import { loadWasm } from "@shimmerresearch/host-core/wasm";
+import { Configuration } from "@shimmerresearch/host-core/logandstream";
 
 const root = new URL("../../../../", import.meta.url);
 const example = new URL("../example/src/", import.meta.url).href;
@@ -252,7 +253,7 @@ test("the device's identity, its calibration warnings, and an ExG bank edited th
     assert.deepEqual(d.calibrationWarnings, [], "a Shimmer3R has no pre-2025 accelerometer default");
     const own = d.editConfiguration()!;
     const sr47 = { ...id, expansionBoardId: 47, expansionBoardRevision: 8, expansionBoardSpecial: 1 };
-    const edit = lib.configuration(own.bytes, sr47);
+    const edit = Configuration.fromBytes(lib, own.bytes, sr47);
     own.close();
     const bank = [...edit.bytes.subarray(10, 20)];
     bank[3] = 0x05;

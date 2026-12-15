@@ -7,8 +7,9 @@
  * `rateRows`); this only lays them out, as the web app's configuration form does.
  */
 
-import type { Configuration, DeviceIdentity, LogAndStream, Setting } from '@shimmerresearch/host-core';
+import type { HostCore, Setting } from '@shimmerresearch/host-core';
 import { GATED_SETTINGS, heldSensors } from '@shimmerresearch/host-core/capture';
+import { Configuration, type DeviceIdentity } from '@shimmerresearch/host-core/logandstream';
 
 import { sensorName } from './configure';
 
@@ -139,7 +140,7 @@ export function parseExgBank(text: string): number[] {
  * caller to close once it takes the new one.
  */
 export function editExgBank(
-  lib: LogAndStream,
+  lib: HostCore,
   edit: Configuration,
   identity: Omit<DeviceIdentity, 'firmwareIdentifier'>,
   chip: number,
@@ -150,7 +151,7 @@ export function editExgBank(
   const values = parseExgBank(text);
   const bytes = Uint8Array.from(edit.bytes);
   bytes.set(values, bankStart(chip));
-  const next = lib.configuration(bytes, identity);
+  const next = Configuration.fromBytes(lib, bytes, identity);
   if (firmware.eventChannel === true) next.setEventChannel(true);
   if (firmware.audio === true) next.setAudio(true);
   return next;

@@ -39,8 +39,15 @@ import {
   writeChecked,
   type SdFile,
 } from "../src/capture.ts";
-import { EventType, ShimmerSession, State, TraceSensor, type EventRecord, type SdEntry } from "../src/index.ts";
+import { EventType, State, TraceSensor } from "../src/index.ts";
 import { loadWasm } from "../src/wasm.ts";
+import {
+  Configuration,
+  ShimmerSession,
+  sdCompanionKinds,
+  type EventRecord,
+  type SdEntry,
+} from "../src/logandstream.ts";
 
 const root = new URL("../../../", import.meta.url);
 const wasm =
@@ -190,7 +197,7 @@ test("Write does not ask where the device's own configuration keeps raw audio al
     const ownBytes = own.bytes;
     own.close();
     const device = (): ReturnType<ShimmerSession["editConfiguration"]> => {
-      const c = lib.configuration(ownBytes, s.deviceIdentity!);
+      const c = Configuration.fromBytes(lib, ownBytes, s.deviceIdentity!);
       c.setEventChannel(true);
       c.setAudio(true);
       return c;
@@ -480,7 +487,7 @@ test("the SD card's companion files against the recorded sensor: left on the car
     await s.start();
     await probeMarkersAndAudio(s);
     const kinds = sdCompanionKindsOf(lib, s);
-    assert.deepEqual(kinds.map((k) => lib.sdCompanionKinds[k]!.name), ["events", "audio"], "both probes said yes");
+    assert.deepEqual(kinds.map((k) => sdCompanionKinds(lib)[k]!.name), ["events", "audio"], "both probes said yes");
     assert.deepEqual(sdCompanionKindsOf(lib, { eventChannel: true, audio: null }), [0], "not asked, none");
     const roots = sdDeletableRoots(lib, kinds);
     assert.deepEqual(roots, ["data", "events", "audio"]);

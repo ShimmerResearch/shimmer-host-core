@@ -17,21 +17,19 @@
  *     }
  */
 
-import type { LogAndStream } from "./library.ts";
-import type { Link } from "./link.ts";
-import type { SmartDockProtocol } from "./smartDock.ts";
+import type { HostCore } from "../library.ts";
+import type { Link } from "../link.ts";
 import {
   EventType,
   State,
   monotonicMs,
   nameOf,
-  type ActiveSlot,
-  type BaseResult,
   type BaseVersion,
   type Event,
   type Output,
-  type SlotAccess,
-} from "./types.ts";
+} from "../types.ts";
+import { SmartDockProtocol } from "./protocol.ts";
+import { type ActiveSlot, type BaseResult, type SlotAccess } from "./types.ts";
 
 export interface SmartDockSessionHandlers {
   /** Every event, as it happens: the slots as the base reports them among them (OCCUPANCY,
@@ -45,7 +43,7 @@ export interface SmartDockSessionHandlers {
  * sent up to 15 times by the protocol, 1 s each and 2 s apart, so up to 43 s each. */
 const CONNECT_MS = 90000;
 
-/** A base on its command port, through its own protocol (`LogAndStream.smartDock()`). */
+/** A base on its command port, through its own protocol (`SmartDockProtocol`). */
 export class SmartDockSession {
   readonly link: Link;
   readonly protocol: SmartDockProtocol;
@@ -65,10 +63,10 @@ export class SmartDockSession {
   private closed = false;
 
   /** A session over `link`, which `start()` opens. */
-  constructor(lib: LogAndStream, link: Link, handlers: SmartDockSessionHandlers = {}) {
+  constructor(lib: HostCore, link: Link, handlers: SmartDockSessionHandlers = {}) {
     this.link = link;
     this.handlers = handlers;
-    this.protocol = lib.smartDock();
+    this.protocol = new SmartDockProtocol(lib);
   }
 
   get state(): State {

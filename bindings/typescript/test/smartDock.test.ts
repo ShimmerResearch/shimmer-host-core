@@ -9,19 +9,17 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
+import { EventType, State, TraceSensor } from "../src/index.ts";
+import { loadWasm } from "../src/wasm.ts";
+import { BASE_SERIAL_REQUEST_OPTIONS } from "../src/web.ts";
 import {
   BaseOutcome,
   BaseRequest,
-  EventType,
   SETTLE_WITHOUT_SD_CARD_MS,
   SETTLE_WITH_SD_CARD_MS,
   SlotAccess,
   SmartDockSession,
-  State,
-  TraceSensor,
-} from "../src/index.ts";
-import { loadWasm } from "../src/wasm.ts";
-import { BASE_SERIAL_REQUEST_OPTIONS } from "../src/web.ts";
+} from "../src/smartdock.ts";
 
 const root = new URL("../../../", import.meta.url);
 const wasm =

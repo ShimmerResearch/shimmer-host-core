@@ -16,9 +16,9 @@ downloads its files
 and fingerprint files written beside them, then deleted from the card if asked), and runs the
 data-rate (throughput) test, the factory self-test and a clock-drift measurement. The protocol, the decoding and the calibration are the
 library's, built as WebAssembly, behind the TypeScript binding's host (`ShimmerSession` in
-`src/session.ts`, with `BleLink` in `src/ble.ts` and `SerialLink` in `src/serial.ts`; over USB,
-`DockSession` in `src/dockSession.ts` with `UsbSerialLink`; a base, `SmartDockSession` in
-`src/smartDockSession.ts`). No other Shimmer code runs on the
+`src/logandstream/session.ts`, with `BleLink` in `src/ble.ts` and `SerialLink` in `src/serial.ts`; over USB,
+`DockSession` in `src/logandstream/dockSession.ts` with `UsbSerialLink`; a base, `SmartDockSession` in
+`src/smartdock/session.ts`). No other Shimmer code runs on the
 page.
 
 Over USB the page does what the dock protocol does: the sensor's identity (the MAC, the firmware,
@@ -162,7 +162,9 @@ The recorded sensor is stateful (what is written to it, such as a configuration,
 clock, reads back), so a check that writes to it puts it back for the checks after.
 
 `serve.mjs` serves this folder as the site root, plus two paths that are not copies:
-- `vendor/host-core/`: this checkout's own build, the binding's `dist/` and the core's `.wasm`;
+- `vendor/host-core/`: this checkout's own build, the binding's `dist/` (a folder per product family
+  among its files: the page imports `index.js`, `logandstream.js`, `smartdock.js`, `capture.js`,
+  `wasm.js` and `web.js`) and the core's `.wasm`;
 - `traces/`: `conformance/traces`.
 
 ## What is where

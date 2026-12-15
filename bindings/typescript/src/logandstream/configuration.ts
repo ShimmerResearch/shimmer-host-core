@@ -1,13 +1,23 @@
 /** A device's configuration under edit, by the shimmer-host-core library through its C ABI. */
 
-import { ERROR_INTERNAL, ERROR_REFUSED, type Core, type Handle } from "./core.ts";
+import { ERROR_INTERNAL, ERROR_REFUSED, type Core, type Handle } from "../core.ts";
 import type { LogAndStreamProtocol } from "./protocol.ts";
-import type { ExgMode, RateRow, Setting, SettingOption } from "./types.ts";
+import {
+  ButtonLogging,
+  type ButtonLoggingOption,
+  ButtonMode,
+  type ButtonModeParts,
+  type DeviceIdentity,
+  type ExgMode,
+  type RateRow,
+} from "./types.ts";
+import type { Setting, SettingOption } from "../types.ts";
+import type { HostCore } from "../library.ts";
 
 /**
  * A device's configuration bytes under edit, changed as the Java driver changes them: a connected
  * device's (`LogAndStreamProtocol.editConfiguration()`), or bytes read some other way with the
- * device's hardware, firmware and expansion board (`LogAndStream.configuration()`).
+ * device's hardware, firmware and expansion board (`Configuration.fromBytes`).
  *
  * Each change is edited into the bytes; only the fields it owns change, and nothing reaches the
  * device until the host writes `bytes` with `LogAndStreamProtocol.writeConfiguration`. Settings are
@@ -27,7 +37,7 @@ import type { ExgMode, RateRow, Setting, SettingOption } from "./types.ts";
  * offered only where the firmware has the byte (C ABI 22): a connected device's where it had said
  * so when the configuration was taken (probe first), and bytes read some other way once the host
  * says so (`setEventChannel`, `setAudio`). Raw audio records speech: ask the user before writing an
- * "audio_mode" that keeps it (`LogAndStream.audioModeRecordsSpeech`). `applyFirmwareRules` makes
+ * "audio_mode" that keeps it (`audioModeRecordsSpeech`). `applyFirmwareRules` makes
  * the checks the connected device's firmware will make on the bytes, before they are written.
  *
  *     const c = p.editConfiguration()!;
@@ -42,10 +52,36 @@ export class Configuration {
   private readonly core: Core;
   private c: Handle;
 
-  /** @internal Use `LogAndStreamProtocol.editConfiguration()` or `LogAndStream.configuration()`. */
+  /** @internal Use `LogAndStreamProtocol.editConfiguration()` or `Configuration.fromBytes()`. */
   constructor(core: Core, handle: Handle) {
     this.core = core;
     this.c = handle;
+  }
+
+  /**
+   * Configuration bytes read some other way (a docked device's, a file's), to edit: from a
+   * LogAndStream device with this hardware version, firmware version and expansion board (a
+   * `DeviceIdentity` will do). Throws for bytes too short to be a configuration, or hardware or
+   * firmware this library does not support. A connected device's is `protocol.editConfiguration()`.
+   * It offers the event channel's settings and audio recording's once the host says the firmware
+   * has them (`Configuration.setEventChannel`, `setAudio`). Close it when done.
+   */
+  static fromBytes(lib: HostCore, data: Uint8Array, device: Omit<DeviceIdentity, "firmwareIdentifier">): Configuration {
+    const core = lib.core;
+    const c = core.logandstreamConfigNew(
+      device.hardwareVersion,
+      device.firmwareMajor,
+      device.firmwareMinor,
+      device.firmwareInternal,
+      device.expansionBoardId,
+      device.expansionBoardRevision,
+      device.expansionBoardSpecial,
+      data,
+    );
+    if (!c) {
+      throw new RangeError("bytes too short to be a configuration, or hardware or firmware this library does not support");
+    }
+    return new Configuration(core, c);
   }
 
   /** The bytes as edited so far, to write with `LogAndStreamProtocol.writeConfiguration`; a copy. */
@@ -266,4 +302,62 @@ export class Configuration {
     }
     if (code < 0) throw new Error(`the shimmer-host-core library refused the call (${code})`);
   }
+}
+
+/** Whether a value of configuration byte 233, or of its "audio_mode" setting, keeps raw audio
+ * (modes 2 and 3, by its bits 0 and 1), which records speech (C ABI 22): ask the user before
+ * writing one, and everyone near the device needs to know. Throws a RangeError for a value that
+ * is not a byte. */
+export function audioModeRecordsSpeech(lib: HostCore, value: number): boolean {
+  const records = lib.core.logandstreamAudioModeRecordsSpeech(value);
+  if (records < 0) throw new RangeError(`an audio mode is a byte, not ${value}`);
+  return records === 1;
+}
+
+/** A value of configuration byte 232, or of its "button_mode" setting, in the two parts a host
+ * shows apart (C ABI 23), read as the firmware reads it (corrected first): whether every press
+ * and release is recorded, and what a press does to logging. Throws a RangeError for a value that
+ * is not a byte. */
+export function splitButtonMode(lib: HostCore, raw: number): ButtonModeParts {
+  const records = lib.core.logandstreamButtonModeRecordsPresses(raw);
+  const logging = lib.core.logandstreamButtonModeLogging(raw);
+  if (records < 0 || logging < 0) throw new RangeError(`a button mode is a byte, not ${raw}`);
+  return { recordsPresses: records === 1, logging: logging as ButtonLogging };
+}
+
+/** The button mode to set for the two parts (C ABI 23); null where the firmware has no mode for
+ * them together: presses are recorded only with no press or a double press
+ * (`canRecordPressesWith`). Throws a RangeError for a logging that is not a `ButtonLogging`. */
+export function joinButtonMode(lib: HostCore, recordsPresses: boolean, logging: ButtonLogging): ButtonMode | null {
+  const mode = lib.core.logandstreamJoinButtonMode(recordsPresses, logging);
+  if (mode === ERROR_REFUSED) return null;
+  if (mode < 0) throw new RangeError(`${logging} is not a ButtonLogging`);
+  return mode as ButtonMode;
+}
+
+/** Whether presses can be recorded with this choice of what a press does (C ABI 23): with none
+ * or a double press, not as before or a single press. Throws a RangeError for a logging that is
+ * not a `ButtonLogging`. */
+export function canRecordPressesWith(lib: HostCore, logging: ButtonLogging): boolean {
+  const can = lib.core.logandstreamCanRecordPressesWith(logging);
+  if (can < 0) throw new RangeError(`${logging} is not a ButtonLogging`);
+  return can === 1;
+}
+
+/** A value of configuration byte 232, corrected, with press recording turned on (C ABI 23): a
+ * single press moves to a double press, and as before to what Start Logging On Button Press made
+ * of it (`userButtonEnable`, byte 217 bit 5). Throws a RangeError for a value that is not a byte. */
+export function withPressRecording(lib: HostCore, raw: number, userButtonEnable: boolean): number {
+  const value = lib.core.logandstreamWithPressRecording(raw, userButtonEnable);
+  if (value < 0) throw new RangeError(`a button mode is a byte, not ${raw}`);
+  return value;
+}
+
+/** The choices of what a press does, as a setting offers them, as before first (C ABI 23). */
+export function buttonLoggingOptions(lib: HostCore): ButtonLoggingOption[] {
+  const core = lib.core;
+  return Array.from({ length: core.logandstreamButtonLoggingOptionCount() }, (_, i) => ({
+    value: core.logandstreamButtonLoggingOptionValue(i) as ButtonLogging,
+    label: core.logandstreamButtonLoggingOptionLabel(i) ?? "",
+  }));
 }

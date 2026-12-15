@@ -14,37 +14,67 @@
  * WebAssembly core, and the React Native example app on the native one.
  */
 
+import { DEFAULT_RECONNECT_POLICY, EventType, Reconnector, State, type HostCore } from "../../src/index.ts";
+import { if820UpdateAvailable } from "../../src/if820.ts";
 import {
-  ButtonLogging,
-  ButtonMode,
-  DEFAULT_RECONNECT_POLICY,
-  EventType,
-  Format,
-  State,
   VERISENSE_PAYLOAD_CRC_CHECK_MOST,
   VERISENSE_REPORT_QUIET_MIN_MS,
   VERISENSE_REPORT_QUIET_MS,
   VerisenseCalibrationSensor,
   VerisenseCause,
+  VerisenseConnectRetry,
   VerisenseDebugCommand,
+  VerisenseDfu,
+  VerisenseDfuAttempts,
+  VerisenseMessages,
   VerisenseOperation,
   VerisensePpgLedTestFailure,
   VerisenseRequest,
+  VerisenseSession,
   VerisenseUtilities,
+  parseVerisenseCalibration,
+  parseVerisenseFactoryTestReport,
+  seedVerisenseCalibration,
+  verisenseCalibrationCrc,
+  verisenseCalibrationSensors,
   verisenseDebugCommandName,
+  verisenseFirmwareHasCalibration,
   verisenseOperationName,
   verisensePpgLedTestFailureName,
+  verisenseUsbDfuRefused,
+} from "../../src/verisense.ts";
+import {
+  ButtonLogging,
+  ButtonMode,
+  Configuration,
+  DockProtocol,
+  Format,
+  LogAndStreamProtocol,
+  SdDataFile,
+  SdSession,
+  audioModeRecordsSpeech,
+  buttonLoggingOptions,
+  canRecordPressesWith,
+  chooseSessionFiles,
+  joinButtonMode,
+  parseAudioFingerprintFile,
+  parseAudioWavHeader,
+  parseEventFile,
+  parseFactoryTestReport,
   planStreamResume,
-  type LogAndStream,
-} from "../../src/index.ts";
+  sdCompanionKinds,
+  splitButtonMode,
+  srBoards,
+  withPressRecording,
+} from "../../src/logandstream.ts";
 import { handshakeUntilWrite, unhex, utf8, type Assert, type SharedTest, type Traces } from "./common.ts";
 
-type Protocol = ReturnType<LogAndStream["protocol"]>;
+type Protocol = LogAndStreamProtocol;
 
 /** A protocol that has made a protocol trace's calls into a link, its probes of the event channel
  * and of audio recording among them; the trace's queries are left out. */
-function afterProbes(lib: LogAndStream, trace: string): Protocol {
-  const p = lib.protocol();
+function afterProbes(lib: HostCore, trace: string): Protocol {
+  const p = new LogAndStreamProtocol(lib);
   for (const line of trace.split("\n")) {
     const [kind, op, m, w, arg = ""] = line.split("\t");
     if (kind !== "call") continue;
@@ -61,7 +91,7 @@ function afterProbes(lib: LogAndStream, trace: string): Protocol {
 /** Configuration byte 232's settings, then byte 233's. */
 const EVENT_AND_AUDIO_SETTINGS = ["button_mode", "log_triggers", "ttl_input", "audio_mode", "sound_level"];
 
-export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): SharedTest[] {
+export function apiTests(lib: HostCore, traces: Traces, assert: Assert): SharedTest[] {
   return [
     [
       "the event channel's and audio recording's calls go from READY only, and neither is known before the device is asked",
@@ -74,7 +104,7 @@ export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): Sha
           ["read_audio_status", (p) => p.readAudioStatus(1010, 2010)],
         ];
         for (const [name, call] of calls) {
-          const p = lib.protocol();
+          const p = new LogAndStreamProtocol(lib);
           assert.deepEqual([p.eventChannel, p.audio], [null, null]);
           p.connect(1000, 2000);
           const out = call(p);
@@ -103,7 +133,7 @@ export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): Sha
           assert.deepEqual(has(c.settings.map((s) => s.key)), settings, name);
           // The same bytes read some other way: neither byte's settings until the host says so, and
           // then the rest as they were.
-          const other = lib.configuration(c.bytes, p.deviceIdentity!);
+          const other = Configuration.fromBytes(lib, c.bytes, p.deviceIdentity!);
           const plain = other.settings.map((s) => s.key);
           assert.deepEqual(has(plain), [false, false, false, false, false], name);
           other.setEventChannel(true);
@@ -143,8 +173,8 @@ export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): Sha
         bytes[218]! |= 0x10;
         bytes[232] = 0xff;
         bytes[233] = 0xff;
-        const other = lib.configuration(bytes, p.deviceIdentity!);
-        const fresh = lib.protocol();
+        const other = Configuration.fromBytes(lib, bytes, p.deviceIdentity!);
+        const fresh = new LogAndStreamProtocol(lib);
         assert.equal(other.applyFirmwareRules(fresh), 1);
         const after = other.bytes;
         assert.deepEqual([after[218]! & 0x10, after[232], after[233]], [0, 0xff, 0xff]);
@@ -160,20 +190,20 @@ export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): Sha
       "the audio modes that keep raw audio record speech, whatever else the byte holds",
       () => {
         for (let value = 0; value <= 255; value++) {
-          assert.equal(lib.audioModeRecordsSpeech(value), (value & 3) >= 2, `0x${value.toString(16)}`);
+          assert.equal(audioModeRecordsSpeech(lib, value), (value & 3) >= 2, `0x${value.toString(16)}`);
         }
-        assert.throws(() => lib.audioModeRecordsSpeech(256), (e: unknown) => e instanceof RangeError);
+        assert.throws(() => audioModeRecordsSpeech(lib, 256), (e: unknown) => e instanceof RangeError);
       },
     ],
     [
       "a host pairs the files written beside a data file, by kind and extension, and back",
       () => {
-        assert.deepEqual(lib.sdCompanionKinds, [
+        assert.deepEqual(sdCompanionKinds(lib), [
           { name: "events", extensions: [] },
           { name: "audio", extensions: [".WAV", ".AFP"] },
         ]);
         // No link is needed: a protocol only holds the answer.
-        const p = lib.protocol();
+        const p = new LogAndStreamProtocol(lib);
         const file = "data/T_1/S-000/001";
         assert.equal(p.sdCompanionPath(file, 0), "events/T_1/S-000/001");
         assert.equal(p.sdCompanionPath(file, 0, null), "events/T_1/S-000/001");
@@ -214,7 +244,7 @@ export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): Sha
           ["sd_a_record_reordered_after_a_wrap.trace", 0, null],
         ];
         for (const [name, buttonLogMode, audioMode] of files) {
-          const f = lib.sdDataFile();
+          const f = new SdDataFile(lib);
           assert.deepEqual([f.buttonLogMode, f.audioMode], [null, null], name);
           let header: Uint8Array | null = null;
           for (const line of traces[name]!.split("\n")) {
@@ -230,7 +260,7 @@ export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): Sha
           assert.throws(() => f.audioMode, /closed/);
         }
         // A session's are its last accepted file's: here a Shimmer3's.
-        const s = lib.sdSession();
+        const s = new SdSession(lib);
         assert.deepEqual([s.buttonLogMode, s.audioMode], [null, null]);
         for (const line of traces["sd_session_a_file_refused.trace"]!.split("\n")) {
           const [kind, op, arg = ""] = line.split("\t");
@@ -258,7 +288,7 @@ export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): Sha
         assert.match(message!, /offset 2253, sensitivity 92/);
         const stale = [{ key, message }];
 
-        const fresh = lib.protocol();
+        const fresh = new LogAndStreamProtocol(lib);
         assert.deepEqual(fresh.calibrationWarnings, [], "none before the handshake");
         fresh.close();
         const p = afterProbes(lib, traces["calibration_warning_stale_ln_accel_default.trace"]!);
@@ -277,7 +307,7 @@ export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): Sha
         own.close();
 
         // A Shimmer3's SD file with that record in its header: the same warning.
-        const f = lib.sdDataFile();
+        const f = new SdDataFile(lib);
         assert.deepEqual(f.calibrationWarnings, [], "none before the header");
         for (const l of traces["sd_calibration_warning_stale_ln_accel_default.trace"]!.split("\n")) {
           const [kind, op, arg = ""] = l.split("\t");
@@ -291,12 +321,12 @@ export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): Sha
     [
       "the files beside a data file are read into records by key, and one that does not read says why",
       () => {
-        assert.deepEqual(lib.parseEventFile(new Uint8Array(0)), { refusal: "too short to be an event file", records: [] });
-        assert.deepEqual(lib.parseAudioWavHeader(new Uint8Array(0)), {
+        assert.deepEqual(parseEventFile(lib, new Uint8Array(0)), { refusal: "too short to be an event file", records: [] });
+        assert.deepEqual(parseAudioWavHeader(lib, new Uint8Array(0)), {
           refusal: "an audio WAV's header is 512 bytes; got 0",
           records: [],
         });
-        assert.deepEqual(lib.parseAudioFingerprintFile(new Uint8Array(4)), {
+        assert.deepEqual(parseAudioFingerprintFile(lib, new Uint8Array(4)), {
           refusal: "too short to be a fingerprint file",
           records: [],
         });
@@ -306,7 +336,7 @@ export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): Sha
         file[64] = 3;
         file[65] = 0x80;
         file[76] = 0xff;
-        const r = lib.parseEventFile(file);
+        const r = parseEventFile(lib, file);
         assert.equal(r.refusal, null);
         assert.equal(r.records.length, 2);
         const [header, record] = r.records;
@@ -327,14 +357,14 @@ export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): Sha
         assert.equal(Object.keys(record!)[7], "describe", "the fields in the file's order");
         // A WAV's whole length is a whole number of bytes.
         for (const bad of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
-          assert.throws(() => lib.parseAudioWavHeader(file, bad), (e: unknown) => e instanceof RangeError);
+          assert.throws(() => parseAudioWavHeader(lib, file, bad), (e: unknown) => e instanceof RangeError);
         }
       },
     ],
     [
       "a Verisense session out of place fails, saying so, and its retries say what to do",
       () => {
-        const s = lib.verisenseSession();
+        const s = new VerisenseSession(lib);
         assert.equal(s.state, State.DISCONNECTED);
         assert.deepEqual([s.production, s.operational, s.nextDeadline], [null, null, null]);
         const out = s.startStreaming(1000);
@@ -346,18 +376,18 @@ export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): Sha
         s.close();
         s.close();
         assert.throws(() => s.sync(), /closed/);
-        const c = lib.verisenseSession();
+        const c = new VerisenseSession(lib);
         assert.deepEqual(c.connect(1000).writes, [{ bytes: unhex("130000"), withResponse: false }]);
         assert.equal(c.state, State.CONNECTING);
         c.close();
-        const r = lib.verisenseConnectRetry();
+        const r = new VerisenseConnectRetry(lib);
         r.begin();
         assert.deepEqual(r.failed(VerisenseCause.TIMEOUT), { kind: "again", retry: 1, reason: "request-timeout" });
         assert.deepEqual(r.failed(null), { kind: "giveUp" });
         r.cancel();
         assert.deepEqual(r.failed(VerisenseCause.LINK_LOST), { kind: "cancelled" });
         r.close();
-        assert.throws(() => lib.verisenseConnectRetry(-1), (e: unknown) => e instanceof RangeError);
+        assert.throws(() => new VerisenseConnectRetry(lib, -1), (e: unknown) => e instanceof RangeError);
       },
     ],
     [
@@ -365,21 +395,21 @@ export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): Sha
       () => {
         const one = new Uint8Array(1);
         const range = (e: unknown): boolean => e instanceof RangeError;
-        assert.throws(() => lib.verisenseDfu({ transport: { kind: "serial" }, init: one, image: one, pingId: 256 }), range);
-        assert.throws(() => lib.verisenseDfu({ transport: { kind: "ble", writeSize: -1 }, init: one, image: one }), range);
-        const d = lib.verisenseDfu({ transport: { kind: "ble", writeSize: 0 }, init: one, image: one });
+        assert.throws(() => new VerisenseDfu(lib, { transport: { kind: "serial" }, init: one, image: one, pingId: 256 }), range);
+        assert.throws(() => new VerisenseDfu(lib, { transport: { kind: "ble", writeSize: -1 }, init: one, image: one }), range);
+        const d = new VerisenseDfu(lib, { transport: { kind: "ble", writeSize: 0 }, init: one, image: one });
         const [finished] = d.start(0);
         assert.equal(finished?.kind, "finished");
         assert.equal(d.nextDeadline, null);
         d.close();
-        const b = lib.verisenseButtonlessEntry();
+        const b = VerisenseDfu.buttonlessEntry(lib);
         assert.equal(b.writeSize, 0);
         assert.deepEqual(b.cancel(0), []);
         const [write] = b.start(0);
         assert.deepEqual(write, { kind: "write", id: 1, channel: "buttonless", bytes: unhex("01") });
         b.close();
         assert.throws(() => b.start(0), /closed/);
-        const a = lib.verisenseDfuAttempts("transfer");
+        const a = new VerisenseDfuAttempts(lib, "transfer");
         assert.deepEqual([a.attempt, a.total], [1, 3]);
         assert.deepEqual(a.failed({ complete: false, cancelled: false, transient: true }), {
           attempt: 2,
@@ -388,17 +418,17 @@ export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): Sha
         });
         assert.equal(a.failed({ complete: false, cancelled: false, transient: false }), null);
         a.close();
-        const m = lib.verisenseMessages();
+        const m = new VerisenseMessages(lib);
         assert.deepEqual(m.request(VerisenseRequest.WRITE_DFU_MODE), unhex("260000"));
         m.close();
-        assert.equal(lib.verisenseUsbDfuRefused(0x76), true);
-        assert.equal(lib.verisenseUsbDfuRefused(0x46), false);
+        assert.equal(verisenseUsbDfuRefused(lib, 0x76), true);
+        assert.equal(verisenseUsbDfuRefused(lib, 0x46), false);
       },
     ],
     [
       "a Verisense calibration blob reads back its bytes, and one the library refuses throws its reason",
       () => {
-        const seed = lib.seedVerisenseCalibration({
+        const seed = seedVerisenseCalibration(lib, {
           hardwareMajor: 68,
           hardwareMinor: 9,
           firmwareMajor: 2,
@@ -416,15 +446,15 @@ export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): Sha
           firmwareInternal: 4,
           reserved: 0,
         });
-        const read = lib.parseVerisenseCalibration(seed.bytes);
+        const read = parseVerisenseCalibration(lib, seed.bytes);
         assert.deepEqual(read.bytes, seed.bytes);
         assert.deepEqual(read.imu(VerisenseCalibrationSensor.LSM6DSV_ACCEL, 0)?.bias, [0, 0, 0]);
         assert.equal(read.imu(VerisenseCalibrationSensor.LSM6DS3_ACCEL, 0), null);
-        assert.equal(lib.verisenseCalibrationCrc(seed.bytes), lib.verisenseCalibrationCrc(read.bytes));
-        assert.deepEqual(lib.verisenseCalibrationSensors(68, 9), [37, 38, 39, 42]);
-        assert.equal(lib.verisenseFirmwareHasCalibration(2, 0, 3), false);
-        assert.equal(lib.verisenseFirmwareHasCalibration(2, 0, 4), true);
-        assert.throws(() => lib.parseVerisenseCalibration(new Uint8Array(4)), /at least 12 bytes; this is 4/);
+        assert.equal(verisenseCalibrationCrc(lib, seed.bytes), verisenseCalibrationCrc(lib, read.bytes));
+        assert.deepEqual(verisenseCalibrationSensors(lib, 68, 9), [37, 38, 39, 42]);
+        assert.equal(verisenseFirmwareHasCalibration(lib, 2, 0, 3), false);
+        assert.equal(verisenseFirmwareHasCalibration(lib, 2, 0, 4), true);
+        assert.throws(() => parseVerisenseCalibration(lib, new Uint8Array(4)), /at least 12 bytes; this is 4/);
         seed.close();
         read.close();
         assert.throws(() => read.bytes, /closed/);
@@ -433,7 +463,7 @@ export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): Sha
     [
       "a Verisense's factory test report is read as a Shimmer's is",
       () => {
-        const r = lib.parseVerisenseFactoryTestReport("hello");
+        const r = parseVerisenseFactoryTestReport(lib, "hello");
         assert.equal(r.fields["board"], "VERISENSE");
         assert.equal(r.fields["started"], 0);
         assert.equal(r.fields["unread"], "hello");
@@ -444,7 +474,7 @@ export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): Sha
       "a Verisense session's operations refuse a number out of its range, leaving the session as it was; out of place, they fail it",
       () => {
         const range = (e: unknown): boolean => e instanceof RangeError;
-        const s = lib.verisenseSession();
+        const s = new VerisenseSession(lib);
         const debug: [number, number, number][] = [
           [VerisenseDebugCommand.LED_TEST, 256, 0],
           [VerisenseDebugCommand.IC_POWER_CONSUMPTION_TEST, 65536, 0],
@@ -489,26 +519,26 @@ export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): Sha
       "the button mode's calls refuse a value that is not a byte and a logging that is not one, and offer the four choices",
       () => {
         const range = (e: unknown): boolean => e instanceof RangeError;
-        assert.throws(() => lib.splitButtonMode(256), range);
-        assert.throws(() => lib.withPressRecording(256, false), range);
+        assert.throws(() => splitButtonMode(lib, 256), range);
+        assert.throws(() => withPressRecording(lib, 256, false), range);
         for (const logging of [-1, 4]) {
-          assert.throws(() => lib.joinButtonMode(false, logging as ButtonLogging), range);
-          assert.throws(() => lib.canRecordPressesWith(logging as ButtonLogging), range);
+          assert.throws(() => joinButtonMode(lib, false, logging as ButtonLogging), range);
+          assert.throws(() => canRecordPressesWith(lib, logging as ButtonLogging), range);
         }
         assert.deepEqual(
-          lib.buttonLoggingOptions().map((o) => o.value),
+          buttonLoggingOptions(lib).map((o) => o.value),
           [ButtonLogging.AS_BEFORE, ButtonLogging.NONE, ButtonLogging.SINGLE_PRESS, ButtonLogging.DOUBLE_PRESS],
         );
         // Presses recorded with a double press, and not with a single press, which has no mode.
-        assert.equal(lib.joinButtonMode(true, ButtonLogging.DOUBLE_PRESS), ButtonMode.DOUBLE_RECORDED);
-        assert.equal(lib.joinButtonMode(true, ButtonLogging.SINGLE_PRESS), null);
-        assert.deepEqual(lib.splitButtonMode(ButtonMode.RECORDED), { recordsPresses: true, logging: ButtonLogging.NONE });
+        assert.equal(joinButtonMode(lib, true, ButtonLogging.DOUBLE_PRESS), ButtonMode.DOUBLE_RECORDED);
+        assert.equal(joinButtonMode(lib, true, ButtonLogging.SINGLE_PRESS), null);
+        assert.deepEqual(splitButtonMode(lib, ButtonMode.RECORDED), { recordsPresses: true, logging: ButtonLogging.NONE });
       },
     ],
     [
       "a host's Verisense utilities throw the library's words where it refused, and a number out of its range is refused here",
       () => {
-        const u = lib.verisenseUtilities;
+        const u = new VerisenseUtilities(lib);
         for (const call of [
           () => u.uploadBinaryFileName(0, 65536),
           () => u.calibrationFileName(0, 65536),
@@ -539,16 +569,16 @@ export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): Sha
     [
       "an SD session's files are chosen by number, and a list the library refuses throws its reason",
       () => {
-        assert.deepEqual(lib.chooseSessionFiles(["1000", "999", "Calib.ini"]), ["999", "1000"]);
-        assert.throws(() => lib.chooseSessionFiles([]), /no data file/);
-        assert.throws(() => lib.chooseSessionFiles(["000", "0"]), /file 0 is given twice/);
-        assert.throws(() => lib.chooseSessionFiles(["000", "notes"]), /"notes" is not a data file's name/);
+        assert.deepEqual(chooseSessionFiles(lib, ["1000", "999", "Calib.ini"]), ["999", "1000"]);
+        assert.throws(() => chooseSessionFiles(lib, []), /no data file/);
+        assert.throws(() => chooseSessionFiles(lib, ["000", "0"]), /file 0 is given twice/);
+        assert.throws(() => chooseSessionFiles(lib, ["000", "notes"]), /"notes" is not a data file's name/);
       },
     ],
     [
       "an SD session's rate and channels are its headers', a refused file an ERROR event, and it closes",
       () => {
-        const s = lib.sdSession();
+        const s = new SdSession(lib);
         assert.ok(Number.isNaN(s.samplingRate));
         let errors = 0;
         for (const line of traces["sd_session_a_file_refused.trace"]!.split("\n")) {
@@ -576,7 +606,7 @@ export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): Sha
       "the factory test's report is read test by test, its failed tests named",
       () => {
         const line = traces["factory_test_everything_fail.trace"]!.split("\n").find((l) => l.startsWith("event\tfactorytest\t"))!;
-        const r = lib.parseFactoryTestReport(utf8(unhex(line.split("\t")[3]!)));
+        const r = parseFactoryTestReport(lib, utf8(unhex(line.split("\t")[3]!)));
         assert.equal(r.fields["board"], "SHIMMER3R");
         assert.equal(r.fields["verdict"], "FAIL");
         assert.equal(r.fields["failure_mask"], 0x0080_1040);
@@ -589,7 +619,7 @@ export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): Sha
         assert.equal(sd.number, 13);
         assert.equal(sd.verdict, "FAIL");
         assert.ok(sd.detail.length > 0);
-        const empty = lib.parseFactoryTestReport("hello");
+        const empty = parseFactoryTestReport(lib, "hello");
         assert.equal(empty.fields["started"], 0);
         assert.deepEqual([empty.tests, empty.failed], [[], []]);
       },
@@ -598,7 +628,7 @@ export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): Sha
       "streaming and logging together go from READY only: before it, either is refused unsent",
       () => {
         for (const call of ["startStreamingAndLogging", "stopStreamingAndLogging"] as const) {
-          const p = lib.protocol();
+          const p = new LogAndStreamProtocol(lib);
           p.connect(1000, 2000);
           const out = p[call](1010, 2010);
           const name = call === "startStreamingAndLogging" ? "start_streaming_and_logging" : "stop_streaming_and_logging";
@@ -627,7 +657,7 @@ export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): Sha
           ["write_expansion_board_memory", (p) => p.writeExpansionBoardMemory(0, new Uint8Array([1]), 1010, 2010)],
         ];
         for (const [name, call] of calls) {
-          const p = lib.protocol();
+          const p = new LogAndStreamProtocol(lib);
           assert.deepEqual([p.crcMode, p.crcFailures, p.memoryRead, p.editOlderConfiguration()], [0, 0, null, null]);
           p.connect(1000, 2000);
           const out = call(p);
@@ -635,7 +665,7 @@ export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): Sha
           assert.equal(p.state, State.CONNECTING);
           p.close();
         }
-        const d = lib.dock();
+        const d = new DockProtocol(lib);
         assert.equal(d.clockSetTime, null);
         d.close();
       },
@@ -643,7 +673,7 @@ export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): Sha
     [
       "the SR number's writes go from READY only and refuse a value that is not a byte, and the boards are offered per hardware",
       () => {
-        const p = lib.protocol();
+        const p = new LogAndStreamProtocol(lib);
         p.connect(1000, 2000);
         const out = p.writeExpansionBoard(47, 8, 1, 1010, 2010);
         assert.ok(
@@ -654,28 +684,28 @@ export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): Sha
         assert.equal(p.state, State.CONNECTING);
         p.close();
         const range = (e: unknown): boolean => e instanceof RangeError;
-        const q = lib.protocol();
+        const q = new LogAndStreamProtocol(lib);
         assert.throws(() => q.writeExpansionBoard(256, 8, 1, 1000, 2000), range);
         q.close();
-        const d = lib.dock();
+        const d = new DockProtocol(lib);
         assert.throws(() => d.writeExpansionBoard(47, 8, -1, 1000, 2000), range);
         d.close();
         assert.deepEqual(
-          lib.srBoards(10).map((b) => b.id),
+          srBoards(lib, 10).map((b) => b.id),
           [31, 38, 47, 48, 49],
         );
-        assert.deepEqual(lib.srBoards(10)[2], { id: 47, name: "ECG/EMG/Resp", label: "ECG/EMG/Resp (SR47)" });
+        assert.deepEqual(srBoards(lib, 10)[2], { id: 47, name: "ECG/EMG/Resp", label: "ECG/EMG/Resp (SR47)" });
         assert.deepEqual(
-          lib.srBoards(3).map((b) => b.id),
+          srBoards(lib, 3).map((b) => b.id),
           [8, 14, 31, 36, 37, 38, 44, 46, 47, 48, 49, 55],
         );
-        assert.deepEqual(lib.srBoards(0), lib.srBoards(3));
+        assert.deepEqual(srBoards(lib, 0), srBoards(lib, 3));
       },
     ],
     [
       "a docked device's configuration, as the dock read it, is edited as a connected device's",
       () => {
-        const d = lib.dock();
+        const d = new DockProtocol(lib);
         assert.equal(d.editConfiguration(), null, "nothing before the dock has read it");
         for (const line of traces["dock_connect_shimmer3r.trace"]!.split("\n")) {
           const [kind, op, m, w, arg = ""] = line.split("\t");
@@ -703,7 +733,7 @@ export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): Sha
     [
       "a protocol starts DISCONNECTED, with no channels and nothing due",
       () => {
-        const p = lib.protocol();
+        const p = new LogAndStreamProtocol(lib);
         assert.equal(p.state, State.DISCONNECTED);
         assert.equal(p.nextDeadline, null);
         assert.ok(Number.isNaN(p.samplingRate));
@@ -715,7 +745,7 @@ export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): Sha
     [
       "connect asks for nothing until the link has been quiet, then the first tick starts the handshake",
       () => {
-        const p = lib.protocol();
+        const p = new LogAndStreamProtocol(lib);
         const out = p.connect(1000, 1_700_000_000_000);
         assert.deepEqual(out.writes, []);
         assert.equal(p.state, State.CONNECTING);
@@ -728,12 +758,12 @@ export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): Sha
     [
       "a closed protocol or reader refuses every call, and closes twice",
       () => {
-        const p = lib.protocol();
+        const p = new LogAndStreamProtocol(lib);
         p.close();
         p.close();
         assert.throws(() => p.tick(), /closed/);
         assert.throws(() => p.state, /closed/);
-        const f = lib.sdDataFile();
+        const f = new SdDataFile(lib);
         f.close();
         f.close();
         assert.throws(() => f.receive(new Uint8Array(4)), /closed/);
@@ -742,8 +772,8 @@ export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): Sha
     [
       "protocols made from one module are independent",
       () => {
-        const a = lib.protocol();
-        const b = lib.protocol();
+        const a = new LogAndStreamProtocol(lib);
+        const b = new LogAndStreamProtocol(lib);
         a.connect(0, 0);
         assert.equal(a.state, State.CONNECTING);
         assert.equal(b.state, State.DISCONNECTED);
@@ -755,7 +785,7 @@ export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): Sha
       "a host reads the configuration and the device it came from",
       () => {
         // In this trace the device's configuration, as the handshake read it, is written back unchanged.
-        const p = lib.protocol();
+        const p = new LogAndStreamProtocol(lib);
         assert.equal(p.configuration.length, 0);
         assert.equal(p.deviceIdentity, null);
         const written = handshakeUntilWrite(p, traces["config_bytes_unchanged.trace"]!);
@@ -780,9 +810,9 @@ export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): Sha
         // As tests/abi.rs has them: an IF820's banner, and an RN4678's, which is not offered one.
         const banner = "CYW20820 app=v01.04.16.16, stack=0x00000000, protocol=0x0103, hardware=0x00";
         const rn = "RN4678 V1.23";
-        assert.equal(lib.if820UpdateAvailable(banner, "1.4.18.18"), true);
-        assert.equal(lib.if820UpdateAvailable(rn, "1.4.18.18"), false);
-        const p = lib.protocol();
+        assert.equal(if820UpdateAvailable(lib, banner, "1.4.18.18"), true);
+        assert.equal(if820UpdateAvailable(lib, rn, "1.4.18.18"), false);
+        const p = new LogAndStreamProtocol(lib);
         assert.equal(p.if820ModuleVersion(banner), "1.4.16.16");
         assert.equal(p.if820ModuleVersion(rn), null);
         p.close();
@@ -792,7 +822,7 @@ export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): Sha
       "an SD data file reader's sampling rate is the header's, and NaN before it",
       () => {
         // The trace's INITIALISED: "Shimmer3 GSR+ (SR48-3-0), LogAndStream v1.01.005, 51.2 Hz, SD data file".
-        const f = lib.sdDataFile();
+        const f = new SdDataFile(lib);
         assert.ok(Number.isNaN(f.samplingRate));
         for (const line of traces["sd_a_record_reordered_after_a_wrap.trace"]!.split("\n")) {
           const [kind, op, arg = ""] = line.split("\t");
@@ -806,8 +836,8 @@ export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): Sha
       "a reconnect on the library's default policy times its tries as DEFAULT_RECONNECT_POLICY says (C ABI 33)",
       () => {
         // The traces give a policy; this is reconnector_new's, and the same written out.
-        const own = lib.reconnector(500);
-        const written = lib.reconnector(500, { ...DEFAULT_RECONNECT_POLICY });
+        const own = new Reconnector(lib, 500);
+        const written = new Reconnector(lib, 500, { ...DEFAULT_RECONNECT_POLICY });
         try {
           for (const r of [own, written]) {
             assert.equal(r.nextDeadline, 1500);
@@ -822,7 +852,7 @@ export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): Sha
           written.close();
         }
         assert.equal(
-          planStreamResume(lib.core, { streaming: true, sdLogging: true }, { streaming: false }),
+          planStreamResume(lib, { streaming: true, sdLogging: true }, { streaming: false }),
           "startStreaming",
           "the log's state after unknown: no second log",
         );

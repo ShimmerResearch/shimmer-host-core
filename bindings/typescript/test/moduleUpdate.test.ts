@@ -15,7 +15,6 @@ import { after, describe, test } from "node:test";
 import {
   IF820_UPDATE_GATT,
   SHIMMER3R_GATT,
-  ShimmerSession,
   TraceSensor,
   UpdateChannelError,
   type Link,
@@ -28,6 +27,7 @@ import {
   whenModuleUpdateIdle,
   type BleDevice,
 } from "../src/web.ts";
+import { ShimmerSession } from "../src/logandstream.ts";
 
 const root = new URL("../../../", import.meta.url);
 const wasm =

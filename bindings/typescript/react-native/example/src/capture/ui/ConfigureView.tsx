@@ -14,8 +14,9 @@ import { Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-nativ
 
 import { errorCodes, isErrorWithCode, keepLocalCopy, pick } from '@react-native-documents/picker';
 
-import type { Configuration, Setting } from '@shimmerresearch/host-core';
+import type { Setting } from '@shimmerresearch/host-core';
 import { changedBytes, plainLabel } from '@shimmerresearch/host-core/capture';
+import type { Configuration } from '@shimmerresearch/host-core/logandstream';
 
 import { sensorName } from '../configure';
 import { errorText, type Device } from '../device';

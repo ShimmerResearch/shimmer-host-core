@@ -9,20 +9,17 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
+import { EventType, State, type Event, type Output } from "../src/index.ts";
+import { loadWasm } from "../src/wasm.ts";
 import {
-  EventType,
   SPAN_BROADCAST,
   SPAN_DEFAULT_HIGHEST_ADDRESS,
   SPAN_DEFAULT_WINDOW_TICKS,
   SpanOutcome,
+  SpanProtocol,
   SpanRequest,
   SpanTest,
-  State,
-  type Event,
-  type Output,
-  type SpanProtocol,
-} from "../src/index.ts";
-import { loadWasm } from "../src/wasm.ts";
+} from "../src/neurolynq.ts";
 
 const root = new URL("../../../", import.meta.url);
 const wasm =
@@ -50,7 +47,7 @@ function only<K extends Event["type"]>(out: Output, type: K): Extract<Event, { t
 }
 
 function ready(): SpanProtocol {
-  const span = lib.span();
+  const span = new SpanProtocol(lib);
   assert.equal(hex(span.connect(1000, T).writes[0]!), "24 03 02 01 03 ca dc");
   span.receive(RX_VER, 1005, T + 5);
   const out = span.receive(RX_SETTINGS_TRIAL, 1010, T + 10);

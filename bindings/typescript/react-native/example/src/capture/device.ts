@@ -6,25 +6,15 @@
  */
 
 import {
-  DockSession,
   EventType,
-  ShimmerSession,
   State,
   nameOf,
   startAutoReconnect,
   type AutoReconnect,
   type AutoReconnectResult,
-  type Calibration,
-  type CalibrationValues,
-  type Channel,
-  type Configuration,
-  type CalibrationWarning,
-  type DataRate,
-  type DeviceIdentity,
   type Event,
-  type LogAndStream,
+  type HostCore,
   type Link,
-  type ModuleUpdateResult,
   type ReconnectPolicy,
 } from '@shimmerresearch/host-core';
 import {
@@ -42,6 +32,19 @@ import {
   type HexRow,
   type OpenedFile,
 } from '@shimmerresearch/host-core/capture';
+import { type ModuleUpdateResult } from '@shimmerresearch/host-core/if820';
+import {
+  DockSession,
+  ShimmerSession,
+  planStreamResume,
+  type Calibration,
+  type CalibrationValues,
+  type CalibrationWarning,
+  type Channel,
+  type Configuration,
+  type DataRate,
+  type DeviceIdentity,
+} from '@shimmerresearch/host-core/logandstream';
 
 import { ClockDrift, clockDifference, clockReading } from './clock';
 import { imageSavedLine, loadImage, READ_CANCELLED, readQuestion } from './configImage';
@@ -120,7 +123,7 @@ export class Device {
   ring = new SampleRing(1);
   /** The event markers and audio view: what the probes said, the markers and the two statuses. */
   readonly markers = new MarkersView();
-  private readonly lib: LogAndStream;
+  private readonly lib: HostCore;
   private readonly onChange: () => void;
   private readonly onLog: (entry: LogEntry) => void;
   private readonly folder: () => string;
@@ -154,7 +157,7 @@ export class Device {
    * write, or a new connection, has replaced what it was compared with. */
   private heldBeforeRead: Uint8Array | null = null;
 
-  constructor(lib: LogAndStream, target: Target, options: DeviceOptions) {
+  constructor(lib: HostCore, target: Target, options: DeviceOptions) {
     this.lib = lib;
     this.target = target;
     this.onChange = options.onChange;
@@ -536,7 +539,7 @@ export class Device {
           this.say(LogLevel.WARNING, 'could not read whether the SD log is still running, so only the stream is restarted');
         }
       }
-      const action = this.lib.planStreamResume({ streaming: before.streaming, sdLogging: before.sdLogging }, status);
+      const action = planStreamResume(this.lib, { streaming: before.streaming, sdLogging: before.sdLogging }, status);
       const said = resumeLine(action, before);
       this.say(said.warn ? LogLevel.WARNING : LogLevel.INFO, said.text);
       if (action !== 'none') {

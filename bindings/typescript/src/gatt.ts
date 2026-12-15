@@ -10,15 +10,15 @@
  * Native's is react-native-ble-plx's (@shimmerresearch/host-core-react-native).
  */
 
-import type { UpdateService } from "./if820Update.ts";
 import {
-  IF820_UPDATE_GATT,
-  SHIMMER3R_GATT,
-  SHIMMER3_GATT,
-  UpdateChannelError,
   type GattProfile,
+  IF820_UPDATE_GATT,
   type Link,
+  SHIMMER3_GATT,
+  SHIMMER3R_GATT,
   type UpdateChannel,
+  UpdateChannelError,
+  type UpdateService,
 } from "./link.ts";
 
 /** A characteristic, as a platform reaches it. */

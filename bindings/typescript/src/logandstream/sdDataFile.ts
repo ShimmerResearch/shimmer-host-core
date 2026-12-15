@@ -1,7 +1,9 @@
 /** SD data files, read by the shimmer-host-core library through its C ABI. */
 
-import { check, type Core, type Handle } from "./core.ts";
-import { EventType, Format, nameOf, type CalibrationWarning, type Channel, type Event } from "./types.ts";
+import { check, type Core, type Handle } from "../core.ts";
+import { EventType, nameOf, type Event } from "../types.ts";
+import type { HostCore } from "../library.ts";
+import { Format, type CalibrationWarning, type Channel } from "./types.ts";
 
 /**
  * An SD data file this library does not read: one from unsupported hardware or firmware, one
@@ -21,7 +23,7 @@ export class SdDataFileError extends Error {
 
 /**
  * Reads one SD data file a LogAndStream device logged to its SD card (`000`, `001`, ... in a
- * session's folder), as Consensys imports it. Made by `LogAndStream.sdDataFile()`.
+ * session's folder), as Consensys imports it.
  *
  * The host passes the file's bytes to `receive()` in order, in chunks of any size, then calls
  * `finish()` at the end. Each call returns the events it produced: INITIALISED once the header is
@@ -38,8 +40,9 @@ export class SdDataFile {
   private f: Handle;
   private _channels: readonly Channel[] = [];
 
-  /** @internal Use `LogAndStream.sdDataFile()`. */
-  constructor(core: Core) {
+  /** A reader for one SD data file. Close it when done. */
+  constructor(lib: HostCore) {
+    const core = lib.core;
     this.core = core;
     this.f = core.logandstreamSdDataFileNew();
   }

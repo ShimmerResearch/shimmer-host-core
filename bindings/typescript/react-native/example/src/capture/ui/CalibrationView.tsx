@@ -8,7 +8,7 @@
 import { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import type { Calibration, CalibrationValues } from '@shimmerresearch/host-core';
+import type { Calibration, CalibrationValues } from '@shimmerresearch/host-core/logandstream';
 
 import { calibrationSource, RANGE_SETTINGS, sensorName } from '../configure';
 import type { Device } from '../device';

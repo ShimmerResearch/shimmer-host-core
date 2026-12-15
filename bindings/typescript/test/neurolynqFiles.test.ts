@@ -1,5 +1,5 @@
 /**
- * A NeuroLynQ node's files through `LogAndStream`: a real ShimmerGQ file, the node firmware's golden
+ * A NeuroLynQ node's files through the neurolynq module: a real ShimmerGQ file, the node firmware's golden
  * files (verisense-firmware `Tools/tests/nlq/golden/`) and node files built here from the storage
  * spec's section 3, checked and read; a download planned, each file verified and the refusals; and
  * the codes the header defines.
@@ -9,8 +9,19 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
-import { GQ_FILE, GQ_RECORD, NodeStorageError, backupStamp, type NodeBackupSession } from "../src/index.ts";
 import { loadWasm } from "../src/wasm.ts";
+import {
+  GQ_FILE,
+  GQ_RECORD,
+  NodeStorageError,
+  backupStamp,
+  checkGqFile,
+  nodeRecords,
+  nodeStorageRefusal,
+  planNodeBackup,
+  verifyNodeBackupFile,
+  type NodeBackupSession,
+} from "../src/neurolynq.ts";
 
 const root = new URL("../../../", import.meta.url);
 const wasm =
@@ -91,7 +102,7 @@ function nodeFile(o: NodeFileOptions): Uint8Array {
 // --- A real GQ file ---------------------------------------------------------------------------
 
 test("a real ShimmerGQ file has the header the product wrote and checks clean at 13-byte records", () => {
-  const c = lib.checkGqFile(gq, { recordBytes: 13, mac: "AABBCCDD0196" });
+  const c = checkGqFile(lib, gq, { recordBytes: 13, mac: "AABBCCDD0196" });
   const h = c.header;
   assert.equal(h.periodTicks, 128);
   assert.equal(h.rateHz, 256);
@@ -122,17 +133,17 @@ test("a real ShimmerGQ file has the header the product wrote and checks clean at
 });
 
 test("a real ShimmerGQ file needs a record size, and is refused cut mid-block or from another device", () => {
-  const none = lib.checkGqFile(gq);
+  const none = checkGqFile(lib, gq);
   assert.equal(none.layout, null);
   assert.equal(none.firstTimestamp, null);
   assert.deepEqual(none.problems, ["no record size for hardware 57, firmware 9: pass one"]);
-  assert.deepEqual(lib.checkGqFile(gq.subarray(0, gq.length - 100), { recordBytes: 13 }).problems, [
+  assert.deepEqual(checkGqFile(lib, gq.subarray(0, gq.length - 100), { recordBytes: 13 }).problems, [
     "403 bytes past the last whole block of 503",
   ]);
-  assert.deepEqual(lib.checkGqFile(gq, { recordBytes: 13, mac: "000666abcdef" }).problems, [
+  assert.deepEqual(checkGqFile(lib, gq, { recordBytes: 13, mac: "000666abcdef" }).problems, [
     "the header's MAC is AABBCCDD0196, the device's 000666ABCDEF",
   ]);
-  assert.throws(() => lib.nodeRecords(gq, { recordBytes: 13 }), /not a node's file/);
+  assert.throws(() => nodeRecords(lib, gq, { recordBytes: 13 }), /not a node's file/);
 });
 
 // --- Node files built from the spec -------------------------------------------------------------
@@ -147,7 +158,7 @@ test("node files are cut into blocks as the spec says", () => {
     [68, 0b101, false, 12, 42, 504],
   ];
   for (const [hw, mask, sync, s, n, block] of cases) {
-    const c = lib.checkGqFile(nodeFile({ hw, mask, sync, blocks: 3 }), { mac: "000666ABCDEF" });
+    const c = checkGqFile(lib, nodeFile({ hw, mask, sync, blocks: 3 }), { mac: "000666ABCDEF" });
     const name = `SR${hw} mask ${mask} sync ${sync}`;
     assert.deepEqual(c.problems, [], name);
     assert.equal(c.isNodeFile, true, name);
@@ -159,10 +170,10 @@ test("node files are cut into blocks as the spec says", () => {
 });
 
 test("a node's records decode as they are stored", () => {
-  const records = lib.nodeRecords(nodeFile({ hw: 68, mask: 0b101, sync: true, blocks: 2, start: 5 }));
+  const records = nodeRecords(lib, nodeFile({ hw: 68, mask: 0b101, sync: true, blocks: 2, start: 5 }));
   assert.equal(records.length, 82);
   assert.deepEqual(records[1], { timestamp: 133, gsr: 0x4001, ppg: [0x010001, 0x010002], heartRate: 70 });
-  assert.deepEqual(lib.nodeRecords(nodeFile({ hw: 61, blocks: 1 }))[0], {
+  assert.deepEqual(nodeRecords(lib, nodeFile({ hw: 61, blocks: 1 }))[0], {
     timestamp: 1000,
     gsr: 0x4000,
     ppg: [],
@@ -171,34 +182,34 @@ test("a node's records decode as they are stored", () => {
 });
 
 test("a wrap passes; a timestamp that steps back or repeats is refused", () => {
-  const wrap = lib.checkGqFile(nodeFile({ hw: 61, blocks: 2, start: 0xffffc0 }));
+  const wrap = checkGqFile(lib, nodeFile({ hw: 61, blocks: 2, start: 0xffffc0 }));
   assert.equal(wrap.wraps, 1);
   assert.deepEqual(wrap.problems, []);
-  assert.deepEqual(lib.checkGqFile(nodeFile({ hw: 61, blocks: 2, spacing: (i) => (i === 150 ? -3 : 128) })).problems, [
+  assert.deepEqual(checkGqFile(lib, nodeFile({ hw: 61, blocks: 2, spacing: (i) => (i === 150 ? -3 : 128) })).problems, [
     "record 151: 16777213 ticks after the one before - a step back",
   ]);
-  assert.deepEqual(lib.checkGqFile(nodeFile({ hw: 61, blocks: 2, spacing: (i) => (i === 7 ? 0 : 128) })).problems, [
+  assert.deepEqual(checkGqFile(lib, nodeFile({ hw: 61, blocks: 2, spacing: (i) => (i === 7 ? 0 : 128) })).problems, [
     "record 8: the same timestamp as the one before",
   ]);
 });
 
 test("a node header that contradicts itself, or no block after it, is refused", () => {
-  assert.ok(lib.checkGqFile(nodeFile({ hw: 68, mask: 0, blocks: 1 })).problems.includes("PPG mask 0x0 on an SR68"));
+  assert.ok(checkGqFile(lib, nodeFile({ hw: 68, mask: 0, blocks: 1 })).problems.includes("PPG mask 0x0 on an SR68"));
   const sr61 = nodeFile({ hw: 61, blocks: 1 });
   sr61[15] = 0x01;
   sr61[41] = 0x80;
-  assert.deepEqual(lib.checkGqFile(sr61).problems, ["byte 15 is 0x1 on an SR61", "the heart-rate bit is set on an SR61"]);
+  assert.deepEqual(checkGqFile(lib, sr61).problems, ["byte 15 is 0x1 on an SR61", "the heart-rate bit is set on an SR61"]);
   const stranger = nodeFile({ hw: 68, blocks: 1 });
   stranger[5] = 0;
-  assert.equal(lib.checkGqFile(stranger).problems[0], "sensors 0x4004 on an SR68, not 0x14004");
-  assert.deepEqual(lib.checkGqFile(nodeFile({ hw: 61, blocks: 0 })).problems, ["no complete block"]);
+  assert.equal(checkGqFile(lib, stranger).problems[0], "sensors 0x4004 on an SR68, not 0x14004");
+  assert.deepEqual(checkGqFile(lib, nodeFile({ hw: 61, blocks: 0 })).problems, ["no complete block"]);
 });
 
 test("a file shorter than its header, or a record size no block holds, throws", () => {
   const file = nodeFile({ hw: 61, blocks: 1 });
-  assert.throws(() => lib.checkGqFile(file.subarray(0, 255)), /GQ file: 255 bytes, shorter than its header/);
-  assert.throws(() => lib.checkGqFile(file, { recordBytes: 3 }), /cannot hold a timestamp and a sample/);
-  assert.throws(() => lib.checkGqFile(file, { recordBytes: 1.5 }), RangeError);
+  assert.throws(() => checkGqFile(lib, file.subarray(0, 255)), /GQ file: 255 bytes, shorter than its header/);
+  assert.throws(() => checkGqFile(lib, file, { recordBytes: 3 }), /cannot hold a timestamp and a sample/);
+  assert.throws(() => checkGqFile(lib, file, { recordBytes: 1.5 }), RangeError);
 });
 
 // --- The firmware's golden node files -----------------------------------------------------------
@@ -213,7 +224,7 @@ const GOLDEN = [
 test("each golden file checks clean and decodes to every record its CSV lists", async () => {
   for (const g of GOLDEN) {
     const bytes = new Uint8Array(await data(`${g.name}.bin`));
-    const c = lib.checkGqFile(bytes, { mac: "000666ABCDEF" });
+    const c = checkGqFile(lib, bytes, { mac: "000666ABCDEF" });
     assert.deepEqual(c.problems, [], g.name);
     assert.equal(c.header.hardwareId, g.hw, g.name);
     assert.equal(c.header.ppgMask, g.mask, g.name);
@@ -233,7 +244,7 @@ test("each golden file checks clean and decodes to every record its CSV lists", 
     const head = csv[0]!.split(",");
     const col = (key: string) => head.indexOf(key);
     const rows = csv.slice(1).map((l) => l.split(","));
-    const records = lib.nodeRecords(bytes);
+    const records = nodeRecords(lib, bytes);
     assert.equal(records.length, rows.length, g.name);
     const channels = ["ppg_green", "ppg_ir", "ppg_red"].filter((_, bit) => g.hw === 68 && g.mask & (1 << bit));
     records.forEach((r, i) => {
@@ -258,7 +269,7 @@ const session = (trialFolder: string, sessionFolder: string, dbSession = 5): Nod
 
 test("a plan lays each file out as NeuroLynQ imports it", () => {
   const s = session("trial1_1727000000", "Shimmer_ABCD-003");
-  const plan = lib.planNodeBackup("000666ABCDEF", [{ session: s, files: [{ file: 0, size: 509 }, { file: 1, size: 100 }] }], STAMP);
+  const plan = planNodeBackup(lib, "000666ABCDEF", [{ session: s, files: [{ file: 0, size: 509 }, { file: 1, size: 100 }] }], STAMP);
   assert.equal(plan.mac, "000666abcdef");
   assert.equal(plan.stamp, STAMP);
   assert.equal(plan.bytes, 609);
@@ -272,7 +283,7 @@ test("a plan lays each file out as NeuroLynQ imports it", () => {
   );
   assert.equal(plan.files[1]!.session, s);
   assert.deepEqual([plan.files[1]!.sessionIndex, plan.files[1]!.file, plan.files[1]!.size], [0, 1, 100]);
-  assert.match(lib.planNodeBackup("00:06:66:ab:cd:ef", []).stamp, /^\d{4}-\d\d-\d\d_\d\d\.\d\d\.\d\d$/);
+  assert.match(planNodeBackup(lib, "00:06:66:ab:cd:ef", []).stamp, /^\d{4}-\d\d-\d\d_\d\d\.\d\d\.\d\d$/);
   assert.equal(backupStamp(new Date(2026, 8, 25, 9, 30, 0).getTime()), STAMP);
 });
 
@@ -286,16 +297,16 @@ test("a plan refuses a folder name that could climb out of the Backup tree or is
     ["trial1_1727000000", "Shimmer_ABCD"],
   ] as const) {
     assert.throws(
-      () => lib.planNodeBackup("000666abcdef", [{ session: session(trial, folder), files: [{ file: 0, size: 1 }] }], STAMP),
+      () => planNodeBackup(lib, "000666abcdef", [{ session: session(trial, folder), files: [{ file: 0, size: 1 }] }], STAMP),
       NodeStorageError,
       `${trial} / ${folder}`,
     );
   }
-  assert.throws(() => lib.planNodeBackup("0006", [], STAMP), {
+  assert.throws(() => planNodeBackup(lib, "0006", [], STAMP), {
     name: "NodeStorageError",
     message: '"0006" is not a MAC a Backup folder can be named by',
   });
-  assert.throws(() => lib.planNodeBackup("000666abcdef", [{ session: session("..", "S-003"), files: [] }], STAMP), {
+  assert.throws(() => planNodeBackup(lib, "000666abcdef", [{ session: session("..", "S-003"), files: [] }], STAMP), {
     message: 'the node named a trial folder "..", not a folder name',
   });
 });
@@ -303,35 +314,35 @@ test("a plan refuses a folder name that could climb out of the Backup tree or is
 test("each downloaded file is verified against the plan before it is published", () => {
   const file = nodeFile({ hw: 68, blocks: 3, sync: true });
   const listed = [{ session: session("trial1_1727000000", "Shimmer_ABCD-004"), files: [{ file: 0, size: file.length }] }];
-  const plan = lib.planNodeBackup("000666ABCDEF", listed, STAMP);
-  lib.verifyNodeBackupFile(plan, 0, file, "00:06:66:AB:CD:EF");
-  assert.throws(() => lib.verifyNodeBackupFile(plan, 0, nodeFile({ hw: 68, blocks: 1, mac: "aabbccdd0196" }), "000666ABCDEF"), {
+  const plan = planNodeBackup(lib, "000666ABCDEF", listed, STAMP);
+  verifyNodeBackupFile(lib, plan, 0, file, "00:06:66:AB:CD:EF");
+  assert.throws(() => verifyNodeBackupFile(lib, plan, 0, nodeFile({ hw: 68, blocks: 1, mac: "aabbccdd0196" }), "000666ABCDEF"), {
     name: "NodeStorageError",
     message: "data/trial1_1727000000/Shimmer_ABCD-004/000: the header's MAC is AABBCCDD0196, the device's 000666ABCDEF",
   });
   assert.throws(
-    () => lib.verifyNodeBackupFile(plan, 0, nodeFile({ hw: 68, blocks: 1, configTime: 1727000001 }), "000666abcdef"),
+    () => verifyNodeBackupFile(lib, plan, 0, nodeFile({ hw: 68, blocks: 1, configTime: 1727000001 }), "000666abcdef"),
     /the header's config time is 1727000001, the folder's 1727000000$/,
   );
   assert.throws(
-    () => lib.verifyNodeBackupFile(plan, 0, nodeFile({ hw: 68, blocks: 1, sessionNumber: 6 }), "000666abcdef"),
+    () => verifyNodeBackupFile(lib, plan, 0, nodeFile({ hw: 68, blocks: 1, sessionNumber: 6 }), "000666abcdef"),
     /the header's session number is 6, the listing's 5$/,
   );
-  assert.throws(() => lib.verifyNodeBackupFile(plan, 1, file, "000666abcdef"), RangeError);
+  assert.throws(() => verifyNodeBackupFile(lib, plan, 1, file, "000666abcdef"), RangeError);
 });
 
 test("a download runs only on storage that is ready or holds nothing", () => {
-  assert.equal(lib.nodeStorageRefusal(2, 0x04), null);
-  assert.equal(lib.nodeStorageRefusal(0, 0), null);
+  assert.equal(nodeStorageRefusal(lib, 2, 0x04), null);
+  assert.equal(nodeStorageRefusal(lib, 0, 0), null);
   assert.equal(
-    lib.nodeStorageRefusal(0, 0x10),
+    nodeStorageRefusal(lib, 0, 0x10),
     "the node has lost its session directory over data it wrote: nothing can be listed until it is formatted, which destroys that data",
   );
-  assert.equal(lib.nodeStorageRefusal(1, 0), "the node holds stock Verisense data no host has fetched; formatting it destroys that data");
-  assert.equal(lib.nodeStorageRefusal(3, 1), "the node is logging");
-  assert.equal(lib.nodeStorageRefusal(4, 0), "the node is busy: try again when INFO says READY");
-  assert.equal(lib.nodeStorageRefusal(6, 0), "the node is busy: try again when INFO says READY");
-  assert.equal(lib.nodeStorageRefusal(5, 0), "the node's storage is in state 5");
+  assert.equal(nodeStorageRefusal(lib, 1, 0), "the node holds stock Verisense data no host has fetched; formatting it destroys that data");
+  assert.equal(nodeStorageRefusal(lib, 3, 1), "the node is logging");
+  assert.equal(nodeStorageRefusal(lib, 4, 0), "the node is busy: try again when INFO says READY");
+  assert.equal(nodeStorageRefusal(lib, 6, 0), "the node is busy: try again when INFO says READY");
+  assert.equal(nodeStorageRefusal(lib, 5, 0), "the node's storage is in state 5");
 });
 
 test("the record columns are the header's", async () => {

@@ -12,17 +12,10 @@
  * A ShimmerGQ is reached in its dock (the dock's second port); a Verisense node over its USB port.
  */
 
-import type { LogAndStream } from "./library.ts";
-import type { Link } from "./link.ts";
-import { NODE_REPLY_TIMEOUT_MS, type NodeBoard, type NodeProtocol } from "./node.ts";
+import type { HostCore } from "../library.ts";
+import type { Link } from "../link.ts";
+import { NODE_REPLY_TIMEOUT_MS, NodeProtocol, type NodeBoard } from "./node.ts";
 import {
-  EventType,
-  State,
-  monotonicMs,
-  nameOf,
-  type BaseVersion,
-  type Battery,
-  type Event,
   type NodeKind,
   type NodeLed,
   type NodeResult,
@@ -32,9 +25,18 @@ import {
   type NodeStorageInfo,
   type NodeStorageSession,
   type NodeStorageWindow,
-  type Output,
   type SpanSettings,
 } from "./types.ts";
+import {
+  EventType,
+  State,
+  monotonicMs,
+  nameOf,
+  type BaseVersion,
+  type Battery,
+  type Event,
+  type Output,
+} from "../types.ts";
 
 /** A session a listing found, and its files. */
 export interface NodeListedSession {
@@ -123,7 +125,7 @@ interface Pending {
   downloaded: NodeDownloadedFile[];
 }
 
-/** A node on its port, through its own protocol (`LogAndStream.node()`). */
+/** A node on its port, through its own protocol (`NodeProtocol`). */
 export class NodeSession {
   readonly link: Link;
   readonly protocol: NodeProtocol;
@@ -139,10 +141,10 @@ export class NodeSession {
   private closed = false;
 
   /** A session over `link`, which `start()` opens. */
-  constructor(lib: LogAndStream, link: Link, handlers: NodeSessionHandlers = {}) {
+  constructor(lib: HostCore, link: Link, handlers: NodeSessionHandlers = {}) {
     this.link = link;
     this.handlers = handlers;
-    this.protocol = lib.node();
+    this.protocol = new NodeProtocol(lib);
   }
 
   get state(): State {

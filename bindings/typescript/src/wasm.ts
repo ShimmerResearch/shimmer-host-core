@@ -8,11 +8,11 @@
  */
 
 import { ABI_VERSION, type Core, type Handle } from "./core.ts";
-import { LogAndStream } from "./library.ts";
+import { HostCore } from "./library.ts";
 
-/** The library on the core built as WebAssembly: `new LogAndStream(await WasmCore.load(source))`. */
-export async function loadWasm(source: WasmSource): Promise<LogAndStream> {
-  return new LogAndStream(await WasmCore.load(source));
+/** The library on the core built as WebAssembly: `new HostCore(await WasmCore.load(source))`. */
+export async function loadWasm(source: WasmSource): Promise<HostCore> {
+  return new HostCore(await WasmCore.load(source));
 }
 
 type Ptr = number;

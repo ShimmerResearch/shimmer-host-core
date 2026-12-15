@@ -1,20 +1,23 @@
 /** The NeuroLynQ Span (C ABI 41), from the shimmer-host-core library through its C ABI. */
 
-import { check, type Core, type Handle } from "./core.ts";
+import { check, type Core, type Handle } from "../core.ts";
 import {
   EventType,
   monotonicMs,
+  wallMs,
+  type BaseVersion,
+  type Event,
+  type Output,
+  type State,
+} from "../types.ts";
+import type { HostCore } from "../library.ts";
+import {
   nodeDataFrom,
   nodeStatusFrom,
   radioFrameFrom,
   spanResultFrom,
   spanSettingsFrom,
-  wallMs,
-  type BaseVersion,
-  type Event,
-  type Output,
   type SpanSettings,
-  type State,
 } from "./types.ts";
 
 type Times = [monotonicMs?: number, wallMs?: number];
@@ -46,7 +49,7 @@ export type SpanTest = (typeof SpanTest)[keyof typeof SpanTest];
 /**
  * The NeuroLynQ Span: the USB dongle that polls NeuroLynQ's nodes (ShimmerGQ and Verisense
  * NeuroLynQ) over an 802.15.4 radio, as the NeuroLynQ application's Span driver speaks to it. The
- * dock protocol's '$' frames, at 230400 baud, 8N1, RTS on and DTR off. Made by `LogAndStream.span()`.
+ * dock protocol's '$' frames, at 230400 baud, 8N1, RTS on and DTR off.
  *
  * Driven as `DockProtocol` is: the host opens the Span's port (on an SR9, the FT2232H's second port;
  * on the nRF52840 Span, its one port), calls `connect()`, passes every chunk it reads to
@@ -69,8 +72,10 @@ export class SpanProtocol {
   private readonly core: Core;
   private s: Handle;
 
-  /** @internal Use `LogAndStream.span()`. */
-  constructor(core: Core) {
+  /** The NeuroLynQ Span, for its port: the USB dongle that polls NeuroLynQ's nodes over an
+   * 802.15.4 radio. Close it when done. */
+  constructor(lib: HostCore) {
+    const core = lib.core;
     this.core = core;
     this.s = core.neurolynqSpanNew();
   }

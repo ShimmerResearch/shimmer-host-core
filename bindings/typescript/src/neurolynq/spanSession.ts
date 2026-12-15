@@ -14,9 +14,10 @@
  * Every radio frame is also an event as it comes (`onEvent`), whether a command is under way or not.
  */
 
-import type { LogAndStream } from "./library.ts";
-import type { Link } from "./link.ts";
-import { SPAN_REPLY_TIMEOUT_MS, type SpanProtocol, type SpanTest } from "./span.ts";
+import type { HostCore } from "../library.ts";
+import type { Link } from "../link.ts";
+import { SPAN_REPLY_TIMEOUT_MS, SpanProtocol, type SpanTest } from "./span.ts";
+import { type SpanResult, type SpanSettings } from "./types.ts";
 import {
   EventType,
   State,
@@ -25,9 +26,7 @@ import {
   type BaseVersion,
   type Event,
   type Output,
-  type SpanResult,
-  type SpanSettings,
-} from "./types.ts";
+} from "../types.ts";
 
 /** A radio frame the Span received: a node's reading, a node's status, or any other frame. */
 export type SpanFrameEvent = Extract<
@@ -83,7 +82,7 @@ interface Pending {
   sentMs: number | null;
 }
 
-/** A Span on its port, through its own protocol (`LogAndStream.span()`). */
+/** A Span on its port, through its own protocol (`SpanProtocol`). */
 export class SpanSession {
   readonly link: Link;
   readonly protocol: SpanProtocol;
@@ -102,10 +101,10 @@ export class SpanSession {
   private closed = false;
 
   /** A session over `link`, which `start()` opens. */
-  constructor(lib: LogAndStream, link: Link, handlers: SpanSessionHandlers = {}) {
+  constructor(lib: HostCore, link: Link, handlers: SpanSessionHandlers = {}) {
     this.link = link;
     this.handlers = handlers;
-    this.protocol = lib.span();
+    this.protocol = new SpanProtocol(lib);
   }
 
   get state(): State {

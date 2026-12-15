@@ -4,7 +4,7 @@
  * calibration was read.
  */
 
-import { CalibrationSource } from '@shimmerresearch/host-core';
+import { CalibrationSource } from '@shimmerresearch/host-core/logandstream';
 
 export const SENSOR_NAMES: Readonly<Record<string, string>> = {
   accel_ln: 'Low-noise accelerometer',

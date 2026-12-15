@@ -2,7 +2,7 @@
  * One device on one link, through the protocol: the host every platform shares, so that an app
  * handles samples and states rather than bytes and timers.
  *
- *     const lib = await loadWasm(fetch("shimmer_host_core.wasm"));   // or new LogAndStream(core)
+ *     const lib = await loadWasm(fetch("shimmer_host_core.wasm"));   // or new HostCore(core)
  *     const link = new BleLink(await requestShimmer());   // a browser's: the package's /web
  *     const session = new ShimmerSession(lib, link, { onSample: (values) => ... });
  *     await session.start();             // opens the link, then the handshake; READY
@@ -14,39 +14,34 @@
  * `TraceSensor` answers from a recorded session, for an app with no hardware.
  */
 
-import { boardValues } from "./core.ts";
+import { boardValues } from "../core.ts";
 import type { Configuration } from "./configuration.ts";
-import type { ModuleUpdateResult, UpdateStep } from "./if820Update.ts";
-import type { LogAndStream } from "./library.ts";
-import { UpdateChannelError, type Link } from "./link.ts";
-import type { LogAndStreamProtocol } from "./protocol.ts";
+import { If820Update, type ModuleUpdateResult, type UpdateStep } from "../if820/update.ts";
+import type { HostCore } from "../library.ts";
+import { UpdateChannelError, type Link } from "../link.ts";
+import { EventType, State, monotonicMs, nameOf, type Battery, type Event, type Output } from "../types.ts";
+import { LogAndStreamProtocol } from "./protocol.ts";
 import {
-  EventType,
-  State,
-  monotonicMs,
-  nameOf,
   type AudioStatus,
   type AudioSupport,
-  type Battery,
+  type Calibration,
+  type CalibrationWarning,
   type Channel,
   type DataRate,
   type DeviceIdentity,
   type DeviceStatus,
-  type Event,
   type EventChannelStatus,
   type EventStreamResult,
-  type Calibration,
-  type RewrittenRange,
-  type CalibrationWarning,
   type FactoryTestResult,
   type Names,
   type NamesResult,
-  type Output,
+  type RewrittenRange,
   type SdEntry,
   type SdResult,
   type SrBoard,
   type Timeline,
 } from "./types.ts";
+import { srBoards } from "./expansionBoard.ts";
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
@@ -185,7 +180,7 @@ export class ShimmerSession {
   /** The latest status, read or pushed. */
   status: DeviceStatus | null = null;
 
-  private readonly lib: LogAndStream;
+  private readonly lib: HostCore;
   private readonly handlers: SessionOptions;
   private timer: ReturnType<typeof setTimeout> | undefined;
   /** The Bluetooth module's update under way: it cancels it. */
@@ -199,11 +194,11 @@ export class ShimmerSession {
   private closed = false;
 
   /** A session over `link`, which `start()` opens. */
-  constructor(lib: LogAndStream, link: Link, handlers: SessionOptions = {}) {
+  constructor(lib: HostCore, link: Link, handlers: SessionOptions = {}) {
     this.lib = lib;
     this.link = link;
     this.handlers = handlers;
-    this.protocol = lib.protocol();
+    this.protocol = new LogAndStreamProtocol(lib);
     if (handlers.autoClock !== undefined) this.protocol.setAutoClock(handlers.autoClock);
     this.protocol.setKeepAlive(handlers.keepAlive ?? link.keepAlive ?? true);
     this.protocol.setFirstStreamQuiet(handlers.firstStreamQuiet ?? link.firstStreamQuiet ?? false);
@@ -547,9 +542,9 @@ export class ShimmerSession {
   }
 
   /** The boards to offer when programming this device's SR number, for its hardware
-   * (`LogAndStream.srBoards`); a hardware not yet identified is offered the Shimmer3's. */
+   * (`srBoards`); a hardware not yet identified is offered the Shimmer3's. */
   srBoards(): SrBoard[] {
-    return this.lib.srBoards(this.protocol.deviceIdentity?.hardwareVersion ?? 0);
+    return srBoards(this.lib, this.protocol.deviceIdentity?.hardwareVersion ?? 0);
   }
 
   /** The link's checksum mode in force (`LogAndStreamProtocol.crcMode`): 0 off, or the bytes each
@@ -829,9 +824,9 @@ export class ShimmerSession {
     if (unsupported !== null) return Promise.reject(new Error(unsupported));
     const channel = this.link.moduleUpdate?.() ?? null;
     if (!channel) return Promise.reject(new Error(`this link (${this.link.description}) has no Bluetooth module update channel`));
-    let update: ReturnType<LogAndStream["if820Update"]>;
+    let update: If820Update;
     try {
-      update = this.lib.if820Update(new Uint8Array(image), options.firstChunk ?? 0);
+      update = new If820Update(this.lib, new Uint8Array(image), options.firstChunk ?? 0);
     } catch (e) {
       return Promise.reject(e);
     }

@@ -6,7 +6,7 @@
  * native core's own rules (checks.ts).
  */
 
-import { LogAndStream, type Core } from '@shimmerresearch/host-core';
+import { HostCore, type Core } from '@shimmerresearch/host-core';
 import { nativeCore } from '@shimmerresearch/host-core-react-native';
 
 import { apiTests } from '../../../test/conformance/api.ts';
@@ -66,7 +66,7 @@ const message = (e: unknown): string => (e instanceof Error ? e.message : String
 export async function replayAll(onProgress: (done: number, total: number) => void): Promise<Report> {
   const started = Date.now();
   const { core, calls } = counting(nativeCore());
-  const lib = new LogAndStream(core);
+  const lib = new HostCore(core);
   const files: [string, (text: string) => void][] = [
     ...Object.keys(conformance.traces).map(
       (name): [string, (text: string) => void] => [name, (text) => replayTrace(lib, text, equal)],

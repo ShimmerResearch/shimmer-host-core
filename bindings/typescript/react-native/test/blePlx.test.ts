@@ -15,12 +15,12 @@ import {
   IF820_UPDATE_GATT,
   SHIMMER3R_GATT,
   SHIMMER3_GATT,
-  ShimmerSession,
   TraceSensor,
   UpdateChannelError,
   type UpdateChannel,
 } from "@shimmerresearch/host-core";
 import { loadWasm } from "@shimmerresearch/host-core/wasm";
+import { ShimmerSession } from "@shimmerresearch/host-core/logandstream";
 
 import { fromBase64, toBase64 } from "../src/base64.ts";
 import { BlePlxLink, scanForShimmers, whenModuleUpdateIdle, type BlePlxDevice, type BlePlxManager } from "../src/blePlx.ts";

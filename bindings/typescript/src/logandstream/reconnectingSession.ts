@@ -18,35 +18,29 @@
  * update holds the device, then opens a new `BleLink` to it, with no chooser.
  */
 
-import type { LogAndStream } from "./library.ts";
-import type { Link } from "./link.ts";
+import type { HostCore } from "../library.ts";
+import type { Link } from "../link.ts";
+import {
+  type ReconnectAction,
+  type ReconnectClock,
+  Reconnector,
+  type ReconnectOutcome,
+  type ReconnectPolicy,
+} from "../reconnect.ts";
+import { ShimmerSession, type SessionOptions } from "./session.ts";
 import {
   planStreamResume,
   type ActivityAtDrop,
-  type ReconnectAction,
-  type ReconnectOutcome,
-  type ReconnectPolicy,
-  type Reconnector,
   type StatusAfter,
   type StreamResume,
-} from "./reconnect.ts";
-import { ShimmerSession, type SessionOptions } from "./session.ts";
-import { EventType, State, monotonicMs, type Event } from "./types.ts";
+} from "./streamResume.ts";
+import { EventType, State, monotonicMs, type Event } from "../types.ts";
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /** A new link to the same device, for each try: over BLE the platform's id for it, over Classic the
  * same serial port, with no picker. May wait first (`bleLinkFactory` waits for a module update). */
 export type LinkFactory = () => Link | Promise<Link>;
-
-/** The monotonic clock and timers the reconnect runs on: the platform's unless a test gives its own.
- * The sessions themselves always run on the platform's. */
-export interface ReconnectClock {
-  /** Milliseconds on a clock that never jumps. */
-  now(): number;
-  setTimeout(run: () => void, ms: number): unknown;
-  clearTimeout(timer: unknown): void;
-}
 
 const PLATFORM_CLOCK: ReconnectClock = {
   now: monotonicMs,
@@ -112,7 +106,7 @@ export class ReconnectingSession {
    * reboot, the Bluetooth module's update): that loss then ends it, as a `ShimmerSession`'s would. */
   enabled = true;
 
-  private readonly lib: LogAndStream;
+  private readonly lib: HostCore;
   private readonly makeLink: LinkFactory;
   private readonly options: ReconnectingSessionOptions;
   private readonly clock: ReconnectClock;
@@ -133,7 +127,7 @@ export class ReconnectingSession {
   private closed = false;
   private endedReason: string | null = null;
 
-  constructor(lib: LogAndStream, makeLink: LinkFactory, options: ReconnectingSessionOptions = {}) {
+  constructor(lib: HostCore, makeLink: LinkFactory, options: ReconnectingSessionOptions = {}) {
     this.lib = lib;
     this.makeLink = makeLink;
     this.options = options;
@@ -245,7 +239,7 @@ export class ReconnectingSession {
     }
     this.lastError = reason;
     this.attempts = 0;
-    this.reconnector = this.lib.reconnector(this.now(), this.options.policy);
+    this.reconnector = new Reconnector(this.lib, this.now(), this.options.policy);
     this.schedule();
   }
 

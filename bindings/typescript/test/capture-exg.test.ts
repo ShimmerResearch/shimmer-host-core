@@ -19,9 +19,9 @@ import {
   exgSettings,
   parseExgBank,
 } from "../src/capture.ts";
-import { ShimmerSession, TraceSensor } from "../src/index.ts";
-import type { Configuration } from "../src/configuration.ts";
+import { TraceSensor } from "../src/index.ts";
 import { loadWasm } from "../src/wasm.ts";
+import { Configuration, ShimmerSession } from "../src/logandstream.ts";
 
 const root = new URL("../../../", import.meta.url);
 const wasm =
@@ -35,7 +35,7 @@ async function exgBoard() {
   const s = new ShimmerSession(lib, new TraceSensor(lib, [await trace("shimmer3r_session")]));
   await s.start();
   const id = { ...s.deviceIdentity!, expansionBoardId: 47, expansionBoardRevision: 8, expansionBoardSpecial: 1 };
-  const c = lib.configuration(s.configuration!, id);
+  const c = Configuration.fromBytes(lib, s.configuration!, id);
   return { s, c, id };
 }
 

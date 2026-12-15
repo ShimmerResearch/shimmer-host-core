@@ -16,9 +16,9 @@
  * library frames whatever chunks arrive.
  */
 
-import type { LogAndStream } from "./library.ts";
+import type { HostCore } from "./library.ts";
 import type { Link } from "./link.ts";
-import { startProbe, type ProbeResult, type ProbeRun } from "./neurolynqProbe.ts";
+import { startProbe, type ProbeResult, type ProbeRun } from "./neurolynq/probe.ts";
 
 /** Bluetooth Classic's serial port profile (SPP), the service both devices offer. */
 export const SERIAL_PORT_PROFILE = "00001101-0000-1000-8000-00805f9b34fb";
@@ -513,10 +513,10 @@ function notANode(result: ProbeResult): string | null {
  */
 export class NodeSerialLink extends SerialLink {
   override readonly description: string = "USB";
-  private readonly lib: LogAndStream;
+  private readonly lib: HostCore;
   private readonly nodePort: SerialPortLike;
 
-  constructor(lib: LogAndStream, port: SerialPortLike, options: SerialOpenOptions = {}) {
+  constructor(lib: HostCore, port: SerialPortLike, options: SerialOpenOptions = {}) {
     super(port, { name: options.name ?? "node", timeoutMs: options.timeoutMs ?? 5000 });
     this.lib = lib;
     this.nodePort = port;

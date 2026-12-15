@@ -1,19 +1,18 @@
 /** A multi-slot dock's own protocol (C ABI 18), from the shimmer-host-core library through its C
  * ABI. */
 
-import { check, type Core, type Handle } from "./core.ts";
+import { check, type Core, type Handle } from "../core.ts";
 import {
   EventType,
-  activeSlotFrom,
-  baseResultFrom,
   monotonicMs,
   wallMs,
   type BaseVersion,
   type Event,
   type Output,
-  type SlotAccess,
   type State,
-} from "./types.ts";
+} from "../types.ts";
+import type { HostCore } from "../library.ts";
+import { activeSlotFrom, baseResultFrom, type SlotAccess } from "./types.ts";
 
 type Times = [monotonicMs?: number, wallMs?: number];
 
@@ -26,7 +25,7 @@ export const SETTLE_WITH_SD_CARD_MS = 6000;
  * A multi-slot dock's own protocol: a Base6's or a Base15's command port, as Consensys's
  * SmartDockUart and SmartDockUartListener speak it. ASCII commands, each answered with one line: the
  * base's version, which slots hold a Shimmer, which slot is routed to the Shimmer's UART, and
- * routing a slot, with or without its SD card, or none. Made by `LogAndStream.smartDock()`.
+ * routing a slot, with or without its SD card, or none.
  *
  * Driven as `DockProtocol` is: the host opens the command port (bindings/HOST.md, the base's link),
  * calls `connect()`, passes every chunk it reads to `receive()`, calls `tick()` when
@@ -44,8 +43,10 @@ export class SmartDockProtocol {
   private readonly core: Core;
   private b: Handle;
 
-  /** @internal Use `LogAndStream.smartDock()`. */
-  constructor(core: Core) {
+  /** A multi-slot dock's own protocol, for a Base6's or a Base15's command port; the slot it
+   * selects is then a `DockProtocol`'s, on the base's other port. Close it when done. */
+  constructor(lib: HostCore) {
+    const core = lib.core;
     this.core = core;
     this.b = core.smartdockNew();
   }

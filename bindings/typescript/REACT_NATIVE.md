@@ -52,7 +52,7 @@ fills a buffer or an out-parameter, the value itself: bytes and doubles as copie
 null for NULL. Times are numbers (milliseconds, well inside 2^53), not BigInts, so that neither
 engine converts. `WasmCore` (`src/wasm.ts`) holds the pointer work (copies in and out, the scratch
 word, strings), and the native module does the same in C++. The classes call `Core` and never see
-memory; `new LogAndStream(core)` takes either.
+memory; `new HostCore(core)` takes either.
 
 The native module is a C++ Turbo Module (JSI), one source for iOS and Android, from
 `create-react-native-library`'s template, so it works in Expo development builds and in apps
@@ -99,7 +99,8 @@ ble-plx's own.
 
 The entry points are in. `.` is `src/index.ts`; `/wasm` is `src/wasm.ts`, `WasmCore` and
 `loadWasm(source)`, the library on it; `/web` is `src/web.ts`, `BleLink`, `SerialLink` and the
-browser's choosers. `ShimmerSession` is in `src/session.ts` and `HOST.md`'s link in `src/link.ts`,
+browser's choosers. `ShimmerSession` is in `src/logandstream/session.ts` (the package's `/logandstream` since C ABI
+43) and `HOST.md`'s link in `src/link.ts`,
 apart from the Web Bluetooth link, and nothing `.` imports reaches WebAssembly or a browser API.
 
 An example app is Shimmer Capture as `bindings/CAPTURE.md` defines it, in React Native components. It

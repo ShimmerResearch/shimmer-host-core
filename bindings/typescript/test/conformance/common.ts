@@ -3,7 +3,7 @@
  * with the native one (bindings/typescript/react-native/example). Nothing here needs Node.
  */
 
-import type { LogAndStreamProtocol } from "../../src/index.ts";
+import type { LogAndStreamProtocol } from "../../src/logandstream.ts";
 
 /** How a replay compares a call's output with the lines the file gives for it: the Node tests pass
  * assert.deepEqual; an app passes one that reports the first line that differs. */

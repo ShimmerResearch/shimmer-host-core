@@ -1,27 +1,30 @@
 /** A NeuroLynQ node over its own link (C ABI 42), from the shimmer-host-core library through its C
  * ABI. */
 
-import { check, type Core, type Handle } from "./core.ts";
+import { check, type Core, type Handle } from "../core.ts";
 import {
   EventType,
   batteryFrom,
   monotonicMs,
+  wallMs,
+  type BaseVersion,
+  type Event,
+  type Output,
+  type State,
+} from "../types.ts";
+import type { HostCore } from "../library.ts";
+import {
   nodeResultFrom,
   nodeStorageInfoFrom,
   nodeStorageSessionFrom,
   nodeStorageWindowFrom,
   spanSettingsFrom,
-  wallMs,
-  type BaseVersion,
-  type Event,
   type NodeKind,
   type NodeLed,
   type NodeStorageErase,
   type NodeStorageFile,
   type NodeStorageFormat,
-  type Output,
   type SpanSettings,
-  type State,
 } from "./types.ts";
 
 type Times = [monotonicMs?: number, wallMs?: number];
@@ -49,8 +52,7 @@ export interface NodeBoard {
 /**
  * A NeuroLynQ node over its own link: a ShimmerGQ in its dock (the dock's FT2232H, second port, at
  * 115200 baud, 8N1, DTR and RTS on), or a Verisense running NeuroLynQ's node firmware over its USB
- * port. Both answer the dock protocol's '$' frames with one command set. Made by
- * `LogAndStream.node()`.
+ * port. Both answer the dock protocol's '$' frames with one command set.
  *
  * Driven as `SpanProtocol` is: the host opens the port, calls `connect()`, passes every chunk it
  * reads to `receive()`, calls `tick()` when `nextDeadline` is due, writes each of `Output.writes` as
@@ -70,8 +72,10 @@ export class NodeProtocol {
   private readonly core: Core;
   private n: Handle;
 
-  /** @internal Use `LogAndStream.node()`. */
-  constructor(core: Core) {
+  /** A NeuroLynQ node over its own link: a ShimmerGQ in its dock, or a Verisense running
+   * NeuroLynQ's node firmware over USB. Close it when done. */
+  constructor(lib: HostCore) {
+    const core = lib.core;
     this.core = core;
     this.n = core.neurolynqNodeNew();
   }

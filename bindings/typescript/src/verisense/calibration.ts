@@ -1,7 +1,8 @@
 /** A Verisense's calibration blob, by the shimmer-host-core library through its C ABI. */
 
-import { ERROR_REFUSED, check, type Core, type Handle } from "./core.ts";
-import type { VerisenseBoard } from "./verisense.ts";
+import { ERROR_REFUSED, check, type Core, type Handle } from "../core.ts";
+import type { HostCore } from "../library.ts";
+import type { VerisenseBoard } from "./messages.ts";
 
 /** The calibration sensors' IDs, the blob's own (SHIMMER_VERISENSE_CALIBRATION_). */
 export const VerisenseCalibrationSensor = {
@@ -51,15 +52,15 @@ export interface VerisenseImuCalibration {
 /**
  * A Verisense's calibration blob: each inertial sensor's calibration at each of its ranges, as the
  * device holds it and gives it to a host (from firmware v2.00.004), read from its bytes
- * (`LogAndStream.parseVerisenseCalibration`) or the one the firmware seeds for a board
- * (`LogAndStream.seedVerisenseCalibration`). `VerisenseDataStream.setCalibration` and the file
+ * (`parseVerisenseCalibration`) or the one the firmware seeds for a board
+ * (`seedVerisenseCalibration`). `VerisenseDataStream.setCalibration` and the file
  * readers' `calibration` then calibrate the inertial sensors' samples with it. Close it when done.
  */
 export class VerisenseCalibration {
   private readonly core: Core;
   private c: Handle;
 
-  /** @internal Use `LogAndStream.parseVerisenseCalibration()` or `seedVerisenseCalibration()`. */
+  /** @internal Use `parseVerisenseCalibration()` or `seedVerisenseCalibration()`. */
   constructor(core: Core, read: (c: Handle) => number) {
     this.core = core;
     this.c = core.verisenseCalibrationNew();
@@ -130,13 +131,17 @@ export class VerisenseCalibration {
   }
 }
 
-/** @internal `LogAndStream.parseVerisenseCalibration`. */
-export function parseVerisenseCalibration(core: Core, bytes: Uint8Array): VerisenseCalibration {
+/** A Verisense's calibration blob as the device gave it. Throws a RangeError, with why, for bytes
+ * whose lengths do not add up. Close it when done. */
+export function parseVerisenseCalibration(lib: HostCore, bytes: Uint8Array): VerisenseCalibration {
+  const core = lib.core;
   return new VerisenseCalibration(core, (c) => core.verisenseCalibrationParse(c, bytes));
 }
 
-/** @internal `LogAndStream.seedVerisenseCalibration`. */
-export function seedVerisenseCalibration(core: Core, board: VerisenseBoard): VerisenseCalibration {
+/** The blob the firmware seeds for this board and firmware where it holds none. Close it when
+ * done. */
+export function seedVerisenseCalibration(lib: HostCore, board: VerisenseBoard): VerisenseCalibration {
+  const core = lib.core;
   return new VerisenseCalibration(core, (c) =>
     core.verisenseCalibrationSeed(
       c,
@@ -147,4 +152,26 @@ export function seedVerisenseCalibration(core: Core, board: VerisenseBoard): Ver
       board.firmwareInternal,
     ),
   );
+}
+
+/** A blob's CRC-16/CCITT, which each payload a Verisense logs carries. */
+export function verisenseCalibrationCrc(lib: HostCore, bytes: Uint8Array): number {
+  return lib.core.verisenseCalibrationCrc(bytes);
+}
+
+/** The calibration sensors a board's blob holds, in the blob's order. */
+export function verisenseCalibrationSensors(lib: HostCore, hardwareMajor: number, hardwareMinor: number): number[] {
+  const core = lib.core;
+  const n = core.verisenseCalibrationSensorCount(hardwareMajor, hardwareMinor);
+  return Array.from({ length: n }, (_, i) => core.verisenseCalibrationSensor(hardwareMajor, hardwareMinor, i));
+}
+
+/** Whether this firmware has the calibration blob (from v2.00.004). */
+export function verisenseFirmwareHasCalibration(
+  lib: HostCore,
+  firmwareMajor: number,
+  firmwareMinor: number,
+  firmwareInternal: number,
+): boolean {
+  return lib.core.verisenseCalibrationFirmwareHasBlob(firmwareMajor, firmwareMinor, firmwareInternal) === 1;
 }

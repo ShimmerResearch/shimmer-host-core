@@ -1,9 +1,10 @@
 /** A Verisense on one link, and whether a host tries its connection again, by the
  * shimmer-host-core library through its C ABI. */
 
-import { ERROR_ARGUMENT, check, type Core, type Handle } from "./core.ts";
-import { monotonicMs, nameOf, type FactoryTestOutcome, type State } from "./types.ts";
-import type { VerisenseFields } from "./verisense.ts";
+import { ERROR_ARGUMENT, check, type Core, type Handle } from "../core.ts";
+import { monotonicMs, nameOf, type FactoryTestOutcome, type State } from "../types.ts";
+import type { HostCore } from "../library.ts";
+import type { VerisenseFields } from "./messages.ts";
 
 /** The retries a host makes after a connection's first attempt, by default. */
 export const VERISENSE_CONNECT_RETRIES = 2;
@@ -146,7 +147,7 @@ export type VerisenseSessionEvent =
   /** The session cannot go on: FAILED follows. */
   | { readonly type: "error"; readonly cause: VerisenseCause; readonly message: string }
   /** The calibration blob read (C ABI 23): its block count, null where the bytes do not read as a
-   * blob (the result says why), and its bytes, to read with `LogAndStream.parseVerisenseCalibration`. */
+   * blob (the result says why), and its bytes, to read with `parseVerisenseCalibration`. */
   | { readonly type: "calibration"; readonly blocks: number | null; readonly bytes: Uint8Array<ArrayBuffer> }
   /** The PPG LED test did not pass, and why; whether the board has a MAX86xxx, null where it is not
    * known. Its "operationResult" follows. */
@@ -163,7 +164,7 @@ export type VerisenseSessionEvent =
   /** The factory test report's next part, as it comes. */
   | { readonly type: "factoryTestReportText"; readonly text: string }
   /** The factory test report's end: how it ended, and the report as far as it came, to read with
-   * `LogAndStream.parseVerisenseFactoryTestReport`. */
+   * `parseVerisenseFactoryTestReport`. */
   | { readonly type: "factoryTestReport"; readonly outcome: FactoryTestOutcome; readonly report: string }
   /** An operation's end, its last event: the debug command where it is one (null for the others),
    * whether it completed, and what happened. The state is left as it was. */
@@ -204,7 +205,7 @@ const EVENT_OPERATION_RESULT = 41;
  * logged data's transfer, each data response checked by its CRC, and its operations (C ABI 23):
  * the calibration read and written, the PPG LED test, the debug commands and the factory test
  * report, one at a time from READY, each ending with an "operationResult" event, the state left as
- * it was. Made by `LogAndStream.verisenseSession()`.
+ * it was.
  *
  * Driven as `LogAndStreamProtocol` is, on the monotonic clock alone: the host calls `connect()` once
  * the link is open, passes every notification to `receive()`, calls `tick()` when `nextDeadline` is
@@ -217,8 +218,11 @@ export class VerisenseSession {
   private readonly core: Core;
   private s: Handle;
 
-  /** @internal Use `LogAndStream.verisenseSession()`. */
-  constructor(core: Core) {
+  /** A Verisense on one link: its bootstrap, streaming, the operational configuration's write, the
+   * logged data's transfer and, from C ABI 23, its operations (the calibration read and written,
+   * the PPG LED test, the debug commands and the factory test report). Close it when done. */
+  constructor(lib: HostCore) {
+    const core = lib.core;
     this.core = core;
     this.s = core.verisenseSessionNew();
   }
@@ -455,15 +459,17 @@ export type VerisenseRetry =
 /**
  * Whether a host tries a Verisense connection again, across the sessions of its attempts: after a
  * timeout, a link lost or an unexpected reply during the bootstrap, as many times as `retries`
- * says; never once the host itself has disconnected while an attempt ran. Made by
- * `LogAndStream.verisenseConnectRetry()`. Close it when done.
+ * says; never once the host itself has disconnected while an attempt ran. Close it
+ * when done.
  */
 export class VerisenseConnectRetry {
   private readonly core: Core;
   private r: Handle;
 
-  /** @internal Use `LogAndStream.verisenseConnectRetry()`. */
-  constructor(core: Core, retries = VERISENSE_CONNECT_RETRIES) {
+  /** Whether a host tries a Verisense connection again, `retries` times after the first. Close it
+   * when done. */
+  constructor(lib: HostCore, retries = VERISENSE_CONNECT_RETRIES) {
+    const core = lib.core;
     if (!Number.isInteger(retries) || retries < 0) throw new RangeError(`${retries} retries is not a whole number`);
     this.core = core;
     this.r = core.verisenseConnectRetryNew(retries);

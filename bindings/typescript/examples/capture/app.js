@@ -25,17 +25,11 @@
  */
 
 import {
-  DockSession,
   EventType,
   FactoryTestOutcome,
   FactoryTestVerdict,
-  Format,
-  LogAndStream,
-  NameField,
+  HostCore,
   RawByteLines,
-  ShimmerSession,
-  SlotAccess,
-  SmartDockSession,
   State,
   TraceSensor,
   monotonicMs,
@@ -125,6 +119,15 @@ import {
   transportAdvice,
   writeChecked,
 } from "./vendor/host-core/capture.js";
+import { SlotAccess, SmartDockSession } from "./vendor/host-core/smartdock.js";
+import {
+  Configuration,
+  DockSession,
+  Format,
+  NameField,
+  ShimmerSession,
+  planStreamResume,
+} from "./vendor/host-core/logandstream.js";
 import { createStreamPlot } from "./common/plot.js";
 import { initThemeToggle } from "./common/theme.js";
 import {
@@ -1440,7 +1443,7 @@ async function resumeAfterReconnect(before) {
     } catch (e) {
       log.warn(`could not read the sensor's status (${e instanceof Error ? e.message : e}), so what it still does is not known`);
     }
-    const action = lib.planStreamResume({ streaming: before.streaming, sdLogging: before.sdLogging }, status);
+    const action = planStreamResume(lib, { streaming: before.streaming, sdLogging: before.sdLogging }, status);
     if (before.streaming && before.sdLogging && status === null) {
       log.warn("could not read whether the SD log is still running, so only the stream is restarted");
     }
@@ -3139,7 +3142,7 @@ function loadImage(name, bytes) {
   }
   let next;
   try {
-    next = lib.configuration(bytes, id);
+    next = Configuration.fromBytes(lib, bytes, id);
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     log.error(`${name}: ${message}`);
@@ -3781,7 +3784,7 @@ globalThis.capture = {
     const id = identityOf(session);
     if (!session || !edit || !id) return false;
     editIdentity = { ...id, expansionBoardId: 47, expansionBoardRevision: 8, expansionBoardSpecial: 1 };
-    const next = lib.configuration(session.configuration, editIdentity);
+    const next = Configuration.fromBytes(lib, session.configuration, editIdentity);
     edit.close();
     edit = next;
     editNotes = [];

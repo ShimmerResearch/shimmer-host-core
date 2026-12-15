@@ -15,15 +15,13 @@ import {
   EventType,
   FactoryTestOutcome,
   FactoryTestVerdict,
-  SdCommand,
-  ShimmerSession,
   State,
-  TimelineSource,
   TraceSensor,
   type Link,
 } from "../src/index.ts";
 import { loadWasm } from "../src/wasm.ts";
 import { BleLink, type BleDevice } from "../src/web.ts";
+import { SdCommand, ShimmerSession, TimelineSource, audioModeRecordsSpeech } from "../src/logandstream.ts";
 
 const root = new URL("../../../", import.meta.url);
 const wasm =
@@ -97,7 +95,7 @@ test("the event markers and audio view against the recorded v1.01.026: the probe
     c.set("button_mode", 5);
     c.set("ttl_input", 1);
     c.set("audio_mode", 1);
-    assert.equal(lib.audioModeRecordsSpeech(c.get("audio_mode")), false, "the fingerprint keeps no audio");
+    assert.equal(audioModeRecordsSpeech(lib, c.get("audio_mode")), false, "the fingerprint keeps no audio");
     c.applyFirmwareRules(s.protocol);
     assert.equal(c.applyFirmwareRules(s.protocol), 0, "nothing left to correct");
     const written = view.split("\n").find((line) => line.startsWith("call\twriteconfig\t"))!.split("\t")[4]!;

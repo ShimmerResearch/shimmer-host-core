@@ -10,8 +10,8 @@ export type FileRecord = Readonly<Record<string, number | string>>;
 
 /**
  * A file the firmware wrote beside a data file, read once from its bytes (C ABI 22):
- * `LogAndStream.parseEventFile()`, `parseAudioWavHeader()` or `parseAudioFingerprintFile()`, each
- * of which says what its records hold. A file that does not read has no records, and `refusal`
+ * `parseEventFile()`, `parseAudioWavHeader()` or `parseAudioFingerprintFile()`, from the package's
+ * `/logandstream`, each of which says what its records hold. A file that does not read has no records, and `refusal`
  * says why.
  */
 export interface FileRecords {
@@ -22,8 +22,7 @@ export interface FileRecords {
   readonly records: readonly FileRecord[];
 }
 
-/** @internal Use `LogAndStream.parseEventFile()`, `parseAudioWavHeader()` or
- * `parseAudioFingerprintFile()`. What the core's handle `r` holds, the handle freed after. */
+/** @internal Use `parseEventFile()`, `parseAudioWavHeader()` or `parseAudioFingerprintFile()`. What the core's handle `r` holds, the handle freed after. */
 export function readFileRecords(core: Core, r: Handle): FileRecords {
   if (!r) throw new Error("the shimmer-host-core library read no file");
   try {

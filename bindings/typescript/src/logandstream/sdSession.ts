@@ -1,14 +1,15 @@
 /** SD sessions, a logging session's files read as one recording by the shimmer-host-core
  * library through its C ABI. */
 
-import { check, ERROR_REFUSED, type Core, type Handle } from "./core.ts";
-import { EventType, Format, nameOf, type Channel, type Event } from "./types.ts";
+import { check, ERROR_REFUSED, type Core, type Handle } from "../core.ts";
+import { EventType, nameOf, type Event } from "../types.ts";
+import type { HostCore } from "../library.ts";
+import { Format, type Channel } from "./types.ts";
 
 /**
  * Reads the files of one logging session (`000`, `001`, ...: the firmware opens a new one every
- * hour of sampling) one after another as one recording, as Consensys imports a session. Made by
- * `LogAndStream.sdSession()`; `LogAndStream.chooseSessionFiles()` chooses the files, in the order
- * to read them, from the names in the session's folder.
+ * hour of sampling) one after another as one recording, as Consensys imports a session. `chooseSessionFiles`
+ * chooses the files, in the order to read them, from the names in the session's folder.
  *
  * The host starts each file in turn (`startFile()`, with the name it was chosen by), passes its
  * bytes to `receive()` in order, in chunks of any size, ends it (`finishFile()`, or the next
@@ -28,26 +29,11 @@ export class SdSession {
   private s: Handle;
   private _channels: readonly Channel[] = [];
 
-  /** @internal Use `LogAndStream.sdSession()`. */
-  constructor(core: Core) {
+  /** A reader for one logging session's files, read as one recording. Close it when done. */
+  constructor(lib: HostCore) {
+    const core = lib.core;
     this.core = core;
     this.s = core.logandstreamSdSessionNew();
-  }
-
-  /** @internal Use `LogAndStream.chooseSessionFiles()`. The session's files among `names`, in the
-   * order to read them; throws with the library's reason for any other name, a number given twice,
-   * or no data file. */
-  static chooseFiles(core: Core, names: readonly string[]): string[] {
-    if (names.some((n) => n.includes("\n"))) throw new RangeError("a file name holds no line feed");
-    const s = core.logandstreamSdSessionNew();
-    try {
-      const count = core.logandstreamSdSessionChooseFiles(s, names.join("\n"));
-      if (count === ERROR_REFUSED) throw new Error(core.logandstreamSdSessionRefusal(s) ?? "refused");
-      check(count, "SdSession");
-      return Array.from({ length: count }, (_, i) => core.logandstreamSdSessionFileName(s, i) ?? "");
-    } finally {
-      core.logandstreamSdSessionFree(s);
-    }
   }
 
   /** Starts the session's next file, by the name it was chosen by; a file still open is finished
@@ -173,5 +159,22 @@ export class SdSession {
       });
     }
     return channels;
+  }
+}
+
+/** A session's data files among the names in its folder, in the order to read them, which is by
+ * number (`999` before `1000`): a name with a dot is left out. Throws, with why, for any other
+ * name that is not a number, a number given twice, or no data file. */
+export function chooseSessionFiles(lib: HostCore, names: readonly string[]): string[] {
+  const core = lib.core;
+  if (names.some((n) => n.includes("\n"))) throw new RangeError("a file name holds no line feed");
+  const s = core.logandstreamSdSessionNew();
+  try {
+    const count = core.logandstreamSdSessionChooseFiles(s, names.join("\n"));
+    if (count === ERROR_REFUSED) throw new Error(core.logandstreamSdSessionRefusal(s) ?? "refused");
+    check(count, "SdSession");
+    return Array.from({ length: count }, (_, i) => core.logandstreamSdSessionFileName(s, i) ?? "");
+  } finally {
+    core.logandstreamSdSessionFree(s);
   }
 }

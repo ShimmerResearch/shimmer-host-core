@@ -1,27 +1,30 @@
 /** The dock protocol (C ABI 17), from the shimmer-host-core library through its C ABI. */
 
 import { Configuration } from "./configuration.ts";
-import { DEVICE_ITEMS, boardValues, check, type Core, type Handle } from "./core.ts";
 import {
-  EventType,
-  batteryFrom,
   calibrationValuesFrom,
   dockResultFrom,
   factoryTestFrom,
-  monotonicMs,
-  wallMs,
   type Calibration,
   type CalibrationSource,
   type CalibrationWarning,
   type DeviceIdentity,
-  type Event,
   type NameField,
   type NameRecord,
   type Names,
-  type Output,
   type RewrittenRange,
-  type State,
 } from "./types.ts";
+import { DEVICE_ITEMS, boardValues, check, type Core, type Handle } from "../core.ts";
+import {
+  EventType,
+  batteryFrom,
+  monotonicMs,
+  wallMs,
+  type Event,
+  type Output,
+  type State,
+} from "../types.ts";
+import type { HostCore } from "../library.ts";
 
 type Times = [monotonicMs?: number, wallMs?: number];
 
@@ -36,7 +39,7 @@ export const NAME_RECORD_SIZE = 80;
  * dock's UART, as the Java driver's CommsProtocolWiredShimmerViaDock speaks it. A different protocol
  * from the Bluetooth one, with no streaming: the device's identity, its configuration, battery and
  * clock, its expansion board's memory (where its names are), the Bluetooth module's version and the
- * factory self-test. Made by `LogAndStream.dock()`.
+ * factory self-test.
  *
  * Driven as `LogAndStreamProtocol` is: the host opens the serial port (bindings/HOST.md), calls
  * `connect()`, passes every chunk it reads to `receive()`, calls `tick()` when `nextDeadline` is due,
@@ -50,8 +53,10 @@ export class DockProtocol {
   private readonly core: Core;
   private d: Handle;
 
-  /** @internal Use `LogAndStream.dock()`. */
-  constructor(core: Core) {
+  /** The dock protocol for one serial port: a Shimmer3R's USB-C port, or a Shimmer3's dock. Close
+   * it when done. */
+  constructor(lib: HostCore) {
+    const core = lib.core;
     this.core = core;
     this.d = core.logandstreamDockNew();
   }

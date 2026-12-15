@@ -1,13 +1,10 @@
 /** The Shimmer LogAndStream protocol, from the shimmer-host-core library through its C ABI. */
 
 import { Configuration } from "./configuration.ts";
-import { DEVICE_ITEMS, SD_COMPANION_NO_EXTENSION, boardValues, check, type Core, type Handle } from "./core.ts";
 import {
-  EventType,
   Format,
   audioStatusFrom,
   audioSupportFrom,
-  batteryFrom,
   calibrationValuesFrom,
   factoryTestFrom,
   dataRateFrom,
@@ -15,34 +12,40 @@ import {
   eventChannelStatusFrom,
   eventRecordFrom,
   eventStreamResultFrom,
-  monotonicMs,
-  nameOf,
   sdEntryFrom,
   sdResultFrom,
   timelineFrom,
-  wallMs,
   type Calibration,
   type CalibrationSource,
   type CalibrationWarning,
   type Channel,
   type DeviceIdentity,
-  type Event,
   type MemoryRead,
   type RewrittenRange,
   type NameField,
   type NameRecord,
   type Names,
-  type Output,
   type SdEntry,
-  type State,
   type Timeline,
 } from "./types.ts";
+import { DEVICE_ITEMS, SD_COMPANION_NO_EXTENSION, boardValues, check, type Core, type Handle } from "../core.ts";
+import {
+  EventType,
+  batteryFrom,
+  monotonicMs,
+  nameOf,
+  wallMs,
+  type Event,
+  type Output,
+  type State,
+} from "../types.ts";
+import type { HostCore } from "../library.ts";
 
 type Times = [monotonicMs?: number, wallMs?: number];
 
 /**
  * The Shimmer LogAndStream protocol (every LogAndStream release on a Shimmer3 or Shimmer3R) and the
- * device model behind it. Made by `LogAndStream.protocol()`.
+ * device model behind it.
  *
  * The host owns the transport and the clocks. It calls `connect()` once the link is open, passes
  * every received chunk to `receive()`, and calls `tick()` when `nextDeadline` is due. Each call
@@ -59,8 +62,9 @@ export class LogAndStreamProtocol {
   private p: Handle;
   private _channels: readonly Channel[] = [];
 
-  /** @internal Use `LogAndStream.protocol()`. */
-  constructor(core: Core) {
+  /** A protocol for one link. Close it when done. */
+  constructor(lib: HostCore) {
+    const core = lib.core;
     this.core = core;
     this.p = core.logandstreamNew();
   }
@@ -488,7 +492,7 @@ export class LogAndStreamProtocol {
    * then read back and taken into the device. One COMMAND_RESULT (0x64), complete only if the
    * board read back is the one written; an ID of 0 or 255 ends with one at once, not complete, and
    * nothing is sent. The device keeps what it decided from its old board at boot until it
-   * restarts. Throws for a value that is not a byte; `LogAndStream.srBoards` lists the boards to
+   * restarts. Throws for a value that is not a byte; `srBoards` lists the boards to
    * offer. */
   writeExpansionBoard(boardId: number, revision: number, specialRevision: number, ...t: Times): Output {
     return this.call(
@@ -721,12 +725,12 @@ export class LogAndStreamProtocol {
   }
 
   /** Where on the card the firmware writes a kind of file beside the data at `dataPath` (C ABI
-   * 22): `kind` is an index into `LogAndStream.sdCompanionKinds`, and `extension` an index into
+   * 22): `kind` is an index into `sdCompanionKinds`, and `extension` an index into
    * that kind's extensions, for a data file's companion file ("data/T_1/S-000/001" has
    * "audio/T_1/S-000/001.WAV"); with no extension, a folder's folder, or the file of a kind whose
    * files have the data file's own name ("events/T_1/S-000/001"). Null when `dataPath` is not under
    * data/, and for a kind or an extension there is not. Pairing by path is a first guess: a copied
-   * file is paired by its header (`LogAndStream.parseEventFile`). */
+   * file is paired by its header (`parseEventFile`). */
   sdCompanionPath(dataPath: string, kind: number, extension: number | null = null): string | null {
     return this.core.logandstreamSdCompanionPath(this.handle(), dataPath, kind, extension ?? SD_COMPANION_NO_EXTENSION);
   }
