@@ -82,6 +82,88 @@ build hook builds the core for `x86_64-pc-windows-msvc`, and its first run faile
 ran; for the run above the hook and `rust-toolchain.toml` were switched to `x86_64-pc-windows-gnu`, and both were
 restored after it.
 
+## Under load: DEV-1740's runs again (2026-12-15)
+
+DEV-1740 found this defect under load, in C#'s serial-link stream test (#250): the handshake failed with
+DEV-1741's message in 4 of 146 test runs, and in 1 of 240 after that test's own fix. Its loads were run
+again on the same laptop (32 logical cores), on this commit:
+
+- **The C# tests** carried #250's fixed test, and, as scratch copies deleted afterwards, #250's copy of the
+  test as on `main` (a fixed 1 s wait), its probe (the same test, timestamping each send and read), and its
+  forced copies.
+- **Two cores in turn:** each `dotnet test` process loaded either `main`'s core (`430af68b`) or this
+  change's, alternately (`SHIMMER_HOST_CORE_LIBRARY`), so both met the same load. The C# order test failed
+  on `main`'s core and passed on this change's, which shows each process loaded the core it was given.
+- **The loads,** as in #250: every process, and the CPU-bound processes that load the machine, pinned to
+  two logical cores.
+
+### Forced
+
+A scratch stream held the first `0x25` on the recorded sensor's thread until the host had sent
+GET_SHIMMER_VERSION again, as a stall of over 2 s does:
+
+| Core | Result |
+|---|---|
+| `main`'s | failed 3 of 3: `expected response 0x65 to GET_DAUGHTER_CARD_ID, got 0x25` |
+| this change's | passed 3 of 3 |
+
+### Loaded
+
+| Load | `main`'s core | This change's core |
+|---|---|---|
+| Heavier: the fixed test, `main`'s copy and the probe; 16 processes at a time, 4 CPU-bound, logical cores 2 and 3 (mask `0xC`); 320 processes, 41 min | 480 test runs, 25 failed: **12 with DEV-1741's message** | 480 test runs, 18 failed: **none with DEV-1741's message** |
+| The same load, `main`'s copy and the probe only, each core's probe writing to its own folder; 160 processes, 21 min | 160 test runs, 9 failed: **5 with DEV-1741's message** | 160 test runs, 5 failed: **none** |
+| As in DEV-1739's run: the `SessionTests` class (42 tests, without the new order test); 8 at a time, 2 CPU-bound, logical cores 0 and 1 (mask `3`); 64 processes, 31 min | 1,344 test runs, 2 failed | 1,344 test runs, 5 failed |
+| The same load, this change's core alone, the class's 43 tests; 32 processes, 14 min | | 1,376 test runs, 6 failed |
+
+DEV-1741's message came 17 times on `main`'s core: 11 in `main`'s copy, 4 in the probe, 2 in the fixed test.
+It did not come on this change's core in 3,360 test runs.
+
+### The other failures
+
+None of them is DEV-1741's: each is a time limit that a held-up thread runs out. Both cores had them:
+
+| Failure | `main`'s core | This change's core |
+|---|---|---|
+| `main`'s 1 s copies: `N samples in 1 s`, the fixed wait #250 removes | 8 | 22 |
+| `no ACK to … within 2000 ms`: the library's 2 s command timeout, as #250 found | 7 | 5 |
+| `not done within 15000 ms`: the tests' own bound | 3 | 3 |
+| `expected response 0x99 to GET_CALIB_DUMP@0, got 0xA6` (below) | 1 | 2 |
+| A STOP's ACK not within the test's fixed 60 ms (below) | | 1 |
+| A module update's cancel: `the link was dropped for the Bluetooth module's update` (below) | | 1 |
+
+- **`main`'s 1 s copies** (#250's copy, and the forced copies, which are the same test when not forced)
+  failed about as often on both cores in the runs where the cores took turns: 21 and 25 times in 336 runs.
+  - **What differed is how they failed.** On `main`'s core, 11 of the 21 were DEV-1741's message, which ends
+    the run in the handshake, before the count. On this change's core those runs get through the
+    handshake.
+  - **Why those runs then fail the count:** the stalls come in bursts (twice, two processes stalled in the
+    same second), so a run that outlasted one in the handshake is likely to meet one in the stream's first
+    second too.
+  - **The probe** records its count in the second and then waits on. It counted 20 or fewer in 6 of 80 runs
+    on this change's core, and 4 of 78 on `main`'s.
+  - **Its 10 timelines with a low count show the same on both cores:**
+    - In 8 of them the recorded sensor's own thread sent nothing for 0.6 to 2 s, then sent the overdue
+      chunks together, in order.
+    - In the other two, both on this change's core, the recorded sensor had sent every chunk in order. The
+      link's read loop was held instead: for 0.3 s at the end of the second in one, and with the recorded
+      sensor's thread in the other. The read loop runs none of the code this change touches.
+    - Nothing was written during the stream in any of them.
+- **`0xA6` while GET_CALIB_DUMP waits** is not a reply out of order.
+  - The handshake gave up on GET_PRESSURE_CALIBRATION_COEFFICIENTS at its 2 s timeout and carried on, as it
+    does for firmware that never answers it (DEV-1614).
+  - The reply came later, while GET_CALIB_DUMP waited.
+  - The protocol drops a late reply only to a command it sent again (GET_SHIMMER_VERSION), not to one it
+    gave up on.
+  - Not changed here: DEV-1747.
+- **The STOP's ACK** (`TheRecordedSensorSendsAStreamInWholePacketsSoAStopAfterAllOfItIsAcknowledged`): its
+  20 packets had all arrived, but the STOP's ACK had not, 60 ms after the write. A STOP's cancel clears what
+  waits and hands its ACK over at once, as it did before this change, so this is the test's fixed wait.
+- **The module update's cancel**
+  (`WhileItRunsEveryOtherCommandIsRefusedAndACancelBeforeVerifyKeepsTheFirmware`): the module didn't take the
+  update's ABORT within its 500 ms grace. So the update dropped the link, and the battery read after it
+  failed. The update channel's actions don't pass through the order of replies.
+
 ## Not run
 
 - **Swift:** the binding and its Capture app need a Mac. Its recorded sensor already carries out the
