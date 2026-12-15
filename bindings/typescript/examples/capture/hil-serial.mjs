@@ -186,6 +186,22 @@ export function platformOf(hardware) {
   return /^Shimmer3R\b/.test(hardware ?? "") ? "shimmer3r" : /^Shimmer3\b/.test(hardware ?? "") ? "shimmer3" : "unknown";
 }
 
+/**
+ * Why a unit named with --unit is not the unit on the link, or null. A name such as
+ * "Shimmer3R-2F31" carries the last four hex digits of the unit's MAC, as the unit advertises it;
+ * over USB nothing else ties the name to the unit, so a name that does not match the MAC read at
+ * connect would credit the run to another unit. A name with no group of four hex digits is not
+ * checked.
+ */
+export function unitNameProblem(name, mac) {
+  if (!name || !/^[0-9A-F]{12}$/i.test(mac ?? "")) return null;
+  const groups = name.split(/[^0-9A-Za-z]+/).filter((t) => /^[0-9A-F]{4}$/i.test(t));
+  if (groups.length === 0) return null;
+  const tail = mac.slice(-4).toUpperCase();
+  if (groups.some((g) => g.toUpperCase() === tail)) return null;
+  return `--unit ${name} is not this unit: its MAC is ${mac.toUpperCase()}, so its name ends ${tail}`;
+}
+
 /** A report's results: one per item, the worst of its runs, its notes joined (hil/conftest.py
  * Session.record and report). */
 export class Results {
@@ -464,7 +480,9 @@ async function main() {
     const ready = TRANSPORT === "usb" ? idle("READY") : `capture.base?.docked && ${idle("READY")}`;
     await until(`hilSerial.picked.length >= ${picks} && ${ready}`, 600000, "the ports picked and the unit READY");
     const picked = await evaluate("hilSerial.picked");
-    const allowed = await evaluate("navigator.serial.getPorts().then((p) => p.length)");
+    // Awaited inside the expression: in REPL mode, an expression that is a promise comes back as
+    // the promise object, which serializes as {}.
+    const allowed = await evaluate("(await navigator.serial.getPorts()).length");
     if (TRANSPORT === "usb") await click("btnDisconnect");
     else await click("btnBaseDisconnect");
     await writeFile(join(profile, PLAN_FILE), JSON.stringify({ transport: TRANSPORT, picks: picked.slice(0, picks), allowed }, null, 2) + "\n");
@@ -541,6 +559,8 @@ async function main() {
       if (!identity.summary) problems.push("no identity");
       if (!/^[0-9A-F]{12}$/.test(identity.mac ?? "")) problems.push(`MAC ${identity.mac}`);
       if (!/^Shimmer3/.test(identity.hw)) problems.push(`hardware ${identity.hw}`);
+      const named = unitNameProblem(opts.unit, identity.mac);
+      if (named) problems.push(named);
       return { problems, note: `${identity.name}: READY in ${(ms / 1000).toFixed(1)} s; ${identity.hw}, ${identity.fw}, MAC ${identity.mac}, ${identity.rate}` };
     });
 
