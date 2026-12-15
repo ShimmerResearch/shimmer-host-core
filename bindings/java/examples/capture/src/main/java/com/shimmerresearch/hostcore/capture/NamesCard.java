@@ -1,6 +1,6 @@
 package com.shimmerresearch.hostcore.capture;
 
-import com.shimmerresearch.hostcore.Names;
+import com.shimmerresearch.hostcore.logandstream.Names;
 
 /**
  * The names view's state (bindings/CAPTURE.md, "The names"): the record read, the four names edited

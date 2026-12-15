@@ -145,7 +145,7 @@ test {
 // The jar on its own: JNA must find the native library inside it, with no jna.library.path.
 tasks.register('checkJar', JavaExec) {
     group = 'verification'
-    description = 'Loads the core from the built jar alone and connects a protocol'
+    description = 'Loads the core from the built jar alone and runs a reconnector'
     dependsOn jar
     classpath = files(jar.archiveFile) + configurations.runtimeClasspath
     mainClass = 'com.shimmerresearch.hostcore.NativeLibraryCheck'

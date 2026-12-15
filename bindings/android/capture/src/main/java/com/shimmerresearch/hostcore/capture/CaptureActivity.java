@@ -17,9 +17,9 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 import com.shimmerresearch.hostcore.Channel;
-import com.shimmerresearch.hostcore.LogAndStreamProtocol.State;
 import com.shimmerresearch.hostcore.RecordedDevice;
-import com.shimmerresearch.hostcore.ShimmerNames;
+import com.shimmerresearch.hostcore.State;
+import com.shimmerresearch.hostcore.logandstream.ShimmerNames;
 
 import android.Manifest;
 import android.annotation.SuppressLint;

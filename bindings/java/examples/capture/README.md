@@ -135,7 +135,7 @@ reconnected, and the log says why.
 - A banner under the device row says what is happening ("The link dropped. Reconnecting over
   Classic, COM7 (try 2)...", then the next wait after a failed try), with **Cancel**. Disconnect
   reads Cancel for the whole reconnect, and Connect and the device list are held.
-- Once back, the status is read and the library's plan (`Reconnector.planStreamResume`) says what
+- Once back, the status is read and the library's plan (`StreamResumeAction.plan`) says what
   to start: the stream, and the SD log with it only if the status says the log ended with the link.
   A recording that was open was saved when the link dropped, and goes on in a new file.
 - If the policy's limits run out (none by default), the banner says "The sensor did not come back.

@@ -1,6 +1,6 @@
 package com.shimmerresearch.hostcore.capture;
 
-import com.shimmerresearch.hostcore.LogAndStreamSession;
+import com.shimmerresearch.hostcore.logandstream.LogAndStreamSession;
 
 /**
  * A link the app connects a device over: the session's transport, and what the app shows of it.

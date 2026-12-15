@@ -10,8 +10,8 @@ import java.util.Map;
 import java.util.concurrent.Executor;
 import java.util.function.Supplier;
 
-import com.shimmerresearch.hostcore.Calibration;
-import com.shimmerresearch.hostcore.Configuration;
+import com.shimmerresearch.hostcore.logandstream.Calibration;
+import com.shimmerresearch.hostcore.logandstream.Configuration;
 
 import android.app.Activity;
 import android.text.InputType;

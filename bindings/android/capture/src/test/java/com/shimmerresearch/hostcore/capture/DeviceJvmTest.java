@@ -20,10 +20,11 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
-import com.shimmerresearch.hostcore.Calibration;
-import com.shimmerresearch.hostcore.Configuration;
-import com.shimmerresearch.hostcore.Names;
-import com.shimmerresearch.hostcore.SdEntry;
+import com.shimmerresearch.hostcore.Setting;
+import com.shimmerresearch.hostcore.logandstream.Calibration;
+import com.shimmerresearch.hostcore.logandstream.Configuration;
+import com.shimmerresearch.hostcore.logandstream.Names;
+import com.shimmerresearch.hostcore.logandstream.SdEntry;
 
 /**
  * The app's {@link Device} against the recorded sensor on the JVM, with a desktop build of the
@@ -106,7 +107,7 @@ public class DeviceJvmTest {
 		// The configuration taken after the two has both bytes' settings, listed like every other.
 		List<String> keys = new ArrayList<String>();
 		try (Configuration c = mDevice.editConfiguration()) {
-			for (Configuration.Setting s : c.getSettings()) {
+			for (Setting s : c.getSettings()) {
 				keys.add(s.key);
 			}
 		}
@@ -438,7 +439,7 @@ public class DeviceJvmTest {
 		assertEquals("the header's 16 fields", 17, read.summary.size());
 		assertEquals(17, read.records.size());
 		assertEquals("Button pressed", read.records.get(0).text);
-		assertEquals(com.shimmerresearch.hostcore.EventRecord.EDGE, read.records.get(0).kind);
+		assertEquals(com.shimmerresearch.hostcore.logandstream.EventRecord.EDGE, read.records.get(0).kind);
 
 		EventMarkers markers = new EventMarkers();
 		markers.turnedOn();

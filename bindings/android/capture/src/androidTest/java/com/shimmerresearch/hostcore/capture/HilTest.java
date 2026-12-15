@@ -21,13 +21,13 @@ import java.util.concurrent.TimeUnit;
 import org.junit.Test;
 
 import com.shimmerresearch.hostcore.Battery;
-import com.shimmerresearch.hostcore.DataRate;
-import com.shimmerresearch.hostcore.DeviceIdentity;
-import com.shimmerresearch.hostcore.DeviceStatus;
 import com.shimmerresearch.hostcore.Event;
-import com.shimmerresearch.hostcore.LogAndStreamProtocol;
-import com.shimmerresearch.hostcore.LogAndStreamSession;
-import com.shimmerresearch.hostcore.ShimmerNames;
+import com.shimmerresearch.hostcore.logandstream.DataRate;
+import com.shimmerresearch.hostcore.logandstream.DeviceIdentity;
+import com.shimmerresearch.hostcore.logandstream.DeviceStatus;
+import com.shimmerresearch.hostcore.logandstream.LogAndStreamProtocol;
+import com.shimmerresearch.hostcore.logandstream.LogAndStreamSession;
+import com.shimmerresearch.hostcore.logandstream.ShimmerNames;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
@@ -262,7 +262,7 @@ public class HilTest {
 				problems.add("no status reply while streaming");
 			} else {
 				r.note("status: " + status.message);
-				DeviceStatus s = status.status;
+				DeviceStatus s = DeviceStatus.of(status);
 				if (s == null || !s.streaming) {
 					problems.add("the status read while streaming does not say streaming");
 				}
@@ -278,7 +278,7 @@ public class HilTest {
 	private List<String> dataRate(Run r) throws Exception {
 		return withHost(r, h -> {
 			Event result = h.dataRateTest(5000);
-			DataRate rate = result.dataRate;
+			DataRate rate = DataRate.of(result);
 			r.note(result.message);
 			List<String> problems = new ArrayList<String>();
 			if (!rate.complete) {
@@ -423,7 +423,7 @@ public class HilTest {
 	 */
 	private static Integer abi() {
 		try {
-			java.lang.reflect.Field f = Class.forName("com.shimmerresearch.hostcore.NativeLibrary")
+			java.lang.reflect.Field f = Class.forName("com.shimmerresearch.hostcore.internal.NativeLibrary")
 					.getField("ABI_VERSION");
 			f.setAccessible(true);
 			return f.getInt(null);

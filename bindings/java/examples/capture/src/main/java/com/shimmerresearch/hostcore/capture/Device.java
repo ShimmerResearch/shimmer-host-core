@@ -20,22 +20,25 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 
-import com.shimmerresearch.hostcore.Calibration;
-import com.shimmerresearch.hostcore.CalibrationWarning;
 import com.shimmerresearch.hostcore.Channel;
-import com.shimmerresearch.hostcore.Configuration;
-import com.shimmerresearch.hostcore.DataRate;
-import com.shimmerresearch.hostcore.DeviceIdentity;
-import com.shimmerresearch.hostcore.DockProtocol;
-import com.shimmerresearch.hostcore.DockResult;
 import com.shimmerresearch.hostcore.Event;
-import com.shimmerresearch.hostcore.LogAndStreamProtocol;
-import com.shimmerresearch.hostcore.LogAndStreamProtocol.State;
-import com.shimmerresearch.hostcore.Names;
-import com.shimmerresearch.hostcore.Reconnector;
-import com.shimmerresearch.hostcore.RewrittenRange;
-import com.shimmerresearch.hostcore.SdResult;
-import com.shimmerresearch.hostcore.StreamResumeAction;
+import com.shimmerresearch.hostcore.State;
+import com.shimmerresearch.hostcore.logandstream.Calibration;
+import com.shimmerresearch.hostcore.logandstream.CalibrationWarning;
+import com.shimmerresearch.hostcore.logandstream.Configuration;
+import com.shimmerresearch.hostcore.logandstream.DataRate;
+import com.shimmerresearch.hostcore.logandstream.DeviceIdentity;
+import com.shimmerresearch.hostcore.logandstream.DeviceStatus;
+import com.shimmerresearch.hostcore.logandstream.DockProtocol;
+import com.shimmerresearch.hostcore.logandstream.DockResult;
+import com.shimmerresearch.hostcore.logandstream.EventRecord;
+import com.shimmerresearch.hostcore.logandstream.EventStreamResult;
+import com.shimmerresearch.hostcore.logandstream.LogAndStreamProtocol;
+import com.shimmerresearch.hostcore.logandstream.Names;
+import com.shimmerresearch.hostcore.logandstream.NamesResult;
+import com.shimmerresearch.hostcore.logandstream.RewrittenRange;
+import com.shimmerresearch.hostcore.logandstream.SdResult;
+import com.shimmerresearch.hostcore.logandstream.StreamResumeAction;
 
 /**
  * One device in the app: its {@link Session} on one link, the commands bindings/CAPTURE.md lists,
@@ -347,7 +350,7 @@ final class Device {
 	/**
 	 * Puts back what was running when the link dropped, on this device, which is the same sensor
 	 * connected again (bindings/CAPTURE.md, "Reconnecting automatically"). The status is read, and the
-	 * library's plan from it ({@link Reconnector#planStreamResume}) says what to start: the firmware
+	 * library's plan from it ({@link StreamResumeAction#plan}) says what to start: the firmware
 	 * stops the stream on a lost link and leaves an SD log running, so a stream is started again, and
 	 * the log too only if the status says it ended with the link. A recording that was open was saved
 	 * when the link dropped, and goes on in a new file in {@code folder} once the stream is back. What
@@ -363,8 +366,8 @@ final class Device {
 		} catch (Session.Failed e) {
 			say("WARN could not read the sensor's status (" + e.getMessage() + "), so what it still does is not known");
 		}
-		StreamResumeAction action = Reconnector.planStreamResume(before.streaming, before.sdLogging,
-				status == null ? null : status.status);
+		StreamResumeAction action = StreamResumeAction.plan(before.streaming, before.sdLogging,
+				status == null ? null : DeviceStatus.of(status));
 		if (before.streaming && before.sdLogging && status == null) {
 			say("WARN could not read whether the SD log is still running, so only the stream is restarted");
 		}
@@ -939,8 +942,8 @@ final class Device {
 							}
 							return e != null && e.type == Event.Type.DOCK_RESULT;
 						}, STEP_MS, "the names read");
-				if (!r.dock.isComplete() || record[0] == null) {
-					return "the names read: " + r.dock.message;
+				if (!DockResult.of(r).isComplete() || record[0] == null) {
+					return "the names read: " + DockResult.of(r).message;
 				}
 				dock.read(p -> p.readNames(record[0]), false);
 				Names n = names();
@@ -948,7 +951,7 @@ final class Device {
 				return null;
 			}
 			Event r = bt(LogAndStreamProtocol::readNames, Event.Type.NAMES_RESULT, STEP_MS, "the names read");
-			return r.names.complete ? null : r.names.message;
+			return NamesResult.of(r).complete ? null : NamesResult.of(r).message;
 		} catch (Session.Failed e) {
 			return e.getMessage();
 		}
@@ -964,14 +967,14 @@ final class Device {
 				}
 				Event r = dock.step((p, m, w) -> p.writeExpansionBoardMemory(DockProtocol.NAME_RECORD_OFFSET, record, m, w),
 						(e, p) -> e != null && e.type == Event.Type.DOCK_RESULT, STEP_MS, "the names write");
-				if (!r.dock.isComplete()) {
-					return "the names write: " + r.dock.message;
+				if (!DockResult.of(r).isComplete()) {
+					return "the names write: " + DockResult.of(r).message;
 				}
 				String back = readNames();
 				return back != null ? back : names.equals(names()) ? null : "the names read back differ from those written";
 			}
 			Event r = bt((p, m, w) -> p.writeNames(names, m, w), Event.Type.NAMES_RESULT, STEP_MS, "the names write");
-			return r.names.complete ? null : r.names.message;
+			return NamesResult.of(r).complete ? null : NamesResult.of(r).message;
 		} catch (Session.Failed e) {
 			return e.getMessage();
 		}
@@ -985,7 +988,7 @@ final class Device {
 		}
 		try {
 			Event r = bt(LogAndStreamProtocol::restoreStockNames, Event.Type.NAMES_RESULT, STEP_MS, "the names write");
-			return r.names.complete ? null : r.names.message;
+			return NamesResult.of(r).complete ? null : NamesResult.of(r).message;
 		} catch (Session.Failed e) {
 			return e.getMessage();
 		}
@@ -1172,7 +1175,7 @@ final class Device {
 		if (usb) {
 			throw new Session.Failed(NOT_OVER_USB.get("SD card"));
 		}
-		return bt(call, Event.Type.SD_RESULT, ms, what).sd;
+		return SdResult.of(bt(call, Event.Type.SD_RESULT, ms, what));
 	}
 
 	/**
@@ -1190,7 +1193,7 @@ final class Device {
 				onData.accept(e.sdOffset, e.packet);
 			}
 			if (e != null && e.type == Event.Type.SD_RESULT) {
-				result[0] = e.sd;
+				result[0] = SdResult.of(e);
 			}
 			return result[0] != null && p.getState() != State.TRANSFERRING;
 		}, 0, "the SD download of " + path);
@@ -1212,7 +1215,7 @@ final class Device {
 
 	/**
 	 * A data path's companion of a kind, from the library: the file (an index into the kind's
-	 * extensions, or {@link com.shimmerresearch.hostcore.SdCompanionKind#NO_EXTENSION}) or the
+	 * extensions, or {@link com.shimmerresearch.hostcore.logandstream.SdCompanionKind#NO_EXTENSION}) or the
 	 * folder the firmware writes beside it. Null without a session, or where there is none.
 	 */
 	String sdCompanionPath(String dataPath, int kind, int extension) {
@@ -1318,9 +1321,9 @@ final class Device {
 	/** A dock request, ending with its DOCK_RESULT: whether it was complete. */
 	private boolean dockResult(Session.Call<DockProtocol> call, DockResult.Request request) throws Session.Failed {
 		Event r = dockSession().step(call,
-				(e, p) -> e != null && e.type == Event.Type.DOCK_RESULT && e.dock.request == request, STEP_MS,
+				(e, p) -> e != null && e.type == Event.Type.DOCK_RESULT && DockResult.of(e).request == request, STEP_MS,
 				request.toString().toLowerCase(Locale.ROOT).replace('_', ' '));
-		return r.dock.isComplete();
+		return DockResult.of(r).isComplete();
 	}
 
 	private boolean readClock(boolean forDrift) {
@@ -1340,10 +1343,10 @@ final class Device {
 							deviceMs[0] = e.realTimeClockMs;
 						}
 						return e != null && e.type == Event.Type.DOCK_RESULT
-								&& e.dock.request == DockResult.Request.READ_REAL_TIME_CLOCK;
+								&& DockResult.of(e).request == DockResult.Request.READ_REAL_TIME_CLOCK;
 					}, STEP_MS, "the device's clock");
-					if (!r.dock.isComplete() || deviceMs[0] == null) {
-						throw new Session.Failed(r.dock.message);
+					if (!DockResult.of(r).isComplete() || deviceMs[0] == null) {
+						throw new Session.Failed(DockResult.of(r).message);
 					}
 				} else {
 					deviceMs[0] = bt(LogAndStreamProtocol::readRealTimeClock, Event.Type.REAL_TIME_CLOCK, STEP_MS,
@@ -1493,7 +1496,7 @@ final class Device {
 				lines.add("battery: " + e.message);
 				break;
 			case STATUS:
-				f.status = e.status;
+				f.status = DeviceStatus.of(e);
 				f.statusText = e.message;
 				lines.add("status: " + e.message);
 				break;
@@ -1510,47 +1513,53 @@ final class Device {
 				f.loggingResult = e.message;
 				lines.add((e.values[0] == 1 ? "" : "WARN ") + e.message);
 				break;
-			case SD_RESULT:
+			case SD_RESULT: {
 				// A listing says itself in the view; each other result is logged.
-				if (e.sd.command != SdResult.LIST_DIRECTORY || !e.sd.complete) {
-					lines.add((e.sd.complete ? "" : "WARN ") + e.sd.message);
+				SdResult sd = SdResult.of(e);
+				if (sd.command != SdResult.LIST_DIRECTORY || !sd.complete) {
+					lines.add((sd.complete ? "" : "WARN ") + sd.message);
 				}
 				break;
+			}
 			case NAMES_RESULT:
-				lines.add((e.names.complete ? "" : "WARN ") + e.message);
+				lines.add((NamesResult.of(e).complete ? "" : "WARN ") + e.message);
 				break;
 			case AUDIO_SUPPORT:
 				f.audio = bluetooth.read(LogAndStreamProtocol::getAudio, null);
 				lines.add(e.message);
 				break;
-			case EVENT_STREAM_RESULT:
+			case EVENT_STREAM_RESULT: {
+				EventStreamResult result = EventStreamResult.of(e);
 				f.eventMarkers = bluetooth.read(LogAndStreamProtocol::getEventChannel, null);
 				if (probing) {
 					// The probe's: a firmware without the event markers is no warning. Acknowledged, it
 					// is itself a turning off.
-					if (e.eventStream.complete) {
+					if (result.complete) {
 						f.eventStream = false;
 					}
 					lines.add(e.message);
 					break;
 				}
 				f.eventStreamResult = e.message;
-				if (e.eventStream.complete) {
-					f.eventStream = e.eventStream.enabled;
-					if (e.eventStream.enabled) {
+				if (result.complete) {
+					f.eventStream = result.enabled;
+					if (result.enabled) {
 						markers.optedIn();
 					}
 				}
-				lines.add((e.eventStream.complete ? "" : "WARN ") + e.message);
+				lines.add((result.complete ? "" : "WARN ") + e.message);
 				break;
-			case EVENT_RECORD:
+			}
+			case EVENT_RECORD: {
 				// Listed in the view, not logged: a TTL input can send many a second. While the device
 				// streams, an edge or a loss of edges is drawn on the plot too.
-				markers.add(e.eventRecord);
-				if (f.streaming() && new Markers.Row(e.eventRecord).drawn()) {
-					plot.mark(e.eventRecord.ticks, e.eventRecord.message, e.eventRecord.channel);
+				EventRecord eventRecord = EventRecord.of(e);
+				markers.add(eventRecord);
+				if (f.streaming() && new Markers.Row(eventRecord).drawn()) {
+					plot.mark(eventRecord.ticks, eventRecord.message, eventRecord.channel);
 				}
 				break;
+			}
 			case EVENT_CHANNEL_STATUS:
 				f.eventStatus = e.message;
 				lines.add("event status: " + e.message);
@@ -1560,7 +1569,7 @@ final class Device {
 				lines.add("audio status: " + e.message);
 				break;
 			case DOCK_RESULT:
-				dockResult(e.dock, lines);
+				dockResult(DockResult.of(e), lines);
 				break;
 			default:
 				break;
@@ -1677,7 +1686,7 @@ final class Device {
 
 	/** Under the device's lock. */
 	private void dataRate(Event e, List<String> lines) {
-		DataRate r = e.dataRate;
+		DataRate r = DataRate.of(e);
 		if (steadyFrom == null && r.elapsedMs >= STEADY_FROM_MS) {
 			steadyFrom = new long[] { r.bytes, r.elapsedMs };
 		}

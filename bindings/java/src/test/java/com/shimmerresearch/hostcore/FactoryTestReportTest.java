@@ -34,7 +34,7 @@ public class FactoryTestReportTest {
 	@Test
 	public void aFailedReportIsReadTestByTestWithTheTestsTheFirmwareMeant() throws IOException {
 		FactoryTestReport r = FactoryTestReport.parse(everythingFailed());
-		VerisensePayload.Record report = r.getFields();
+		FieldRecord report = r.getFields();
 		assertEquals(1, report.number("complete"), 0);
 		assertEquals("SHIMMER3R", report.text("board"));
 		assertEquals("FAIL", report.text("verdict"));

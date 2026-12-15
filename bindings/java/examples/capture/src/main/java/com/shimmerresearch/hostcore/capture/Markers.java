@@ -16,7 +16,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.TimeZone;
 
-import com.shimmerresearch.hostcore.EventRecord;
+import com.shimmerresearch.hostcore.logandstream.EventRecord;
 
 /**
  * The event markers a device has sent (bindings/CAPTURE.md, "Event markers and audio recording"): the

@@ -16,8 +16,9 @@ import java.util.function.Function;
 import org.junit.After;
 import org.junit.Test;
 
-import com.shimmerresearch.hostcore.Configuration;
-import com.shimmerresearch.hostcore.DeviceIdentity;
+import com.shimmerresearch.hostcore.Setting;
+import com.shimmerresearch.hostcore.logandstream.Configuration;
+import com.shimmerresearch.hostcore.logandstream.DeviceIdentity;
 
 /**
  * The ExG card's logic (bindings/CAPTURE.md, "The ExG card") and the editor's held rows, on the
@@ -52,7 +53,7 @@ public class ExgCardTest {
 	}
 
 	private static String gain(Configuration c) {
-		for (Configuration.Setting s : ExgCard.front(c)) {
+		for (Setting s : ExgCard.front(c)) {
 			if (s.key.equals("exg_gain")) {
 				return ExgCard.shownValue(c, s);
 			}
@@ -90,7 +91,7 @@ public class ExgCardTest {
 			boolean tcxo = false;
 			for (FormRows.Held h : FormRows.heldSettings(c)) {
 				tcxo |= h.key.equals("tcxo") && h.why.contains("firmware clears");
-				for (Configuration.Setting s : c.getSettings()) {
+				for (Setting s : c.getSettings()) {
 					assertFalse(h.key, s.key.equals(h.key));
 				}
 			}
@@ -118,12 +119,12 @@ public class ExgCardTest {
 			assertEquals("The chips hold: Off.", ExgCard.holds(c, Configure::sensorName));
 			// The gain and resolution up front, the rest under Advanced, none of them in the settings list.
 			List<String> front = new ArrayList<String>();
-			for (Configuration.Setting s : ExgCard.front(c)) {
+			for (Setting s : ExgCard.front(c)) {
 				front.add(s.key);
 			}
 			assertEquals("exg_gain,exg_resolution", String.join(",", front));
 			List<String> advanced = new ArrayList<String>();
-			for (Configuration.Setting s : ExgCard.advanced(c)) {
+			for (Setting s : ExgCard.advanced(c)) {
 				advanced.add(s.key);
 			}
 			assertTrue(advanced.toString(), advanced.contains("exg_rate") && advanced.contains("exg_reference_electrode")

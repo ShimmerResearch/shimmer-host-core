@@ -1,9 +1,10 @@
 package com.shimmerresearch.hostcore.capture;
 
 import com.shimmerresearch.hostcore.Event;
-import com.shimmerresearch.hostcore.LogAndStreamProtocol;
-import com.shimmerresearch.hostcore.LogAndStreamSession;
-import com.shimmerresearch.hostcore.Names;
+import com.shimmerresearch.hostcore.logandstream.LogAndStreamProtocol;
+import com.shimmerresearch.hostcore.logandstream.LogAndStreamSession;
+import com.shimmerresearch.hostcore.logandstream.Names;
+import com.shimmerresearch.hostcore.logandstream.NamesResult;
 
 /**
  * The names view's state (bindings/CAPTURE.md, The names): the record read, the four names edited
@@ -132,6 +133,6 @@ final class NamesCard {
 			valid = device.query(LogAndStreamProtocol::getNamesValid);
 			typed = read;
 		}
-		return e.names.complete ? null : (e.message == null ? "not done" : e.message);
+		return NamesResult.of(e).complete ? null : (e.message == null ? "not done" : e.message);
 	}
 }

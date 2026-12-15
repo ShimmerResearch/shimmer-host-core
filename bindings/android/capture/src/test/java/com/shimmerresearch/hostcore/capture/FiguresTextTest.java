@@ -5,7 +5,7 @@ import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
-import com.shimmerresearch.hostcore.LogAndStreamProtocol.State;
+import com.shimmerresearch.hostcore.State;
 
 /** A device's figures, under bindings/CAPTURE.md's names, as the screen shows them. */
 public class FiguresTextTest {

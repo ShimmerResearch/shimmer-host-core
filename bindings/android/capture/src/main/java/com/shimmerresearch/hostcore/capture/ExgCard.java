@@ -6,8 +6,10 @@ import java.util.Collections;
 import java.util.List;
 import java.util.function.Function;
 
-import com.shimmerresearch.hostcore.Configuration;
-import com.shimmerresearch.hostcore.DeviceIdentity;
+import com.shimmerresearch.hostcore.Setting;
+import com.shimmerresearch.hostcore.SettingOption;
+import com.shimmerresearch.hostcore.logandstream.Configuration;
+import com.shimmerresearch.hostcore.logandstream.DeviceIdentity;
 
 /**
  * What the ExG card shows and does (bindings/CAPTURE.md, "The ExG card"), with no window: which modes
@@ -123,11 +125,11 @@ final class ExgCard {
 	}
 
 	/** The gain and the resolution, as the library lists them, in that order. */
-	static List<Configuration.Setting> front(Configuration c) {
-		List<Configuration.Setting> out = new ArrayList<Configuration.Setting>();
-		List<Configuration.Setting> all = c.getSettings();
+	static List<Setting> front(Configuration c) {
+		List<Setting> out = new ArrayList<Setting>();
+		List<Setting> all = c.getSettings();
 		for (String key : FRONT) {
-			for (Configuration.Setting s : all) {
+			for (Setting s : all) {
 				if (s.key.equals(key)) {
 					out.add(s);
 				}
@@ -137,9 +139,9 @@ final class ExgCard {
 	}
 
 	/** The rest of the library's ExG settings, in its order: under Advanced. */
-	static List<Configuration.Setting> advanced(Configuration c) {
-		List<Configuration.Setting> out = new ArrayList<Configuration.Setting>();
-		for (Configuration.Setting s : c.getSettings()) {
+	static List<Setting> advanced(Configuration c) {
+		List<Setting> out = new ArrayList<Setting>();
+		for (Setting s : c.getSettings()) {
 			if (s.key.startsWith("exg_") && !FRONT.contains(s.key)) {
 				out.add(s);
 			}
@@ -227,12 +229,12 @@ final class ExgCard {
 	}
 
 	/** A setting's value by its option's label, or the number where it is not among them. */
-	static String shownValue(Configuration c, Configuration.Setting s) {
+	static String shownValue(Configuration c, Setting s) {
 		if (s.isText) {
 			return c.getText(s.key);
 		}
 		long value = c.get(s.key);
-		for (Configuration.SettingOption o : s.options) {
+		for (SettingOption o : s.options) {
 			if (o.value == value) {
 				return o.label;
 			}

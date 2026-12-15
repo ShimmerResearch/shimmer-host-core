@@ -29,7 +29,7 @@ android {
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
         // The trace and Verisense vector replays only: the desktop tests are compiled in for the
         // replays they share, but read files a device does not have.
-        testInstrumentationRunnerArguments class: 'com.shimmerresearch.hostcore.AndroidTraceReplayTest,com.shimmerresearch.hostcore.AndroidVerisenseVectorsTest'
+        testInstrumentationRunnerArguments class: 'com.shimmerresearch.hostcore.AndroidTraceReplayTest,com.shimmerresearch.hostcore.verisense.AndroidVerisenseVectorsTest'
     }
 
     compileOptions {

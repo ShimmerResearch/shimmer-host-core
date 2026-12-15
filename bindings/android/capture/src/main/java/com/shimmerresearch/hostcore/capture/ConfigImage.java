@@ -3,7 +3,7 @@ package com.shimmerresearch.hostcore.capture;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.shimmerresearch.hostcore.RewrittenRange;
+import com.shimmerresearch.hostcore.logandstream.RewrittenRange;
 
 /**
  * The configuration image's rules (bindings/CAPTURE.md, "The configuration"): what a read of the

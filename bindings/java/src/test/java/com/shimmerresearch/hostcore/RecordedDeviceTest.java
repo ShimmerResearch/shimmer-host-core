@@ -22,6 +22,8 @@ import java.util.zip.CRC32;
 import org.junit.After;
 import org.junit.Test;
 
+import com.shimmerresearch.hostcore.internal.NativeLibrary;
+
 /**
  * The recorded sensor (the core's, C ABI 25) through this binding: its test hooks, the state a
  * replay cannot give kept across two links, and its module update channel. The answers themselves

@@ -4,7 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-import com.shimmerresearch.hostcore.EventRecord;
+import com.shimmerresearch.hostcore.logandstream.EventRecord;
 
 import android.content.Context;
 import android.graphics.Canvas;

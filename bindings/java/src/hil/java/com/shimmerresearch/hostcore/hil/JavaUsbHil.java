@@ -17,12 +17,13 @@ import java.util.List;
 import java.util.Locale;
 import java.util.TimeZone;
 
-import com.shimmerresearch.hostcore.Configuration;
-import com.shimmerresearch.hostcore.DockProtocol;
-import com.shimmerresearch.hostcore.DockResult;
 import com.shimmerresearch.hostcore.Event;
-import com.shimmerresearch.hostcore.LogAndStreamProtocol;
 import com.shimmerresearch.hostcore.Output;
+import com.shimmerresearch.hostcore.State;
+import com.shimmerresearch.hostcore.logandstream.Configuration;
+import com.shimmerresearch.hostcore.logandstream.DockProtocol;
+import com.shimmerresearch.hostcore.logandstream.DockResult;
+import com.shimmerresearch.hostcore.logandstream.LogAndStreamProtocol;
 
 /**
  * The HIL's USB items (hil/SPEC.md) through the Java binding's DockProtocol: {@code usb.reads} by
@@ -286,7 +287,7 @@ public final class JavaUsbHil {
             input = new FileInputStream(port);
             output = new FileOutputStream(port);
             apply(protocol.connect(now(), System.currentTimeMillis()));
-            runUntil(() -> protocol.getState() == LogAndStreamProtocol.State.READY, TIMEOUT_MS);
+            runUntil(() -> protocol.getState() == State.READY, TIMEOUT_MS);
         }
 
         void request(DockResult.Request expected, DockCall call) throws Exception {
@@ -300,7 +301,7 @@ public final class JavaUsbHil {
 
         private DockResult findResult(int start, DockResult.Request expected) {
             for (int i = events.size() - 1; i >= start; i--) {
-                DockResult result = events.get(i).dock;
+                DockResult result = DockResult.of(events.get(i));
                 if (result != null && result.request == expected) return result;
             }
             return null;
@@ -336,7 +337,7 @@ public final class JavaUsbHil {
                 if (deadline != Long.MAX_VALUE && now() >= deadline) {
                     apply(protocol.tick(now(), System.currentTimeMillis()));
                 }
-                if (protocol.getState() == LogAndStreamProtocol.State.FAILED) {
+                if (protocol.getState() == State.FAILED) {
                     String reason = events.isEmpty() ? "unknown protocol error" : events.get(events.size() - 1).message;
                     throw new IOException("dock protocol failed: " + reason);
                 }

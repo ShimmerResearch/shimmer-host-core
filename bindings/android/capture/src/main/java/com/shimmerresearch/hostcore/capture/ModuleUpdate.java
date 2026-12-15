@@ -10,8 +10,8 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
-import com.shimmerresearch.hostcore.If820Update;
-import com.shimmerresearch.hostcore.LogAndStreamProtocol;
+import com.shimmerresearch.hostcore.if820.If820Update;
+import com.shimmerresearch.hostcore.logandstream.LogAndStreamProtocol;
 
 /**
  * One update of a Shimmer3R's Bluetooth module, run as bindings/HOST.md says every session runs

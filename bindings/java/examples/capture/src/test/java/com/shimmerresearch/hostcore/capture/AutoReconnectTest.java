@@ -16,7 +16,7 @@ import org.junit.Test;
 
 import com.shimmerresearch.hostcore.ReconnectAction;
 import com.shimmerresearch.hostcore.ReconnectPolicy;
-import com.shimmerresearch.hostcore.StreamResumeAction;
+import com.shimmerresearch.hostcore.logandstream.StreamResumeAction;
 
 /**
  * Reconnecting automatically (bindings/CAPTURE.md, "Reconnecting automatically"), with no link and no
