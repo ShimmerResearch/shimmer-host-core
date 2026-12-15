@@ -3,33 +3,18 @@ each call, by the C ABI's event codes (``SHIMMER_EVENT_*``), and the battery a B
 
 A LogAndStream protocol and its dock (``shimmer_host_core.logandstream``), a smart dock
 (``shimmer_host_core.smartdock``) and a NeuroLynQ Span (``shimmer_host_core.neurolynq``) each return
-an ``Output`` of ``Event``s. An event's typed fields hold its family's values; those types are named
-here for type checkers only, so at run time this module imports no family."""
+an ``Output`` of ``Event``s. An event names no family's type: a family's values on it are read
+through that family's type, with its ``of(event)``, so this module imports no family."""
 
 from __future__ import annotations
 
 import enum
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Optional, Sequence
+from typing import Optional, Sequence, TypeVar
 
 from . import _native
 
-if TYPE_CHECKING:
-    from .logandstream.protocol import (
-        AudioStatus,
-        AudioSupport,
-        DataRate,
-        DeviceStatus,
-        DockResult,
-        EventChannelStatus,
-        EventRecord,
-        EventStreamResult,
-        FactoryTestResult,
-        NamesResult,
-        SdResult,
-    )
-    from .neurolynq.span import NodeData, NodeStatus, RadioFrame, SpanResult, SpanSettings
-    from .smartdock.protocol import ActiveSlot, BaseResult
+_T = TypeVar("_T")
 
 
 class State(enum.IntEnum):
@@ -65,9 +50,9 @@ class EventType(enum.Enum):
     LINK_LOST = _native.EVENT_LINK_LOST
     """The host reported that the link to the device was lost; see ``message`` for why."""
     DATA_RATE_PROGRESS = _native.EVENT_DATA_RATE_PROGRESS
-    """The data-rate test so far, every 250 ms while it measures; see ``data_rate``."""
+    """The data-rate test so far, every 250 ms while it measures; see ``DataRate.of``."""
     DATA_RATE_RESULT = _native.EVENT_DATA_RATE_RESULT
-    """How the data-rate test ended; every test ends with exactly one. See ``data_rate``, and
+    """How the data-rate test ended; every test ends with exactly one. See ``DataRate.of``, and
     ``message`` for the figures or why it ended early."""
     CONFIGURATION_RESULT = _native.EVENT_CONFIGURATION_RESULT
     """How a configuration write ended; every write ends with exactly one. ``values``: complete (1 if
@@ -79,7 +64,7 @@ class EventType(enum.Enum):
     STATUS = _native.EVENT_STATUS
     """The device's status, from every reply to GET_STATUS (one whenever a READY link has been
     quiet for 5 s, and ``LogAndStreamProtocol.read_status``'s), and whenever the device pushes it
-    unasked (a dock, the button). See ``status``, and ``message`` for a summary."""
+    unasked (a dock, the button). See ``DeviceStatus.of``, and ``message`` for a summary."""
     REAL_TIME_CLOCK = _native.EVENT_REAL_TIME_CLOCK
     """The device's clock, from the reply to ``LogAndStreamProtocol.read_real_time_clock``; see
     ``real_time_clock_ms``."""
@@ -90,8 +75,8 @@ class EventType(enum.Enum):
     logs: its STATUS does."""
     FACTORY_TEST_RESULT = _native.EVENT_FACTORY_TEST_RESULT
     """How ``LogAndStreamProtocol.start_factory_test`` ended, and the device's report; each test
-    ends with exactly one. See ``factory_test``; ``values``: its five, as the C ABI gives them;
-    ``message``: the report."""
+    ends with exactly one. See ``FactoryTestResult.of``; ``values``: its five, as the C ABI gives
+    them; ``message``: the report."""
     FACTORY_TEST_REPORT_TEXT = _native.EVENT_FACTORY_TEST_REPORT_TEXT
     """The factory test's report as it comes (C ABI 27): ``message`` is the next part the protocol
     collected (the TEST START line whole, then the text as it arrives, without bytes that are not
@@ -104,59 +89,62 @@ class EventType(enum.Enum):
     not."""
     SD_RESULT = _native.EVENT_SD_RESULT
     """How an SD card call ended (``LogAndStreamProtocol.sd_free_space``, ``sd_list_directory``,
-    ``sd_file_info``, ``sd_delete`` or ``sd_download``); each ends with exactly one. See ``sd``, and
-    ``message`` for what happened, or why not."""
+    ``sd_file_info``, ``sd_delete`` or ``sd_download``); each ends with exactly one. See
+    ``SdResult.of``, and ``message`` for what happened, or why not."""
     SD_DATA = _native.EVENT_SD_DATA
     """A download's verified bytes, in order: ``sd_offset`` and ``packet``."""
     NAMES_RESULT = _native.EVENT_NAMES_RESULT
     """How ``LogAndStreamProtocol.read_names``, ``write_names`` or ``restore_stock_names`` ended;
-    each ends with exactly one. See ``names``, and ``message`` for what was read, or why not."""
+    each ends with exactly one. See ``NamesResult.of``, and ``message`` for what was read, or why
+    not."""
     EXPANSION_BOARD_MEMORY = _native.EVENT_EXPANSION_BOARD_MEMORY
     """The bytes ``DockProtocol.read_expansion_board_memory`` read, just before its DOCK_RESULT:
     ``memory_offset`` and ``packet``."""
     DOCK_RESULT = _native.EVENT_DOCK_RESULT
-    """How a ``DockProtocol`` request ended; see ``dock``."""
+    """How a ``DockProtocol`` request ended; see ``DockResult.of``."""
     OCCUPANCY = _native.EVENT_OCCUPANCY
     """Which of a base's slots hold a Shimmer, from ``SmartDockProtocol.connect`` and
     ``read_occupancy``, and when the base sends them unasked; see ``occupancy``."""
     ACTIVE_SLOT = _native.EVENT_ACTIVE_SLOT
-    """The slot a base routes to the Shimmer's UART, or none; see ``active_slot``."""
+    """The slot a base routes to the Shimmer's UART, or none; see ``ActiveSlot.of``."""
     BASE_RESTARTED = _native.EVENT_BASE_RESTARTED
     """The base restarted, and routes no slot."""
     BASE_RESULT = _native.EVENT_BASE_RESULT
-    """How a ``SmartDockProtocol`` request ended; see ``base``."""
+    """How a ``SmartDockProtocol`` request ended; see ``BaseResult.of``."""
     EVENT_STREAM_RESULT = _native.EVENT_EVENT_STREAM_RESULT
     """How ``LogAndStreamProtocol.probe_event_channel`` or ``set_event_stream`` ended; each ends
-    with exactly one. See ``event_stream``, and ``message`` for what happened."""
+    with exactly one. See ``EventStreamResult.of``, and ``message`` for what happened."""
     EVENT_RECORD = _native.EVENT_EVENT_RECORD
     """One record of the event channel, from a device opted in (``set_event_stream``): the inputs'
     state at the opt-in first, then every button and TTL edge and every loss, in any state. See
-    ``event_record``, and ``message`` for what it says."""
+    ``EventRecord.of``, and ``message`` for what it says."""
     EVENT_CHANNEL_STATUS = _native.EVENT_EVENT_CHANNEL_STATUS
     """The event channel's status, from ``LogAndStreamProtocol.read_event_channel_status``; see
-    ``event_channel_status``, and ``message`` for a summary."""
+    ``EventChannelStatus.of``, and ``message`` for a summary."""
     AUDIO_SUPPORT = _native.EVENT_AUDIO_SUPPORT
     """Whether the firmware records audio, from ``LogAndStreamProtocol.probe_audio``; each probe
-    ends with exactly one. See ``audio_support``, and ``message`` for what happened."""
+    ends with exactly one. See ``AudioSupport.of``, and ``message`` for what happened."""
     AUDIO_STATUS = _native.EVENT_AUDIO_STATUS
     """The audio recorder's status, from ``LogAndStreamProtocol.read_audio_status``; see
-    ``audio_status``, and ``message`` for a summary."""
+    ``AudioStatus.of``, and ``message`` for a summary."""
     SPAN_SETTINGS = _native.EVENT_SPAN_SETTINGS
     """A NeuroLynQ Span's radio settings, from ``SpanProtocol.connect``, ``read_settings`` and
-    ``write_settings`` (C ABI 41); see ``span_settings``."""
+    ``write_settings`` (C ABI 41); see ``SpanSettings.of``."""
     SPECTRUM = _native.EVENT_SPECTRUM
     """The energy a Span measured on each MHz from 2400 (``SpanProtocol.spectrum_scan``); see
     ``spectrum``."""
     NODE_DATA = _native.EVENT_NODE_DATA
-    """A node's reading (RSP_DATA), as the Span received it; see ``frame`` and ``node_data``."""
+    """A node's reading (RSP_DATA), as the Span received it; see ``RadioFrame.of`` and
+    ``NodeData.of``."""
     NODE_STATUS = _native.EVENT_NODE_STATUS
-    """A node's status (RSP_STATUS), as the Span received it; see ``frame`` and ``node_status``."""
+    """A node's status (RSP_STATUS), as the Span received it; see ``RadioFrame.of`` and
+    ``NodeStatus.of``."""
     RADIO_FRAME = _native.EVENT_RADIO_FRAME
-    """Any other radio frame addressed to the Span; see ``frame``."""
+    """Any other radio frame addressed to the Span; see ``RadioFrame.of``."""
     POWER_ON_RESET = _native.EVENT_POWER_ON_RESET
     """The Span restarted, and holds the settings it stored."""
     SPAN_RESULT = _native.EVENT_SPAN_RESULT
-    """How a ``SpanProtocol`` request ended; see ``span``."""
+    """How a ``SpanProtocol`` request ended; see ``SpanResult.of``."""
 
 
 @dataclass(frozen=True)
@@ -178,6 +166,11 @@ class Battery:
 
 @dataclass(frozen=True)
 class Event:
+    """An event a protocol reports. Its fields are what every family's events share; a family's own
+    values are read through the family's type, for example ``DeviceStatus.of(e)`` in
+    ``shimmer_host_core.logandstream``, ``ActiveSlot.of(e)`` in ``shimmer_host_core.smartdock`` and
+    ``NodeData.of(e)`` in ``shimmer_host_core.neurolynq``. Each gives None for any other event."""
+
     type: EventType
     state: Optional[State] = None
     """STATE_CHANGED's new state."""
@@ -189,61 +182,30 @@ class Event:
     was done, or why not."""
     values: Optional[Sequence[float]] = None
     """A SAMPLE's values, one per channel, in the order of ``LogAndStreamProtocol.channels`` or
-    ``SdDataFile.channels``; the data-rate events' seven figures, as the C ABI gives them (see
-    ``data_rate``); and the other events' values, as the C ABI gives them."""
+    ``SdDataFile.channels``; and the other events' values, as the C ABI gives them."""
     packet: Optional[bytes] = None
     """A SAMPLE's data packet as received, without its header and checksum, or its record as the
     SD data file holds it."""
-    data_rate: Optional[DataRate] = None
-    """DATA_RATE_PROGRESS's and DATA_RATE_RESULT's figures."""
     battery: Optional[Battery] = None
     """BATTERY's."""
-    status: Optional[DeviceStatus] = None
-    """STATUS's."""
     real_time_clock_ms: Optional[int] = None
     """REAL_TIME_CLOCK's: the device's clock, in milliseconds since the Unix epoch, as the Java
     driver reads it."""
-    factory_test: Optional[FactoryTestResult] = None
-    """FACTORY_TEST_RESULT's."""
-    sd: Optional[SdResult] = None
-    """SD_RESULT's."""
     sd_offset: Optional[int] = None
     """SD_DATA's: where its bytes (``packet``) go in the file."""
-    names: Optional[NamesResult] = None
-    """NAMES_RESULT's."""
     memory_offset: Optional[int] = None
     """EXPANSION_BOARD_MEMORY's: the host offset its bytes (``packet``) were read from."""
-    dock: Optional[DockResult] = None
-    """DOCK_RESULT's."""
     occupancy: Optional[Sequence[bool]] = None
     """OCCUPANCY's: whether each slot holds a Shimmer, slot 1 first."""
-    active_slot: Optional[ActiveSlot] = None
-    """ACTIVE_SLOT's: the slot routed, or None for none."""
-    base: Optional[BaseResult] = None
-    """BASE_RESULT's."""
-    event_stream: Optional[EventStreamResult] = None
-    """EVENT_STREAM_RESULT's."""
-    event_record: Optional[EventRecord] = None
-    """EVENT_RECORD's."""
-    event_channel_status: Optional[EventChannelStatus] = None
-    """EVENT_CHANNEL_STATUS's."""
-    audio_support: Optional[AudioSupport] = None
-    """AUDIO_SUPPORT's."""
-    audio_status: Optional[AudioStatus] = None
-    """AUDIO_STATUS's."""
-    span_settings: Optional[SpanSettings] = None
-    """SPAN_SETTINGS's."""
     spectrum: Optional[Sequence[Optional[float]]] = None
     """SPECTRUM's: the energy on each MHz from 2400, in dBm; None for a point the Span could not
     measure."""
-    frame: Optional[RadioFrame] = None
-    """NODE_DATA's, NODE_STATUS's and RADIO_FRAME's radio frame."""
-    node_data: Optional[NodeData] = None
-    """NODE_DATA's."""
-    node_status: Optional[NodeStatus] = None
-    """NODE_STATUS's."""
-    span: Optional[SpanResult] = None
-    """SPAN_RESULT's."""
+    _details: tuple[object, ...] = ()
+    """The family's values, which its types' ``of(event)`` read. Private: it names no family."""
+
+    def _detail(self, kind: type[_T]) -> Optional[_T]:
+        """The value of type ``kind`` this event carries, or None."""
+        return next((d for d in self._details if isinstance(d, kind)), None)
 
 
 @dataclass(frozen=True)

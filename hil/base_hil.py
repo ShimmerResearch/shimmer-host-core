@@ -349,11 +349,14 @@ class BaseHil:
 
     @staticmethod
     def _active(result, events):
-        if not result.base.complete:
-            raise BaseHilError(f"{result.base.request.name} {result.base.outcome.name}: {result.base.message}")
-        actives = [e.active_slot for e in events if e.type.name == "ACTIVE_SLOT"]
+        from shimmer_host_core.smartdock import ActiveSlot, BaseResult
+
+        base = BaseResult.of(result)
+        if not base.complete:
+            raise BaseHilError(f"{base.request.name} {base.outcome.name}: {base.message}")
+        actives = [ActiveSlot.of(e) for e in events if e.type.name == "ACTIVE_SLOT"]
         if not actives:
-            raise BaseHilError(f"{result.base.request.name} complete with no ACTIVE_SLOT")
+            raise BaseHilError(f"{base.request.name} complete with no ACTIVE_SLOT")
         return actives[-1]
 
     # --- base.select, base.select_sd --------------------------------------------------------
@@ -390,6 +393,7 @@ class BaseHil:
     async def _one_slot(self, slot: int, access, read: bool) -> str:
         """Selects ``slot``, connects its Shimmer over the dock protocol (and reads its battery and
         configuration if ``read``), then releases every slot, whatever happened."""
+        from shimmer_host_core.logandstream import DockResult
         from shimmer_host_core.smartdock import ActiveSlot
 
         how = "with its SD card" if access.value else "without its SD card"
@@ -410,15 +414,17 @@ class BaseHil:
             if read:
                 result, events = await dock.request(dock.p.read_battery(), "DOCK_RESULT", DOCK_REQUEST_S)
                 batteries = [e.battery for e in events if e.type.name == "BATTERY"]
-                if not result.dock.complete or not batteries:
-                    raise BaseHilError(f"{initialised}: no battery ({result.dock.outcome.name}: {result.dock.message})")
+                docked = DockResult.of(result)
+                if not docked.complete or not batteries:
+                    raise BaseHilError(f"{initialised}: no battery ({docked.outcome.name}: {docked.message})")
                 problem = battery_problem(batteries[-1].volts)
                 if problem:
                     raise BaseHilError(f"{initialised}: {problem}")
                 result, _ = await dock.request(dock.p.read_configuration(), "DOCK_RESULT", DOCK_REQUEST_S)
-                if not result.dock.complete or not dock.p.configuration:
-                    raise BaseHilError(f"{initialised}: no configuration ({result.dock.outcome.name}: "
-                                       f"{result.dock.message})")
+                docked = DockResult.of(result)
+                if not docked.complete or not dock.p.configuration:
+                    raise BaseHilError(f"{initialised}: no configuration ({docked.outcome.name}: "
+                                       f"{docked.message})")
                 note += f"; battery {batteries[-1].volts:.2f} V; configuration {len(dock.p.configuration)} bytes"
         except BaseHilError as e:
             error = str(e)
@@ -481,6 +487,8 @@ class BaseHil:
         """Sends ``call`` with its first try cut by ``cut``, and records one base.resend run: a pass
         if it was sent again whole and taken on its second try with an answer ``check`` accepts.
         Whether it passed."""
+        from shimmer_host_core.smartdock import BaseResult
+
         b = self.base
         sent = len(b.written)
         b.cut = cut
@@ -490,8 +498,9 @@ class BaseHil:
             discarded = [e.message for e in events if e.type.name == "DISCARDED"]
             if not tries:
                 raise BaseHilError("nothing was sent")
-            if not result.base.complete:
-                raise BaseHilError(f"{result.base.outcome.name} after {len(tries)} tries: {result.base.message}")
+            taken = BaseResult.of(result)
+            if not taken.complete:
+                raise BaseHilError(f"{taken.outcome.name} after {len(tries)} tries: {taken.message}")
             if len(tries) == 1:
                 raise BaseHilError(f"taken on its first try, though sent as {cut(tries[0])!r}")
             if len(tries) != 2 or len(discarded) != 1 or tries[1] != tries[0]:
@@ -504,7 +513,7 @@ class BaseHil:
             return False
         finally:
             b.cut = None
-        self.report.record("base.resend", "pass", f"{what}: {discarded[0]}; {result.base.message}")
+        self.report.record("base.resend", "pass", f"{what}: {discarded[0]}; {taken.message}")
         return True
 
     def _routed(self, expected) -> Callable[[object, list], None]:

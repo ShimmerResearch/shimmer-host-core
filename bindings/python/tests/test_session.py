@@ -25,6 +25,7 @@ from shimmer_host_core.logandstream import (
     ConfigurationResult,
     DeviceStatus,
     EventChannelStatus,
+    EventRecord,
     EventStreamResult,
     Format,
     Session,
@@ -209,7 +210,7 @@ def test_the_event_channel_is_probed_its_status_read_and_its_records_heard() -> 
         result = s.set_event_stream(True)
         assert result.complete and result.enabled
         deadline = time.monotonic() + 5
-        records = lambda: [e.event_record for e in heard if e.type is EventType.EVENT_RECORD]
+        records = lambda: [EventRecord.of(e) for e in heard if e.type is EventType.EVENT_RECORD]
         while len(records()) < 4 and time.monotonic() < deadline:
             time.sleep(0.01)
         assert [(r.seq, r.describe) for r in records()] == [

@@ -23,7 +23,7 @@ NEAR_S = 1.0  # how long after a round its replies' cost can show
 @pytest.mark.quick
 @pytest.mark.hil("stream.in_stream_overlap")
 def test_in_stream_overlap(case, host_run):
-    from shimmer_host_core.logandstream import LogAndStreamProtocol
+    from shimmer_host_core.logandstream import DeviceStatus, LogAndStreamProtocol
 
     if not hasattr(LogAndStreamProtocol, "read_battery"):
         pytest.skip("not_covered: the library under test cannot read the battery or status on demand (DEV-1268)")
@@ -52,7 +52,7 @@ def test_in_stream_overlap(case, host_run):
     for n, ((_, start, battery_writes, status_writes), end) in enumerate(zip(asked, bounds[1:]), start=1):
         replies = events[start:end]
         battery = [e.battery for e in replies if e.type.name == "BATTERY"]
-        status = [e.status for e in replies if e.type.name == "STATUS"]
+        status = [DeviceStatus.of(e) for e in replies if e.type.name == "STATUS"]
         if (battery_writes, status_writes) != (1, 1):
             problems.append(f"round {n}: {battery_writes + status_writes} of the 2 commands went out")
         if not battery:

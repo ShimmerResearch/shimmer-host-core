@@ -93,6 +93,11 @@ class SpanResult:
     message: str
     """What was done, or why not."""
 
+    @classmethod
+    def of(cls, event: Event) -> Optional[SpanResult]:
+        """SPAN_RESULT's; None for any other event."""
+        return event._detail(cls)
+
     @property
     def complete(self) -> bool:
         return self.outcome is SpanOutcome.COMPLETE
@@ -116,6 +121,11 @@ class SpanSettings:
     group: int
     address: int
     window_ticks: int
+
+    @classmethod
+    def of(cls, event: Event) -> Optional[SpanSettings]:
+        """SPAN_SETTINGS's; None for any other event."""
+        return event._detail(cls)
 
     @staticmethod
     def from_values(v: Sequence[float]) -> "SpanSettings":
@@ -141,6 +151,12 @@ class RadioFrame:
     payload: bytes
     """The radio payload after its AM id."""
 
+    @classmethod
+    def of(cls, event: Event) -> Optional[RadioFrame]:
+        """The radio frame of a NODE_DATA, NODE_STATUS or RADIO_FRAME, as the Span received it; None
+        for any other event."""
+        return event._detail(cls)
+
     @staticmethod
     def from_values(v: Sequence[float], payload: bytes) -> "RadioFrame":
         """From a radio event's first seven values and its bytes."""
@@ -155,6 +171,11 @@ class NodeData:
     gsr_range: int
     gsr_adc: int
     heart_rate: Optional[int]
+
+    @classmethod
+    def of(cls, event: Event) -> Optional[NodeData]:
+        """NODE_DATA's; None for any other event."""
+        return event._detail(cls)
 
     @staticmethod
     def from_values(v: Sequence[float]) -> "NodeData":
@@ -172,6 +193,11 @@ class NodeStatus:
     battery_adc: int
     charger: int
     used_kib: Optional[int]
+
+    @classmethod
+    def of(cls, event: Event) -> Optional[NodeStatus]:
+        """NODE_STATUS's; None for any other event."""
+        return event._detail(cls)
 
     @staticmethod
     def from_values(v: Sequence[float]) -> "NodeStatus":
@@ -205,11 +231,11 @@ class SpanProtocol:
     ``receive()``, calls ``tick()`` when ``next_deadline`` is due, writes each of ``Output.writes``
     as one write, and calls ``link_lost()`` when the port goes. Both clocks default to now.
 
-    Every call but ``connect`` ends with one SPAN_RESULT event (``Event.span``), in the order made;
-    calls made while one is under way wait their turn. A call before READY, or with an argument the
-    Span or the nodes do not take, ends at once NOT_SENT and sends nothing. The nodes' answers, and
-    every radio frame the Span receives addressed to it, are events as they come: NODE_DATA,
-    NODE_STATUS and RADIO_FRAME.
+    Every call but ``connect`` ends with one SPAN_RESULT event (``SpanResult.of(event)``), in the
+    order made; calls made while one is under way wait their turn. A call before READY, or with an
+    argument the Span or the nodes do not take, ends at once NOT_SENT and sends nothing. The nodes'
+    answers, and every radio frame the Span receives addressed to it, are events as they come:
+    NODE_DATA, NODE_STATUS and RADIO_FRAME.
 
     A radio command goes to one node (its address) or to every node (``SPAN_BROADCAST``). To one
     node it ends with the node's answer, or UNANSWERED 2000 ms on, and is never sent again; to every
@@ -461,22 +487,22 @@ class SpanProtocol:
         if kind == _native.EVENT_STATE_CHANGED:
             return Event(EventType.STATE_CHANGED, state=State(lib.shimmer_host_core_neurolynq_span_event_state(s)))
         if kind == _native.EVENT_SPAN_SETTINGS:
-            return Event(EventType.SPAN_SETTINGS, values=values, span_settings=SpanSettings.from_values(values))
+            return Event(EventType.SPAN_SETTINGS, values=values, _details=(SpanSettings.from_values(values),))
         if kind == _native.EVENT_SPECTRUM:
             spectrum = tuple(None if math.isnan(v) else v for v in values)
             return Event(EventType.SPECTRUM, values=values, spectrum=spectrum)
         if kind == _native.EVENT_NODE_DATA:
-            return Event(EventType.NODE_DATA, values=values, frame=frame(), node_data=NodeData.from_values(values))
+            return Event(EventType.NODE_DATA, values=values, _details=(frame(), NodeData.from_values(values)))
         if kind == _native.EVENT_NODE_STATUS:
             status = NodeStatus.from_values(values)
-            return Event(EventType.NODE_STATUS, values=values, frame=frame(), node_status=status)
+            return Event(EventType.NODE_STATUS, values=values, _details=(frame(), status))
         if kind == _native.EVENT_RADIO_FRAME:
-            return Event(EventType.RADIO_FRAME, values=values, frame=frame())
+            return Event(EventType.RADIO_FRAME, values=values, _details=(frame(),))
         if kind == _native.EVENT_POWER_ON_RESET:
             return Event(EventType.POWER_ON_RESET)
         if kind == _native.EVENT_SPAN_RESULT:
             result = SpanResult.from_values(values, message or "")
-            return Event(EventType.SPAN_RESULT, message=message, values=values, span=result)
+            return Event(EventType.SPAN_RESULT, message=message, values=values, _details=(result,))
         if kind in (_native.EVENT_INITIALISED, _native.EVENT_ERROR, _native.EVENT_DISCARDED, _native.EVENT_LINK_LOST):
             return Event(EventType(kind), message=message)
         raise RuntimeError(f"unknown Span event kind {kind} from the shimmer-host-core library")

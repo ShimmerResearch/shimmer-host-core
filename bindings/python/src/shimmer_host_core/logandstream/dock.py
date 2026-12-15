@@ -45,8 +45,9 @@ class DockProtocol:
     Driven as ``LogAndStreamProtocol`` is: the host opens the serial port (bindings/HOST.md), calls
     ``connect()``, passes every chunk it reads to ``receive()``, calls ``tick()`` when
     ``next_deadline`` is due, writes each of ``Output.writes`` as one write, and calls
-    ``link_lost()`` when the port goes. Every request ends with one DOCK_RESULT event (``Event.dock``),
-    in the order made; calls made while one is under way wait their turn. Both clocks default to now.
+    ``link_lost()`` when the port goes. Every request ends with one DOCK_RESULT event
+    (``DockResult.of(event)``), in the order made; calls made while one is under way wait their
+    turn. Both clocks default to now.
 
     Not thread-safe: one thread at a time. One object serves one port; close it when done (or use
     it as a context manager)."""
@@ -459,7 +460,7 @@ class DockProtocol:
                 EventType.FACTORY_TEST_RESULT,
                 message=message,
                 values=values,
-                factory_test=FactoryTestResult.from_values(values, message),
+                _details=(FactoryTestResult.from_values(values, message),),
             )
         if kind == _native.EVENT_EXPANSION_BOARD_MEMORY:
             data = lib.shimmer_host_core_logandstream_dock_event_bytes(d, ctypes.byref(n))
@@ -470,7 +471,8 @@ class DockProtocol:
                 memory_offset=int(values[0]),
             )
         if kind == _native.EVENT_DOCK_RESULT:
-            return Event(EventType.DOCK_RESULT, message=message, values=values, dock=DockResult.from_values(values, message))
+            result = DockResult.from_values(values, message)
+            return Event(EventType.DOCK_RESULT, message=message, values=values, _details=(result,))
         if kind in (_native.EVENT_INITIALISED, _native.EVENT_ERROR, _native.EVENT_DISCARDED, _native.EVENT_LINK_LOST):
             return Event(EventType(kind), message=message)
         raise RuntimeError(f"unknown dock event kind {kind} from the shimmer-host-core library")

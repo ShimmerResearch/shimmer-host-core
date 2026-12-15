@@ -19,6 +19,7 @@ from shimmer_host_core import (
 )
 from shimmer_host_core.logandstream import (
     DockProtocol,
+    FactoryTestResult,
     LogAndStreamProtocol,
     SrBoard,
     Timeline,
@@ -100,7 +101,7 @@ def test_a_factory_test_that_fails_gives_the_firmware_s_mask() -> None:
                 # The device's status read first (GET_STATUS); its answer sends SET_FACTORY_TEST.
                 assert out.writes == [bytes([0x72])]
                 assert p.state is State.FACTORY_TESTING
-            results += [e.factory_test for e in out.events if e.type is EventType.FACTORY_TEST_RESULT]
+            results += [FactoryTestResult.of(e) for e in out.events if e.type is EventType.FACTORY_TEST_RESULT]
         assert len(results) == 1
         r = results[0]
         assert r.complete and r.outcome is FactoryTestOutcome.COMPLETE and r.suite == 0

@@ -342,7 +342,7 @@ class Session:
             if event is not None and event.type is EventType.FACTORY_TEST_REPORT_TEXT and on_text is not None:
                 on_text(event.message or "")
             if event is not None and event.type is EventType.FACTORY_TEST_RESULT:
-                seen.append(event.factory_test)
+                seen.append(FactoryTestResult.of(event))
             done = bool(seen) and self._p.state is not State.FACTORY_TESTING
             return done, seen[0] if done else None
 
@@ -412,7 +412,7 @@ class Session:
             if event is not None and event.type is EventType.SD_DATA and on_data is not None:
                 on_data(event.sd_offset, event.packet)
             if event is not None and event.type is EventType.SD_RESULT:
-                seen.append(event.sd)
+                seen.append(SdResult.of(event))
             done = bool(seen) and self._p.state is not State.TRANSFERRING
             return done, seen[0] if done else None
 
@@ -427,13 +427,13 @@ class Session:
         """Reads the device's name record (``LogAndStreamProtocol.read_names``), until its result;
         the record is then ``protocol.names``. Each names call returns its result, complete or
         not."""
-        return self._do(self._p.read_names, self._when_event(EventType.NAMES_RESULT, lambda e: e.names), STEP_S, "the names read")
+        return self._do(self._p.read_names, self._when_event(EventType.NAMES_RESULT, NamesResult.of), STEP_S, "the names read")
 
     def write_names(self, names: Names) -> NamesResult:
         """Writes the device's names and reads them back (``LogAndStreamProtocol.write_names``)."""
         return self._do(
             lambda: self._p.write_names(names),
-            self._when_event(EventType.NAMES_RESULT, lambda e: e.names),
+            self._when_event(EventType.NAMES_RESULT, NamesResult.of),
             STEP_S,
             "the names write",
         )
@@ -441,7 +441,7 @@ class Session:
     def restore_stock_names(self) -> NamesResult:
         """Writes this hardware's stock names (``LogAndStreamProtocol.restore_stock_names``)."""
         return self._do(
-            self._p.restore_stock_names, self._when_event(EventType.NAMES_RESULT, lambda e: e.names), STEP_S, "the names write"
+            self._p.restore_stock_names, self._when_event(EventType.NAMES_RESULT, NamesResult.of), STEP_S, "the names write"
         )
 
     def set_reboot_on_disconnect(self, arm: bool) -> CommandResult:
@@ -454,7 +454,7 @@ class Session:
         return self._do(
             lambda: self._p.start_data_rate_test(duration_ms),
             self._when_event(
-                EventType.DATA_RATE_RESULT, lambda e: DataRateResult(**asdict(e.data_rate), message=e.message)
+                EventType.DATA_RATE_RESULT, lambda e: DataRateResult(**asdict(DataRate.of(e)), message=e.message)
             ),
             duration_ms / 1000 + STEP_S,
             "the data-rate test",
@@ -469,7 +469,7 @@ class Session:
     def read_status(self) -> DeviceStatus:
         """Reads the device's status now, also while streaming."""
         return self._do(
-            self._p.read_status, self._when_event(EventType.STATUS, lambda e: e.status), STEP_S, "the status"
+            self._p.read_status, self._when_event(EventType.STATUS, DeviceStatus.of), STEP_S, "the status"
         )
 
     def probe_event_channel(self) -> EventStreamResult:
@@ -479,7 +479,7 @@ class Session:
         (``edit_configuration``)."""
         return self._do(
             self._p.probe_event_channel,
-            self._when_event(EventType.EVENT_STREAM_RESULT, lambda e: e.event_stream),
+            self._when_event(EventType.EVENT_STREAM_RESULT, EventStreamResult.of),
             STEP_S,
             "the event channel probe",
         )
@@ -487,11 +487,11 @@ class Session:
     def set_event_stream(self, enabled: bool) -> EventStreamResult:
         """Opts this link in to the event channel's records, or out
         (``LogAndStreamProtocol.set_event_stream``), until its result, complete or not. Once in,
-        each record is an EVENT_RECORD that ``on_event`` hears (``Event.event_record``), in any
+        each record is an EVENT_RECORD that ``on_event`` hears (``EventRecord.of(event)``), in any
         state."""
         return self._do(
             lambda: self._p.set_event_stream(enabled),
-            self._when_event(EventType.EVENT_STREAM_RESULT, lambda e: e.event_stream),
+            self._when_event(EventType.EVENT_STREAM_RESULT, EventStreamResult.of),
             STEP_S,
             "the event stream",
         )
@@ -502,7 +502,7 @@ class Session:
         has the event channel (``probe_event_channel`` first)."""
         return self._do(
             self._p.read_event_channel_status,
-            self._when_event(EventType.EVENT_CHANNEL_STATUS, lambda e: e.event_channel_status),
+            self._when_event(EventType.EVENT_CHANNEL_STATUS, EventChannelStatus.of),
             STEP_S,
             "the event channel's status",
         )
@@ -513,7 +513,7 @@ class Session:
         (``edit_configuration``)."""
         return self._do(
             self._p.probe_audio,
-            self._when_event(EventType.AUDIO_SUPPORT, lambda e: e.audio_support),
+            self._when_event(EventType.AUDIO_SUPPORT, AudioSupport.of),
             STEP_S,
             "the audio probe",
         )
@@ -524,7 +524,7 @@ class Session:
         records audio (``probe_audio`` first)."""
         return self._do(
             self._p.read_audio_status,
-            self._when_event(EventType.AUDIO_STATUS, lambda e: e.audio_status),
+            self._when_event(EventType.AUDIO_STATUS, AudioStatus.of),
             STEP_S,
             "the audio recorder's status",
         )
@@ -743,7 +743,7 @@ class Session:
         return result
 
     def _sd_call(self, call: Callable[[], Output], seconds: float, what: str) -> SdResult:
-        return self._do(call, self._when_event(EventType.SD_RESULT, lambda e: e.sd), seconds, what)
+        return self._do(call, self._when_event(EventType.SD_RESULT, SdResult.of), seconds, what)
 
     def _logging_call(self, call: Callable[[], Output]) -> LoggingResult:
         return self._do(
@@ -960,7 +960,7 @@ class Session:
         elif e.type is EventType.BATTERY:
             self.battery = e.battery
         elif e.type is EventType.STATUS:
-            self.status = e.status
+            self.status = DeviceStatus.of(e)
         elif e.type in (EventType.ERROR, EventType.LINK_LOST):
             self._end(e.message or e.type.name)
             return

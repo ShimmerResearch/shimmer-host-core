@@ -61,6 +61,11 @@ class DockResult:
     """What was done, or why not; for a complete READ_BLUETOOTH_MODULE_VERSION, the module's own
     text (empty if the firmware has none)."""
 
+    @classmethod
+    def of(cls, event: Event) -> Optional[DockResult]:
+        """DOCK_RESULT's; None for any other event."""
+        return event._detail(cls)
+
     @property
     def complete(self) -> bool:
         return self.outcome is DockOutcome.COMPLETE
@@ -122,6 +127,11 @@ class NamesResult:
     valid: Optional[bool]
     """Whether the record read (or read back) is valid; None if none was read."""
     message: str
+
+    @classmethod
+    def of(cls, event: Event) -> Optional[NamesResult]:
+        """NAMES_RESULT's; None for any other event."""
+        return event._detail(cls)
 
     @staticmethod
     def from_values(v: Sequence[float], message: str) -> "NamesResult":
@@ -191,6 +201,11 @@ class SdResult:
     """A listing's ``SdEntry``s, or the file a file's details describe."""
     message: str
 
+    @classmethod
+    def of(cls, event: Event) -> Optional[SdResult]:
+        """SD_RESULT's; None for any other event."""
+        return event._detail(cls)
+
     @staticmethod
     def from_values(v: Sequence[float], entries: Sequence[SdEntry], message: str) -> "SdResult":
         """From SD_RESULT's values, its entries and its message."""
@@ -243,6 +258,11 @@ class DataRate:
     if not, the event's ``message`` says why. Always False in progress."""
 
     @classmethod
+    def of(cls, event: Event) -> Optional[DataRate]:
+        """DATA_RATE_PROGRESS's or DATA_RATE_RESULT's figures; None for any other event."""
+        return event._detail(cls)
+
+    @classmethod
     def from_values(cls, v: Sequence[float]) -> "DataRate":
         """From the event's seven values, in the C ABI's order."""
         return cls(int(v[0]), int(v[1]), v[2], int(v[3]), int(v[4]), int(v[5]), v[6] != 0)
@@ -271,6 +291,11 @@ class DeviceStatus:
     next session starts. None and False as ``audio_recording``."""
 
     @classmethod
+    def of(cls, event: Event) -> Optional[DeviceStatus]:
+        """A STATUS event's status; None for any other event."""
+        return event._detail(cls)
+
+    @classmethod
     def from_values(cls, v: Sequence[float]) -> "DeviceStatus":
         """From the event's eleven values, in the C ABI's order (nine before C ABI 22, which leave
         the audio two None)."""
@@ -291,6 +316,11 @@ class FactoryTestResult:
     n; 0 when it prints none. The firmware's own sum: its SD test can set a bit no test failed."""
     report: str
     """The report, from its TEST START line to the end of its TEST END line, or as far as it came."""
+
+    @classmethod
+    def of(cls, event: Event) -> Optional[FactoryTestResult]:
+        """FACTORY_TEST_RESULT's result, with the device's report; None for any other event."""
+        return event._detail(cls)
 
     @classmethod
     def from_values(cls, v: Sequence[float], report: str) -> "FactoryTestResult":
@@ -494,6 +524,11 @@ class EventStreamResult:
     message: str
 
     @classmethod
+    def of(cls, event: Event) -> Optional[EventStreamResult]:
+        """EVENT_STREAM_RESULT's; None for any other event."""
+        return event._detail(cls)
+
+    @classmethod
     def from_values(cls, v: Sequence[float], message: str) -> "EventStreamResult":
         """From EVENT_STREAM_RESULT's two values and its message."""
         return cls(v[0] != 0, v[1] != 0, message)
@@ -522,6 +557,11 @@ class EventRecord:
     """The edges dropped since the opt-in."""
     describe: str
     """What it is, in words: "Button pressed", "TTL low", "Initial state"."""
+
+    @classmethod
+    def of(cls, event: Event) -> Optional[EventRecord]:
+        """EVENT_RECORD's; None for any other event."""
+        return event._detail(cls)
 
     @classmethod
     def from_values(cls, v: Sequence[float], describe: str) -> "EventRecord":
@@ -555,6 +595,11 @@ class EventChannelStatus:
     """The records the link lost."""
 
     @classmethod
+    def of(cls, event: Event) -> Optional[EventChannelStatus]:
+        """EVENT_CHANNEL_STATUS's; None for any other event."""
+        return event._detail(cls)
+
+    @classmethod
     def from_values(cls, v: Sequence[float]) -> "EventChannelStatus":
         """From EVENT_CHANNEL_STATUS's ten values, in the C ABI's order."""
         return cls(int(v[0]), *(x != 0 for x in v[1:6]), *(int(x) for x in v[6:10]))
@@ -568,6 +613,11 @@ class AudioSupport:
     """Whether the firmware records audio; None if the probe could not finish (the link lost, the
     protocol failed)."""
     message: str
+
+    @classmethod
+    def of(cls, event: Event) -> Optional[AudioSupport]:
+        """AUDIO_SUPPORT's; None for any other event."""
+        return event._detail(cls)
 
     @classmethod
     def from_values(cls, v: Sequence[float], message: str) -> "AudioSupport":
@@ -601,6 +651,11 @@ class AudioStatus:
     """Those of the ADF errors that were saturation."""
     fingerprint_chunks: int
     fingerprint_chunks_skipped: int
+
+    @classmethod
+    def of(cls, event: Event) -> Optional[AudioStatus]:
+        """AUDIO_STATUS's; None for any other event."""
+        return event._detail(cls)
 
     @classmethod
     def from_values(cls, v: Sequence[float]) -> "AudioStatus":
@@ -1392,10 +1447,10 @@ class LogAndStreamProtocol:
     ) -> Output:
         """Asks whether the firmware has the event channel, without changing anything (SET_FEATURE
         with the event stream off, as a link starts): no version says, so a host asks. It ends with
-        one EVENT_STREAM_RESULT (``Event.event_stream``): complete if the device acknowledged it; a
-        NACK says the firmware has none, and firmware older than SET_FEATURE (a Shimmer3 before
-        LogAndStream v1.00.017, a Shimmer3R before v1.00.052) is not sent it, and has none.
-        ``event_channel`` then answers. Take the configuration afresh after it
+        one EVENT_STREAM_RESULT (``EventStreamResult.of(event)``): complete if the device
+        acknowledged it; a NACK says the firmware has none, and firmware older than SET_FEATURE (a
+        Shimmer3 before LogAndStream v1.00.017, a Shimmer3R before v1.00.052) is not sent it, and
+        has none. ``event_channel`` then answers. Take the configuration afresh after it
         (``edit_configuration``): it decides whether byte 232's settings are offered."""
         return self._call(self._lib.shimmer_host_core_logandstream_probe_event_channel, monotonic_ms, wall_ms)
 
@@ -1404,7 +1459,7 @@ class LogAndStreamProtocol:
     ) -> Output:
         """Opts this link in to the event channel's records, or out. It ends with one
         EVENT_STREAM_RESULT (complete, and enabled as asked). Once in, each record comes as an
-        EVENT_RECORD (``Event.event_record``), the inputs' state at the opt-in first, then every
+        EVENT_RECORD (``EventRecord.of(event)``), the inputs' state at the opt-in first, then every
         button and TTL edge and every loss, whether the device is idle, streaming, logging or
         sending a file from its card; not during the data-rate test or the factory test, so opt out
         before either. It lasts for this link only."""
@@ -1418,7 +1473,7 @@ class LogAndStreamProtocol:
         self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
     ) -> Output:
         """Reads the event channel's status (GET_EVENT_CHANNEL_STATUS): an EVENT_CHANNEL_STATUS
-        (``Event.event_channel_status``) when the reply comes. It is sent only once the device has
+        (``EventChannelStatus.of(event)``) when the reply comes. It is sent only once the device has
         said it has the event channel (``probe_event_channel``); otherwise a DISCARDED says so."""
         return self._call(self._lib.shimmer_host_core_logandstream_read_event_channel_status, monotonic_ms, wall_ms)
 
@@ -1426,7 +1481,7 @@ class LogAndStreamProtocol:
         self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
     ) -> Output:
         """Asks whether the firmware records audio. It ends with one AUDIO_SUPPORT
-        (``Event.audio_support``). LogAndStream v1.01.026 is the first release with it and is not
+        (``AudioSupport.of(event)``). LogAndStream v1.01.026 is the first release with it and is not
         asked: its version says yes, as every earlier release's and every Shimmer3's says no. Only
         v1.01.025, which the builds before that release report, is sent GET_AUDIO_STATUS: a reply
         within a second says yes, silence no, and does not fail the protocol. ``audio`` then
@@ -1438,8 +1493,8 @@ class LogAndStreamProtocol:
         self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
     ) -> Output:
         """Reads the audio recorder's status (GET_AUDIO_STATUS): an AUDIO_STATUS
-        (``Event.audio_status``) when the reply comes. It is sent only once the device has said it
-        records audio (``probe_audio``); otherwise a DISCARDED says so. The STATUS event carries
+        (``AudioStatus.of(event)``) when the reply comes. It is sent only once the device has said
+        it records audio (``probe_audio``); otherwise a DISCARDED says so. The STATUS event carries
         the recorder too (``DeviceStatus.audio_recording`` and ``audio_fault``), which a device
         pushes whenever either changes."""
         return self._call(self._lib.shimmer_host_core_logandstream_read_audio_status, monotonic_ms, wall_ms)
@@ -1851,7 +1906,7 @@ class LogAndStreamProtocol:
                 EventType(kind),
                 message=lib.shimmer_host_core_logandstream_event_text(p).decode("utf-8") if result else None,
                 values=values,
-                data_rate=DataRate.from_values(values),
+                _details=(DataRate.from_values(values),),
             )
         if kind in (
             _native.EVENT_CONFIGURATION_RESULT,
@@ -1873,7 +1928,7 @@ class LogAndStreamProtocol:
                 message=lib.shimmer_host_core_logandstream_event_text(p).decode("utf-8"),
                 values=values,
                 battery=Battery.from_values(values) if battery else None,
-                status=None if battery else DeviceStatus.from_values(values),
+                _details=() if battery else (DeviceStatus.from_values(values),),
             )
         if kind == _native.EVENT_REAL_TIME_CLOCK:
             values = lib.shimmer_host_core_logandstream_event_values(p, ctypes.byref(n))
@@ -1890,7 +1945,7 @@ class LogAndStreamProtocol:
                 EventType.FACTORY_TEST_RESULT,
                 message=report,
                 values=values,
-                factory_test=FactoryTestResult.from_values(values, report),
+                _details=(FactoryTestResult.from_values(values, report),),
             )
         if kind == _native.EVENT_SD_RESULT:
             values = lib.shimmer_host_core_logandstream_event_values(p, ctypes.byref(n))
@@ -1905,14 +1960,17 @@ class LogAndStreamProtocol:
                 EventType.SD_RESULT,
                 message=message,
                 values=values,
-                sd=SdResult.from_values(values, entries, message),
+                _details=(SdResult.from_values(values, entries, message),),
             )
         if kind == _native.EVENT_NAMES_RESULT:
             values = lib.shimmer_host_core_logandstream_event_values(p, ctypes.byref(n))
             values = tuple(values[: n.value])
             message = lib.shimmer_host_core_logandstream_event_text(p).decode("utf-8")
             return Event(
-                EventType.NAMES_RESULT, message=message, values=values, names=NamesResult.from_values(values, message)
+                EventType.NAMES_RESULT,
+                message=message,
+                values=values,
+                _details=(NamesResult.from_values(values, message),),
             )
         if kind == _native.EVENT_SD_DATA:
             values = lib.shimmer_host_core_logandstream_event_values(p, ctypes.byref(n))
@@ -1934,18 +1992,17 @@ class LogAndStreamProtocol:
             values = lib.shimmer_host_core_logandstream_event_values(p, ctypes.byref(n))
             values = tuple(values[: n.value])
             message = lib.shimmer_host_core_logandstream_event_text(p).decode("utf-8")
-            typed = {}
             if kind == _native.EVENT_EVENT_STREAM_RESULT:
-                typed["event_stream"] = EventStreamResult.from_values(values, message)
+                detail = EventStreamResult.from_values(values, message)
             elif kind == _native.EVENT_EVENT_RECORD:
-                typed["event_record"] = EventRecord.from_values(values, message)
+                detail = EventRecord.from_values(values, message)
             elif kind == _native.EVENT_EVENT_CHANNEL_STATUS:
-                typed["event_channel_status"] = EventChannelStatus.from_values(values)
+                detail = EventChannelStatus.from_values(values)
             elif kind == _native.EVENT_AUDIO_SUPPORT:
-                typed["audio_support"] = AudioSupport.from_values(values, message)
+                detail = AudioSupport.from_values(values, message)
             else:
-                typed["audio_status"] = AudioStatus.from_values(values)
-            return Event(EventType(kind), message=message, values=values, **typed)
+                detail = AudioStatus.from_values(values)
+            return Event(EventType(kind), message=message, values=values, _details=(detail,))
         if kind == _native.EVENT_INITIALISED:
             self._channels = self._read_channels(p)
         try:

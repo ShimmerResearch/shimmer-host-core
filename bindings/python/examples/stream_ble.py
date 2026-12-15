@@ -30,7 +30,7 @@ from bleak import BleakScanner
 from bleak.backends.device import BLEDevice
 
 from shimmer_host_core import BleLink, EventType, State, monotonic_ms
-from shimmer_host_core.logandstream import GATT_PROFILES, Format, LogAndStreamProtocol
+from shimmer_host_core.logandstream import GATT_PROFILES, DataRate, Format, LogAndStreamProtocol
 
 
 async def find(target: str) -> BLEDevice | str:
@@ -96,11 +96,11 @@ async def stream(target: str, seconds: float, rate_test: bool = False) -> bool:
             if e.type is EventType.SAMPLE:
                 samples.append(e.values)
             elif e.type is EventType.DATA_RATE_PROGRESS:
-                r = e.data_rate
+                r = DataRate.of(e)
                 print(f"  so far: {r.bytes} bytes in {r.elapsed_ms} ms, {r.kib_per_s:.2f} KiB/s")
             elif e.type is EventType.DATA_RATE_RESULT:
                 print(f"  result: {e.message}")
-                rate = e.data_rate
+                rate = DataRate.of(e)
             elif e.type is EventType.STATE_CHANGED:
                 print(f"  {e.state.name}")
             else:

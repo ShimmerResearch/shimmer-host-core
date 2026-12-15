@@ -34,16 +34,25 @@ from shimmer_host_core import (
 )
 from shimmer_host_core.if820 import If820Update
 from shimmer_host_core.logandstream import (
+    AudioStatus,
+    AudioSupport,
     ButtonLogging,
     ButtonMode,
     Configuration,
+    DeviceStatus,
     DockProtocol,
+    DockResult,
+    EventChannelStatus,
+    EventRecord,
+    EventStreamResult,
     Format,
     LogAndStreamProtocol,
     NameField,
     Names,
+    NamesResult,
     SdDataFile,
     SdDataFileError,
+    SdResult,
     SdSession,
     StreamResumeAction,
     Timeline,
@@ -54,8 +63,8 @@ from shimmer_host_core.logandstream import (
     split_button_mode,
     with_press_recording,
 )
-from shimmer_host_core.neurolynq import SpanProtocol, SpanSettings
-from shimmer_host_core.smartdock import SlotAccess, SmartDockProtocol
+from shimmer_host_core.neurolynq import NodeData, NodeStatus, RadioFrame, SpanProtocol, SpanResult, SpanSettings
+from shimmer_host_core.smartdock import ActiveSlot, BaseResult, SlotAccess, SmartDockProtocol
 from shimmer_host_core.verisense import (
     VerisenseCause,
     VerisenseConnectRetry,
@@ -104,11 +113,11 @@ def typed_values(result) -> list[float]:
 # The event channel's and audio recording's events (C ABI 22): the trace's name for each, and the
 # typed result its values are written from.
 EVENT_CHANNEL_EVENTS = {
-    EventType.EVENT_STREAM_RESULT: ("eventstream", lambda e: e.event_stream),
-    EventType.EVENT_RECORD: ("eventrecord", lambda e: e.event_record),
-    EventType.EVENT_CHANNEL_STATUS: ("eventstatus", lambda e: e.event_channel_status),
-    EventType.AUDIO_SUPPORT: ("audiosupport", lambda e: e.audio_support),
-    EventType.AUDIO_STATUS: ("audiostatus", lambda e: e.audio_status),
+    EventType.EVENT_STREAM_RESULT: ("eventstream", EventStreamResult.of),
+    EventType.EVENT_RECORD: ("eventrecord", EventRecord.of),
+    EventType.EVENT_CHANNEL_STATUS: ("eventstatus", EventChannelStatus.of),
+    EventType.AUDIO_SUPPORT: ("audiosupport", AudioSupport.of),
+    EventType.AUDIO_STATUS: ("audiostatus", AudioStatus.of),
 }
 
 
@@ -144,7 +153,7 @@ def event_lines(events, channels) -> list[str]:
             lines.append(f"event\tbattery\t{' '.join(bits(v) for v in e.values)}\t{e.message}")
         elif e.type is EventType.STATUS:
             # From the typed status: its eleven flags, the audio two among them, None where -1.
-            lines.append(f"event\tstatus\t{' '.join(bits(v) for v in typed_values(e.status))}\t{e.message}")
+            lines.append(f"event\tstatus\t{' '.join(bits(v) for v in typed_values(DeviceStatus.of(e)))}\t{e.message}")
         elif e.type in EVENT_CHANNEL_EVENTS:
             name, typed = EVENT_CHANNEL_EVENTS[e.type]
             lines.append(f"event\t{name}\t{' '.join(bits(v) for v in typed_values(typed(e)))}\t{e.message}")
@@ -161,11 +170,12 @@ def event_lines(events, channels) -> list[str]:
             lines.append(f"event\tcommandresult\t{' '.join(bits(v) for v in e.values)}\t{e.message}")
         elif e.type is EventType.SD_RESULT:
             # From the typed result, so that its reading of the values is checked too.
-            lines.append(f"event\tsdresult\t{' '.join(bits(v) for v in e.sd.values)}\t{e.sd.message}")
-            for entry in e.sd.entries:
+            sd = SdResult.of(e)
+            lines.append(f"event\tsdresult\t{' '.join(bits(v) for v in sd.values)}\t{sd.message}")
+            for entry in sd.entries:
                 lines.append(f"sdentry\t{' '.join(bits(v) for v in entry.values)}\t{entry.name}")
         elif e.type is EventType.NAMES_RESULT:
-            n = e.names
+            n = NamesResult.of(e)
             values = (1.0 if n.complete else 0.0, float(n.command), -1.0 if n.valid is None else float(n.valid))
             lines.append(f"event\tnamesresult\t{' '.join(bits(v) for v in values)}\t{n.message}")
         elif e.type is EventType.SD_DATA:
@@ -1130,7 +1140,8 @@ def dock_event_lines(events) -> list:
         if e.type is EventType.EXPANSION_BOARD_MEMORY:
             lines.append(f"event\tmemory\t{bits(float(e.memory_offset))}\t{e.packet.hex()}")
         elif e.type is EventType.DOCK_RESULT:
-            lines.append(f"event\tdockresult\t{' '.join(bits(v) for v in e.dock.values)}\t{e.dock.message}")
+            r = DockResult.of(e)
+            lines.append(f"event\tdockresult\t{' '.join(bits(v) for v in r.values)}\t{r.message}")
         else:
             lines += event_lines([e], ())
     return lines
@@ -1177,13 +1188,14 @@ def smart_dock_event_lines(events) -> list:
         if e.type is EventType.OCCUPANCY:
             lines.append(f"event\toccupancy\t{' '.join(bits(1.0 if held else 0.0) for held in e.occupancy)}")
         elif e.type is EventType.ACTIVE_SLOT:
-            a = e.active_slot
+            a = ActiveSlot.of(e)
             values = (0.0, -1.0) if a is None else (float(a.slot), float(a.access))
             lines.append(f"event\tactiveslot\t{' '.join(bits(v) for v in values)}")
         elif e.type is EventType.BASE_RESTARTED:
             lines.append("event\trestarted")
         elif e.type is EventType.BASE_RESULT:
-            lines.append(f"event\tbaseresult\t{' '.join(bits(v) for v in e.base.values)}\t{e.base.message}")
+            r = BaseResult.of(e)
+            lines.append(f"event\tbaseresult\t{' '.join(bits(v) for v in r.values)}\t{r.message}")
         else:
             lines += event_lines([e], ())
     return lines
@@ -1252,36 +1264,38 @@ def frame_values(f) -> list:
 
 
 def span_event_lines(events) -> list:
-    """A Span's events in the trace's form: the protocol's, and its own from their typed fields."""
+    """A Span's events in the trace's form: the protocol's, and its own from their typed values."""
     lines = []
     for e in events:
         if e.type is EventType.SPAN_SETTINGS:
-            st = e.span_settings
+            st = SpanSettings.of(e)
             values = (st.channel, st.group, st.address, st.window_ticks)
             lines.append(f"event\tspansettings\t{' '.join(bits(float(v)) for v in values)}")
         elif e.type is EventType.SPECTRUM:
             values = (math.nan if v is None else v for v in e.spectrum)
             lines.append(f"event\tspectrum\t{' '.join(bits(v) for v in values)}")
         elif e.type is EventType.NODE_DATA:
-            d = e.node_data
-            values = frame_values(e.frame) + [d.gsr_range, d.gsr_adc, -1 if d.heart_rate is None else d.heart_rate]
-            lines.append(f"event\tnodedata\t{' '.join(bits(float(v)) for v in values)}\t{e.frame.payload.hex()}")
+            d, frame = NodeData.of(e), RadioFrame.of(e)
+            values = frame_values(frame) + [d.gsr_range, d.gsr_adc, -1 if d.heart_rate is None else d.heart_rate]
+            lines.append(f"event\tnodedata\t{' '.join(bits(float(v)) for v in values)}\t{frame.payload.hex()}")
         elif e.type is EventType.NODE_STATUS:
-            st = e.node_status
-            values = frame_values(e.frame) + [
+            st, frame = NodeStatus.of(e), RadioFrame.of(e)
+            values = frame_values(frame) + [
                 st.status,
                 st.battery_adc,
                 st.charger,
                 -1 if st.used_kib is None else st.used_kib,
             ]
-            lines.append(f"event\tnodestatus\t{' '.join(bits(float(v)) for v in values)}\t{e.frame.payload.hex()}")
+            lines.append(f"event\tnodestatus\t{' '.join(bits(float(v)) for v in values)}\t{frame.payload.hex()}")
         elif e.type is EventType.RADIO_FRAME:
-            values = frame_values(e.frame)
-            lines.append(f"event\tradioframe\t{' '.join(bits(float(v)) for v in values)}\t{e.frame.payload.hex()}")
+            frame = RadioFrame.of(e)
+            values = frame_values(frame)
+            lines.append(f"event\tradioframe\t{' '.join(bits(float(v)) for v in values)}\t{frame.payload.hex()}")
         elif e.type is EventType.POWER_ON_RESET:
             lines.append("event\tpoweronreset")
         elif e.type is EventType.SPAN_RESULT:
-            lines.append(f"event\tspanresult\t{' '.join(bits(v) for v in e.span.values)}\t{e.span.message}")
+            r = SpanResult.of(e)
+            lines.append(f"event\tspanresult\t{' '.join(bits(v) for v in r.values)}\t{r.message}")
         else:
             lines += event_lines([e], ())
     return lines

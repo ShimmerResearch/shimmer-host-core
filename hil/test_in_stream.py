@@ -12,7 +12,7 @@ VOLTS = (3.0, 4.5)
 @pytest.mark.quick
 @pytest.mark.hil("stream.in_stream")
 def test_in_stream(case, host_run):
-    from shimmer_host_core.logandstream import LogAndStreamProtocol
+    from shimmer_host_core.logandstream import DeviceStatus, LogAndStreamProtocol
 
     if not hasattr(LogAndStreamProtocol, "read_battery"):
         pytest.skip("not_covered: the library under test cannot read the battery or status on demand (DEV-1268)")
@@ -33,7 +33,7 @@ def test_in_stream(case, host_run):
 
     f = figures(stream, case.unit.platform)
     battery = [e.battery for e in replies if e.type.name == "BATTERY"]
-    status = [e.status for e in replies if e.type.name == "STATUS"]
+    status = [DeviceStatus.of(e) for e in replies if e.type.name == "STATUS"]
     discarded = [e.message for e in during if e.type.name == "DISCARDED"]
     case.note(f.summary())
     if battery:

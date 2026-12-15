@@ -53,6 +53,11 @@ class ActiveSlot:
     slot: int
     access: SlotAccess
 
+    @classmethod
+    def of(cls, event: Event) -> Optional[ActiveSlot]:
+        """ACTIVE_SLOT's slot, or None for none; None for any other event."""
+        return event._detail(cls)
+
     @staticmethod
     def from_values(v: Sequence[float]) -> "Optional[ActiveSlot]":
         """From ACTIVE_SLOT's two values; None for no slot (0 and -1)."""
@@ -79,6 +84,11 @@ class BaseResult:
     outcome: BaseOutcome
     message: str
     """What was done, or why not."""
+
+    @classmethod
+    def of(cls, event: Event) -> Optional[BaseResult]:
+        """BASE_RESULT's; None for any other event."""
+        return event._detail(cls)
 
     @property
     def complete(self) -> bool:
@@ -112,7 +122,7 @@ class SmartDockProtocol:
     Driven as ``DockProtocol`` is: ``connect()`` once the port is open, every chunk read to
     ``receive()``, ``tick()`` when ``next_deadline`` is due, each of ``Output.writes`` written as one
     write, ``link_lost()`` when the port goes. Every request ends with one BASE_RESULT event
-    (``Event.base``), in the order made. Both clocks default to now.
+    (``BaseResult.of(event)``), in the order made. Both clocks default to now.
 
     Not thread-safe: one thread at a time. Close it when done (or use it as a context manager)."""
 
@@ -275,11 +285,13 @@ class SmartDockProtocol:
         if kind == _native.EVENT_OCCUPANCY:
             return Event(EventType.OCCUPANCY, values=values, occupancy=tuple(v != 0 for v in values))
         if kind == _native.EVENT_ACTIVE_SLOT:
-            return Event(EventType.ACTIVE_SLOT, values=values, active_slot=ActiveSlot.from_values(values))
+            slot = ActiveSlot.from_values(values)
+            return Event(EventType.ACTIVE_SLOT, values=values, _details=() if slot is None else (slot,))
         if kind == _native.EVENT_BASE_RESTARTED:
             return Event(EventType.BASE_RESTARTED)
         if kind == _native.EVENT_BASE_RESULT:
-            return Event(EventType.BASE_RESULT, message=message, values=values, base=BaseResult.from_values(values, message))
+            result = BaseResult.from_values(values, message)
+            return Event(EventType.BASE_RESULT, message=message, values=values, _details=(result,))
         if kind in (_native.EVENT_INITIALISED, _native.EVENT_ERROR, _native.EVENT_DISCARDED, _native.EVENT_LINK_LOST):
             return Event(EventType(kind), message=message)
         raise RuntimeError(f"unknown base event kind {kind} from the shimmer-host-core library")
