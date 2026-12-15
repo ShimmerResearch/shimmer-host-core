@@ -11,8 +11,9 @@
 - **Units:** Shimmer3R-2F31, GSR+ (SR48-8-1), LogAndStream v1.01.031, 51.2 Hz, radio CYW20820
   v01.04.16.16; Shimmer3-3E36, radio RN4678 v1.23, no handshake finished. The two units of
   [the Windows gate run](2026-12-09-windows11-laptop-hil-python-gate.md)
-- **Links:** BLE only. Bluetooth Classic was not run: at this tag the suite finds a unit's Classic
-  port only by its MAC in a Windows hardware ID
+- **Links:** BLE, and later the same day Bluetooth Classic. At this tag the suite finds a unit's
+  Classic port only by its MAC in a Windows hardware ID, so the Classic run has one change to the
+  runner (below)
 
 ## The HIL, over BLE
 
@@ -37,6 +38,35 @@ Shimmer3R-2F31's eight items, from the `-m quick` run and the `sd.abort` run:
 | `stream.in_stream` | passed: 501 samples, 0 missing; battery 3.84 V, 61 %; status read while streaming |
 | `stream.in_stream_overlap` | passed: 3 rounds of battery and status asked together, 1,016 samples, 0 missing |
 | `sd.abort` | passed, in its own run once the unit was undocked |
+
+## The HIL, over Bluetooth Classic
+
+Later the same day, both units undocked, the adapter back in BlueZ's dual mode. The library and
+the binding are the tag's. The runner has one change, in `hil/conftest.py` alone: a unit's
+`classic_port` in the rig names its serial port, the change of
+[#254](https://github.com/ShimmerResearch/shimmer-host-core/pull/254), made by hand on the tag's
+file. The report gives the commit as `86953532+dirty` for that reason.
+
+Each unit was paired with `bluetoothctl` and its serial port bound with `rfcomm bind`, to the
+channel `sdptool browse` gave: channel 6 on the Shimmer3 (`SerialPort`), channel 2 on the
+Shimmer3R (`SPP SERVER`).
+
+`python -m pytest hil --rig <rig> --transport classic -m quick`: 15 passed in 531 s, and `sd.abort`
+on the Shimmer3 not covered.
+
+| Item | Shimmer3R-2F31 | Shimmer3-3E36 |
+|---|---|---|
+| `classic.idle_start` | passed: a start after 40 s idle took 28 ms | passed: 102 ms |
+| `link.data_rate` | passed: 824,941 bytes in 5,001 ms, 161.09 KiB/s, 164,988 packets, 0 missing | passed: 196,556 bytes in 5,006 ms, 38.34 KiB/s, 39,311 packets, 0 missing |
+| `link.reconnect_loop` | passed: 5 cycles | passed: 5 cycles |
+| `link.start_on_connected` | passed: first sample 303 ms after READY, 505 samples, 0 missing | passed: 151 ms, 1,025 samples, 0 missing |
+| `stream.rest` | passed: 1,017 samples, 0 missing, 51.200 Hz | passed: 2,048 samples, 0 missing, 102.400 Hz |
+| `stream.in_stream` | passed: 508 samples, 0 missing; battery 3.75 V, 38 % | passed: 1,031 samples, 0 missing; battery 4.06 V, 91 % |
+| `stream.in_stream_overlap` | passed: 3 rounds, 1,022 samples, 0 missing | passed: 3 rounds, 2,058 samples, 0 missing |
+| `sd.abort` | passed: an 86,856-byte file, 5 aborts, the closing frame first in 3 and an ACK first in 2; 1 download finished before its abort could be sent | not covered: a Shimmer3 has no SD file transfer |
+
+Eight of eight items passed, the count of
+[the Windows gate run](2026-12-09-windows11-laptop-hil-python-gate.md) over Classic.
 
 ## The wheel
 
@@ -81,6 +111,12 @@ two tests that failed on 4 virtual CPUs on 2026-12-14 do.
   - **The unit's state.** Before the `-m quick` run it advertised as `RN4678-3E36`, the module's
     own name. After the attempts above it stopped advertising until it was power cycled. It then
     advertised as `Shimmer3-3E36`, and a connection ended the same way.
+- **A Shimmer3 works from Linux over Bluetooth Classic**, as the table above shows. Only its BLE
+  side is out of reach.
+- **A Shimmer3R pairs over BLE unless told otherwise.** It answers on one address for BLE and
+  Classic. `bluetoothctl`'s `pair` after an ordinary scan bonded it over BLE, and the unit then did
+  not answer Classic (`sdptool`: host is down). Removing it, scanning with `transport bredr` and
+  pairing again gave a Classic bond with the serial port service.
 - **A Shimmer3R is not affected.** It advertises over BLE on its own name (`Shimmer3R-2F31-BLE`).
   Seven of its items passed with the adapter in dual mode, and `sd.abort` with it LE only.
 - **`sd.abort` needs the unit undocked**, as on the other platforms: docked, it was not covered.
@@ -125,7 +161,7 @@ always gets the last row.
 
 ## Not run
 
-- **Bluetooth Classic**, on either unit: the suite cannot find a Classic port on Linux at this tag.
+- **Bluetooth Classic with the tag's runner unchanged**: it cannot find a Classic port on Linux.
 - **The Shimmer3's items**: no link opened. Not run at an MTU of 23 either: the guest froze with
   that setting.
 - **The web binding in Chrome on Linux**: the VM has no desktop.
