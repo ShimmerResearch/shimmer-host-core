@@ -1,6 +1,7 @@
 //! The files the firmware writes beside a data file (`sd_transfer::COMPANION_KINDS`), as the
-//! firmware writes them, for the tests that read them (`tests/event_channel.rs`,
-//! `tests/audio.rs`) and the card that holds them (`tests/sd_transfer.rs`).
+//! firmware writes them, for the tests that read them (`tests/logandstream/event_channel.rs`,
+//! `tests/logandstream/audio.rs`) and the card that holds them
+//! (`tests/logandstream/sd_transfer.rs`).
 //!
 //! - The event file: the worked example of log-and-stream-common's docs/SHIMMER3_EVENT_CHANNEL.md
 //!   §5, which `Test/host/test_event_record.c` pins the firmware's encoder to.

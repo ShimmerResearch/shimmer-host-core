@@ -233,7 +233,7 @@ and red on PD2 and PD1. A block holds each colour's first, the one the exposure 
 range. From firmware v2.02.000 on a Pulse+ from revision 9, the setting `ppg_both_pds` adds each
 colour's second, which nothing regulates and which can read full scale. Each of green, IR and red
 that is on is then followed by PPG_Green_PD3, PPG_IR_PD1 or PPG_Red_PD1, whoever runs the PPG and at
-either rate (`ppg_both_pds_active`, `hub_ppg_channels`; `tests/verisense_algorithm_hub.rs`). The
+either rate (`ppg_both_pds_active`, `hub_ppg_channels`; `tests/verisense/algorithm_hub.rs`). The
 setting is PPG_BOTH_PDS, GEN_CFG_3's bit 6, which a payload header's byte 29 copies. Earlier
 firmware ignores the bit, which was PPG_VIA_HUB.
 
@@ -403,7 +403,7 @@ the host calls in with the time, and takes writes and events out.
   handed over twice. Nothing for 5 s asks again, and five refusals in a row end it.
 
 *Added in C ABI 20 (DEV-1381), in every binding, as `VerisenseSession` and
-`VerisenseConnectRetry`. Tests: `tests/verisense_session.rs` drives it against a Verisense scripted
+`VerisenseConnectRetry`. Tests: `tests/verisense/session.rs` drives it against a Verisense scripted
 after the firmware's handlers, and writes the session traces every binding replays. Run on a
 Verisense IMU (hardware 61.5, firmware 2.1.1) through the TypeScript binding over Web Bluetooth on
 2026-11-24: connected, streamed 10 s, stopped and read its calibration
@@ -441,7 +441,7 @@ not sent.
 Through the C ABI, `verisense_session_run_factory_test_report` gives three events: the text as it
 comes, the report whole with its outcome, and the result.
 
-*Added in C ABI 23, in every binding. Tests: `tests/verisense_factory_test_run.rs` drives it
+*Added in C ABI 23, in every binding. Tests: `tests/verisense/factory_test_run.rs` drives it
 against the firmware's replies and reports cut at every byte, and writes three session traces
 (`verisense_session_factory_test_report*`) every binding replays. Not yet run on a device.*
 
@@ -462,7 +462,7 @@ apart from the operations, so the C ABI's matches are unchanged. It is complete 
 reads as what was asked (`payloads`' `StatusPayload`, `TimePayload` or `BleLinkParameters`), with
 the reply's payload.
 
-*Tests: `tests/verisense_session_queries.rs` drives them against the firmware's replies and writes
+*Tests: `tests/verisense/session_queries.rs` drives them against the firmware's replies and writes
 five traces into `conformance/library-traces/`, which no binding replays until the C ABI carries
 the calls. One of them, `verisense_session_host_view`, is what a host does on connecting, for the
 recorded sensor (which answers from traces) to answer.*
@@ -537,7 +537,7 @@ Through the C ABI: `verisense_session_read_calibration`, `_write_calibration`,
 read, the LED test's failure, a debug command's reply, the failing banks, and one result per
 operation.
 
-*Added in C ABI 23, in every binding. Tests: `tests/verisense_session_operations.rs` drives them
+*Added in C ABI 23, in every binding. Tests: `tests/verisense/session_operations.rs` drives them
 against a Verisense scripted after the firmware's handlers, and writes their traces
 (`verisense_session_calibration_*`, `verisense_session_ppg_led_test*`,
 `verisense_session_debug_commands`, `verisense_session_operations_link_lost`), which every binding
@@ -575,7 +575,7 @@ bootloader's refusal ends it, named. Also there:
 
 *Added in C ABI 20, in every binding, as `VerisenseDfu`, its secure attempt and its buttonless
 entry, and `VerisenseDfuAttempts`. Tests: every transfer runs against a bootloader played in
-Rust (`tests/verisense_dfu.rs`), and the tests write the DFU traces every binding replays. Not yet
+Rust (`tests/verisense/dfu.rs`), and the tests write the DFU traces every binding replays. Not yet
 run on a device.*
 
 ## The calibration blob
@@ -635,7 +635,7 @@ Through the C ABI, each utility that gives text keeps it on a messages handle, w
 refusal in `verisense_refusal`.
 
 *Added in C ABI 23, in every binding, as `VerisenseUtilities`. Tests:
-`tests/verisense_utilities.rs` holds them, and its cases are the `utilities` vectors every binding
+`tests/verisense/utilities.rs` holds them, and its cases are the `utilities` vectors every binding
 replays.*
 
 ## Not yet supported

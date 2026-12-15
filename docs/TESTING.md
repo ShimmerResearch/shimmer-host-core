@@ -34,7 +34,7 @@ A conformance trace records a run through the library: every call made into it, 
 each call produced. Every binding replays every trace identically, and the nine Verisense vector
 files too ([VERISENSE.md](VERISENSE.md)).
 
-At C ABI 43 there are 412 traces. The C ABI's own replay (`tests/abi.rs`), the WebAssembly
+At C ABI 43 there are 412 traces. The C ABI's own replay (`tests/ffi/abi.rs`), the WebAssembly
 interpreter and each binding below replay them all, each at C ABI 43.
 
 | Traces of | Count |
@@ -80,7 +80,7 @@ does not make (an app on a Mac or a phone, the iOS Simulator, a unit) are local 
 
 | Binding | Where CI runs it in the whole matrix |
 |---|---|
-| C ABI, called as a C host would (`tests/abi.rs`) | Windows, macOS, Linux |
+| C ABI, called as a C host would (`tests/ffi/abi.rs`) | Windows, macOS, Linux |
 | Java (JNA), also loaded from its jar alone | Windows, macOS, Linux |
 | Python (ctypes) 3.13 and 3.9, also installed from its wheel alone | Windows, macOS, Linux |
 | WebAssembly, in Node (`conformance/run_traces.mjs`) | Linux |

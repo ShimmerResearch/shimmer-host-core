@@ -123,7 +123,7 @@ export function configurationTests(lib: LogAndStream, traces: Traces, assert: As
     [
       "what a configuration breaks as it stands is each named",
       () => {
-        // As tests/config_settings_cases.rs breaks the same device's: GSR on with the internal ADC it
+        // As tests/logandstream/config_settings_cases.rs breaks the same device's: GSR on with the internal ADC it
         // reads, on a board that uses that ADC, and the expansion power off.
         const p = lib.protocol();
         const held = handshake(p);

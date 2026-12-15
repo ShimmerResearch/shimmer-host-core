@@ -108,8 +108,8 @@ It is read back as a write is, and its CONFIGURATION_RESULT says how many config
 changed. The device refuses it (NACK) while logging. It is refused unsent on a Shimmer3 before
 LogAndStream v0.6.7, which has no dump.
 
-*Added in C ABI 21, in every binding. Tests: `tests/session_calibration_writes.rs` and
-`tests/older_firmware_handshake.rs`.*
+*Added in C ABI 21, in every binding. Tests: `tests/logandstream/session_calibration_writes.rs` and
+`tests/logandstream/older_firmware_handshake.rs`.*
 
 ### The configuration read again
 
@@ -121,8 +121,8 @@ It ends with one COMMAND_RESULT, for 0x8E (GET_INFOMEM), saying how many bytes d
 held, then an INITIALISED and READY. On a Shimmer3 before LogAndStream v0.5.4 it is refused unsent, with its COMMAND_RESULT.
 `read_calibration_dump` (C ABI 27) reads the calibration dump again.
 
-*Added in C ABI 34, in every binding. Tests: `tests/session_calibration_writes.rs`; trace
-`configuration_read_again`.*
+*Added in C ABI 34, in every binding. Tests: `tests/logandstream/session_calibration_writes.rs`;
+trace `configuration_read_again`.*
 
 ### Settings on the running device
 
@@ -145,7 +145,7 @@ them across a power cycle is not established. The configuration the library hold
 From READY only; a device that logs refuses them. A derived sensor (a PPG's derived channel) has no
 command.
 
-*Added in C ABI 35, in every binding. Tests: `tests/config_write.rs`; traces
+*Added in C ABI 35, in every binding. Tests: `tests/logandstream/config_write.rs`; traces
 `running_settings_written` and `running_settings_refused`.*
 
 ### The docked device's calibrations
@@ -162,8 +162,8 @@ calibrations are the configuration's blocks for the ranges in use, over each sen
 dock never inquires, so they wait on the configuration, not on the channels: none before
 `dock_connect` has read it.
 
-*Added in C ABI 36, in every binding. Tests: `tests/dock.rs`; traces `dock_calibrations_shimmer3r`
-and `dock_calibration_warning_stale_ln_accel_default`.*
+*Added in C ABI 36, in every binding. Tests: `tests/logandstream/dock.rs`; traces
+`dock_calibrations_shimmer3r` and `dock_calibration_warning_stale_ln_accel_default`.*
 
 ### How it is checked
 
@@ -247,9 +247,9 @@ Both are the latest status received as of the last call that gave the library in
 event being handled. A read's reply and a push in one notification are two STATUS events, and while
 the first is handled both already give the second's.
 
-*Added in C ABI 26, in every binding. Tests: `tests/session_calibration_writes.rs` and
-`tests/inquiry_and_status_bytes.rs` hold each to the bytes the recorded units and the scripted
-devices sent; traces `calibration_dump_written`, `calibration_dump_erased` and
+*Added in C ABI 26, in every binding. Tests: `tests/logandstream/session_calibration_writes.rs` and
+`tests/logandstream/inquiry_and_status_bytes.rs` hold each to the bytes the recorded units and the
+scripted devices sent; traces `calibration_dump_written`, `calibration_dump_erased` and
 `inquiry_and_status_bytes`. Not yet run on a device.*
 
 ## Memory by address
@@ -275,8 +275,8 @@ The expansion board's commands, which the Java driver does not name, are sent to
 and to a Shimmer3 from LogAndStream v1.00.003, log-and-stream-common's first release. They are
 refused unsent on earlier ones, which are not confirmed to have them.
 
-*Added in C ABI 21 (DEV-1134), in every binding. Tests: `tests/memory_by_address.rs` holds each
-command to its bytes. Not yet run on a device.*
+*Added in C ABI 21 (DEV-1134), in every binding. Tests: `tests/logandstream/memory_by_address.rs`
+holds each command to its bytes. Not yet run on a device.*
 
 ## The device's names
 
@@ -317,9 +317,9 @@ them.
 Only a Shimmer3R on LogAndStream v1.01.009 or later, or a Shimmer3 on v1.01.004 or later, has the
 record (DEV-949). The library refuses the calls unsent on others.
 
-*Added in C ABI 15 (DEV-1134). Tests: `tests/names.rs` drives it against an EEPROM scripted after
-the firmware, with its replies cut as BLE and RFCOMM cut them; 19 traces carry it to every binding.
-Not yet run on a device.*
+*Added in C ABI 15 (DEV-1134). Tests: `tests/logandstream/names.rs` drives it against an EEPROM
+scripted after the firmware, with its replies cut as BLE and RFCOMM cut them; 19 traces carry it to
+every binding. Not yet run on a device.*
 
 ## The SR number
 
@@ -350,8 +350,8 @@ The C ABI has `write_expansion_board` and `dock_write_expansion_board`, and, nee
 `sr_board_count`, `sr_board_id`, `sr_board_name` and `sr_board_label` for the boards. The page
 builder stays the library's own, since both writes build the page themselves.
 
-*Added in C ABI 24 (DEV-1493), in every binding. Tests: `tests/expansion_board.rs` and
-`tests/dock.rs` hold each to its bytes; four traces carry it to every binding
+*Added in C ABI 24 (DEV-1493), in every binding. Tests: `tests/logandstream/expansion_board.rs` and
+`tests/logandstream/dock.rs` hold each to its bytes; four traces carry it to every binding
 (`expansion_board_written`, `expansion_board_not_read_back`, `expansion_board_no_board_refused` and
 `dock_expansion_board_written`). Run on Shimmer3R-5A9A (v1.01.027) on 2026-11-23:
 `write_expansion_board` over BLE and over its dock, each read back and kept across a power cycle

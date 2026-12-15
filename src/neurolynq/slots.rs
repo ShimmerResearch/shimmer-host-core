@@ -14,7 +14,7 @@
 //! apart through an FT2232H with its latency timer at 16 ms, the USB frame boundary falling
 //! before, between or after them: not one observation near the truth, a fitted window of 5.2 ms
 //! and a residual of 5.2 ms. With the latency timer at 1 ms the same polls fit 3.975 ms with a
-//! residual of 0.315 ms (`tests/neurolynq_plan.rs` holds both captures).
+//! residual of 0.315 ms (`tests/neurolynq/plan.rs` holds both captures).
 
 use super::radio::window_ticks_from_seconds;
 pub use super::radio::{addresses_collide, slot_index, window_ms_from_ticks, SLOT_CLOCK_HZ};

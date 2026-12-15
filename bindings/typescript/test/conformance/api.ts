@@ -777,7 +777,8 @@ export function apiTests(lib: LogAndStream, traces: Traces, assert: Assert): Sha
     [
       "the Bluetooth module's version, and whether an update is offered, from its banner",
       () => {
-        // As tests/abi.rs has them: an IF820's banner, and an RN4678's, which is not offered one.
+        // As tests/ffi/abi.rs has them: an IF820's banner, and an RN4678's, which is not offered
+        // one.
         const banner = "CYW20820 app=v01.04.16.16, stack=0x00000000, protocol=0x0103, hardware=0x00";
         const rn = "RN4678 V1.23";
         assert.equal(lib.if820UpdateAvailable(banner, "1.4.18.18"), true);

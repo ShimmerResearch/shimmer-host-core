@@ -56,7 +56,7 @@ calibration starts afresh in each, as the Java's CSV export has it. The records 
 are the session's. In the C ABI and every binding an ERROR is an event rather than thrown, since the
 session goes on.
 
-*Added in C ABI 19, in every binding. Tests: `tests/sd_session.rs`.*
+*Added in C ABI 19, in every binding. Tests: `tests/logandstream/sd_session.rs`.*
 
 ## The SD card over Bluetooth
 
@@ -115,11 +115,11 @@ A listing keeps an entry with a name no host file can have, so that it pages as 
 entry is flagged as one that cannot be opened by its name, as a name the card cut at 64 characters
 is. A FAT card holds no such name: only a device that is not what it says sends one.
 
-*Added in C ABI 14 (DEV-1134). Tests: `tests/sd_transfer.rs` drives it against a card scripted
-after the firmware's builders (`000`/`001` real logged files in one session). It holds the codec to
-known answers: the firmware's CRC vectors, the read command, a listing, its dates and the layout.
-26 traces carry it to every binding. A download and its abort have run on Shimmer3R-10E0 over BLE
-and Bluetooth Classic, and on Shimmer3R-2F31, both on v1.01.029, on 2026-11-29 and 30
+*Added in C ABI 14 (DEV-1134). Tests: `tests/logandstream/sd_transfer.rs` drives it against a card
+scripted after the firmware's builders (`000`/`001` real logged files in one session). It holds the
+codec to known answers: the firmware's CRC vectors, the read command, a listing, its dates and the
+layout. 26 traces carry it to every binding. A download and its abort have run on Shimmer3R-10E0
+over BLE and Bluetooth Classic, and on Shimmer3R-2F31, both on v1.01.029, on 2026-11-29 and 30
 (`bindings/test-runs/2026-11-29-windows11-laptop-hil-sd-abort-10e0.md`,
 `bindings/test-runs/2026-11-30-windows11-laptop-hil-sd-abort-2f31.md`). The listing, the file
 details and deleting have not run on a device yet.*

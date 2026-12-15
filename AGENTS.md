@@ -48,7 +48,7 @@ The core's Rust tests write `conformance/traces/` and the Verisense vectors. Eve
 them through its own API and must reproduce every line, on every OS.
 
 `conformance/staged-traces/` holds traces of calls the C ABI carries that not every binding has
-yet (a NeuroLynQ node's, C ABI 42, in `node/`). `tests/abi.rs`, `conformance/run_traces.mjs` and
+yet (a NeuroLynQ node's, C ABI 42, in `node/`). `tests/ffi/abi.rs`, `conformance/run_traces.mjs` and
 each binding that has those calls replay them; a trace moves to `traces/` once every binding does,
 as the NeuroLynQ Span's (C ABI 41) did.
 
@@ -92,6 +92,12 @@ need. `cargo test --profile test-release` runs the same tests, built without the
 LTO: about a sixth of the compiling, the same results. CI uses it. Each binding has its own
 toolchain: a JDK and Gradle, Node, the Android SDK with the NDK and cargo-ndk, Xcode, .NET, or Dart
 and Flutter. `docs/BUILDING.md` has their commands.
+
+The core's integration tests build as one binary per family, `tests/<family>/main.rs`, with a module
+per file. A new test file goes in the folder of the family whose code it tests, and into that
+folder's `main.rs`. Tests of the library as a whole, and of `common`, are in `tests/library/`,
+because `tests/common/` holds the helpers the tests share. `--test <family>` runs one family's
+tests, and `--test <family> <file>::` one file's.
 
 CI (`.github/workflows/ci.yml`) runs a PR when it is opened, pushed to or marked
 ready for review, never as a draft. It runs only what the PR's change reaches, on Linux and
@@ -163,7 +169,7 @@ These rules keep that from happening again.
 - **Headings name the subject** ("The checksum mode"), and one subject has one heading.
 - **The evidence goes in one closing line per section**, in italics: the C ABI version, the ticket,
   the tests and traces, and whether it has run on a device. For example:
-  ``*Added in C ABI 28 (DEV-1134), in every binding. Tests: `tests/crc_mode.rs`. Not yet run on a device.*``
+  ``*Added in C ABI 28 (DEV-1134), in every binding. Tests: `tests/logandstream/crc_mode.rs`. Not yet run on a device.*``
 - **Keep every name** (functions, commands, states, files, firmware versions), and explain a term
   the first time a page uses it.
 

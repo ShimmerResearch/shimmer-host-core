@@ -2,7 +2,7 @@
  * The Bluetooth module's update over a link (bindings/HOST.md): ShimmerSession.updateModule() on
  * the recorded Shimmer3R (its firmware version set to v1.01.022), its update channel the Web
  * Bluetooth one over a stand-in for a Shimmer3R's GATT server with the IF820's update service. What
- * the update decides is the library's, and tests/if820_update.rs holds it to its rules; these hold
+ * the update decides is the library's, and tests/if820/main.rs holds it to its rules; these hold
  * the link and the session to theirs: the service found and granted, each write with response, the
  * statuses, a stalled link dropped and reconnected, attempts given up on leaving nothing behind, one
  * update per device, and the session's refusals.
