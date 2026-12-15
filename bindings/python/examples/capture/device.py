@@ -527,7 +527,7 @@ class DeviceSession:
 
     def _new_protocol(self):
         p = LogAndStreamProtocol()
-        # On a Mac, a Shimmer3R's first stream over BLE waits for the link's quiet spell.
+        # On a Mac, a Shimmer3R's first command over BLE waits for the link's quiet spell.
         p.set_first_stream_quiet(getattr(self.link, "first_stream_quiet", False))
         return p
 

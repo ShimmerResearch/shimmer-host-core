@@ -56,7 +56,7 @@ public final class LogAndStreamSession implements AutoCloseable {
 		}
 
 		/**
-		 * Whether a Shimmer3R's first stream waits for the link's quiet spell
+		 * Whether a Shimmer3R's first command waits for the link's quiet spell
 		 * ({@link LogAndStreamProtocol#setFirstStreamQuiet}): true for a BLE link on macOS, which
 		 * reads the device's name by itself and gets no answer from a Shimmer3R that is streaming
 		 * hard; false for any other link.

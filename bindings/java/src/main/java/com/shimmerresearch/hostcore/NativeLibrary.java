@@ -1244,7 +1244,7 @@ interface NativeLibrary extends Library {
 	// The docked device's calibrations, their warnings and the bytes its firmware rewrites (ABI 36).
 	// The device's clock against the host's, a 6th timeline value (ABI 37).
 	// A call in the wrong state refused unsent, and the keep-alive switch (ABI 38).
-	// A Shimmer3R's first stream waits for the host's side of the link to be quiet (ABI 40).
+	// A Shimmer3R's first command waits for the host's side of the link to be quiet (ABI 40).
 	int ABI_VERSION = 40;
 
 	int OK = 0;
