@@ -7,14 +7,22 @@ slot is routed to the Shimmer's UART, a slot selected with or without its SD car
 selects is then a ``shimmer_host_core.logandstream.DockProtocol``'s, on the base's other port.
 """
 
-from .protocol import ActiveSlot, BaseOutcome, BaseRequest, BaseResult, BaseVersion, SlotAccess, SmartDockProtocol
+from .protocol import (
+    ActiveSlot,
+    SlotAccess,
+    SmartDockOutcome,
+    SmartDockProtocol,
+    SmartDockRequest,
+    SmartDockResult,
+    SmartDockVersion,
+)
 
 __all__ = [
     "ActiveSlot",
-    "BaseOutcome",
-    "BaseRequest",
-    "BaseResult",
-    "BaseVersion",
     "SlotAccess",
+    "SmartDockOutcome",
     "SmartDockProtocol",
+    "SmartDockRequest",
+    "SmartDockResult",
+    "SmartDockVersion",
 ]

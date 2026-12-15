@@ -147,8 +147,8 @@ class Port:
         return until()
 
     async def request(self, out, result: str, seconds: float):
-        """Applies a call's output and waits for the one result (BASE_RESULT or DOCK_RESULT) every
-        call ends with. Returns it and the events the call gave before it."""
+        """Applies a call's output and waits for the one result (SMARTDOCK_RESULT or DOCK_RESULT)
+        every call ends with. Returns it and the events the call gave before it."""
         before = len(self.events)
         await self.apply(out)
         done = lambda: any(e.type.name == result for e in self.events[before:])  # noqa: E731
@@ -311,7 +311,7 @@ class BaseHil:
         if not await b.run(lambda: b.p.state.name in ("READY", "FAILED"), CONNECT_S) or b.p.state.name != "READY":
             errors = [e.message for e in b.events if e.type.name == "ERROR"]
             raise BaseHilError(f"not READY (state {b.p.state.name}): {errors[-1] if errors else 'no error given'}")
-        version, slots = b.p.base_version, b.p.slot_count
+        version, slots = b.p.smartdock_version, b.p.slot_count
         initialised = next((e.message for e in b.events if e.type.name == "INITIALISED"), "")
         occupancy = [e.occupancy for e in b.events if e.type.name == "OCCUPANCY"]
         self.report.base = {"initialised": initialised, "slots": slots,
@@ -328,12 +328,12 @@ class BaseHil:
         return f"{initialised}; {'slot(s) ' + ', '.join(map(str, held)) if held else 'no slot'} hold(s) a Shimmer"
 
     async def active_slot(self) -> str:
-        result, events = await self.base.request(self.base.p.read_active_slot(), "BASE_RESULT", REQUEST_S)
+        result, events = await self.base.request(self.base.p.read_active_slot(), "SMARTDOCK_RESULT", REQUEST_S)
         return describe(self._active(result, events))
 
     async def release(self) -> str:
         await self._release()
-        result, events = await self.base.request(self.base.p.read_active_slot(), "BASE_RESULT", REQUEST_S)
+        result, events = await self.base.request(self.base.p.read_active_slot(), "SMARTDOCK_RESULT", REQUEST_S)
         active = self._active(result, events)
         if active is not None:
             raise BaseHilError(f"released, but the base says slot {active.slot} is routed")
@@ -342,16 +342,16 @@ class BaseHil:
     async def _release(self) -> None:
         """SDD$: complete, and an ACTIVE_SLOT of none."""
         await self._end_dock_session()
-        result, events = await self.base.request(self.base.p.disconnect_all_slots(), "BASE_RESULT", SLOT_CHANGE_S)
+        result, events = await self.base.request(self.base.p.disconnect_all_slots(), "SMARTDOCK_RESULT", SLOT_CHANGE_S)
         active = self._active(result, events)
         if active is not None:
             raise BaseHilError(f"released every slot, but slot {active.slot} is still routed")
 
     @staticmethod
     def _active(result, events):
-        from shimmer_host_core.smartdock import ActiveSlot, BaseResult
+        from shimmer_host_core.smartdock import ActiveSlot, SmartDockResult
 
-        base = BaseResult.of(result)
+        base = SmartDockResult.of(result)
         if not base.complete:
             raise BaseHilError(f"{base.request.name} {base.outcome.name}: {base.message}")
         actives = [ActiveSlot.of(e) for e in events if e.type.name == "ACTIVE_SLOT"]
@@ -400,7 +400,7 @@ class BaseHil:
         note, error = "", None
         try:
             started = time.monotonic()
-            result, events = await self.base.request(self.base.p.select_slot(slot, access), "BASE_RESULT", SELECT_S)
+            result, events = await self.base.request(self.base.p.select_slot(slot, access), "SMARTDOCK_RESULT", SELECT_S)
             active = self._active(result, events)
             if active != ActiveSlot(slot, access):
                 raise BaseHilError(f"selected {how}, but the base routed {active}")
@@ -487,18 +487,18 @@ class BaseHil:
         """Sends ``call`` with its first try cut by ``cut``, and records one base.resend run: a pass
         if it was sent again whole and taken on its second try with an answer ``check`` accepts.
         Whether it passed."""
-        from shimmer_host_core.smartdock import BaseResult
+        from shimmer_host_core.smartdock import SmartDockResult
 
         b = self.base
         sent = len(b.written)
         b.cut = cut
         try:
-            result, events = await b.request(call(), "BASE_RESULT", seconds)
+            result, events = await b.request(call(), "SMARTDOCK_RESULT", seconds)
             tries = b.written[sent:]
             discarded = [e.message for e in events if e.type.name == "DISCARDED"]
             if not tries:
                 raise BaseHilError("nothing was sent")
-            taken = BaseResult.of(result)
+            taken = SmartDockResult.of(result)
             if not taken.complete:
                 raise BaseHilError(f"{taken.outcome.name} after {len(tries)} tries: {taken.message}")
             if len(tries) == 1:

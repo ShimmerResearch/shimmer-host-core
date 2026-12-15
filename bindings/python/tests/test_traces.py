@@ -64,7 +64,7 @@ from shimmer_host_core.logandstream import (
     with_press_recording,
 )
 from shimmer_host_core.neurolynq import NodeData, NodeStatus, RadioFrame, SpanProtocol, SpanResult, SpanSettings
-from shimmer_host_core.smartdock import ActiveSlot, BaseResult, SlotAccess, SmartDockProtocol
+from shimmer_host_core.smartdock import ActiveSlot, SlotAccess, SmartDockProtocol, SmartDockResult
 from shimmer_host_core.verisense import (
     VerisenseCause,
     VerisenseConnectRetry,
@@ -1191,10 +1191,10 @@ def smart_dock_event_lines(events) -> list:
             a = ActiveSlot.of(e)
             values = (0.0, -1.0) if a is None else (float(a.slot), float(a.access))
             lines.append(f"event\tactiveslot\t{' '.join(bits(v) for v in values)}")
-        elif e.type is EventType.BASE_RESTARTED:
+        elif e.type is EventType.SMARTDOCK_RESTARTED:
             lines.append("event\trestarted")
-        elif e.type is EventType.BASE_RESULT:
-            r = BaseResult.of(e)
+        elif e.type is EventType.SMARTDOCK_RESULT:
+            r = SmartDockResult.of(e)
             lines.append(f"event\tbaseresult\t{' '.join(bits(v) for v in r.values)}\t{r.message}")
         else:
             lines += event_lines([e], ())
@@ -1223,7 +1223,7 @@ def replay_smart_dock(lines: list) -> None:
             else:
                 got = []
                 if op == "base":
-                    v = b.base_version
+                    v = b.smartdock_version
                     version = "none" if v is None else "\t".join(str(x) for x in astuple(v))
                     got.append(f"base\t{version}\t{b.slot_count}")
                 out = SMART_DOCK_CALLS[op](b, m, w, args) if op in SMART_DOCK_CALLS else Output([], [])

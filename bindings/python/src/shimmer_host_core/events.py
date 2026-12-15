@@ -107,10 +107,10 @@ class EventType(enum.Enum):
     ``read_occupancy``, and when the base sends them unasked; see ``occupancy``."""
     ACTIVE_SLOT = _native.EVENT_ACTIVE_SLOT
     """The slot a base routes to the Shimmer's UART, or none; see ``ActiveSlot.of``."""
-    BASE_RESTARTED = _native.EVENT_BASE_RESTARTED
+    SMARTDOCK_RESTARTED = _native.EVENT_SMARTDOCK_RESTARTED
     """The base restarted, and routes no slot."""
-    BASE_RESULT = _native.EVENT_BASE_RESULT
-    """How a ``SmartDockProtocol`` request ended; see ``BaseResult.of``."""
+    SMARTDOCK_RESULT = _native.EVENT_SMARTDOCK_RESULT
+    """How a ``SmartDockProtocol`` request ended; see ``SmartDockResult.of``."""
     EVENT_STREAM_RESULT = _native.EVENT_EVENT_STREAM_RESULT
     """How ``LogAndStreamProtocol.probe_event_channel`` or ``set_event_stream`` ended; each ends
     with exactly one. See ``EventStreamResult.of``, and ``message`` for what happened."""

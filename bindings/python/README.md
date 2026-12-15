@@ -51,8 +51,10 @@ name is exported twice:
   calibrations, `plan_stream_resume` and `StreamResumeAction`, and the Shimmer3/3R BLE serial
   services (`GATT_PROFILES`, `SHIMMER3R_GATT`, `SHIMMER3_GATT`) with `is_shimmer` and
   `SHIMMER_NAME_PREFIXES`.
-- `smartdock`: `SmartDockProtocol`, `BaseRequest`, `BaseOutcome`, `BaseResult`, `BaseVersion`,
-  `ActiveSlot`, `SlotAccess`.
+- `smartdock`: `SmartDockProtocol`, `SmartDockRequest`, `SmartDockOutcome`, `SmartDockResult`,
+  `SmartDockVersion`, `ActiveSlot`, `SlotAccess`. These were `BaseRequest`, `BaseOutcome`,
+  `BaseResult` and `BaseVersion`; the events BASE_RESULT and BASE_RESTARTED are now
+  SMARTDOCK_RESULT and SMARTDOCK_RESTARTED, and `base_version` is `smartdock_version`.
 - `verisense`: every `Verisense*` name, and the module `utilities` (`verisense_utilities` before).
 - `neurolynq`: `SpanProtocol`, `SpanTest`, `SpanVersion`, the Span's requests, outcomes, settings and
   node events, and the `SPAN_*` constants.
@@ -71,7 +73,7 @@ common names no family's type:
 - `BleLink` is given the serial services to look for (`BleLink(address, profiles=GATT_PROFILES)`;
   `Session.ble` gives it a Shimmer3's and a Shimmer3R's).
 - `SpanProtocol.span_version` is a `SpanVersion`, the Span's own, not the smart dock's
-  `BaseVersion` (the same five fields).
+  `SmartDockVersion` (the same five fields).
 - An `Event` has no field of a family's type. A family's values on it are read through the family's
   type, whose `of(event)` gives None for any other event:
 
@@ -89,7 +91,7 @@ common names no family's type:
 | `e.audio_support` | `logandstream.AudioSupport.of(e)` |
 | `e.audio_status` | `logandstream.AudioStatus.of(e)` |
 | `e.active_slot` | `smartdock.ActiveSlot.of(e)` (None also for no slot routed) |
-| `e.base` | `smartdock.BaseResult.of(e)` |
+| `e.base` | `smartdock.SmartDockResult.of(e)` |
 | `e.span_settings` | `neurolynq.SpanSettings.of(e)` |
 | `e.frame` | `neurolynq.RadioFrame.of(e)` |
 | `e.node_data` | `neurolynq.NodeData.of(e)` |
@@ -504,14 +506,14 @@ the expansion board's memory. Shimmer Capture connects over USB (`DockDeviceSess
 The capture example has no names view yet, over Bluetooth or USB.
 
 **A multi-slot dock** (C ABI 18): `SmartDockProtocol` drives a Base6's or a Base15's command port,
-as `DockProtocol` drives a Shimmer's: `connect()` (its `base_version` and `slot_count`),
+as `DockProtocol` drives a Shimmer's: `connect()` (its `smartdock_version` and `slot_count`),
 `read_occupancy()`, `read_active_slot()`, `select_slot(slot, SlotAccess.WITHOUT_SD_CARD or
-WITH_SD_CARD)` and `disconnect_all_slots()`. Each request ends with a BASE_RESULT event
-(`BaseResult.of(e)`: a `BaseRequest` and a `BaseOutcome`); OCCUPANCY (`Event.occupancy`), ACTIVE_SLOT
-(`ActiveSlot.of(e)`) and BASE_RESTARTED are its own. Once a select ends complete, after the slot has
-settled, the Shimmer's UART, the base's other port, is that slot's: connect a new `DockProtocol` on
-it, and end it with `link_lost` before the next slot change (`bindings/HOST.md`). LogAndStream
-Capture has no base view yet: it is to come.
+WITH_SD_CARD)` and `disconnect_all_slots()`. Each request ends with a SMARTDOCK_RESULT event
+(`SmartDockResult.of(e)`: a `SmartDockRequest` and a `SmartDockOutcome`); OCCUPANCY
+(`Event.occupancy`), ACTIVE_SLOT (`ActiveSlot.of(e)`) and SMARTDOCK_RESTARTED are its own. Once a
+select ends complete, after the slot has settled, the Shimmer's UART, the base's other port, is that
+slot's: connect a new `DockProtocol` on it, and end it with `link_lost` before the next slot change
+(`bindings/HOST.md`). LogAndStream Capture has no base view yet: it is to come.
 
 **The docked device's calibrations** (C ABI 36): `DockProtocol.calibrations`, `calibration_warnings` and `config_rewritten_ranges`, as `LogAndStreamProtocol` gives a connection's: the configuration's calibration blocks (for the ranges in use) over each sensor's defaults, since the dock reads no calibration dump; what to tell a person about them; and the bytes the firmware rewrites. Empty before the configuration is read.
 
