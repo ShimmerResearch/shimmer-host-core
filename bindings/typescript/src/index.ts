@@ -33,6 +33,24 @@
  * port of its own: `SmartDockProtocol` (`LogAndStream.smartDock()`, run by `SmartDockSession`)
  * selects a slot, whose Shimmer is then a `DockSession`'s on the base's other port.
  *
+ * NeuroLynQ's Span, the USB dongle that polls its nodes over an 802.15.4 radio, speaks the dock
+ * protocol's frames on its own port: `SpanProtocol` (`LogAndStream.span()`) reads and writes its
+ * radio settings, scans the band, and sends the nodes their commands, reading their answers.
+ * `SpanSession` runs one over a link (`SpanSerialLink`, from the package's `/web`, in a browser).
+ * A node over its own link, a ShimmerGQ in its dock or a Verisense node over USB, speaks the same
+ * frames: `NodeProtocol` (`LogAndStream.node()`), run by `NodeSession` over a `NodeSerialLink`.
+ *
+ * A Verisense NeuroLynQ node logs its sessions as the files a ShimmerGQ writes to its SD card:
+ * `LogAndStream.checkGqFile` checks one from its bytes and `nodeRecords` reads a node's records;
+ * `planNodeBackup` lays a node's download out in NeuroLynQ's Backup tree, `verifyNodeBackupFile`
+ * checks each file before it is published there, and `nodeStorageRefusal` says why a node's storage
+ * cannot be downloaded in the state it is in.
+ *
+ * A trial's plan is the library's too (C ABI 42): `LogAndStream.neurolynqPlanner` gives each node its
+ * slot, surveys the band (`SpectrumAccumulator`), ranks the channels and deals the nodes across the
+ * Spans; and `probePort` says what is at the other end of a port (a Span, a node, a Verisense, its
+ * bootloader) before anything else speaks to it, never sending `$` to a Verisense first.
+ *
  * A Verisense speaks its own protocol over BLE: `VerisenseMessages` builds its requests, joins the
  * messages it sends from its notifications, and reads their payloads as named fields;
  * `VerisenseOperationalConfig` edits its operational configuration. Its data is decoded into
@@ -50,6 +68,67 @@ export { DockProtocol, EXPANSION_BOARD_MEMORY_SIZE, NAME_RECORD_OFFSET, NAME_REC
 export { DockSession, type DockSessionHandlers } from "./dockSession.ts";
 export { SETTLE_WITHOUT_SD_CARD_MS, SETTLE_WITH_SD_CARD_MS, SmartDockProtocol } from "./smartDock.ts";
 export { SmartDockSession, type SmartDockSessionHandlers } from "./smartDockSession.ts";
+export {
+  SPAN_DEFAULT_HIGHEST_ADDRESS,
+  SPAN_DEFAULT_WINDOW_TICKS,
+  SPAN_REPLY_TIMEOUT_MS,
+  SPAN_RETRIES,
+  SpanProtocol,
+  SpanTest,
+} from "./span.ts";
+export { SpanSession, type SpanFrameEvent, type SpanReply, type SpanSessionHandlers } from "./spanSession.ts";
+export {
+  NODE_INFOMEM,
+  NODE_INFOMEM_CHUNK,
+  NODE_INFOMEM_SIZE,
+  NODE_REPLY_TIMEOUT_MS,
+  NodeProtocol,
+  type NodeBoard,
+} from "./node.ts";
+export {
+  NodeSession,
+  type NodeDownloadedFile,
+  type NodeListedSession,
+  type NodeReply,
+  type NodeSessionHandlers,
+} from "./nodeSession.ts";
+export {
+  ChannelMetric,
+  NeuroLynqPlanner,
+  PAIRING_DEFAULTS,
+  SPECTRUM_SURVEY_DEFAULTS,
+  SpectrumAccumulator,
+  UnpairedReason,
+  type ChannelSelectionOptions,
+  type ChannelSurveyEntry,
+  type PairedNode,
+  type PairingOptions,
+  type PairingPlan,
+  type PlannedSpan,
+  type SlotFit,
+  type SlotObservation,
+  type SpanInTrial,
+  type Spectrum,
+  type TrialPlan,
+  type UnpairedNode,
+} from "./neurolynqPlan.ts";
+export {
+  PROBE_TIMEOUT_MS,
+  PROBE_WRITE_MS,
+  PortProbeRole,
+  UsbPortKind,
+  isNordicVid,
+  isShimmerBridge,
+  isVerisenseDfu,
+  probePort,
+  usbHintOf,
+  usbPortKind,
+  type ProbeOptions,
+  type ProbeResult,
+  type ProbeRole,
+  type ProbeStep,
+  type UsbHint,
+} from "./neurolynqProbe.ts";
 export { SdDataFile, SdDataFileError } from "./sdDataFile.ts";
 export { SdSession } from "./sdSession.ts";
 export {
@@ -58,6 +137,21 @@ export {
   type FactoryTestReportTest,
 } from "./factoryTestReport.ts";
 export { type FileRecord, type FileRecords } from "./fileRecords.ts";
+export {
+  GQ_FILE,
+  GQ_RECORD,
+  NodeStorageError,
+  backupStamp,
+  type CheckGqFileOptions,
+  type GqBlockLayout,
+  type GqFileCheck,
+  type GqFileHeader,
+  type NodeBackupFile,
+  type NodeBackupFileEntry,
+  type NodeBackupPlan,
+  type NodeBackupSession,
+  type NodeRecord,
+} from "./neurolynqFiles.ts";
 export { If820Update, type ModuleUpdateResult, type UpdateService, type UpdateStep } from "./if820Update.ts";
 export {
   DEFAULT_RECONNECT_POLICY,
@@ -201,6 +295,16 @@ export {
   NameField,
   SdCommand,
   SlotAccess,
+  SPAN_BROADCAST,
+  SpanOutcome,
+  SpanRequest,
+  NodeKind,
+  NodeLed,
+  NodeOutcome,
+  NodeRequest,
+  NodeStorageErase,
+  NodeStorageFormat,
+  nodeResultFrom,
   State,
   TimelineSource,
   monotonicMs,
@@ -234,6 +338,17 @@ export {
   type FactoryTestResult,
   type NameRecord,
   type Names,
+  type NodeData,
+  type NodeStatus,
+  type RadioFrame,
+  type SpanResult,
+  type NodeResult,
+  type NodeStorageFile,
+  type NodeStorageInfo,
+  type NodeStorageProgress,
+  type NodeStorageSession,
+  type NodeStorageWindow,
+  type SpanSettings,
   type NamesResult,
   type Output,
   type SdCompanionKind,

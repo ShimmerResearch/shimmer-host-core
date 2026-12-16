@@ -26,8 +26,9 @@ DEV-1134 (DEV-1381 for Verisense). What has already run, binding by binding, is 
 5. **Swift:** its USB and Classic HIL runners on a unit, and its tests on iOS, last run on the
    Simulator at C ABI 21. At C ABI 40 it was compiled and run on a Mac (2026-12-10,
    `bindings/TESTED.md`): the binding's tests, Swift Capture's, and the BLE HIL on a Shimmer3R.
+   The NeuroLynQ Span (C ABI 41) is written on Windows, and still to be compiled and run.
 6. **Dart:** a USB link and a dock session. At C ABI 40 its tests ran on a Mac (2026-12-10,
-   `bindings/TESTED.md`).
+   `bindings/TESTED.md`); at C ABI 42, with the NeuroLynQ Span, on Windows only.
 7. **The Capture apps:** a session's files read as one, and the factory test's report shown test by
    test, through `SdSession` and `FactoryTestReport`.
 8. **The event channel (DEV-971):** in the library, the C ABI (22, with the button mode as two parts
@@ -39,3 +40,7 @@ DEV-1134 (DEV-1381 for Verisense). What has already run, binding by binding, is 
    (2026-11-13). Still to come: a recording on a unit.
 10. **Reconnecting (DEV-1484):** an optional reconnect in the Java, Python, C#, Swift and Dart
     sessions, as TypeScript's `ReconnectingSession` has it, and the setting in each Capture app.
+11. **NeuroLynQ (DEV-1726):** a node over its own link, its storage and the Backup tree, a trial's
+    plan and the port probe in Java and Android, Python, C#, Swift and Dart, as TypeScript has
+    them. The node's staged traces then move to `conformance/traces/`. A ShimmerGQ's sessions are
+    imported from its card, so a GQ's storage over its dock is not planned.

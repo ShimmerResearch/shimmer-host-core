@@ -60,8 +60,10 @@ itself. Every other language uses the C ABI's handle, which its binding wraps.
 | `SdDataFile`, `SdSession` | The files a Shimmer logs to its SD card | Bytes the host passes in | `src/sd_data_file.rs`, `src/sd_session.rs` | `ShimmerSdDataFile`, `ShimmerSdSession` |
 | `Configuration` | A Shimmer's configuration bytes, under edit | Nothing | `src/configure.rs` | `ShimmerConfiguration` |
 | `RecordedSensor` | A host, an app or a page, answering from the traces with no hardware | Any | `src/recorded.rs` | `ShimmerRecordedSensor` |
-
-NeuroLynQ's Span and nodes are being added as objects of the same kind ([NEUROLYNQ.md](NEUROLYNQ.md)).
+| `SpanProtocol` | A NeuroLynQ Span, and through it the nodes on its channel | Serial | `src/neurolynq/span.rs` | `ShimmerNeuroLynqSpan` |
+| `NodeProtocol` | A NeuroLynQ node over its own link: a docked ShimmerGQ, or a Verisense node over USB, and its storage | Serial | `src/neurolynq/node.rs` | `ShimmerNeuroLynqNode` |
+| `PortProbe` | Whatever is on a serial port, before anything else speaks to it | Serial | `src/neurolynq/probe.rs` | `ShimmerNeuroLynqPortProbe` |
+| `NodeBackupPlan`, `check_gq_file`; `TrialPlan`, `SpectrumAccumulator`, `SlotFit` | A node's download planned and checked; a NeuroLynQ trial's channels and pairing | Nothing | `src/neurolynq/` | `ShimmerNeuroLynqNodeBackupPlan`, `ShimmerNeuroLynqGqFile`; `ShimmerNeuroLynqTrialPlan`, `ShimmerNeuroLynqSpectrumSurvey`, `ShimmerNeuroLynqSlotFit` |
 
 ### A call, from the host's side
 
@@ -176,6 +178,7 @@ The library is checked against references, never against itself:
 | `src/audio.rs` | A Shimmer3R's audio recording: configuration byte 233's rule, the recorder's status, and the WAV and fingerprint files it writes under `audio/` (DEV-99; C ABI 22). Also the sound-level channel 0x38, which bit 4 of byte 233 turns on (DEV-1413). |
 | `src/reconnect.rs` | Reconnecting after a lost link: when to try and when to give up, the tries as a state machine on the host's clock, and what to send once the link is back (DEV-1484; in the C ABI from 33). |
 | `src/framing.rs`, `src/crc.rs` | The streams: data packets, the data-rate test's packets, checksums, and resynchronising after corruption. |
+| `src/neurolynq/` | NeuroLynQ ([NEUROLYNQ.md](NEUROLYNQ.md)). `radio.rs`, the Span's radio commands and the nodes' replies, as bytes; `span.rs`, the Span (C ABI 41); `node.rs`, a node over its own link, and `node/storage_job.rs` its storage calls (C ABI 42); `storage.rs`, `gq_file.rs` and `backup.rs`, a node's storage, its files and the Backup tree; `channels.rs`, `pairing.rs` and `slots.rs`, a trial's plan; `probe.rs`, the port probe (C ABI 42). |
 | `src/verisense/` | Verisense. Its BLE messages and their checksum. The payloads a host reads (status, production configuration, time, pending events, the debug reads), each as named fields. The operational configuration as named settings. The sensors' data blocks decoded into samples, and the binary files it logs read into samples and calibrated with its calibration blob. Its factory test report, read line by line. Its session on one link, and its firmware update, for application-only packages only (C ABI 11, 12 and 20). |
 | `src/configure.rs`, `src/settings.rs`, `src/sensor_rules.rs`, `src/exg.rs` | A configuration under edit (`Configuration`): settings by name, sensors turned on and off by the Java driver's rules, and the ExG chips' registers. |
 | `src/setting_commands.rs` | A configuration written one setting per command, for a Shimmer3 release without configuration memory. |

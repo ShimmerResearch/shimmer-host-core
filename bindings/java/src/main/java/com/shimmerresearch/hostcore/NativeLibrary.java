@@ -18,7 +18,7 @@ import com.sun.jna.ptr.PointerByReference;
  * The C ABI, as declared in include/shimmer_host_core.h, mapped one to one. uint32_t is int,
  * uint64_t and int64_t are long; a protocol, an SD data file's reader, a configuration under edit, a
  * Verisense's messages, a Verisense's operational configuration, its data stream, its files, a
- * data block of either, a module update, a dock, a base, an SD session's reader, a factory test report, a file's records, a recorded sensor and a reconnector are each an opaque Pointer. Strings from the core are read as UTF-8 from
+ * data block of either, a module update, a dock, a base, an SD session's reader, a factory test report, a file's records, a recorded sensor, a reconnector and a NeuroLynQ Span are each an opaque Pointer. Strings from the core are read as UTF-8 from
  * the returned pointers; the strings passed in (link_lost's reason, a configuration's keys and text, an SD path, an SD session's file names, a factory test report, a Verisense's IDs, names and folders, a recorded sensor's traces, version and drop reason) are encoded as UTF-8 by JNA.
  */
 interface NativeLibrary extends Library {
@@ -1233,6 +1233,68 @@ interface NativeLibrary extends Library {
 	int shimmer_host_core_plan_stream_resume(int streamingBefore, int sdLoggingBefore, int streamingAfter,
 			int sdLoggingAfter);
 
+	// The NeuroLynQ Span (ABI 41): a handle per Span's port (SpanProtocol).
+
+	Pointer shimmer_host_core_neurolynq_span_new();
+
+	void shimmer_host_core_neurolynq_span_free(Pointer span);
+
+	int shimmer_host_core_neurolynq_span_connect(Pointer span, long monotonicMs, long wallMs);
+
+	int shimmer_host_core_neurolynq_span_receive(Pointer span, byte[] data, int len, long monotonicMs, long wallMs);
+
+	int shimmer_host_core_neurolynq_span_tick(Pointer span, long monotonicMs, long wallMs);
+
+	int shimmer_host_core_neurolynq_span_link_lost(Pointer span, String reason, long monotonicMs, long wallMs);
+
+	int shimmer_host_core_neurolynq_span_read_settings(Pointer span, long monotonicMs, long wallMs);
+
+	int shimmer_host_core_neurolynq_span_write_settings(Pointer span, int channel, int group, int address, int windowTicks,
+			long monotonicMs, long wallMs);
+
+	int shimmer_host_core_neurolynq_span_spectrum_scan(Pointer span, long monotonicMs, long wallMs);
+
+	int shimmer_host_core_neurolynq_span_send(Pointer span, int destination, byte[] payload, int len, long monotonicMs,
+			long wallMs);
+
+	int shimmer_host_core_neurolynq_span_request_data(Pointer span, int destination, long monotonicMs, long wallMs);
+
+	int shimmer_host_core_neurolynq_span_request_status(Pointer span, int destination, long monotonicMs, long wallMs);
+
+	int shimmer_host_core_neurolynq_span_start_recording(Pointer span, int destination, int session, long monotonicMs,
+			long wallMs);
+
+	int shimmer_host_core_neurolynq_span_stop_recording(Pointer span, int destination, long monotonicMs, long wallMs);
+
+	int shimmer_host_core_neurolynq_span_stop_all(Pointer span, int destination, long monotonicMs, long wallMs);
+
+	int shimmer_host_core_neurolynq_span_test_command(Pointer span, int destination, int sub, int led, long monotonicMs,
+			long wallMs);
+
+	int shimmer_host_core_neurolynq_span_sync(Pointer span, int destination, long monotonicMs, long wallMs);
+
+	int shimmer_host_core_neurolynq_span_set_sweep(Pointer span, int windowTicks, int highestAddress);
+
+	int shimmer_host_core_neurolynq_span_state(Pointer span);
+
+	long shimmer_host_core_neurolynq_span_next_deadline(Pointer span);
+
+	int shimmer_host_core_neurolynq_span_version(Pointer span, int item);
+
+	int shimmer_host_core_neurolynq_span_settings(Pointer span, int item);
+
+	Pointer shimmer_host_core_neurolynq_span_next_write(Pointer span, IntByReference len);
+
+	int shimmer_host_core_neurolynq_span_next_event(Pointer span);
+
+	int shimmer_host_core_neurolynq_span_event_state(Pointer span);
+
+	Pointer shimmer_host_core_neurolynq_span_event_text(Pointer span);
+
+	Pointer shimmer_host_core_neurolynq_span_event_values(Pointer span, IntByReference count);
+
+	Pointer shimmer_host_core_neurolynq_span_event_bytes(Pointer span, IntByReference len);
+
 	// The bytes the protocol last read (ABI 26): the calibration dump and its write, the inquiry
 	// reply and its channel IDs, and the last status's bytes and whether it was pushed.
 	// The checksum mode the handshake turns on, chosen by the host (ABI 28).
@@ -1244,8 +1306,13 @@ interface NativeLibrary extends Library {
 	// The docked device's calibrations, their warnings and the bytes its firmware rewrites (ABI 36).
 	// The device's clock against the host's, a 6th timeline value (ABI 37).
 	// A call in the wrong state refused unsent, and the keep-alive switch (ABI 38).
+	// The streaming keep-alive (ABI 39).
 	// A Shimmer3R's first command waits for the host's side of the link to be quiet (ABI 40).
-	int ABI_VERSION = 40;
+	// The NeuroLynQ Span (ABI 41): the USB dongle that polls NeuroLynQ's nodes over an 802.15.4 radio,
+	// on a handle of its own, its seven events, and how each of its requests ended.
+	// A NeuroLynQ node, its files, a trial's plan and the port probe (ABI 42), which this binding
+	// does not carry yet.
+	int ABI_VERSION = 42;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;
@@ -1302,6 +1369,20 @@ interface NativeLibrary extends Library {
 	int EVENT_VERISENSE_FACTORY_TEST_REPORT_TEXT = 39;
 	int EVENT_VERISENSE_FACTORY_TEST_REPORT = 40;
 	int EVENT_VERISENSE_OPERATION_RESULT = 41;
+	/** The NeuroLynQ Span's own (ABI 41). */
+	int EVENT_NEUROLYNQ_SPAN_SETTINGS = 43;
+	int EVENT_NEUROLYNQ_SPECTRUM = 44;
+	int EVENT_NEUROLYNQ_NODE_DATA = 45;
+	int EVENT_NEUROLYNQ_NODE_STATUS = 46;
+	int EVENT_NEUROLYNQ_RADIO_FRAME = 47;
+	int EVENT_NEUROLYNQ_POWER_ON_RESET = 48;
+	int EVENT_NEUROLYNQ_SPAN_RESULT = 49;
+
+	/** neurolynq_span_settings's items (ABI 41). */
+	int NEUROLYNQ_SPAN_SETTING_CHANNEL = 0;
+	int NEUROLYNQ_SPAN_SETTING_GROUP = 1;
+	int NEUROLYNQ_SPAN_SETTING_ADDRESS = 2;
+	int NEUROLYNQ_SPAN_SETTING_WINDOW_TICKS = 3;
 
 	int DEVICE_HARDWARE_VERSION = 1;
 	int DEVICE_FIRMWARE_IDENTIFIER = 2;

@@ -1,0 +1,68 @@
+shimmer-host-core-span-trace	1
+call	connect	1000	1790960000000
+write	2403020103cadc
+event	state	CONNECTING
+deadline	3000
+call	receive	1005	1790960000005	2402090103070b000200010033fd
+write	24030209003820
+deadline	3005
+call	receive	1010	1790960000010	2402090900139bc800000334e8e8
+event	spansettings	4033000000000000 40e3790000000000 0000000000000000 4089a00000000000
+event	initialised	Span, firmware 2.1.0, channel 19, group 0x9BC8, address 0x0000, window 820 ticks (25.024 ms)
+event	state	READY
+deadline	none
+call	writesettings	1100	1790960000100	20	39880	0	820
+write	2401090900149bc8000003345689
+deadline	3100
+call	receive	1110	1790960000110	24ffd9b2
+write	24030209003820
+deadline	3110
+call	receive	1120	1790960000120	2402090900149bc800000334acf1
+event	spansettings	4034000000000000 40e3790000000000 0000000000000000 4089a00000000000
+event	spanresult	3ff0000000000000 0000000000000000	settings write: channel 20, group 0x9BC8, address 0x0000, window 820 ticks (25.024 ms)
+deadline	none
+call	writesettings	1200	1790960000200	19	39880	0	820
+write	2401090900139bc8000003341290
+deadline	3200
+call	receive	1210	1790960000210	24ffd9b2
+write	24030209003820
+deadline	3210
+call	receive	1220	1790960000220	2402090900149bc800000334acf1
+event	spansettings	4034000000000000 40e3790000000000 0000000000000000 4089a00000000000
+event	spanresult	3ff0000000000000 4022000000000000	settings write: wrote channel 19, group 0x9BC8, address 0x0000, window 820 ticks (25.024 ms) but read back channel 20, group 0x9BC8, address 0x0000, window 820 ticks (25.024 ms)
+deadline	none
+call	writesettings	1300	1790960000300	10	39880	0	820
+event	spanresult	3ff0000000000000 4020000000000000	settings write: not sent; channel 10 is not a 2.4 GHz 802.15.4 channel (11 to 26)
+deadline	none
+call	readsettings	1400	1790960000400
+write	24030209003820
+deadline	3400
+call	receive	1410	1790960000410	24fef8a2
+write	24030209003820
+event	discarded	READ SETTINGS: refused (BAD_CRC): the Span received the request damaged; asking again may work; asking again
+deadline	3410
+call	receive	1420	1790960000420	2402090900139bc800000334e8e8
+event	spansettings	4033000000000000 40e3790000000000 0000000000000000 4089a00000000000
+event	spanresult	0000000000000000 0000000000000000	settings read: channel 19, group 0x9BC8, address 0x0000, window 820 ticks (25.024 ms)
+deadline	none
+call	span	1421	1790960000421
+span	7	11	2	1	0	19	39880	0	820
+deadline	none
+call	readsettings	1500	1790960000500
+write	24030209003820
+deadline	3500
+call	tick	3500	1790960002500
+write	24030209003820
+event	discarded	no reply to READ SETTINGS within 2000 ms; asking again
+deadline	5500
+call	tick	5500	1790960004500
+write	24030209003820
+event	discarded	no reply to READ SETTINGS within 2000 ms; asking again
+deadline	7500
+call	tick	7500	1790960006500
+write	24030209003820
+event	discarded	no reply to READ SETTINGS within 2000 ms; asking again
+deadline	9500
+call	tick	9500	1790960008500
+event	spanresult	0000000000000000 4010000000000000	settings read: no reply to READ SETTINGS within 2000 ms
+deadline	none

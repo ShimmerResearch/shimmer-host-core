@@ -377,15 +377,17 @@ namespace ShimmerResearch.HostCore.Tests
         {
             using var link = Sensor();
             var s = new ShimmerSession(link);
-            string? ended = null;
-            s.Ended += why => ended = why;
+            // Ended is raised on the link's thread just after what was awaited fails, and that failure
+            // may reach this test first: awaited, not read at once.
+            var ended = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            s.Ended += why => ended.TrySetResult(why);
             await Within(s.OpenAsync());
             await Within(s.StartStreamingAsync());
             var stopping = s.StopStreamingAsync();
             link.Drop("out of range");
             var e = await Assert.ThrowsAsync<ShimmerSessionException>(() => Within(stopping));
             Assert.Contains("out of range", e.Message);
-            Assert.Equal("out of range", ended);
+            Assert.Equal("out of range", await Within(ended.Task));
             Assert.Contains("out of range", (await Assert.ThrowsAsync<ShimmerSessionException>(() => s.ReadBatteryAsync())).Message);
             await s.CloseAsync();
         }
@@ -500,19 +502,29 @@ namespace ShimmerResearch.HostCore.Tests
         [Fact]
         public async Task WhileItRunsEveryOtherCommandIsRefusedAndACancelBeforeVerifyKeepsTheFirmware()
         {
-            using var link = Sensor(RecordedSensor.CaptureTraces.ToArray());
+            using var sensor = Sensor(RecordedSensor.CaptureTraces.ToArray());
+            var link = new HeldUpdateLink(sensor);
             await using var s = new ShimmerSession(link);
             await Within(s.OpenAsync());
+            // The update's clock stopped: no timeout of its own falls due, however slowly this runs, so
+            // the cancel ends as its events say (a write still under way is given 500 ms to settle,
+            // after which the update would drop the link, and with it the session).
+            var stopped = Library.MonotonicMs();
+            s.UpdateClock = () => stopped;
             using var cancel = new CancellationTokenSource();
             var running = s.UpdateModuleAsync(Image(20000), null, cancel.Token);
             Assert.Contains("update is running", (await Assert.ThrowsAsync<ShimmerSessionException>(() => s.UpdateModuleAsync(Image(10)))).Message);
             Assert.Contains("update is running", (await Assert.ThrowsAsync<ShimmerSessionException>(() => s.StartStreamingAsync())).Message);
             Assert.Contains("update is running", (await Assert.ThrowsAsync<ShimmerSessionException>(() => s.ReadBatteryAsync())).Message);
-            await Task.Delay(100);
+            // Cancelled with the image's first write under way, before VERIFY, which it cannot reach
+            // until that write is released.
+            await Within(link.Held);
             cancel.Cancel();
+            link.Release();
             var r = await Within(running);
             Assert.True(r.Cancelled, r.Message);
             Assert.False(r.Complete);
+            Assert.Equal(new byte[] { 1, 2, 7 }, link.Commands); // PREPARE, DOWNLOAD, ABORT: no VERIFY
             // And afterwards, the session goes on.
             await Within(s.ReadBatteryAsync());
         }
@@ -747,13 +759,15 @@ namespace ShimmerResearch.HostCore.Tests
             var ending = new SensorStream(null);
             var link = new SerialLink(_ => Task.FromResult<Stream>(ending), "x", "Classic, x");
             var lost = new List<string>();
+            var lostOnce = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             var received = new List<byte>();
-            await link.OpenAsync(b => { lock (received) received.AddRange(b); }, why => { lock (lost) lost.Add(why); });
+            await link.OpenAsync(b => { lock (received) received.AddRange(b); }, why => { lock (lost) lost.Add(why); lostOnce.TrySetResult(true); });
             ending.Deliver(new byte[] { 1, 2, 3 });
             await link.WriteAsync(new byte[] { 9 });
             Assert.Equal(new byte[] { 9 }, ending.Written.Single());
             ending.End();
-            await Task.Delay(100);
+            // The read loop reports the loss on its own thread, after it has passed on every byte before the end.
+            await Within(lostOnce.Task);
             lock (received) Assert.Equal(new byte[] { 1, 2, 3 }, received);
             lock (lost) Assert.Equal(new[] { "the serial port closed" }, lost);
             await Assert.ThrowsAsync<IOException>(() => link.WriteAsync(new byte[] { 1 }));
@@ -766,6 +780,9 @@ namespace ShimmerResearch.HostCore.Tests
             await closed.OpenAsync(_ => { }, _ => Interlocked.Increment(ref lostAfterClose));
             await closed.CloseAsync();
             await closed.CloseAsync();
+            // A loss that must never be reported has nothing to await: wait until the read loop has read
+            // the closed port's end, then give it the time it would take to report one.
+            await Within(closing.EndReturned);
             await Task.Delay(100);
             Assert.Equal(0, lostAfterClose);
             Assert.True(closing.Disposed);
@@ -807,6 +824,56 @@ namespace ShimmerResearch.HostCore.Tests
             public IUpdateChannel? ModuleUpdate() => null;
         }
 
+        /// <summary>
+        /// The recorded sensor's link, its update channel holding the image's first write until
+        /// <see cref="Release"/>, so that a test acts while the update is mid-image, before VERIFY,
+        /// for as long as it needs. Each control point command is noted.
+        /// </summary>
+        private sealed class HeldUpdateLink : ILink
+        {
+            private readonly ILink _inner;
+            private readonly TaskCompletionSource<bool> _held = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            private readonly TaskCompletionSource<bool> _released = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            private readonly List<byte> _commands = new List<byte>();
+
+            public HeldUpdateLink(ILink inner) { _inner = inner; }
+
+            /// <summary>Completes once the image's first write is held.</summary>
+            public Task Held => _held.Task;
+
+            /// <summary>Lets the held write go on to the device.</summary>
+            public void Release() => _released.TrySetResult(true);
+
+            /// <summary>The control point commands written, in order: each write's first byte.</summary>
+            public byte[] Commands { get { lock (_commands) return _commands.ToArray(); } }
+
+            public string Name => _inner.Name;
+            public string Description => _inner.Description;
+            public Task OpenAsync(Action<byte[]> onBytes, Action<string> onLost, CancellationToken cancellationToken = default) =>
+                _inner.OpenAsync(onBytes, onLost, cancellationToken);
+            public Task WriteAsync(byte[] bytes) => _inner.WriteAsync(bytes);
+            public Task CloseAsync() => _inner.CloseAsync();
+            public IUpdateChannel? ModuleUpdate() => _inner.ModuleUpdate() is IUpdateChannel c ? new Channel(this, c) : null;
+
+            private sealed class Channel : IUpdateChannel
+            {
+                private readonly HeldUpdateLink _link;
+                private readonly IUpdateChannel _inner;
+                public Channel(HeldUpdateLink link, IUpdateChannel inner) { _link = link; _inner = inner; }
+                public Task<If820Service> OpenAsync(Action<int> onStatus, Action onLost) => _inner.OpenAsync(onStatus, onLost);
+                public Task<If820Service> ReconnectAsync() => _inner.ReconnectAsync();
+                public void Drop() => _inner.Drop();
+                public Task CloseAsync() => _inner.CloseAsync();
+
+                public async Task WriteAsync(bool toData, byte[] bytes)
+                {
+                    if (!toData) lock (_link._commands) _link._commands.Add(bytes[0]);
+                    else if (_link._held.TrySetResult(true)) await _link._released.Task.ConfigureAwait(false);
+                    await _inner.WriteAsync(toData, bytes).ConfigureAwait(false);
+                }
+            }
+        }
+
         /// <summary>A serial port's stream: what is written goes to the recorded sensor (if any), and what it sends is read back.</summary>
         private sealed class SensorStream : Stream
         {
@@ -814,6 +881,7 @@ namespace ShimmerResearch.HostCore.Tests
             private readonly RecordedSensor? _sensor;
             private byte[]? _pending;
             private int _pendingAt;
+            private readonly TaskCompletionSource<bool> _endReturned = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 
             public SensorStream(RecordedSensor? sensor)
             {
@@ -824,6 +892,9 @@ namespace ShimmerResearch.HostCore.Tests
             public List<byte[]> Written { get; } = new List<byte[]>();
             public bool Disposed { get; private set; }
 
+            /// <summary>Completes once a read has returned the stream's end (0).</summary>
+            public Task EndReturned => _endReturned.Task;
+
             public void Deliver(byte[] bytes) => _incoming.Writer.TryWrite(bytes);
             public void End() => _incoming.Writer.TryComplete();
 
@@ -831,8 +902,11 @@ namespace ShimmerResearch.HostCore.Tests
             {
                 if (_pending == null)
                 {
-                    if (!await _incoming.Reader.WaitToReadAsync(cancellationToken)) return 0;
-                    if (!_incoming.Reader.TryRead(out _pending)) return 0;
+                    if (!await _incoming.Reader.WaitToReadAsync(cancellationToken) || !_incoming.Reader.TryRead(out _pending))
+                    {
+                        _endReturned.TrySetResult(true);
+                        return 0;
+                    }
                     _pendingAt = 0;
                 }
                 var n = Math.Min(count, _pending.Length - _pendingAt);

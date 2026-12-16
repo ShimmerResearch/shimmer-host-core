@@ -49,6 +49,7 @@ test("there are traces", () => {
   assert.ok(names.filter((n) => n.startsWith("timeline_")).length >= 3);
   assert.ok(names.includes("button_mode_parts.trace"));
   assert.ok(names.filter((n) => n.startsWith("reconnect_")).length >= 5);
+  assert.ok(names.filter((n) => n.startsWith("span_")).length >= 8);
 });
 
 test("a chunk size that is not a whole positive number is refused before anything", () => {
@@ -61,5 +62,20 @@ test("a chunk size that is not a whole positive number is refused before anythin
 for (const name of names) {
   test(name.replace(/\.trace$/, ""), async () => {
     replayTrace(lib, await readFile(new URL(name, TRACES), "utf8"), equal);
+  });
+}
+
+// The staged traces (conformance/README.md): calls the C ABI carries that not every binding has
+// yet, which this binding does. Today a NeuroLynQ node's, in their own folder.
+const NODE_STAGED = new URL("conformance/staged-traces/node/", root);
+const nodeStaged = (await readdir(NODE_STAGED)).filter((n) => n.endsWith(".trace")).sort();
+
+test("there are node traces", () => {
+  assert.ok(nodeStaged.length >= 10);
+});
+
+for (const name of nodeStaged) {
+  test(`staged node/${name.replace(/\.trace$/, "")}`, async () => {
+    replayTrace(lib, await readFile(new URL(name, NODE_STAGED), "utf8"), equal);
   });
 }

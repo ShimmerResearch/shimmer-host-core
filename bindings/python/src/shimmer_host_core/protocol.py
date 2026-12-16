@@ -121,6 +121,22 @@ class EventType(enum.Enum):
     AUDIO_STATUS = _native.EVENT_AUDIO_STATUS
     """The audio recorder's status, from ``LogAndStreamProtocol.read_audio_status``; see
     ``audio_status``, and ``message`` for a summary."""
+    SPAN_SETTINGS = _native.EVENT_SPAN_SETTINGS
+    """A NeuroLynQ Span's radio settings, from ``SpanProtocol.connect``, ``read_settings`` and
+    ``write_settings`` (C ABI 41); see ``span_settings``."""
+    SPECTRUM = _native.EVENT_SPECTRUM
+    """The energy a Span measured on each MHz from 2400 (``SpanProtocol.spectrum_scan``); see
+    ``spectrum``."""
+    NODE_DATA = _native.EVENT_NODE_DATA
+    """A node's reading (RSP_DATA), as the Span received it; see ``frame`` and ``node_data``."""
+    NODE_STATUS = _native.EVENT_NODE_STATUS
+    """A node's status (RSP_STATUS), as the Span received it; see ``frame`` and ``node_status``."""
+    RADIO_FRAME = _native.EVENT_RADIO_FRAME
+    """Any other radio frame addressed to the Span; see ``frame``."""
+    POWER_ON_RESET = _native.EVENT_POWER_ON_RESET
+    """The Span restarted, and holds the settings it stored."""
+    SPAN_RESULT = _native.EVENT_SPAN_RESULT
+    """How a ``SpanProtocol`` request ended; see ``span``."""
 
 
 class DockRequest(enum.IntEnum):
@@ -263,6 +279,143 @@ class BaseResult:
     @staticmethod
     def from_values(v: Sequence[float], message: str) -> "BaseResult":
         return BaseResult(BaseRequest(int(v[0])), BaseOutcome(int(v[1])), message)
+
+
+class SpanRequest(enum.IntEnum):
+    """What a ``SpanProtocol`` call asked, by the C ABI's fixed codes (SHIMMER_NEUROLYNQ_SPAN_REQUEST_)."""
+
+    READ_SETTINGS = 0
+    WRITE_SETTINGS = 1
+    SPECTRUM_SCAN = 2
+    SEND = 3
+    REQUEST_DATA = 4
+    REQUEST_STATUS = 5
+    START_RECORDING = 6
+    STOP_RECORDING = 7
+    STOP_ALL = 8
+    TEST_COMMAND = 9
+    SYNC = 10
+
+
+class SpanOutcome(enum.IntEnum):
+    """How it ended, by the C ABI's fixed codes (SHIMMER_NEUROLYNQ_SPAN_)."""
+
+    COMPLETE = 0
+    BAD_COMMAND = 1
+    """The Span answered BAD_CMD to the last try."""
+    BAD_ARGUMENT = 2
+    """The Span answered BAD_ARG to the last try."""
+    BAD_CRC = 3
+    """The Span answered BAD_CRC to the last try."""
+    UNANSWERED = 4
+    """No reply to the last try within 2000 ms, or no answer from the node within 2000 ms."""
+    DAMAGED_REPLY = 5
+    """Not used: a damaged frame ends no request."""
+    MALFORMED_REPLY = 6
+    """A reply that does not hold what its property holds."""
+    UNFINISHED = 7
+    """The link was lost, or the protocol failed, first."""
+    NOT_SENT = 8
+    """Called before READY, or with an argument the Span or the nodes do not take: nothing was
+    sent."""
+    NOT_APPLIED = 9
+    """A settings write the Span acknowledged and read back otherwise."""
+
+
+@dataclass(frozen=True)
+class SpanResult:
+    """How a ``SpanProtocol`` request ended: every call but ``connect`` ends with exactly one, in
+    the order the calls were made."""
+
+    request: SpanRequest
+    outcome: SpanOutcome
+    message: str
+    """What was done, or why not."""
+
+    @property
+    def complete(self) -> bool:
+        return self.outcome is SpanOutcome.COMPLETE
+
+    @property
+    def values(self) -> tuple:
+        """The request and the outcome as the C ABI gives them."""
+        return (float(self.request), float(self.outcome))
+
+    @staticmethod
+    def from_values(v: Sequence[float], message: str) -> "SpanResult":
+        return SpanResult(SpanRequest(int(v[0])), SpanOutcome(int(v[1])), message)
+
+
+@dataclass(frozen=True)
+class SpanSettings:
+    """A Span's radio settings: its 802.15.4 channel (11 to 26), its group (PAN identifier), its own
+    address (0 for a Span), and the window each node's slot lasts, in ticks of 32768 Hz."""
+
+    channel: int
+    group: int
+    address: int
+    window_ticks: int
+
+    @staticmethod
+    def from_values(v: Sequence[float]) -> "SpanSettings":
+        """From SPAN_SETTINGS's four values, in the C ABI's order."""
+        return SpanSettings(int(v[0]), int(v[1]), int(v[2]), int(v[3]))
+
+
+@dataclass(frozen=True)
+class RadioFrame:
+    """A radio frame addressed to the Span, as it received it."""
+
+    destination: int
+    source: int
+    am: int
+    """The radio payload's first byte: what it is (GET_DATA 0x9A to UART_COMMAND 0xA1)."""
+    rssi_raw: int
+    """The received signal strength as the Span's radio gives it, signed."""
+    rssi_dbm: int
+    """The same in dBm: the raw value less 45, as the NeuroLynQ application reads it."""
+    monotonic_ms: int
+    """When the read that ended the frame was passed in, on each clock."""
+    wall_ms: int
+    payload: bytes
+    """The radio payload after its AM id."""
+
+    @staticmethod
+    def from_values(v: Sequence[float], payload: bytes) -> "RadioFrame":
+        """From a radio event's first seven values and its bytes."""
+        return RadioFrame(*(int(x) for x in v[:7]), payload)
+
+
+@dataclass(frozen=True)
+class NodeData:
+    """A node's reading (RSP_DATA): its GSR range (0 to 3) and ADC value, and its heart rate in
+    beats a minute, or None if it has none."""
+
+    gsr_range: int
+    gsr_adc: int
+    heart_rate: Optional[int]
+
+    @staticmethod
+    def from_values(v: Sequence[float]) -> "NodeData":
+        """From NODE_DATA's values after the frame's seven."""
+        return NodeData(int(v[7]), int(v[8]), None if v[9] < 0 else int(v[9]))
+
+
+@dataclass(frozen=True)
+class NodeStatus:
+    """A node's status (RSP_STATUS): its status bits, its battery as the ADC reads it, its charger,
+    and the KiB its sessions hold, or None if it sent none. The firmware's name for that field is
+    free space, but both firmwares send the used space."""
+
+    status: int
+    battery_adc: int
+    charger: int
+    used_kib: Optional[int]
+
+    @staticmethod
+    def from_values(v: Sequence[float]) -> "NodeStatus":
+        """From NODE_STATUS's values after the frame's seven."""
+        return NodeStatus(int(v[7]), int(v[8]), int(v[9]), None if v[10] < 0 else int(v[10]))
 
 
 class NameField(enum.IntEnum):
@@ -900,7 +1053,8 @@ class Event:
     """The text of INITIALISED, ERROR, DISCARDED, LINK_LOST, DATA_RATE_RESULT,
     CONFIGURATION_RESULT, LOGGING_RESULT and COMMAND_RESULT, BATTERY's and STATUS's summary,
     FACTORY_TEST_RESULT's report, EVENT_STREAM_RESULT's and AUDIO_SUPPORT's text, what an
-    EVENT_RECORD says, and EVENT_CHANNEL_STATUS's and AUDIO_STATUS's summary."""
+    EVENT_RECORD says, EVENT_CHANNEL_STATUS's and AUDIO_STATUS's summary, and what SPAN_RESULT says
+    was done, or why not."""
     values: Optional[Sequence[float]] = None
     """A SAMPLE's values, one per channel, in the order of ``LogAndStreamProtocol.channels`` or
     ``SdDataFile.channels``; the data-rate events' seven figures, as the C ABI gives them (see
@@ -945,6 +1099,19 @@ class Event:
     """AUDIO_SUPPORT's."""
     audio_status: Optional[AudioStatus] = None
     """AUDIO_STATUS's."""
+    span_settings: Optional[SpanSettings] = None
+    """SPAN_SETTINGS's."""
+    spectrum: Optional[Sequence[Optional[float]]] = None
+    """SPECTRUM's: the energy on each MHz from 2400, in dBm; None for a point the Span could not
+    measure."""
+    frame: Optional[RadioFrame] = None
+    """NODE_DATA's, NODE_STATUS's and RADIO_FRAME's radio frame."""
+    node_data: Optional[NodeData] = None
+    """NODE_DATA's."""
+    node_status: Optional[NodeStatus] = None
+    """NODE_STATUS's."""
+    span: Optional[SpanResult] = None
+    """SPAN_RESULT's."""
 
 
 @dataclass(frozen=True)

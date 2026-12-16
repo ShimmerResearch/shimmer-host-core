@@ -28,7 +28,7 @@ specified in the firmware repositories' documents, which these pages link to rat
 | Page | What it covers |
 |---|---|
 | [VERISENSE.md](VERISENSE.md) | A Verisense's messages, configuration, data and files, its session, the calibration blob and the firmware update |
-| [NEUROLYNQ.md](NEUROLYNQ.md) | The Span and its nodes. In development, and not on `main` yet |
+| [NEUROLYNQ.md](NEUROLYNQ.md) | The Span and the nodes it polls, a node over its own link and its storage, the Backup tree a download fills, a trial's plan, and the port probe |
 
 ## Hosting the library
 
@@ -98,6 +98,9 @@ What a host sees, and where the page that explains it is.
 | A log start is acknowledged and nothing is logged | Released firmware acknowledges a start it cannot carry out, so the status says whether it logs: [logging to the SD card](SHIMMER3_BLUETOOTH_SESSION.md#logging-to-the-sd-card) |
 | Calibrated pressure and temperature are NaN | The firmware would not give the pressure sensor's coefficients: [the device model](SHIMMER3_DEVICE_MODEL.md#pressure-coefficients-the-firmware-will-not-serve) |
 | A Shimmer3's low-noise accel reads about 17 % high | The device holds the pre-2025 default calibration record: [calibration warnings](SHIMMER3_DEVICE_MODEL.md#calibration-warnings) |
+| A stock Verisense takes a NeuroLynQ host's first `$` as a configuration write | `$` is a Verisense write header, so a port that may be a Verisense is asked READ STATUS first: [the port probe](NEUROLYNQ.md#the-port-probe) |
+| A ShimmerGQ keeps its old radio channel after a settings write | A GQ stores the write and applies it only when it next starts: [a node over its own link](NEUROLYNQ.md#a-node-over-its-own-link) |
+| A fitted NeuroLynQ slot window is a millisecond or more out | An FTDI bridge's 16 ms latency timer moves the replies; check the fit's residual: [planning a trial](NEUROLYNQ.md#planning-a-trial) |
 | The SD card calls are refused on a Shimmer3R that has them | v1.01.009 and v1.01.010 corrupt every block, so they are refused there: [the SD card over Bluetooth](SHIMMER3_SD_CARD.md#the-sd-card-over-bluetooth) |
 | A build has a feature its version says it lacks | Builds before a release report the release before them, so the library asks the device: [the event channel](SHIMMER3_EVENTS_AND_AUDIO.md#the-event-channel), [audio recording](SHIMMER3_EVENTS_AND_AUDIO.md#audio-recording) |
 | A status read and a status the firmware pushed are taken for each other | The firmware frames the two alike, so a push that crosses a read is taken for its reply: [the bytes the protocol last read](SHIMMER3_CONFIGURATION.md#the-bytes-the-protocol-last-read) |
