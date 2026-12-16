@@ -117,9 +117,11 @@ class FakeShimmer3R {
   readonly deviceListeners = new Set<() => void>();
   /** Writes never answered: a disconnect fails them, as Web Bluetooth does. */
   readonly stalled = new Set<(e: Error) => void>();
-  readonly server = {
+  /** Its GATT server. `connected` reads this fake's own state, never another's: tests run side by
+   * side, and one fake reading another's would see that one disconnected and leave its own link up. */
+  readonly server = ((fake: FakeShimmer3R) => ({
     get connected() {
-      return self.connected;
+      return fake.connected;
     },
     connect: async () => {
       // The fake starts connected: each connect is a reconnect, and waits at its gate if it has one.
@@ -148,12 +150,10 @@ class FakeShimmer3R {
         getCharacteristic: async (c: string) => (c === IF820_UPDATE_GATT.controlPoint ? this.control : this.data),
       };
     },
-  };
+  }))(this);
   readonly device: BleDevice;
 
   constructor() {
-    // eslint-disable-next-line @typescript-eslint/no-this-alias
-    self = this;
     this.device = {
       id: "fake-s3r",
       name: "Shimmer3R-2F31",
@@ -184,7 +184,6 @@ class FakeShimmer3R {
     };
   }
 }
-let self: FakeShimmer3R;
 
 /** The recorded Shimmer3R on v1.01.022 for the handshake, its update channel over the fake GATT
  * server; the serial link is lost when the fake disconnects, as a BLE link's would be. */

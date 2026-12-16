@@ -18,6 +18,7 @@ The firmware's own record of its releases is log-and-stream-common's
 | LogAndStream on a Shimmer3R | Every release |
 | BtStream, SDLog | Refused, and not planned. They are separate firmwares, and the library is for LogAndStream |
 | An SD file logged with SD sync | Refused ([SD data files](SHIMMER3_SD_CARD.md#sd-data-files)) |
+| NeuroLynQ | Every Span and node firmware, told apart by hardware and firmware identifier ([below](#neurolynq)) |
 | Verisense | Payload designs from v8 (firmware v1.02.073) are read, and the operational configuration is taken for each board and firmware ([Verisense](VERISENSE.md)) |
 
 Some features are found by asking the device rather than by its version, because a build can carry
@@ -87,6 +88,17 @@ are the Java driver's.
 | v2.00.012 | The factory test's numbering. Reports from earlier firmware read the same | [The factory test report](VERISENSE.md#the-factory-test-report) |
 | v2.01.003 | On earlier firmware, the configuration's guard keeps Bluetooth on | [Messages, payloads and the configuration](VERISENSE.md#messages-payloads-and-the-configuration) |
 | v2.02.000 | The firmware's own PPG, and the PPG block's sample count | [The firmware's own PPG](VERISENSE.md#the-firmwares-own-ppg), [the data blocks](VERISENSE.md#the-data-blocks) |
+
+## NeuroLynQ
+
+No NeuroLynQ rule depends on a firmware's version. The library tells the devices apart by the
+hardware and firmware identifier in their version reply. A Span is hardware 7 with firmware
+identifier 11. A node is firmware identifier 9, with a ShimmerGQ's hardware (56, 57) or a
+Verisense's (61 to 68). What a ShimmerGQ and a Verisense node do differently, the library takes
+from the hardware ([a node over its own link](NEUROLYNQ.md#a-node-over-its-own-link)).
+
+It has run on the SR9 Span's v2.1.0 and the nRF52840 Span's v3.0.0, a ShimmerGQ's v1.1.1, and
+ASM_NeuroLynQ v2.01.001 on a Verisense node.
 
 ## Older Shimmer3 releases
 

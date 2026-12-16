@@ -1,0 +1,13 @@
+shimmer-host-core-node-trace	1
+call	connect	6140001000	1797100000000
+write	2403020103cadc
+event	state	CONNECTING
+deadline	6140001500
+call	tick	6140001500	1797100000500
+event	error	connect: no reply to READ MAIN_PROCESSOR VER within 500 ms
+event	state	FAILED
+deadline	none
+call	linklost	6140001501	1797100000501	unplugged
+event	linklost	unplugged
+event	state	DISCONNECTED
+deadline	none

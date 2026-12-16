@@ -6,8 +6,8 @@
 // session's through VerisenseSession and VerisenseConnectRetry; a Verisense firmware update's through
 // VerisenseDfu and VerisenseDfuAttempts; a file records trace's through FileRecords; a button mode
 // trace's through Configuration's button mode calls; a reconnect trace's through Reconnector and
-// planStreamResume. What it produced, written back in the trace's form, must be the trace's lines
-// exactly. Values are compared as their IEEE bits.
+// planStreamResume; and a NeuroLynQ Span's through SpanProtocol. What it produced, written back in
+// the trace's form, must be the trace's lines exactly. Values are compared as their IEEE bits.
 
 import 'dart:convert';
 import 'dart:io';
@@ -31,6 +31,7 @@ const verisenseDfuHeader = 'shimmer-host-core-verisense-dfu-trace\t1';
 const fileRecordsHeader = 'shimmer-host-core-file-records-trace\t1';
 const buttonModeHeader = 'shimmer-host-core-button-mode-trace\t1';
 const reconnectHeader = 'shimmer-host-core-reconnect-trace\t1';
+const spanHeader = 'shimmer-host-core-span-trace\t1';
 
 void main() {
   final names = traces.listSync().map((f) => f.uri.pathSegments.last).where((n) => n.endsWith('.trace')).toList()
@@ -40,6 +41,7 @@ void main() {
     expect(names.length, greaterThanOrEqualTo(20));
     expect(names.where((n) => n.startsWith('sd_')).length, greaterThanOrEqualTo(7));
     expect(names.where((n) => n.startsWith('verisense_session_')).length, greaterThanOrEqualTo(19));
+    expect(names.where((n) => n.startsWith('span_')).length, greaterThanOrEqualTo(8));
     for (final prefix in [
       'dock_',
       'smart_dock_',
@@ -79,6 +81,7 @@ void replay(List<String> lines) {
   if (lines.first == fileRecordsHeader) return replayFileRecords(lines);
   if (lines.first == buttonModeHeader) return replayButtonMode(lines);
   if (lines.first == reconnectHeader) return replayReconnect(lines);
+  if (lines.first == spanHeader) return replaySpan(lines);
   expect(lines.first, header);
   final p = LogAndStreamProtocol();
   String deadline() => 'deadline\t${p.nextDeadline ?? 'none'}';
@@ -932,9 +935,104 @@ List<String> eventLines(List<Event> events, List<Channel> channels) {
           EventType.verisenseFactoryTestReport ||
           EventType.verisenseOperationResult:
         fail("a Verisense session's event from a LogAndStream protocol: ${e.type}");
+      // A Span's (C ABI 41), each from its typed fields, so that their reading is checked too.
+      case EventType.spanSettings:
+        lines.add('event\tspansettings\t${e.spanSettings!.values.map(bits).join(' ')}');
+      case EventType.spectrum:
+        lines.add('event\tspectrum\t${e.spectrum!.map((v) => bits(v ?? quietNaN)).join(' ')}');
+      case EventType.nodeData:
+        final d = e.nodeData!;
+        final v = [...e.frame!.values, d.gsrRange.toDouble(), d.gsrAdc.toDouble(), (d.heartRate ?? -1).toDouble()];
+        lines.add('event\tnodedata\t${v.map(bits).join(' ')}\t${hex(e.frame!.payload)}');
+      case EventType.nodeStatus:
+        final st = e.nodeStatus!;
+        final v = [
+          ...e.frame!.values,
+          st.status.toDouble(),
+          st.batteryAdc.toDouble(),
+          st.charger.toDouble(),
+          (st.usedKib ?? -1).toDouble(),
+        ];
+        lines.add('event\tnodestatus\t${v.map(bits).join(' ')}\t${hex(e.frame!.payload)}');
+      case EventType.radioFrame:
+        lines.add('event\tradioframe\t${e.frame!.values.map(bits).join(' ')}\t${hex(e.frame!.payload)}');
+      case EventType.powerOnReset:
+        lines.add('event\tpoweronreset');
+      case EventType.spanResult:
+        final r = e.span!;
+        lines.add('event\tspanresult\t${r.values.map(bits).join(' ')}\t${r.message}');
     }
   }
   return lines;
+}
+
+/// The core's quiet NaN, as a trace writes a spectrum's point not measured.
+final quietNaN = double_('7ff8000000000000');
+
+// The NeuroLynQ Span (C ABI 41)
+
+Output? spanCall(SpanProtocol s, String op, int m, int w, List<String> a) {
+  int n(int i) => int.parse(a[i]);
+  return switch (op) {
+    'connect' => s.connect(monotonicMs: m, wallMs: w),
+    'receive' => s.receive(bytes(a[0]), monotonicMs: m, wallMs: w),
+    'tick' => s.tick(monotonicMs: m, wallMs: w),
+    'linklost' => s.linkLost(a.isEmpty ? '' : a[0], monotonicMs: m, wallMs: w),
+    'readsettings' => s.readSettings(monotonicMs: m, wallMs: w),
+    'writesettings' => s.writeSettings(
+      SpanSettings(channel: n(0), group: n(1), address: n(2), windowTicks: n(3)),
+      monotonicMs: m,
+      wallMs: w,
+    ),
+    'spectrumscan' => s.spectrumScan(monotonicMs: m, wallMs: w),
+    'send' => s.send(n(0), bytes(a[1]), monotonicMs: m, wallMs: w),
+    'requestdata' => s.requestData(n(0), monotonicMs: m, wallMs: w),
+    'requeststatus' => s.requestStatus(n(0), monotonicMs: m, wallMs: w),
+    'startrecording' => s.startRecording(n(0), n(1), monotonicMs: m, wallMs: w),
+    'stoprecording' => s.stopRecording(n(0), monotonicMs: m, wallMs: w),
+    'stopall' => s.stopAll(n(0), monotonicMs: m, wallMs: w),
+    // The trace's code, which may be one the core refuses.
+    'testcommand' => s.testCommand(n(0), SpanTest.sdAndLed, subCode: n(1), led: n(2), monotonicMs: m, wallMs: w),
+    'sync' => s.sync(n(0), monotonicMs: m, wallMs: w),
+    // Sends nothing; its times are only the line's.
+    'sweep' => (() {
+      s.setSweep(n(0), n(1));
+      return null;
+    })(),
+    // A query: its answer comes first, below.
+    'span' => null,
+    _ => throw StateError('unknown Span call $op'),
+  };
+}
+
+/// A Span query's answer, the trace's line before the call's output.
+List<String> spanAnswer(SpanProtocol s, String op) {
+  if (op != 'span') return const [];
+  final v = s.spanVersion;
+  final version = v == null
+      ? 'none'
+      : '${v.hardware}\t${v.firmwareIdentifier}\t${v.major}\t${v.minor}\t${v.internalVersion}';
+  final st = s.settings;
+  final settings = st == null ? 'none' : '${st.channel}\t${st.group}\t${st.address}\t${st.windowTicks}';
+  return ['span\t$version\t$settings'];
+}
+
+/// A Span trace through one SpanProtocol.
+void replaySpan(List<String> lines) {
+  final s = SpanProtocol();
+  var i = 1;
+  while (i < lines.length) {
+    final fields = lines[i].split('\t');
+    expect(fields[0], 'call', reason: 'line ${i + 1}');
+    final args = fields.sublist(4);
+    final got = [...spanAnswer(s, fields[1])];
+    final out = spanCall(s, fields[1], int.parse(fields[2]), int.parse(fields[3]), args);
+    got.addAll(outputLines(out, s.nextDeadline));
+    final end = nextCall(lines, i);
+    expect(got, lines.sublist(i + 1, end), reason: 'the output of the call on line ${i + 1}');
+    i = end;
+  }
+  s.dispose();
 }
 
 /// A typed result's whole numbers, as a sample's values are written.

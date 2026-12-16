@@ -86,6 +86,22 @@ const char* kindName(Kind kind) {
       return "recorded sensor";
     case Kind::Reconnector:
       return "reconnect";
+    case Kind::Span:
+      return "Span";
+    case Kind::Node:
+      return "Node";
+    case Kind::GqFile:
+      return "GQ file";
+    case Kind::NodeBackupPlan:
+      return "node backup plan";
+    case Kind::SlotFit:
+      return "slot fit";
+    case Kind::SpectrumSurvey:
+      return "spectrum survey";
+    case Kind::TrialPlan:
+      return "trial plan";
+    case Kind::PortProbe:
+      return "port probe";
   }
   return "handle";
 }

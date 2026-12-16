@@ -13,7 +13,7 @@ import sys
 from ctypes import POINTER, c_char_p, c_double, c_int32, c_int64, c_uint32, c_uint64, c_void_p
 from pathlib import Path
 
-ABI_VERSION = 40
+ABI_VERSION = 42
 
 OK = 0
 ERROR_ARGUMENT = -1
@@ -63,6 +63,13 @@ EVENT_VERISENSE_PAYLOAD_CRC_ERRORS = 38
 EVENT_VERISENSE_FACTORY_TEST_REPORT_TEXT = 39
 EVENT_VERISENSE_FACTORY_TEST_REPORT = 40
 EVENT_VERISENSE_OPERATION_RESULT = 41
+EVENT_SPAN_SETTINGS = 43  # a NeuroLynQ Span's (ABI 41)
+EVENT_SPECTRUM = 44
+EVENT_NODE_DATA = 45
+EVENT_NODE_STATUS = 46
+EVENT_RADIO_FRAME = 47
+EVENT_POWER_ON_RESET = 48
+EVENT_SPAN_RESULT = 49
 
 # What shimmer_host_core_device returns (ABI 6).
 DEVICE_HARDWARE_VERSION = 1
@@ -212,6 +219,7 @@ _VERISENSE_BLOCK = c_void_p  # a data block of either
 _UPDATE = c_void_p  # a Shimmer3R's Bluetooth module update
 _DOCK = c_void_p  # a serial port's dock protocol
 _SMART_DOCK = c_void_p  # a multi-slot dock's command port
+_SPAN = c_void_p  # a NeuroLynQ Span
 _SESSION = c_void_p  # an SD session's reader
 _REPORT = c_void_p  # a factory test report, read
 _VSESSION = c_void_p  # a Verisense on one link
@@ -792,6 +800,38 @@ _SIGNATURES = {
     "shimmer_host_core_smart_dock_event_state": (c_int32, [_SMART_DOCK]),
     "shimmer_host_core_smart_dock_event_text": (c_char_p, [_SMART_DOCK]),
     "shimmer_host_core_smart_dock_event_values": (POINTER(c_double), [_SMART_DOCK, POINTER(c_uint32)]),
+    # The NeuroLynQ Span (ABI 41)
+    "shimmer_host_core_neurolynq_span_new": (_SPAN, []),
+    "shimmer_host_core_neurolynq_span_free": (None, [_SPAN]),
+    "shimmer_host_core_neurolynq_span_connect": (c_int32, [_SPAN, *_TIME]),
+    "shimmer_host_core_neurolynq_span_receive": (c_int32, [_SPAN, c_char_p, c_uint32, *_TIME]),
+    "shimmer_host_core_neurolynq_span_tick": (c_int32, [_SPAN, *_TIME]),
+    "shimmer_host_core_neurolynq_span_link_lost": (c_int32, [_SPAN, c_char_p, *_TIME]),
+    "shimmer_host_core_neurolynq_span_read_settings": (c_int32, [_SPAN, *_TIME]),
+    "shimmer_host_core_neurolynq_span_write_settings": (
+        c_int32,
+        [_SPAN, c_uint32, c_uint32, c_uint32, c_uint32, *_TIME],
+    ),
+    "shimmer_host_core_neurolynq_span_spectrum_scan": (c_int32, [_SPAN, *_TIME]),
+    "shimmer_host_core_neurolynq_span_send": (c_int32, [_SPAN, c_uint32, c_char_p, c_uint32, *_TIME]),
+    "shimmer_host_core_neurolynq_span_request_data": (c_int32, [_SPAN, c_uint32, *_TIME]),
+    "shimmer_host_core_neurolynq_span_request_status": (c_int32, [_SPAN, c_uint32, *_TIME]),
+    "shimmer_host_core_neurolynq_span_start_recording": (c_int32, [_SPAN, c_uint32, c_uint32, *_TIME]),
+    "shimmer_host_core_neurolynq_span_stop_recording": (c_int32, [_SPAN, c_uint32, *_TIME]),
+    "shimmer_host_core_neurolynq_span_stop_all": (c_int32, [_SPAN, c_uint32, *_TIME]),
+    "shimmer_host_core_neurolynq_span_test_command": (c_int32, [_SPAN, c_uint32, c_uint32, c_uint32, *_TIME]),
+    "shimmer_host_core_neurolynq_span_sync": (c_int32, [_SPAN, c_uint32, *_TIME]),
+    "shimmer_host_core_neurolynq_span_set_sweep": (c_int32, [_SPAN, c_uint32, c_uint32]),
+    "shimmer_host_core_neurolynq_span_state": (c_int32, [_SPAN]),
+    "shimmer_host_core_neurolynq_span_next_deadline": (c_int64, [_SPAN]),
+    "shimmer_host_core_neurolynq_span_version": (c_int32, [_SPAN, c_int32]),
+    "shimmer_host_core_neurolynq_span_settings": (c_int32, [_SPAN, c_int32]),
+    "shimmer_host_core_neurolynq_span_next_write": (c_void_p, [_SPAN, POINTER(c_uint32)]),
+    "shimmer_host_core_neurolynq_span_next_event": (c_int32, [_SPAN]),
+    "shimmer_host_core_neurolynq_span_event_state": (c_int32, [_SPAN]),
+    "shimmer_host_core_neurolynq_span_event_text": (c_char_p, [_SPAN]),
+    "shimmer_host_core_neurolynq_span_event_values": (POINTER(c_double), [_SPAN, POINTER(c_uint32)]),
+    "shimmer_host_core_neurolynq_span_event_bytes": (c_void_p, [_SPAN, POINTER(c_uint32)]),
     # A Verisense host's utilities (ABI 23), their text kept on a messages handle
     "shimmer_host_core_verisense_pairing_pin": (c_char_p, [_VERISENSE, c_char_p]),
     "shimmer_host_core_verisense_default_passkey": (c_char_p, [c_char_p]),

@@ -1,0 +1,14 @@
+shimmer-host-core-span-trace	1
+call	readsettings	1000	1790960000000
+event	spanresult	0000000000000000 4020000000000000	settings read: not sent; called in state Disconnected
+deadline	none
+call	requestdata	1001	1790960000001	65535
+event	spanresult	4010000000000000 4020000000000000	GET_DATA: not sent; called in state Disconnected
+deadline	none
+call	connect	1002	1790960000002
+write	2403020103cadc
+event	state	CONNECTING
+deadline	3002
+call	spectrumscan	1003	1790960000003
+event	spanresult	4000000000000000 4020000000000000	spectrum scan: not sent; called in state Connecting
+deadline	3002

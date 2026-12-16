@@ -889,6 +889,292 @@
  *   nothing is sent; a slot that is not a byte, or another access, is SHIMMER_ERROR_ARGUMENT.
  *   After smart_dock_link_lost the handle is DISCONNECTED for good.
  *
+ * The NeuroLynQ Span (ABI 41). A Span is the USB dongle that polls NeuroLynQ's nodes (ShimmerGQ
+ * and Verisense NeuroLynQ) over an 802.15.4 radio. The host speaks the dock protocol's '$' frames
+ * to it at 230400 baud, 8N1, RTS on and DTR off: on an SR9 the FT2232H's second port (the first is
+ * its bootloader's), on the nRF52840 Span its one port. A ShimmerNeuroLynqSpan (neurolynq_span_new)
+ * is fed and drained
+ * as a protocol is: neurolynq_span_connect once the port is open, neurolynq_span_receive with every
+ * chunk it reads, neurolynq_span_tick at neurolynq_span_next_deadline, neurolynq_span_link_lost
+ * when the port goes; after each, every write (neurolynq_span_next_write) and every event
+ * (neurolynq_span_next_event and the span_event_ accessors). The Java Span driver the NeuroLynQ
+ * desktop application runs is the reference, and the Span's firmware where it is silent or wrong.
+ * Its events are a protocol's kinds where they are the same thing, with the
+ * same text: STATE_CHANGED (DISCONNECTED, CONNECTING, READY, FAILED), INITIALISED (no channels
+ * follow), ERROR, DISCARDED and LINK_LOST; and seven of its own: NEUROLYNQ_SPAN_SETTINGS
+ * (event_values the channel, group, address and window in ticks of 32768 Hz), NEUROLYNQ_SPECTRUM
+ * (86 values, dBm from 2400 MHz in 1 MHz steps, NaN for a point the Span could not measure),
+ * NEUROLYNQ_NODE_DATA, NEUROLYNQ_NODE_STATUS and NEUROLYNQ_RADIO_FRAME (below),
+ * NEUROLYNQ_POWER_ON_RESET (the Span restarted, and holds the settings it stored) and
+ * NEUROLYNQ_SPAN_RESULT. neurolynq_span_connect sends READ VER, which must name a Span (hardware 7,
+ * firmware identifier 11; another fails the connection), then READ SETTINGS: a
+ * NEUROLYNQ_SPAN_SETTINGS, INITIALISED, its text naming the firmware and the settings, and READY.
+ * If either fails, an ERROR and FAILED. neurolynq_span_version gives the version's items
+ * (SHIMMER_DEVICE_HARDWARE_VERSION to _FIRMWARE_INTERNAL) and neurolynq_span_settings the settings
+ * as last read.
+ *   Each of these, from READY, ends with exactly one NEUROLYNQ_SPAN_RESULT, in the order they were
+ *     made: its event_values are two doubles, the request (SHIMMER_NEUROLYNQ_SPAN_REQUEST_*) and
+ *     the outcome (SHIMMER_NEUROLYNQ_SPAN_*), and its event_text says what was done, or why not.
+ *     One request is in flight at a time; calls made meanwhile wait their turn. A call before
+ *     READY, or with an argument the Span or the nodes do not take, ends NOT_SENT and sends
+ *     nothing, and the session
+ *     goes on: at once if no call is under way, otherwise in its turn, so the order holds. A value that does not fit its parameter's field is SHIMMER_ERROR_ARGUMENT.
+ *       neurolynq_span_read_settings: READ SETTINGS; a NEUROLYNQ_SPAN_SETTINGS first.
+ *       neurolynq_span_write_settings: WRITE SETTINGS, which the Span applies at once and stores,
+ *         then READ SETTINGS; a NEUROLYNQ_SPAN_SETTINGS of what was read back first, and
+ *         NOT_APPLIED if it differs from what was written. A channel outside 11 to 26 is not sent.
+ *       neurolynq_span_spectrum_scan: READ SPECTRUM_SCAN; a NEUROLYNQ_SPECTRUM first.
+ *     A request to the Span waits 2000 ms for its reply and is sent again up to 3 times, as the
+ *     Java driver does; BAD_CMD, BAD_ARG and BAD_CRC end a try too, and the last try's ends the
+ *     call. The rest are radio commands, sent with SEND_RAW_CMD, which the Span answers on its
+ *     port only to refuse one (BAD_CRC for a damaged frame). Each goes to one node (its address) or to every node (0xFFFF); 0x0000, the Span's
+ *     own address, is not sent. To one node, a command ends with the node's answer, or UNANSWERED
+ *     2000 ms on, and is never sent again, as the Java driver never sends one again. To every
+ *     node, it ends once the nodes' slots are over (the sweep: by default 50 slots of 131 ticks,
+ *     200 ms; neurolynq_span_set_sweep sets the window the nodes hold and the highest address), and
+ *     its text counts the nodes that answered meanwhile. The nodes' answers are events as they
+ *     come. neurolynq_span_request_data: GET_DATA; a node answers RSP_DATA (NEUROLYNQ_NODE_DATA),
+ *     or RSP_STATUS while it starts sensing, which an idle node does on its first GET_DATA.
+ *       neurolynq_span_request_status: GET_STATUS, answered RSP_STATUS (NEUROLYNQ_NODE_STATUS).
+ *       neurolynq_span_start_recording (session 1 to 65535), neurolynq_span_stop_recording (the
+ *       node keeps sensing), neurolynq_span_stop_all (sensing, recording and streaming): STARTSTOP,
+ *       answered RSP_STATUS.
+ *       neurolynq_span_test_command: TEST_COMMAND, its sub-command 1 to 5 (SD and LED test start,
+ *         SD test stop, LED test, heart rate reset, set LED with the led byte after it), answered
+ *         RSP_STATUS.
+ *       neurolynq_span_sync: SYNC, the host's time as ticks of 32768 Hz since 1970, stamped with
+ *         the wall clock of the call that sends it. A node answers SYNC only while recording with
+ *         time sync on.
+ *       neurolynq_span_send: any radio payload, its AM id first, 1 to 116 bytes (a longer one would
+ *         overrun the MSP430 Span's radio transmit buffer, and the nRF52840 Span refuses it). To
+ *         one node it ends 100 ms after it is written, or sooner with the Span's refusal; the next
+ *         request waits for it, so that a refusal is not taken for that request's reply.
+ *   Every radio frame the Span receives addressed to it (its settings' address) is an event as it
+ *   comes: NEUROLYNQ_NODE_DATA for a node's reading, NEUROLYNQ_NODE_STATUS for its status,
+ *   NEUROLYNQ_RADIO_FRAME for any other. Each one's event_values start [destination, source, am,
+ *   rssi_raw, rssi_dbm, monotonic_ms, wall_ms], the RSSI in dBm the raw byte less 45 and the times
+ *   those neurolynq_span_receive was given with the frame's last byte; NEUROLYNQ_NODE_DATA's go on
+ *   [gsr_range, gsr_adc, heart_rate] (-1: no heart rate), NEUROLYNQ_NODE_STATUS's [status,
+ *   battery_adc, charger, used_kib] (-1: the node sent no used space). neurolynq_span_event_bytes
+ *   gives the radio payload after its AM id. A frame addressed to another node is a DISCARDED, as
+ *   the Java driver drops it. A frame whose CRC fails is dropped and counted in a
+ *   DISCARDED, and does not end the request in flight: its reply may yet come. After
+ *   neurolynq_span_link_lost the handle is DISCONNECTED for good: a request made after it produces
+ *   nothing, not even a NEUROLYNQ_SPAN_RESULT, and neurolynq_span_connect only an ERROR.
+ *
+ * A NeuroLynQ node over its own link (ABI 42): a ShimmerGQ in its dock (the dock's FT2232H, second
+ * port, at 115200 baud, 8N1, DTR and RTS on), or a Verisense running NeuroLynQ's node firmware over
+ * its USB port. Both answer the dock protocol's '$' frames with one command set; the ShimmerGQ's
+ * firmware is the reference for the bytes, and the node firmware's documentation for a node. A
+ * ShimmerNeuroLynqNode (neurolynq_node_new) is fed and drained as the Span is
+ * (neurolynq_node_connect, neurolynq_node_receive, neurolynq_node_tick, neurolynq_node_link_lost;
+ * neurolynq_node_next_write, neurolynq_node_next_event and the node_event_ accessors). Its events
+ * are a protocol's kinds where they are the same thing, with the same values and text:
+ * STATE_CHANGED, INITIALISED, ERROR, DISCARDED, LINK_LOST, BATTERY (event_values volts, percent and
+ * the charger's status byte, which a Verisense node sends in its own encoding) and REAL_TIME_CLOCK
+ * (ms since 1970); the Span's NEUROLYNQ_POWER_ON_RESET (the node started docked, or a node's port
+ * was opened), at any time; and three of its own: NEUROLYNQ_NODE_INFOMEM (event_values [offset],
+ * neurolynq_node_event_bytes the bytes), NEUROLYNQ_NODE_RADIO_SETTINGS (event_values [channel,
+ * group, address, window_ticks, stored], stored 1 for the settings InfoMem holds, 0 for the radio's
+ * own) and NEUROLYNQ_NODE_RESULT. neurolynq_node_connect sends READ VER, which must name a node:
+ * firmware identifier 9 with hardware 57 or 56 (a ShimmerGQ) or 61 to 68 (a Verisense node);
+ * another device fails the connection after its version, a Span's ERROR saying so. Then READ MAC,
+ * READ CARD_ID (the identity page's 16
+ *     bytes) and InfoMem 0x0100 (the stored radio settings): a NEUROLYNQ_NODE_RADIO_SETTINGS
+ *     (stored), INITIALISED, its text naming the node, and READY. If any fails, an ERROR and
+ *     FAILED. neurolynq_node_kind, neurolynq_node_version, neurolynq_node_mac, neurolynq_node_board
+ *     and neurolynq_node_stored_settings give what it read.
+ *   Each of these, from READY, ends with exactly one NEUROLYNQ_NODE_RESULT, in the order made, with
+ *     the Span's rules: event_values [request (SHIMMER_NEUROLYNQ_NODE_REQUEST_*), outcome
+ *     (SHIMMER_NEUROLYNQ_NODE_*)], event_text what was done or why not; one frame in flight at a
+ *     time, others waiting their turn; NOT_SENT for a call before READY or with an argument the
+ *     node does not take. A request waits 500 ms for its reply and is never sent again, as the dock
+ *     protocol's; a frame whose CRC fails while a reply is awaited ends the request DAMAGED_REPLY.
+ *     neurolynq_node_read_battery: a BATTERY first. neurolynq_node_read_real_time_clock: a
+ *     REAL_TIME_CLOCK first.
+ *       neurolynq_node_set_real_time_clock: the wall clock of the call that sends it.
+ *       neurolynq_node_read_clock_set_time: when the clock was set (neurolynq_node_clock_set_time;
+ *         0 if not since the node started).
+ *       neurolynq_node_read_infomem, neurolynq_node_write_infomem: offsets 0 to 511, in requests of
+ *         up to 128 bytes; a read's NEUROLYNQ_NODE_INFOMEM first. The node keeps its own MAC (224
+ *         to 229) whatever is written.
+ *       neurolynq_node_read_radio_settings: InfoMem 0x0100, what the node is set to.
+ *       neurolynq_node_read_live_radio_settings: the radio's own. A ShimmerGQ's are zero until its
+ *         radio first starts (a GQ docked since it was powered never starts it), and its old ones
+ *         after a write.
+ *       neurolynq_node_write_radio_settings: WRITE RADIO_802154 SETTINGS, then InfoMem 0x0100 read
+ *         back; a NEUROLYNQ_NODE_RADIO_SETTINGS (stored) of it first, and NOT_STORED if it differs.
+ *         A node applies them at once; a ShimmerGQ runs on its old settings until it next starts,
+ *         and the text says so. A channel outside 11 to 26, and address 0x0000 or 0xFFFF, are not
+ *         sent.
+ *       neurolynq_node_set_led: WRITE TOGGLE_LED0 (SHIMMER_NEUROLYNQ_NODE_LED_RELEASE, _HOLD_OFF,
+ *         _HOLD_ON), then read back, NOT_STORED if it differs. A node ACKs the write; a ShimmerGQ
+ *         answers with the two bytes CA B0 (the CRC of an empty reply, with no '$'), which is its
+ *         reply here.
+ *       neurolynq_node_enter_bootloader: a Verisense node restarts into its bootloader, and the
+ *         link goes with it. A ShimmerGQ has no such command: NOT_SENT.
+ *   A Verisense node's storage (component 0x0C; verisense-firmware
+ *   docs/VERISENSE_NEUROLYNQ_STORAGE.md section 7). A ShimmerGQ keeps its sessions on its SD card
+ *   and its dock has no storage component, so every one of these is NOT_SENT to a GQ:
+ *   neurolynq_node_read_storage_info: INFO, a NEUROLYNQ_NODE_STORAGE_INFO (its 18 values,
+ *   SHIMMER_NEUROLYNQ_NODE_STORAGE_ INFO_ in order).
+ *       neurolynq_node_read_storage_session: SESSION of one index, oldest first, a
+ *         NEUROLYNQ_NODE_STORAGE_SESSION; BAD_ARGUMENT past the last.
+ *         neurolynq_node_read_storage_files: FILES of one session, asked for 40 at a time, a
+ *         NEUROLYNQ_NODE_STORAGE_FILES. neurolynq_node_list_storage: INFO, then SESSION and FILES
+ *         for each.
+ *       neurolynq_node_read_storage_window: one READ, answered by a burst of data frames and an
+ *         END. The library listens until the END, a gap of 1000 ms between frames, or the window's
+ *         budget (5000 ms plus 1 ms for every 100 bytes), and keeps the bytes that came in order
+ *         however
+ *         the burst ended (NEUROLYNQ_NODE_STORAGE_WINDOW): a lost frame, END or stall does not fail
+ *         it, a refusal does. A length of 0 or past 16 MiB is not sent.
+ *       neurolynq_node_read_storage_file: a file whole, in windows of up to 512 KiB, each from the
+ *         first byte not yet held; a NEUROLYNQ_NODE_STORAGE_PROGRESS after each, then a
+ *         NEUROLYNQ_NODE_STORAGE_DATA. READ_FAILED if the END gives another size, or six windows
+ *         running bring nothing usable (no data, a CRC-32 the bytes contradict, a page the node
+ *         cannot read); the text says which. Only a window that arrives whole is checked by its
+ *         END's CRC-32; the bytes before a gap are kept on their frames' own CRC-16s.
+ *       neurolynq_node_download_storage: every session into the Backup tree (below) under the
+ *         host's stamp. INFO, REFUSED in a state neurolynq_node_storage_refusal names; the listing;
+ *         the plan (neurolynq_node_backup_plan_*, a NEUROLYNQ_NODE_STORAGE_PLAN), REFUSED for a
+ *         folder name it cannot lay out; then each file read whole and checked
+ *         (neurolynq_node_backup_plan_verify) before its NEUROLYNQ_NODE_STORAGE_FILE, which carries
+ *         its path below the Backup root and its bytes; REFUSED for a file that fails. Publish the
+ *         files on COMPLETE only. Erasing is the host's, after
+ *         the publish: neurolynq_node_erase_storage (ONE) for each session listed, the empty ones
+ *           included.
+ *       neurolynq_node_erase_storage: ERASE (SHIMMER_NEUROLYNQ_NODE_STORAGE_ERASE_ONE, _UP_TO,
+ *         _ALL); the node may take 2000 ms, and refuses (BAD_ARGUMENT) a session open for logging.
+ *       neurolynq_node_format_storage: FORMAT (SHIMMER_NEUROLYNQ_NODE_STORAGE_FORMAT_QUICK, _FULL),
+ *         then INFO every 250 ms, a NEUROLYNQ_NODE_STORAGE_INFO each, until past FORMATTING and
+ *         CHECKING; a poll unanswered is made again. UNANSWERED after 120 s; NOT_STORED if the
+ *         store is then in any state but READY. On a node holding stock Verisense data no host has
+ *         fetched, this destroys it.
+ *   After neurolynq_node_link_lost the handle is DISCONNECTED for good.
+ *
+ * A NeuroLynQ node's files (ABI 42). A Verisense NeuroLynQ node logs each session into its own
+ * storage as the files a ShimmerGQ writes to its SD card, and a host downloads them over the node's
+ * '$' link into NeuroLynQ's Backup tree, from which NeuroLynQ imports them as it does a GQ's card:
+ *   <Backup>/<yyyy-MM-dd_HH.mm.ss>/<mac>/data/<trialName>_<configTime>/<shimmerName>-<NNN>/<NNN>
+ * (verisense-firmware docs/VERISENSE_NEUROLYNQ_STORAGE.md section 2). What a download needs that no
+ * node has to be at hand for is here; the storage component's requests are a node's session's.
+ * neurolynq_gq_file_check reads a GQ-format file whole from its bytes (the storage spec's section
+ * 3, after the GQ's own writer, shimmerGQ-firmware SR56_GQ_802154/main.c Config2SdHead): a 256-byte
+ * header, then blocks of records, each block a 9-byte sync field first when the header's byte 16
+ * bit 2 says so, and N = floor((512 - 9 sync) / S) records of S bytes, as NeuroLynQ's importer cuts
+ * them. A node's record size follows from its header: an SR61 logs GSR (S 5), an SR68 GSR, a 24-bit
+ * count for each PPG channel its mask enables and the heart rate (S 9, 12 or 15). A ShimmerGQ's own
+ * file carries channels not modelled here, so its record size is the caller's (13 with GSR, ECG and
+ * the heart rate). The handle holds the header's and the check's fields, read as a file's records'
+ * are (gq_file_field_*): period_ticks, rate_hz, sensors, gsr_range, ppg_mask, trial_config0,
+ * time_sync (0 or 1), mac (text: twelve lower-case hex digits, as NeuroLynQ names the device's
+ * folder), hardware_id (57 a GQ, 61 or 68 a node), trial_id, units, firmware_id (9),
+ * firmware_major, firmware_minor, firmware_internal, derived_channels, rtc_difference_ticks,
+ * config_time, daughter_card_id, daughter_card_revision, daughter_card_special, session_number,
+ * initial_timestamp, is_node_file (0 or 1), ppg_channels; then, where the record size is known,
+ * record_bytes, sync_bytes, records_per_block and block_bytes; then blocks, records, synced_blocks
+ * (blocks whose sync field carries a SYNC) and wraps (of the 24-bit timestamp, every 512 s); then,
+ * where there is a record, first_timestamp, last_timestamp, min_spacing_ticks and
+ * max_spacing_ticks. A field not known is left out, so find a field by its key.
+ * neurolynq_gq_file_problem gives each reason the file should not be imported, none for a good
+ * file: a MAC not the device's, a sample period a node never writes, a node's header that
+ * contradicts itself, no record size, bytes past the last whole block, no whole block, a sync field
+ * whose sign byte is not 0 or 1, a first record more than a second after the header's initial
+ * timestamp, and a record stamped the same as the one before or more than half the 24-bit range
+ * after it (a step back, which NeuroLynQ takes for a wrap, moving everything after it 512 s):
+ *     the first ten such records each, and the rest counted in one problem. A node's file has its
+ *     records decoded too, every whole block's, each column of them in bulk
+ *     (neurolynq_gq_file_records, SHIMMER_NEUROLYNQ_GQ_RECORD_*): the timestamp, the GSR word, the
+ *     heart rate (255 for none, NaN on an SR61) and each PPG channel the file logs, in green, IR,
+ *     red order.
+ *   A ShimmerNeuroLynqNodeBackupPlan (neurolynq_node_backup_plan_new) plans a download: add each
+ *     session the node listed in the order it listed them (neurolynq_node_backup_plan_add_session,
+ *     with SESSION's handle, session number and folder names), each followed by its files
+ *     (neurolynq_node_backup_plan_add_file, with FILES's number and size); then
+ *     neurolynq_node_backup_plan_make with the device's MAC and the import stamp, which refuses a
+ *     MAC that is not six bytes of hex; a stamp that is not one folder's name; a folder name the
+ *     node should never have sent: one a host's folder cannot have (it could climb out of the
+ *     Backup tree), one longer than a node's 24 bytes, or one that is not <trialName>_<n> and
+ *     <shimmerName>-<NNN> as NeuroLynQ splits them, at the last '_' and the last '-'; and two files
+ *     that would be written to one path, without regard to case (a file or a session listed twice,
+ *     or folders alike but for case). The plan gives each file's path below the Backup root and the
+ *     handle and number READ takes for it. neurolynq_node_backup_plan_verify checks each file once
+ *     it is
+ *     downloaded whole, before it is staged: neurolynq_gq_file_check's problems with the device's
+ *     MAC and the record size the node's header gives, and its header's configuration time and
+ *     session number against the trial folder and the session it was listed under. A download
+ *     publishes nothing unless every file passes, and erases the sessions it published (ERASE, one
+ *     at a time, the empty ones included) only after the publish.
+ *   neurolynq_node_storage_refusal says why a download cannot run in the state and flags INFO
+ *     gives: the orphaned flag (0x10), stock Verisense data (1), logging (3), formatting or
+ *     checking (4, 6), or any state but READY (2) and UNFORMATTED (0).
+ *
+ * A NeuroLynQ trial's plan (ABI 42), as the NeuroLynQ desktop application makes it when a trial
+ * starts; no handle holds a session, and nothing is sent. A spectrum crosses as 86 doubles, dBm
+ * from 2400 MHz in 1 MHz steps, NaN for a point not measured: a NEUROLYNQ_SPECTRUM event's values.
+ * Channels a selection may use cross as a mask, bit n for channel n (SHIMMER_NEUROLYNQ_CHANNELS_ALL
+ * for 11 to 26), and the metric is SHIMMER_NEUROLYNQ_CHANNEL_METRIC_OCCUPIED (the loudest of the
+ * centre and 1 MHz either side, inside the channel; a point not measured among them leaves it
+ * unrated) or _CENTRE (the centre alone, as the application rated before). Slots: a node answers a
+ * broadcast (low byte of its address - 1) x window after it, the window in ticks of 32768 Hz
+ * (neurolynq_slot_index, neurolynq_slot_offset_ms, neurolynq_window_ms, neurolynq_window_ticks,
+ * neurolynq_sweep_duration_ms, neurolynq_addresses_collide), and one Span polls 1 / (rate x window)
+ * nodes (neurolynq_max_nodes_per_span: 50 at 5 Hz and 4 ms). A ShimmerNeuroLynqSlotFit
+ * (neurolynq_slot_fit_new) fits the window from reply offsets by least squares
+ * (neurolynq_slot_fit_add each, neurolynq_slot_fit_values the fit): check its residual before its
+ * window, since a fit answers any input, and replies through an FTDI bridge with its latency timer
+ * at 16 ms fit a window and a residual of 5 ms where the window is 4.
+ *   Channels: neurolynq_channel_value gives how a spectrum rates a channel
+ *     (SHIMMER_NEUROLYNQ_CHANNEL_ items), neurolynq_channel_ranked the allowed channels quietest
+ *     first, a channel without a rating after every one with and a tie to 15, 20, 25 or 26 and then
+ *     the lower channel, neurolynq_channel_rated whether any channel is rated (none when no real
+ *     reading came back, and then no channel is assigned), and neurolynq_channel_assigned the
+ *     channel each Span gets as the Spans pick in turn, each a different one; span 0's is the
+ *     quietest. Past the rated channels a Span gets an unrated one, as the application's does.
+ *   The survey: the application ranks not one sweep but more than 200, each frequency reduced to
+ *     its 99th percentile (Apache Commons Math's legacy estimation), a near-peak that a bursty
+ *     neighbour reaches and one sweep mostly misses. A ShimmerNeuroLynqSpectrumSurvey
+ *     (neurolynq_spectrum_survey_new with SHIMMER_NEUROLYNQ_SURVEY_SAMPLES_TO_GET and
+ *     SHIMMER_NEUROLYNQ_SURVEY_PERCENTILE) takes each NEUROLYNQ_SPECTRUM's values
+ *     (neurolynq_spectrum_survey_add), is complete after more than samples_to_get, and reduces to a
+ *     spectrum the calls above take (neurolynq_spectrum_survey_reduce), a frequency read in fewer
+ *     than half the sweeps NaN.
+ *   Pairing: a ShimmerNeuroLynqTrialPlan (neurolynq_trial_plan_new; neurolynq_trial_plan_set and
+ *     neurolynq_trial_plan_add_id_in_use for another window, polling rate, trial limit or addresses
+ *     already in use) deals nodes across Spans in order, each to the Span with the fewest nodes
+ *     that has room, and numbers each with
+ *     the lowest address free on its Span's channel, 1 to 99: the address is the node's slot.
+ *     Addresses belong to the channel, so two Spans on one channel share them, and a trial limit of
+ *     N admits N + 1, as the application does. neurolynq_trial_plan_pair takes the Spans' channels;
+ *     neurolynq_trial_plan_plan gives each Span a channel from a spectrum first, and a Span left
+ *     without one takes no nodes. neurolynq_trial_plan_value, neurolynq_trial_plan_span,
+ *     neurolynq_trial_plan_node and neurolynq_trial_plan_node_text read the plan, the nodes in the
+ *     order given.
+ *
+ * A serial port's probe (ABI 42): what is at the other end, before anything else speaks to it. A
+ * ShimmerNeuroLynqPortProbe (neurolynq_port_probe_new, with the port's USB IDs) is fed and drained
+ * as a protocol is:
+ * neurolynq_port_probe_start once the port is open, neurolynq_port_probe_receive with every chunk
+ * read, neurolynq_port_probe_tick at neurolynq_port_probe_next_deadline, and after each, every
+ * write (neurolynq_port_probe_next_write).
+ * neurolynq_port_probe_role is -1 until it has decided: SPAN, GQ or VERISENSE_NEUROLYNQ by READ VER
+ * (hardware 7 and firmware identifier 11 a Span; firmware identifier 9 with hardware 56 or 57 a
+ * ShimmerGQ, 61 to 68 a Verisense NeuroLynQ node), UNKNOWN for any other `$` reply,
+ * VERISENSE_NATIVE for a Verisense answering its own protocol, VERISENSE_DFU for its bootloader
+ * (1915:521F), sent nothing, and SILENT. The order is a matter of safety: `$` (0x24) is a write of
+ * the operational configuration to a Verisense, so on Nordic's vendor ID (whatever native_first
+ * says) and on a port with no IDs, READ STATUS (11 00 00) goes first and `$` READ VER only once
+ * that has gone unanswered, for SHIMMER_NEUROLYNQ_PROBE_TIMEOUT_MS at least whatever timeout_ms
+ * says; a Verisense reply that has begun by then, after any whole `$` frame or stray byte, keeps
+ * `$` from the port (VERISENSE_NATIVE), and a Nordic port whose product ID is 0 (not known), which
+ * may be a bootloader, is never sent `$` (SILENT if READ STATUS goes unanswered). Behind an FTDI
+ * bridge (0403:6010 a Span or a dock, 0403:6011 a base) READ VER goes first. A power-on reset and a
+ * relayed RX_DATA are never the answer, and bytes that start no frame are passed over.
+ * neurolynq_port_probe_version gives the READ VER reply's items, neurolynq_port_probe_step_count
+ * and neurolynq_port_probe_step_text the steps taken, the evidence for the role.
+ * neurolynq_usb_port_kind says what a port's IDs alone say about it.
+ *
  * SD data files. A ShimmerSdDataFile reads one file a LogAndStream device logged to its SD card
  * (000, 001, ... in a session's folder), as Consensys imports it: the header configures the
  * device, then every record decodes to the same channels as a streamed packet, with the SD
@@ -1355,7 +1641,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_HOST_CORE_ABI_VERSION 40
+#define SHIMMER_HOST_CORE_ABI_VERSION 42
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -3112,6 +3398,621 @@ const uint8_t *shimmer_host_core_recorded_action_bytes(ShimmerRecordedSensor *se
 const char *shimmer_host_core_recorded_action_text(ShimmerRecordedSensor *sensor);
 /* An UPDATE_STATUS's status: 0 done, 3 a VERIFY refused; -1 for another action */
 int32_t shimmer_host_core_recorded_action_status(ShimmerRecordedSensor *sensor);
+
+/* The NeuroLynQ Span (ABI 41, above) */
+typedef struct ShimmerNeuroLynqSpan ShimmerNeuroLynqSpan;
+
+#define SHIMMER_EVENT_NEUROLYNQ_SPAN_SETTINGS 43  /* event_values [channel, group, address, window_ticks] */
+#define SHIMMER_EVENT_NEUROLYNQ_SPECTRUM 44       /* event_values 86 dBm, NaN: not measured */
+#define SHIMMER_EVENT_NEUROLYNQ_NODE_DATA 45      /* event_values the frame's, [gsr_range, gsr_adc,
+                                                     heart_rate] */
+#define SHIMMER_EVENT_NEUROLYNQ_NODE_STATUS 46    /* the frame's, [status, battery_adc, charger, used_kib] */
+#define SHIMMER_EVENT_NEUROLYNQ_RADIO_FRAME 47    /* [destination, source, am, rssi_raw, rssi_dbm,
+                                                     monotonic_ms, wall_ms]; neurolynq_span_event_bytes */
+#define SHIMMER_EVENT_NEUROLYNQ_POWER_ON_RESET 48 /* no values */
+#define SHIMMER_EVENT_NEUROLYNQ_SPAN_RESULT 49    /* event_values [request, outcome], event_text */
+
+/* A NEUROLYNQ_SPAN_RESULT's request, its first value */
+#define SHIMMER_NEUROLYNQ_SPAN_REQUEST_READ_SETTINGS 0
+#define SHIMMER_NEUROLYNQ_SPAN_REQUEST_WRITE_SETTINGS 1
+#define SHIMMER_NEUROLYNQ_SPAN_REQUEST_SPECTRUM_SCAN 2
+#define SHIMMER_NEUROLYNQ_SPAN_REQUEST_SEND 3
+#define SHIMMER_NEUROLYNQ_SPAN_REQUEST_REQUEST_DATA 4
+#define SHIMMER_NEUROLYNQ_SPAN_REQUEST_REQUEST_STATUS 5
+#define SHIMMER_NEUROLYNQ_SPAN_REQUEST_START_RECORDING 6
+#define SHIMMER_NEUROLYNQ_SPAN_REQUEST_STOP_RECORDING 7
+#define SHIMMER_NEUROLYNQ_SPAN_REQUEST_STOP_ALL 8
+#define SHIMMER_NEUROLYNQ_SPAN_REQUEST_TEST_COMMAND 9
+#define SHIMMER_NEUROLYNQ_SPAN_REQUEST_SYNC 10
+/* Its outcome, the second; 0 to 7 as a DOCK_RESULT's */
+#define SHIMMER_NEUROLYNQ_SPAN_COMPLETE 0
+#define SHIMMER_NEUROLYNQ_SPAN_BAD_COMMAND 1     /* BAD_CMD to the last try */
+#define SHIMMER_NEUROLYNQ_SPAN_BAD_ARGUMENT 2    /* BAD_ARG to the last try */
+#define SHIMMER_NEUROLYNQ_SPAN_BAD_CRC 3         /* BAD_CRC to the last try */
+#define SHIMMER_NEUROLYNQ_SPAN_UNANSWERED 4      /* no reply to the last try, or no answer from the
+                                                    node, in 2000 ms */
+#define SHIMMER_NEUROLYNQ_SPAN_DAMAGED_REPLY 5   /* not used: a damaged frame ends no request */
+#define SHIMMER_NEUROLYNQ_SPAN_MALFORMED_REPLY 6 /* a reply that does not hold what its property holds */
+#define SHIMMER_NEUROLYNQ_SPAN_UNFINISHED 7      /* the link was lost, or the protocol failed, first */
+#define SHIMMER_NEUROLYNQ_SPAN_NOT_SENT 8        /* called before READY, or with an argument not taken */
+#define SHIMMER_NEUROLYNQ_SPAN_NOT_APPLIED 9     /* a settings write acknowledged, read back otherwise */
+
+/* neurolynq_span_settings's items */
+#define SHIMMER_NEUROLYNQ_SPAN_SETTING_CHANNEL 0
+#define SHIMMER_NEUROLYNQ_SPAN_SETTING_GROUP 1
+#define SHIMMER_NEUROLYNQ_SPAN_SETTING_ADDRESS 2
+#define SHIMMER_NEUROLYNQ_SPAN_SETTING_WINDOW_TICKS 3
+
+ShimmerNeuroLynqSpan *shimmer_host_core_neurolynq_span_new(void);
+void shimmer_host_core_neurolynq_span_free(ShimmerNeuroLynqSpan *span); /* NULL is ignored */
+/* Input */
+int32_t shimmer_host_core_neurolynq_span_connect(ShimmerNeuroLynqSpan *span, uint64_t monotonic_ms,
+                                                 uint64_t wall_ms);
+int32_t shimmer_host_core_neurolynq_span_receive(ShimmerNeuroLynqSpan *span, const uint8_t *data,
+                                                 uint32_t len, uint64_t monotonic_ms,
+                                                 uint64_t wall_ms);
+int32_t shimmer_host_core_neurolynq_span_tick(ShimmerNeuroLynqSpan *span, uint64_t monotonic_ms,
+                                              uint64_t wall_ms);
+/* reason: UTF-8, NUL-terminated, or NULL */
+int32_t shimmer_host_core_neurolynq_span_link_lost(ShimmerNeuroLynqSpan *span, const char *reason,
+                                                   uint64_t monotonic_ms, uint64_t wall_ms);
+int32_t shimmer_host_core_neurolynq_span_read_settings(ShimmerNeuroLynqSpan *span,
+                                                       uint64_t monotonic_ms, uint64_t wall_ms);
+/* channel up to 255, the others up to 65535 (SHIMMER_ERROR_ARGUMENT past them) */
+int32_t shimmer_host_core_neurolynq_span_write_settings(ShimmerNeuroLynqSpan *span,
+                                                        uint32_t channel, uint32_t group,
+                                                        uint32_t address, uint32_t window_ticks,
+                                                        uint64_t monotonic_ms, uint64_t wall_ms);
+int32_t shimmer_host_core_neurolynq_span_spectrum_scan(ShimmerNeuroLynqSpan *span,
+                                                       uint64_t monotonic_ms, uint64_t wall_ms);
+/* destination: a node's address, or 0xFFFF every node (SHIMMER_ERROR_ARGUMENT past 0xFFFF) */
+int32_t shimmer_host_core_neurolynq_span_send(ShimmerNeuroLynqSpan *span, uint32_t destination,
+                                              const uint8_t *payload, uint32_t len,
+                                              uint64_t monotonic_ms, uint64_t wall_ms);
+int32_t shimmer_host_core_neurolynq_span_request_data(ShimmerNeuroLynqSpan *span,
+                                                      uint32_t destination, uint64_t monotonic_ms,
+                                                      uint64_t wall_ms);
+int32_t shimmer_host_core_neurolynq_span_request_status(ShimmerNeuroLynqSpan *span,
+                                                        uint32_t destination, uint64_t monotonic_ms,
+                                                        uint64_t wall_ms);
+/* session 1 to 65535 (0 ends NOT_SENT; SHIMMER_ERROR_ARGUMENT past 65535) */
+int32_t shimmer_host_core_neurolynq_span_start_recording(ShimmerNeuroLynqSpan *span,
+                                                         uint32_t destination, uint32_t session,
+                                                         uint64_t monotonic_ms, uint64_t wall_ms);
+int32_t shimmer_host_core_neurolynq_span_stop_recording(ShimmerNeuroLynqSpan *span,
+                                                        uint32_t destination, uint64_t monotonic_ms,
+                                                        uint64_t wall_ms);
+int32_t shimmer_host_core_neurolynq_span_stop_all(ShimmerNeuroLynqSpan *span, uint32_t destination,
+                                                  uint64_t monotonic_ms, uint64_t wall_ms);
+/* sub 1 to 5, another ends NOT_SENT; led follows SET_LED (5) only; either past 255 is
+   SHIMMER_ERROR_ARGUMENT */
+int32_t shimmer_host_core_neurolynq_span_test_command(ShimmerNeuroLynqSpan *span,
+                                                      uint32_t destination, uint32_t sub,
+                                                      uint32_t led, uint64_t monotonic_ms,
+                                                      uint64_t wall_ms);
+int32_t shimmer_host_core_neurolynq_span_sync(ShimmerNeuroLynqSpan *span, uint32_t destination,
+                                              uint64_t monotonic_ms, uint64_t wall_ms);
+/* The window the nodes hold, in ticks, and the highest node address, for a broadcast's sweep;
+   131 and 50 by default. A slot is an address's low byte, so one past 255 waits for all 255
+   slots. Sends nothing. */
+int32_t shimmer_host_core_neurolynq_span_set_sweep(ShimmerNeuroLynqSpan *span,
+                                                   uint32_t window_ticks, uint32_t highest_address);
+/* Queries */
+int32_t shimmer_host_core_neurolynq_span_state(ShimmerNeuroLynqSpan *span);
+/* Monotonic ms, or -1: none */
+int64_t shimmer_host_core_neurolynq_span_next_deadline(ShimmerNeuroLynqSpan *span);
+/* A SHIMMER_DEVICE_ item of the Span's version, HARDWARE_VERSION to FIRMWARE_INTERNAL; -1 until a
+   Span has answered READ VER (another device's answer is not kept), or for another item */
+int32_t shimmer_host_core_neurolynq_span_version(ShimmerNeuroLynqSpan *span, int32_t item);
+/* A SHIMMER_NEUROLYNQ_SPAN_SETTING_ item as last read; -1 before, or for another item */
+int32_t shimmer_host_core_neurolynq_span_settings(ShimmerNeuroLynqSpan *span, int32_t item);
+/* Output: writes first, then events */
+const uint8_t *shimmer_host_core_neurolynq_span_next_write(ShimmerNeuroLynqSpan *span,
+                                                           uint32_t *len);
+int32_t shimmer_host_core_neurolynq_span_next_event(ShimmerNeuroLynqSpan *span);
+/* -1: not STATE_CHANGED */
+int32_t shimmer_host_core_neurolynq_span_event_state(ShimmerNeuroLynqSpan *span);
+/* NULL: no text */
+const char *shimmer_host_core_neurolynq_span_event_text(ShimmerNeuroLynqSpan *span);
+/* NULL: no values */
+const double *shimmer_host_core_neurolynq_span_event_values(ShimmerNeuroLynqSpan *span,
+                                                            uint32_t *count);
+/* NEUROLYNQ_NODE_DATA's, NEUROLYNQ_NODE_STATUS's or NEUROLYNQ_RADIO_FRAME's radio payload after its
+   AM id; NULL for other events, and for a frame with nothing after its AM id (an empty payload) */
+const uint8_t *shimmer_host_core_neurolynq_span_event_bytes(ShimmerNeuroLynqSpan *span,
+                                                            uint32_t *len);
+
+/* A NeuroLynQ node over its own link (ABI 42, above) */
+typedef struct ShimmerNeuroLynqNode ShimmerNeuroLynqNode;
+
+#define SHIMMER_EVENT_NEUROLYNQ_NODE_INFOMEM 50        /* event_values [offset]; neurolynq_node_event_bytes */
+#define SHIMMER_EVENT_NEUROLYNQ_NODE_RADIO_SETTINGS 51 /* [channel, group, address, window_ticks, stored] */
+#define SHIMMER_EVENT_NEUROLYNQ_NODE_RESULT 52         /* event_values [request, outcome], event_text */
+/* A Verisense node's storage */
+#define SHIMMER_EVENT_NEUROLYNQ_NODE_STORAGE_INFO 53 /* event_values the
+                                                        SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_
+                                                        items */
+/* [total, index, handle, state, flags, db_session, folder, file_count, total_bytes];
+   event_text "<trial folder>/<session folder>" */
+#define SHIMMER_EVENT_NEUROLYNQ_NODE_STORAGE_SESSION 54
+#define SHIMMER_EVENT_NEUROLYNQ_NODE_STORAGE_FILES 55   /* [handle, file, size, file, size, ...] */
+/* [handle, file, offset, complete, crc_mismatch, duplicates, past_gap, bad_frames, end,
+   bytes_sent, file_size, crc32, status], end 1 if the END came and its four values -1 if not;
+   neurolynq_node_event_bytes the bytes kept */
+#define SHIMMER_EVENT_NEUROLYNQ_NODE_STORAGE_WINDOW 56
+/* [handle, file, file_bytes, file_size, bytes, total], the last two the download's */
+#define SHIMMER_EVENT_NEUROLYNQ_NODE_STORAGE_PROGRESS 57
+#define SHIMMER_EVENT_NEUROLYNQ_NODE_STORAGE_PLAN 58     /* [files, bytes]; event_text "<stamp>/<mac>" */
+#define SHIMMER_EVENT_NEUROLYNQ_NODE_STORAGE_DATA 59     /* [handle, file];
+                                                            neurolynq_node_event_bytes the file */
+/* [index, handle, file, size]; event_text its path below the Backup root;
+   neurolynq_node_event_bytes */
+#define SHIMMER_EVENT_NEUROLYNQ_NODE_STORAGE_FILE 60
+
+/* neurolynq_node_kind */
+#define SHIMMER_NEUROLYNQ_NODE_KIND_SHIMMER_GQ 1
+#define SHIMMER_NEUROLYNQ_NODE_KIND_VERISENSE 2
+/* A NEUROLYNQ_NODE_RESULT's request, its first value */
+#define SHIMMER_NEUROLYNQ_NODE_REQUEST_READ_BATTERY 0
+#define SHIMMER_NEUROLYNQ_NODE_REQUEST_READ_REAL_TIME_CLOCK 1
+#define SHIMMER_NEUROLYNQ_NODE_REQUEST_SET_REAL_TIME_CLOCK 2
+#define SHIMMER_NEUROLYNQ_NODE_REQUEST_READ_CLOCK_SET_TIME 3
+#define SHIMMER_NEUROLYNQ_NODE_REQUEST_READ_INFOMEM 4
+#define SHIMMER_NEUROLYNQ_NODE_REQUEST_WRITE_INFOMEM 5
+#define SHIMMER_NEUROLYNQ_NODE_REQUEST_READ_RADIO_SETTINGS 6
+#define SHIMMER_NEUROLYNQ_NODE_REQUEST_READ_LIVE_RADIO_SETTINGS 7
+#define SHIMMER_NEUROLYNQ_NODE_REQUEST_WRITE_RADIO_SETTINGS 8
+#define SHIMMER_NEUROLYNQ_NODE_REQUEST_SET_LED 9
+#define SHIMMER_NEUROLYNQ_NODE_REQUEST_ENTER_BOOTLOADER 10
+#define SHIMMER_NEUROLYNQ_NODE_REQUEST_READ_STORAGE_INFO 11
+#define SHIMMER_NEUROLYNQ_NODE_REQUEST_READ_STORAGE_SESSION 12
+#define SHIMMER_NEUROLYNQ_NODE_REQUEST_READ_STORAGE_FILES 13
+#define SHIMMER_NEUROLYNQ_NODE_REQUEST_LIST_STORAGE 14
+#define SHIMMER_NEUROLYNQ_NODE_REQUEST_READ_STORAGE_WINDOW 15
+#define SHIMMER_NEUROLYNQ_NODE_REQUEST_READ_STORAGE_FILE 16
+#define SHIMMER_NEUROLYNQ_NODE_REQUEST_DOWNLOAD_STORAGE 17
+#define SHIMMER_NEUROLYNQ_NODE_REQUEST_ERASE_STORAGE 18
+#define SHIMMER_NEUROLYNQ_NODE_REQUEST_FORMAT_STORAGE 19
+/* Its outcome, the second; 0 to 8 as a NEUROLYNQ_SPAN_RESULT's */
+#define SHIMMER_NEUROLYNQ_NODE_COMPLETE 0
+#define SHIMMER_NEUROLYNQ_NODE_BAD_COMMAND 1
+#define SHIMMER_NEUROLYNQ_NODE_BAD_ARGUMENT 2
+#define SHIMMER_NEUROLYNQ_NODE_BAD_CRC 3
+#define SHIMMER_NEUROLYNQ_NODE_UNANSWERED 4      /* no reply in 500 ms */
+#define SHIMMER_NEUROLYNQ_NODE_DAMAGED_REPLY 5   /* a frame whose CRC failed came while the reply
+                                                    was awaited */
+#define SHIMMER_NEUROLYNQ_NODE_MALFORMED_REPLY 6
+#define SHIMMER_NEUROLYNQ_NODE_UNFINISHED 7
+#define SHIMMER_NEUROLYNQ_NODE_NOT_SENT 8
+#define SHIMMER_NEUROLYNQ_NODE_NOT_STORED 9      /* a write acknowledged, read back otherwise; a format
+                                                    not READY */
+#define SHIMMER_NEUROLYNQ_NODE_REFUSED 10        /* a download that may not run, or a file not to publish */
+#define SHIMMER_NEUROLYNQ_NODE_READ_FAILED 11    /* a file that could not be read whole */
+/* neurolynq_node_erase_storage's scopes and neurolynq_node_format_storage's modes */
+#define SHIMMER_NEUROLYNQ_NODE_STORAGE_ERASE_ONE 0
+#define SHIMMER_NEUROLYNQ_NODE_STORAGE_ERASE_UP_TO 1
+#define SHIMMER_NEUROLYNQ_NODE_STORAGE_ERASE_ALL 2
+#define SHIMMER_NEUROLYNQ_NODE_STORAGE_FORMAT_QUICK 0
+#define SHIMMER_NEUROLYNQ_NODE_STORAGE_FORMAT_FULL 1
+/* NEUROLYNQ_NODE_STORAGE_INFO's values, in order */
+#define SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_LAYOUT_VERSION 0
+#define SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_STATE 1
+#define SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_FLAGS 2
+#define SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_PART 3
+#define SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_PAGE_BYTES 4
+#define SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_PAGES_PER_BLOCK 5
+#define SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_BLOCKS 6
+#define SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_BAD_BLOCKS 7
+#define SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_CAPACITY_KIB 8
+#define SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_USED_KIB 9
+#define SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_SESSIONS 10
+#define SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_MAX_SESSIONS 11
+#define SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_GENERATION 12
+#define SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_FORMAT_PERCENT 13
+#define SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_READ_FRAME_MAX 14
+#define SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_READ_MAX 15
+#define SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_DROPPED_RECORDS 16
+#define SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_NAND_ERRORS 17
+/* neurolynq_node_set_led's states: bit 1 the host holds the LED, bit 0 its state */
+#define SHIMMER_NEUROLYNQ_NODE_LED_RELEASE 0
+#define SHIMMER_NEUROLYNQ_NODE_LED_HOLD_OFF 2
+#define SHIMMER_NEUROLYNQ_NODE_LED_HOLD_ON 3
+/* neurolynq_node_board's items */
+#define SHIMMER_NEUROLYNQ_NODE_BOARD_ID 0
+#define SHIMMER_NEUROLYNQ_NODE_BOARD_REVISION 1
+#define SHIMMER_NEUROLYNQ_NODE_BOARD_SPECIAL_REVISION 2
+
+ShimmerNeuroLynqNode *shimmer_host_core_neurolynq_node_new(void);
+void shimmer_host_core_neurolynq_node_free(ShimmerNeuroLynqNode *node); /* NULL is ignored */
+/* Input */
+int32_t shimmer_host_core_neurolynq_node_connect(ShimmerNeuroLynqNode *node, uint64_t monotonic_ms,
+                                                 uint64_t wall_ms);
+int32_t shimmer_host_core_neurolynq_node_receive(ShimmerNeuroLynqNode *node, const uint8_t *data,
+                                                 uint32_t len, uint64_t monotonic_ms,
+                                                 uint64_t wall_ms);
+int32_t shimmer_host_core_neurolynq_node_tick(ShimmerNeuroLynqNode *node, uint64_t monotonic_ms,
+                                              uint64_t wall_ms);
+/* reason: UTF-8, NUL-terminated, or NULL */
+int32_t shimmer_host_core_neurolynq_node_link_lost(ShimmerNeuroLynqNode *node, const char *reason,
+                                                   uint64_t monotonic_ms, uint64_t wall_ms);
+int32_t shimmer_host_core_neurolynq_node_read_battery(ShimmerNeuroLynqNode *node,
+                                                      uint64_t monotonic_ms, uint64_t wall_ms);
+int32_t shimmer_host_core_neurolynq_node_read_real_time_clock(ShimmerNeuroLynqNode *node,
+                                                              uint64_t monotonic_ms,
+                                                              uint64_t wall_ms);
+int32_t shimmer_host_core_neurolynq_node_set_real_time_clock(ShimmerNeuroLynqNode *node,
+                                                             uint64_t monotonic_ms,
+                                                             uint64_t wall_ms);
+int32_t shimmer_host_core_neurolynq_node_read_clock_set_time(ShimmerNeuroLynqNode *node,
+                                                             uint64_t monotonic_ms,
+                                                             uint64_t wall_ms);
+/* offset and len up to 65535 (SHIMMER_ERROR_ARGUMENT past them); past 512 bytes ends NOT_SENT */
+int32_t shimmer_host_core_neurolynq_node_read_infomem(ShimmerNeuroLynqNode *node, uint32_t offset,
+                                                      uint32_t len, uint64_t monotonic_ms,
+                                                      uint64_t wall_ms);
+int32_t shimmer_host_core_neurolynq_node_write_infomem(ShimmerNeuroLynqNode *node, uint32_t offset,
+                                                       const uint8_t *data, uint32_t len,
+                                                       uint64_t monotonic_ms, uint64_t wall_ms);
+int32_t shimmer_host_core_neurolynq_node_read_radio_settings(ShimmerNeuroLynqNode *node,
+                                                             uint64_t monotonic_ms,
+                                                             uint64_t wall_ms);
+int32_t shimmer_host_core_neurolynq_node_read_live_radio_settings(ShimmerNeuroLynqNode *node,
+                                                                  uint64_t monotonic_ms,
+                                                                  uint64_t wall_ms);
+/* channel up to 255, the others up to 65535 (SHIMMER_ERROR_ARGUMENT past them) */
+int32_t shimmer_host_core_neurolynq_node_write_radio_settings(ShimmerNeuroLynqNode *node,
+                                                              uint32_t channel, uint32_t group,
+                                                              uint32_t address,
+                                                              uint32_t window_ticks,
+                                                              uint64_t monotonic_ms,
+                                                              uint64_t wall_ms);
+/* state a SHIMMER_NEUROLYNQ_NODE_LED_ (another up to 255 ends NOT_SENT; past 255
+   SHIMMER_ERROR_ARGUMENT) */
+int32_t shimmer_host_core_neurolynq_node_set_led(ShimmerNeuroLynqNode *node, uint32_t state,
+                                                 uint64_t monotonic_ms, uint64_t wall_ms);
+/* seconds 0 to 255 (SHIMMER_ERROR_ARGUMENT past 255) */
+int32_t shimmer_host_core_neurolynq_node_enter_bootloader(ShimmerNeuroLynqNode *node,
+                                                          uint32_t seconds, uint64_t monotonic_ms,
+                                                          uint64_t wall_ms);
+/* A Verisense node's storage. An index, handle or file past 65535, or a scope or mode past 255, is
+   SHIMMER_ERROR_ARGUMENT; one up to 255 that is not a SHIMMER_NEUROLYNQ_NODE_STORAGE_ value ends
+   NOT_SENT */
+int32_t shimmer_host_core_neurolynq_node_read_storage_info(ShimmerNeuroLynqNode *node,
+                                                           uint64_t monotonic_ms, uint64_t wall_ms);
+int32_t shimmer_host_core_neurolynq_node_read_storage_session(ShimmerNeuroLynqNode *node,
+                                                              uint32_t index, uint64_t monotonic_ms,
+                                                              uint64_t wall_ms);
+int32_t shimmer_host_core_neurolynq_node_read_storage_files(ShimmerNeuroLynqNode *node,
+                                                            uint32_t handle, uint64_t monotonic_ms,
+                                                            uint64_t wall_ms);
+int32_t shimmer_host_core_neurolynq_node_list_storage(ShimmerNeuroLynqNode *node,
+                                                      uint64_t monotonic_ms, uint64_t wall_ms);
+int32_t shimmer_host_core_neurolynq_node_read_storage_window(ShimmerNeuroLynqNode *node,
+                                                             uint32_t handle, uint32_t file,
+                                                             uint32_t offset, uint32_t length,
+                                                             uint64_t monotonic_ms,
+                                                             uint64_t wall_ms);
+int32_t shimmer_host_core_neurolynq_node_read_storage_file(ShimmerNeuroLynqNode *node,
+                                                           uint32_t handle, uint32_t file,
+                                                           uint32_t size, uint64_t monotonic_ms,
+                                                           uint64_t wall_ms);
+/* stamp: yyyy-MM-dd_HH.mm.ss, UTF-8, NUL-terminated; NULL is SHIMMER_ERROR_ARGUMENT */
+int32_t shimmer_host_core_neurolynq_node_download_storage(ShimmerNeuroLynqNode *node,
+                                                          const char *stamp, uint64_t monotonic_ms,
+                                                          uint64_t wall_ms);
+int32_t shimmer_host_core_neurolynq_node_erase_storage(ShimmerNeuroLynqNode *node, uint32_t scope,
+                                                       uint32_t handle, uint64_t monotonic_ms,
+                                                       uint64_t wall_ms);
+int32_t shimmer_host_core_neurolynq_node_format_storage(ShimmerNeuroLynqNode *node, uint32_t mode,
+                                                        uint64_t monotonic_ms, uint64_t wall_ms);
+/* Queries */
+int32_t shimmer_host_core_neurolynq_node_state(ShimmerNeuroLynqNode *node);
+/* Monotonic ms, or -1: none */
+int64_t shimmer_host_core_neurolynq_node_next_deadline(ShimmerNeuroLynqNode *node);
+/* A SHIMMER_NEUROLYNQ_NODE_KIND_; -1 until READ VER named a node */
+int32_t shimmer_host_core_neurolynq_node_kind(ShimmerNeuroLynqNode *node);
+/* A SHIMMER_DEVICE_ item of the node's version, HARDWARE_VERSION to FIRMWARE_INTERNAL; -1 until a
+   node has answered READ VER, or for another item */
+int32_t shimmer_host_core_neurolynq_node_version(ShimmerNeuroLynqNode *node, int32_t item);
+/* Twelve hex digits in capitals, valid until the next call on the handle; NULL before READ MAC */
+const char *shimmer_host_core_neurolynq_node_mac(ShimmerNeuroLynqNode *node);
+/* A SHIMMER_NEUROLYNQ_NODE_BOARD_ item; -1 before READ CARD_ID, or for another item */
+int32_t shimmer_host_core_neurolynq_node_board(ShimmerNeuroLynqNode *node, int32_t item);
+/* A SHIMMER_NEUROLYNQ_SPAN_SETTING_ item of the settings InfoMem holds, as last read; -1 before */
+int32_t shimmer_host_core_neurolynq_node_stored_settings(ShimmerNeuroLynqNode *node, int32_t item);
+/* ms since 1970 (0: not set since the node started); -1 before
+   neurolynq_node_read_clock_set_time */
+int64_t shimmer_host_core_neurolynq_node_clock_set_time(ShimmerNeuroLynqNode *node);
+/* Output: writes first, then events */
+const uint8_t *shimmer_host_core_neurolynq_node_next_write(ShimmerNeuroLynqNode *node,
+                                                           uint32_t *len);
+int32_t shimmer_host_core_neurolynq_node_next_event(ShimmerNeuroLynqNode *node);
+/* -1: not STATE_CHANGED */
+int32_t shimmer_host_core_neurolynq_node_event_state(ShimmerNeuroLynqNode *node);
+/* NULL: no text */
+const char *shimmer_host_core_neurolynq_node_event_text(ShimmerNeuroLynqNode *node);
+/* NULL: no values */
+const double *shimmer_host_core_neurolynq_node_event_values(ShimmerNeuroLynqNode *node,
+                                                            uint32_t *count);
+/* NEUROLYNQ_NODE_INFOMEM's, NEUROLYNQ_NODE_STORAGE_WINDOW's, NEUROLYNQ_NODE_STORAGE_DATA's and
+   NEUROLYNQ_NODE_STORAGE_FILE's bytes; NULL for none, and for other events */
+const uint8_t *shimmer_host_core_neurolynq_node_event_bytes(ShimmerNeuroLynqNode *node,
+                                                            uint32_t *len);
+
+/* A NeuroLynQ node's files (ABI 42, above) */
+typedef struct ShimmerNeuroLynqGqFile ShimmerNeuroLynqGqFile;
+typedef struct ShimmerNeuroLynqNodeBackupPlan ShimmerNeuroLynqNodeBackupPlan;
+
+/* neurolynq_gq_file_records's columns; a PPG channel is SHIMMER_NEUROLYNQ_GQ_RECORD_PPG plus its
+   place among the file's ppg_channels */
+#define SHIMMER_NEUROLYNQ_GQ_RECORD_TIMESTAMP 0
+#define SHIMMER_NEUROLYNQ_GQ_RECORD_GSR 1
+#define SHIMMER_NEUROLYNQ_GQ_RECORD_HEART_RATE 2 /* 255: none; NaN on an SR61 */
+#define SHIMMER_NEUROLYNQ_GQ_RECORD_PPG 3
+
+/* A GQ-format file, whole. record_bytes: 0 to take a node's from its header. mac: the device's, any
+   case, or NULL or "" for none. NULL only for a NULL pointer with a length, or a mac that is not
+   UTF-8; a file that cannot be checked gives a handle whose neurolynq_gq_file_refusal says why.
+   Free it with neurolynq_gq_file_free */
+ShimmerNeuroLynqGqFile *shimmer_host_core_neurolynq_gq_file_check(const uint8_t *data, uint32_t len,
+                                                                  uint32_t record_bytes,
+                                                                  const char *mac);
+void shimmer_host_core_neurolynq_gq_file_free(ShimmerNeuroLynqGqFile *file); /* NULL is ignored */
+/* Why it could not be checked; NULL for a file that was, whatever its problems */
+const char *shimmer_host_core_neurolynq_gq_file_refusal(ShimmerNeuroLynqGqFile *file);
+/* The header's and the check's fields, as a file's records' are: 0, NULL or NaN out of range;
+   text NULL for a number, number NaN for text */
+uint32_t shimmer_host_core_neurolynq_gq_file_field_count(ShimmerNeuroLynqGqFile *file);
+const char *shimmer_host_core_neurolynq_gq_file_field_key(ShimmerNeuroLynqGqFile *file, uint32_t i);
+double shimmer_host_core_neurolynq_gq_file_field_number(ShimmerNeuroLynqGqFile *file, uint32_t i);
+const char *shimmer_host_core_neurolynq_gq_file_field_text(ShimmerNeuroLynqGqFile *file,
+                                                           uint32_t i);
+/* Why it should not be imported: 0 for a good file */
+uint32_t shimmer_host_core_neurolynq_gq_file_problem_count(ShimmerNeuroLynqGqFile *file);
+const char *shimmer_host_core_neurolynq_gq_file_problem(ShimmerNeuroLynqGqFile *file, uint32_t i);
+/* A node's records decoded; 0 for another file, a GQ's included, or one with no layout */
+uint32_t shimmer_host_core_neurolynq_gq_file_record_count(ShimmerNeuroLynqGqFile *file);
+/* A SHIMMER_NEUROLYNQ_GQ_RECORD_ column of every record, valid until the next
+   neurolynq_gq_file_records; NULL and *count 0 for a column the file does not have, or no
+   records */
+const double *shimmer_host_core_neurolynq_gq_file_records(ShimmerNeuroLynqGqFile *file,
+                                                          int32_t column, uint32_t *count);
+
+ShimmerNeuroLynqNodeBackupPlan *shimmer_host_core_neurolynq_node_backup_plan_new(void);
+void shimmer_host_core_neurolynq_node_backup_plan_free(ShimmerNeuroLynqNodeBackupPlan *plan); /* NULL is ignored */
+/* A session as SESSION gave it; the files added next are its. Handle and db_session up to 65535,
+   names UTF-8, NUL-terminated (SHIMMER_ERROR_ARGUMENT otherwise). Discards a plan made before */
+int32_t shimmer_host_core_neurolynq_node_backup_plan_add_session(ShimmerNeuroLynqNodeBackupPlan *plan,
+                                                                 uint32_t handle,
+                                                                 uint32_t db_session,
+                                                                 const char *trial_folder,
+                                                                 const char *session_folder);
+/* A file of the last session added, as FILES gave it; file up to 65535. SHIMMER_ERROR_ARGUMENT
+   before any session. Discards a plan made before */
+int32_t shimmer_host_core_neurolynq_node_backup_plan_add_file(ShimmerNeuroLynqNodeBackupPlan *plan,
+                                                              uint32_t file, uint32_t size);
+/* Plans every file added, for the device's MAC (any case, any separators) and the import stamp,
+   yyyy-MM-dd_HH.mm.ss in local time. SHIMMER_OK, or SHIMMER_ERROR_REFUSED with
+   neurolynq_node_backup_plan_refusal saying why */
+int32_t shimmer_host_core_neurolynq_node_backup_plan_make(ShimmerNeuroLynqNodeBackupPlan *plan,
+                                                          const char *mac, const char *stamp);
+/* Why the last make refused; NULL after one that planned */
+const char *shimmer_host_core_neurolynq_node_backup_plan_refusal(ShimmerNeuroLynqNodeBackupPlan *plan);
+/* The plan's: NULL, 0 or -1 before one is made, or for no such file */
+const char *shimmer_host_core_neurolynq_node_backup_plan_mac(ShimmerNeuroLynqNodeBackupPlan *plan);
+const char *shimmer_host_core_neurolynq_node_backup_plan_stamp(ShimmerNeuroLynqNodeBackupPlan *plan);
+uint64_t shimmer_host_core_neurolynq_node_backup_plan_bytes(ShimmerNeuroLynqNodeBackupPlan *plan);
+uint32_t shimmer_host_core_neurolynq_node_backup_plan_file_count(ShimmerNeuroLynqNodeBackupPlan *plan);
+/* Below the Backup root: stamp/mac/data/<trial folder>/<session folder>/NNN */
+const char *shimmer_host_core_neurolynq_node_backup_plan_file_path(ShimmerNeuroLynqNodeBackupPlan *plan,
+                                                                   uint32_t i);
+/* Its session, in the order sessions were added (from 0) */
+int32_t shimmer_host_core_neurolynq_node_backup_plan_file_session(ShimmerNeuroLynqNodeBackupPlan *plan,
+                                                                  uint32_t i);
+/* Its session's handle and its number, which READ takes */
+int32_t shimmer_host_core_neurolynq_node_backup_plan_file_handle(ShimmerNeuroLynqNodeBackupPlan *plan,
+                                                                 uint32_t i);
+int32_t shimmer_host_core_neurolynq_node_backup_plan_file_number(ShimmerNeuroLynqNodeBackupPlan *plan,
+                                                                 uint32_t i);
+int64_t shimmer_host_core_neurolynq_node_backup_plan_file_size(ShimmerNeuroLynqNodeBackupPlan *plan,
+                                                               uint32_t i);
+/* File i, downloaded whole, checked before it is staged: NULL if it may be published, otherwise
+   why not ("<path from data/>: <problem>; ..."), valid until the next verify. Also a text before
+   a plan is made, or for no such file. NULL is that answer alone: a NULL or failed handle, a NULL
+   pointer with a length, or a device_mac that is NULL or not UTF-8 is a text beginning
+   "not checked: " that lasts as long as the library */
+const char *shimmer_host_core_neurolynq_node_backup_plan_verify(ShimmerNeuroLynqNodeBackupPlan *plan,
+                                                                uint32_t i, const uint8_t *data,
+                                                                uint32_t len,
+                                                                const char *device_mac);
+/* Why a node's storage cannot be downloaded in INFO's state and flags; NULL in READY, and in
+   UNFORMATTED without the orphaned flag. A state or flags past 255 is refused ("not checked: ...").
+   Lasts as long as the library */
+const char *shimmer_host_core_neurolynq_node_storage_refusal(uint32_t state, uint32_t flags);
+
+/* A NeuroLynQ trial's plan (ABI 42, above) */
+typedef struct ShimmerNeuroLynqSlotFit ShimmerNeuroLynqSlotFit;
+typedef struct ShimmerNeuroLynqSpectrumSurvey ShimmerNeuroLynqSpectrumSurvey;
+typedef struct ShimmerNeuroLynqTrialPlan ShimmerNeuroLynqTrialPlan;
+
+#define SHIMMER_NEUROLYNQ_CHANNELS_ALL 0x07FFF800   /* bits 11 to 26: every channel */
+#define SHIMMER_NEUROLYNQ_CHANNEL_METRIC_OCCUPIED 0 /* the loudest of the centre and 1 MHz either side */
+#define SHIMMER_NEUROLYNQ_CHANNEL_METRIC_CENTRE 1   /* the centre alone */
+
+/* neurolynq_channel_value's items */
+#define SHIMMER_NEUROLYNQ_CHANNEL_FREQUENCY_MHZ 0
+#define SHIMMER_NEUROLYNQ_CHANNEL_SCAN_INDEX 1        /* the centre's point, 5 to 80 */
+#define SHIMMER_NEUROLYNQ_CHANNEL_RSSI_DBM 2          /* the centre's reading */
+#define SHIMMER_NEUROLYNQ_CHANNEL_RSSI_RAW 3          /* the same before the -45 dBm offset */
+#define SHIMMER_NEUROLYNQ_CHANNEL_OCCUPIED_DBM 4      /* the rating */
+#define SHIMMER_NEUROLYNQ_CHANNEL_NEIGHBOURHOOD_DBM 5 /* to 9: the points 2 MHz below the centre to 2 above */
+
+#define SHIMMER_NEUROLYNQ_SURVEY_SAMPLES_TO_GET 200 /* complete after more than this many sweeps */
+#define SHIMMER_NEUROLYNQ_SURVEY_PERCENTILE 99
+
+/* neurolynq_trial_plan_set's options */
+#define SHIMMER_NEUROLYNQ_TRIAL_WINDOW_TICKS 0 /* 131 by default */
+#define SHIMMER_NEUROLYNQ_TRIAL_SAMPLING_HZ 1  /* 5 by default */
+#define SHIMMER_NEUROLYNQ_TRIAL_MAX_NODES 2    /* -1, none, by default */
+/* neurolynq_trial_plan_value's items */
+#define SHIMMER_NEUROLYNQ_TRIAL_MAX_NODES_PER_SPAN 0
+#define SHIMMER_NEUROLYNQ_TRIAL_PLAN_WINDOW_MS 1
+#define SHIMMER_NEUROLYNQ_TRIAL_SWEEP_DURATION_MS 2  /* the slowest Span's: (highest slot + 1) x window */
+#define SHIMMER_NEUROLYNQ_TRIAL_SPAN_COUNT 3
+#define SHIMMER_NEUROLYNQ_TRIAL_NODE_COUNT 4
+#define SHIMMER_NEUROLYNQ_TRIAL_PAIRED_COUNT 5
+/* neurolynq_trial_plan_span's items */
+#define SHIMMER_NEUROLYNQ_TRIAL_SPAN_CHANNEL 0 /* 11 for a Span given none */
+#define SHIMMER_NEUROLYNQ_TRIAL_SPAN_PLACED 1  /* 1 if it got a channel */
+/* neurolynq_trial_plan_node's items */
+#define SHIMMER_NEUROLYNQ_TRIAL_NODE_SPAN 0
+#define SHIMMER_NEUROLYNQ_TRIAL_NODE_CHANNEL 1
+#define SHIMMER_NEUROLYNQ_TRIAL_NODE_RADIO_ADDRESS 2
+#define SHIMMER_NEUROLYNQ_TRIAL_NODE_SLOT_INDEX 3
+#define SHIMMER_NEUROLYNQ_TRIAL_NODE_SLOT_OFFSET_MS 4
+#define SHIMMER_NEUROLYNQ_TRIAL_NODE_UNPAIRED_REASON 5
+/* Why a node was not placed */
+#define SHIMMER_NEUROLYNQ_UNPAIRED_NO_SPAN 0     /* no Span in the trial */
+#define SHIMMER_NEUROLYNQ_UNPAIRED_TRIAL_LIMIT 1 /* the trial limit passed */
+#define SHIMMER_NEUROLYNQ_UNPAIRED_SPANS_FULL 2  /* every Span holds as many as it can poll */
+#define SHIMMER_NEUROLYNQ_UNPAIRED_NO_RADIO_ID 3 /* no address free in 1 to 99 on the channel */
+
+/* Slots. -1: no slot (a low byte of 0), or an address over 0xFFFF */
+int32_t shimmer_host_core_neurolynq_slot_index(uint32_t address);
+/* 1 if they share a slot or either has none, 0 if not; -1: an address over 0xFFFF */
+int32_t shimmer_host_core_neurolynq_addresses_collide(uint32_t a, uint32_t b);
+/* NaN past 65535 ticks */
+double shimmer_host_core_neurolynq_window_ms(uint32_t ticks);
+/* Truncated; 65535 at most, 0 for a negative or NaN window */
+uint32_t shimmer_host_core_neurolynq_window_ticks(double window_ms);
+/* NaN: no slot, or an address over 0xFFFF */
+double shimmer_host_core_neurolynq_slot_offset_ms(uint32_t address, double window_ms);
+/* addresses: two bytes each, big-endian; NaN for an odd length */
+double shimmer_host_core_neurolynq_sweep_duration_ms(const uint8_t *addresses, uint32_t len,
+                                                     double window_ms);
+uint32_t shimmer_host_core_neurolynq_max_nodes_per_span(double sampling_hz, double window_ms);
+ShimmerNeuroLynqSlotFit *shimmer_host_core_neurolynq_slot_fit_new(void);
+void shimmer_host_core_neurolynq_slot_fit_free(ShimmerNeuroLynqSlotFit *fit); /* NULL is ignored */
+/* SHIMMER_ERROR_ARGUMENT: an address over 0xFFFF */
+int32_t shimmer_host_core_neurolynq_slot_fit_add(ShimmerNeuroLynqSlotFit *fit, uint32_t address,
+                                                 double offset_ms);
+/* [window_ms, intercept_ms, slots, residual_ms]; NULL until two slots have replied */
+const double *shimmer_host_core_neurolynq_slot_fit_values(ShimmerNeuroLynqSlotFit *fit,
+                                                          uint32_t *count);
+
+/* Channels. spectrum: 86 doubles. NaN: no reading, a channel outside 11 to 26, another item */
+double shimmer_host_core_neurolynq_channel_value(const double *spectrum, uint32_t channel,
+                                                 int32_t item);
+/* The channel at place (from 0) quietest first; -1 past the end or for another metric */
+int32_t shimmer_host_core_neurolynq_channel_ranked(const double *spectrum, uint32_t allowed,
+                                                   int32_t metric, uint32_t place);
+/* 1 if any channel is rated, 0 if none; -1 for another metric */
+int32_t shimmer_host_core_neurolynq_channel_rated(const double *spectrum, int32_t metric);
+/* The channel span (from 0) gets; -1 once they run out, when none is rated, for another metric */
+int32_t shimmer_host_core_neurolynq_channel_assigned(const double *spectrum, uint32_t allowed,
+                                                     int32_t metric, uint32_t span);
+
+/* The survey */
+/* NULL for a percentile not above 0 and at most 100, NaN included */
+ShimmerNeuroLynqSpectrumSurvey *shimmer_host_core_neurolynq_spectrum_survey_new(uint32_t samples_to_get,
+                                                                                double percentile);
+void shimmer_host_core_neurolynq_spectrum_survey_free(ShimmerNeuroLynqSpectrumSurvey *survey); /* NULL is ignored */
+/* spectrum: a NEUROLYNQ_SPECTRUM event's 86 values */
+int32_t shimmer_host_core_neurolynq_spectrum_survey_add(ShimmerNeuroLynqSpectrumSurvey *survey,
+                                                        const double *spectrum);
+uint32_t shimmer_host_core_neurolynq_spectrum_survey_sweeps(ShimmerNeuroLynqSpectrumSurvey *survey);
+/* 1 after more than samples_to_get sweeps, else 0 */
+int32_t shimmer_host_core_neurolynq_spectrum_survey_complete(ShimmerNeuroLynqSpectrumSurvey *survey);
+/* 0 to 1 */
+double shimmer_host_core_neurolynq_spectrum_survey_progress(ShimmerNeuroLynqSpectrumSurvey *survey);
+/* 86 dBm, NaN: read in fewer than half the sweeps; NULL before the first sweep */
+const double *shimmer_host_core_neurolynq_spectrum_survey_reduce(ShimmerNeuroLynqSpectrumSurvey *survey,
+                                                                 uint32_t *count);
+
+/* Pairing */
+ShimmerNeuroLynqTrialPlan *shimmer_host_core_neurolynq_trial_plan_new(void);
+void shimmer_host_core_neurolynq_trial_plan_free(ShimmerNeuroLynqTrialPlan *plan); /* NULL is ignored */
+/* WINDOW_TICKS a whole 1 to 65535, SAMPLING_HZ above 0, MAX_NODES a whole 0 or more or -1 for
+   none; another value or option is SHIMMER_ERROR_ARGUMENT */
+int32_t shimmer_host_core_neurolynq_trial_plan_set(ShimmerNeuroLynqTrialPlan *plan, int32_t option,
+                                                   double value);
+/* SHIMMER_ERROR_ARGUMENT: a channel over 255, an address over 0xFFFF */
+int32_t shimmer_host_core_neurolynq_trial_plan_add_id_in_use(ShimmerNeuroLynqTrialPlan *plan,
+                                                             uint32_t channel, uint32_t id);
+/* channels: each Span's, one byte each, in order. SHIMMER_ERROR_ARGUMENT: more than 65535
+   nodes */
+int32_t shimmer_host_core_neurolynq_trial_plan_pair(ShimmerNeuroLynqTrialPlan *plan,
+                                                    const uint8_t *channels, uint32_t len,
+                                                    uint32_t nodes);
+/* SHIMMER_ERROR_ARGUMENT: another metric, or more than 65535 Spans or nodes */
+int32_t shimmer_host_core_neurolynq_trial_plan_plan(ShimmerNeuroLynqTrialPlan *plan,
+                                                    const double *spectrum, uint32_t allowed,
+                                                    int32_t metric, uint32_t spans, uint32_t nodes);
+/* A SHIMMER_NEUROLYNQ_TRIAL_ item of the last plan; NaN before one, or for another item */
+double shimmer_host_core_neurolynq_trial_plan_value(ShimmerNeuroLynqTrialPlan *plan, int32_t item);
+/* A SHIMMER_NEUROLYNQ_TRIAL_SPAN_ item of a Span (from 0); -1 for a Span or item not there */
+int32_t shimmer_host_core_neurolynq_trial_plan_span(ShimmerNeuroLynqTrialPlan *plan, uint32_t span,
+                                                    int32_t item);
+/* A SHIMMER_NEUROLYNQ_TRIAL_NODE_ item of a node (from 0, as given); NaN for an item the node has
+   not (UNPAIRED_REASON of one placed, the others of one not), or a node not there */
+double shimmer_host_core_neurolynq_trial_plan_node(ShimmerNeuroLynqTrialPlan *plan, uint32_t node,
+                                                   int32_t item);
+/* Why a node was not placed; NULL for one placed */
+const char *shimmer_host_core_neurolynq_trial_plan_node_text(ShimmerNeuroLynqTrialPlan *plan,
+                                                             uint32_t node);
+
+/* A serial port's probe (ABI 42, above) */
+typedef struct ShimmerNeuroLynqPortProbe ShimmerNeuroLynqPortProbe;
+
+/* neurolynq_usb_port_kind's */
+#define SHIMMER_NEUROLYNQ_USB_PORT_UNKNOWN 0
+#define SHIMMER_NEUROLYNQ_USB_PORT_SHIMMER_BRIDGE 1 /* FTDI 0403:6010 or 0403:6011 */
+#define SHIMMER_NEUROLYNQ_USB_PORT_VERISENSE_DFU 2  /* 1915:521F: sent nothing */
+#define SHIMMER_NEUROLYNQ_USB_PORT_NORDIC 3         /* another on 1915: may speak the Verisense protocol */
+/* neurolynq_port_probe_role's */
+#define SHIMMER_NEUROLYNQ_PROBE_SPAN 0
+#define SHIMMER_NEUROLYNQ_PROBE_GQ 1
+#define SHIMMER_NEUROLYNQ_PROBE_VERISENSE_NEUROLYNQ 2
+#define SHIMMER_NEUROLYNQ_PROBE_UNKNOWN 3             /* a $ reply that names none of those */
+#define SHIMMER_NEUROLYNQ_PROBE_VERISENSE_NATIVE 4    /* a stock Verisense, not a NeuroLynQ build */
+#define SHIMMER_NEUROLYNQ_PROBE_VERISENSE_DFU 5
+#define SHIMMER_NEUROLYNQ_PROBE_SILENT 6
+#define SHIMMER_NEUROLYNQ_PROBE_TIMEOUT_MS 600        /* each step's wait by default */
+/* neurolynq_port_probe_step_text's items */
+#define SHIMMER_NEUROLYNQ_PROBE_STEP_SENT 0     /* hex, empty when nothing was sent */
+#define SHIMMER_NEUROLYNQ_PROBE_STEP_RECEIVED 1 /* hex, empty when nothing came */
+#define SHIMMER_NEUROLYNQ_PROBE_STEP_NOTE 2
+
+/* vendor, product: 0 for one not known */
+int32_t shimmer_host_core_neurolynq_usb_port_kind(uint32_t vendor, uint32_t product);
+/* usb_vendor, usb_product 0 for one not known; timeout_ms 0: SHIMMER_NEUROLYNQ_PROBE_TIMEOUT_MS,
+   and READ STATUS waits that long at least; native_first 1, 0, or -1 by the IDs (on Nordic's vendor
+   ID, always first) */
+ShimmerNeuroLynqPortProbe *shimmer_host_core_neurolynq_port_probe_new(uint32_t usb_vendor,
+                                                                      uint32_t usb_product,
+                                                                      uint32_t timeout_ms,
+                                                                      int32_t native_first);
+void shimmer_host_core_neurolynq_port_probe_free(ShimmerNeuroLynqPortProbe *probe); /* NULL is ignored */
+int32_t shimmer_host_core_neurolynq_port_probe_start(ShimmerNeuroLynqPortProbe *probe,
+                                                     uint64_t monotonic_ms);
+int32_t shimmer_host_core_neurolynq_port_probe_receive(ShimmerNeuroLynqPortProbe *probe,
+                                                       const uint8_t *data, uint32_t len,
+                                                       uint64_t monotonic_ms);
+int32_t shimmer_host_core_neurolynq_port_probe_tick(ShimmerNeuroLynqPortProbe *probe,
+                                                    uint64_t monotonic_ms);
+/* Monotonic ms, or -1: none */
+int64_t shimmer_host_core_neurolynq_port_probe_next_deadline(ShimmerNeuroLynqPortProbe *probe);
+const uint8_t *shimmer_host_core_neurolynq_port_probe_next_write(ShimmerNeuroLynqPortProbe *probe,
+                                                                 uint32_t *len);
+/* A SHIMMER_NEUROLYNQ_PROBE_ role; -1 until decided */
+int32_t shimmer_host_core_neurolynq_port_probe_role(ShimmerNeuroLynqPortProbe *probe);
+/* A SHIMMER_DEVICE_ item of the READ VER reply, whatever it named; -1: none read */
+int32_t shimmer_host_core_neurolynq_port_probe_version(ShimmerNeuroLynqPortProbe *probe,
+                                                       int32_t item);
+uint32_t shimmer_host_core_neurolynq_port_probe_step_count(ShimmerNeuroLynqPortProbe *probe);
+/* NULL for a step or item not there */
+const char *shimmer_host_core_neurolynq_port_probe_step_text(ShimmerNeuroLynqPortProbe *probe,
+                                                             uint32_t step, int32_t item);
 
 #ifdef __cplusplus
 }

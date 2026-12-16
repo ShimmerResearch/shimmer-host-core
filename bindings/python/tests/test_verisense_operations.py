@@ -65,7 +65,7 @@ def ready_session() -> VerisenseSession:
 
 def test_the_operations_button_mode_and_utilities_codes_are_the_header_s() -> None:
     defined = header_defines()
-    assert defined["SHIMMER_HOST_CORE_ABI_VERSION"] == _native.ABI_VERSION == 40
+    assert defined["SHIMMER_HOST_CORE_ABI_VERSION"] == _native.ABI_VERSION == 42
     for t, name in (
         (VerisenseEventType.CALIBRATION, "CALIBRATION"),
         (VerisenseEventType.PPG_LED_TEST_FAILED, "PPG_LED_TEST_FAILED"),

@@ -579,6 +579,194 @@ which ends before the next slot change. `SmartDockSession` runs a base over a `L
 (`bindings/HOST.md`, the base's link). `TraceSensor` given the smart dock traces answers as a base
 (`test/smartDock.test.ts`).
 
+**The NeuroLynQ Span** (C ABI 41): `lib.span()` is a `SpanProtocol`, the USB dongle that polls
+NeuroLynQ's nodes over an 802.15.4 radio, on its own serial port (230400 baud, RTS on, DTR off),
+driven as `DockProtocol` is. `connect()` identifies the Span and reads its radio settings
+(`spanVersion`, `settings`: a SPAN_SETTINGS event); `readSettings()`, `writeSettings({ channel,
+group, address, windowTicks })` and `spectrumScan()` (a SPECTRUM event, `spectrum` in dBm from 2400
+MHz) go to the Span itself. `requestData`, `requestStatus`, `startRecording`, `stopRecording`,
+`stopAll`, `testCommand` (`SpanTest`), `sync` and `send` go to one node by its address or to every
+node (`SPAN_BROADCAST`); a node's answer is a NODE_DATA (`nodeData`) or NODE_STATUS (`nodeStatus`)
+event, any other frame a RADIO_FRAME, each with its `frame` (addresses, AM id, RSSI, the times and
+the payload). A command to every node ends once the nodes' slots are over: `setSweep(windowTicks,
+highestAddress)` says how long. Every call but `connect()` ends with one SPAN_RESULT (`span`: a
+`SpanRequest` and a `SpanOutcome`), in the order the calls were made; one before READY, or with an
+argument not taken, ends NOT_SENT and sends nothing, in its turn if another call is under way. The
+Span traces are in `conformance/traces/`, which this binding replays (`test/traces.test.ts`);
+`test/span.test.ts` checks the typed events by name.
+
+`SpanSession` runs a `SpanProtocol` over a `Link`, as `SmartDockSession` runs a base: `start()`
+opens the link and resolves once the Span is identified and its settings read (`identity`,
+`version`, `settings`). Each command resolves with a `SpanReply`: its `result`, the radio `frames`
+that came while it was under way (for a command to every node, the nodes' answers in its sweep),
+and `sentMs`, when the port took its write, which a node's slot is measured from. Calls made while
+one is under way wait their turn. Every event also goes to `onEvent`; the port lost ends what is
+awaited UNFINISHED and calls `onEnded`. So does a port that has not taken a write within 2 s, the
+Span's reply time: a Span's port takes a frame at once, and one that does not is no longer being
+read, so a write to it may never end. `close()` does not wait on such a write. In a browser the link is `/web`'s `SpanSerialLink`
+(`bindings/HOST.md`, the Span's link): `requestSpanPort()` asks for an SR9's ports or the nRF52840
+Span's by their USB ids (on an SR9, choose the second), `allowedSpanPorts()` lists those the page
+may already open, and the link refuses, before sending anything, a Nordic port that is not a
+Span's: a Verisense reads a Span's frame as a write to its configuration (`notASpanPort`).
+
+```ts
+import { SPAN_BROADCAST, SpanSession } from "@shimmerresearch/host-core";
+import { SpanSerialLink, requestSpanPort } from "@shimmerresearch/host-core/web";
+
+const span = new SpanSession(lib, new SpanSerialLink(await requestSpanPort()));
+await span.start();
+span.setSweep(131, 2); // the nodes' window, 4 ms, and the highest address: an 8 ms sweep
+const polled = await span.requestStatus(SPAN_BROADCAST);
+for (const f of polled.frames) console.log(f.frame.source, f.frame.rssiDbm);
+await span.close();
+```
+
+`test/spanSession.test.ts` runs a session over a scripted Span answering with captured bytes, and
+checks the port's settings and the refusal.
+
+**A NeuroLynQ node over its own link** (C ABI 42): `lib.node()` is a `NodeProtocol`, a ShimmerGQ in
+its dock or a Verisense running NeuroLynQ's node firmware over USB, driven as `SpanProtocol` is
+(`bindings/HOST.md`, the node's own link). `connect()` identifies the node and reads its MAC, its
+identity page and its stored radio settings (`kind`, a `NodeKind`; `nodeVersion`, `mac`, `board`,
+`storedSettings`). `readBattery()` (a BATTERY), `readRealTimeClock()` (a REAL_TIME_CLOCK),
+`setRealTimeClock()`, `readClockSetTime()` (`clockSetTimeMs`), `readInfoMem(offset, length)` (a
+NODE_INFOMEM), `writeInfoMem(offset, bytes)`, `readRadioSettings()` and `readLiveRadioSettings()` (a
+NODE_RADIO_SETTINGS, `stored` saying which), `writeRadioSettings(settings)`, `setLed(NodeLed.*)` and
+`enterBootloader(seconds)` each end with one NODE_RESULT (`node`: a `NodeRequest` and a
+`NodeOutcome`). A ShimmerGQ's differences are in the result's text: a radio settings write stored
+but not applied until it next starts, live settings of zero before its radio first starts, and no
+bootloader entry (NOT_SENT). Node traces are in `conformance/staged-traces/node/`, which this binding
+replays.
+
+`NodeSession` runs one over a `Link`: `start()` resolves once the node is identified (`identity`),
+and each command resolves with a `NodeReply` (`result`, and what it read: `battery`,
+`realTimeClockMs`, `infoMem`, `settings` and `stored`). In a browser the link is `/web`'s
+`NodeSerialLink`: `requestNodePort()` asks for a GQ dock's ports or a Verisense's (on a dock, choose
+the second). It runs the library's probe (`probePort`'s) on the port before the session speaks, and
+opens only for a ShimmerGQ or a Verisense running NeuroLynQ's node firmware. On a Verisense's port,
+and on one with no USB ids, the Verisense's own status read goes first, for `PROBE_TIMEOUT_MS` at
+least, and the link refuses to open if it is answered, since a stock Verisense would read a node
+request as a write to its configuration. A Verisense's bootloader is sent nothing, and a Span, a
+silent port and any other device are refused; a refused port is closed.
+
+```ts
+import { NodeLed, NodeSession } from "@shimmerresearch/host-core";
+import { NodeSerialLink, requestNodePort } from "@shimmerresearch/host-core/web";
+
+const node = new NodeSession(lib, new NodeSerialLink(lib, await requestNodePort()));
+await node.start(); // node.identity: "ShimmerGQ, hardware 57, firmware 1.1.1, MAC ..."
+const { battery } = await node.readBattery();
+await node.setRealTimeClock();
+await node.writeRadioSettings({ ...node.storedSettings!, channel: 20 });
+await node.close();
+```
+
+`test/nodeSession.test.ts` runs a session over a scripted GQ answering with captured bytes, and
+checks the port's settings and the Verisense check.
+
+**A Verisense node's storage** (C ABI 42) is read over the same link. `NodeProtocol`'s
+`readStorageInfo()`, `readStorageSession(index)`, `readStorageFiles(handle)` and `listStorage()`
+say what it holds (NODE_STORAGE_INFO, NODE_STORAGE_SESSION, NODE_STORAGE_FILES);
+`readStorageWindow(handle, file, offset, length)` is one READ burst (NODE_STORAGE_WINDOW, losses
+kept, not failed) and `readStorageFile(handle, file, size)` a file whole (NODE_STORAGE_PROGRESS,
+then NODE_STORAGE_DATA; READ_FAILED if it cannot be). `downloadStorage(stamp)` reads every session
+into NeuroLynQ's Backup tree and checks each file before handing it over (NODE_STORAGE_PLAN, then a
+NODE_STORAGE_FILE for each, with its `path` below the Backup root); REFUSED says why a download
+cannot run or a file is not to be published. `eraseStorage(NodeStorageErase.*, handle)` and
+`formatStorage(NodeStorageFormat.*)` change it. A ShimmerGQ has none of this on its dock link: its
+sessions are on its SD card, and every storage call to one is NOT_SENT.
+
+`NodeSession` has the same commands, and its `NodeReply` gathers what they read: `storage`,
+`sessions` (each with its `files`), `files`, `window`, `data`, `plan` and `downloaded`. Publish a
+download's files only when it ends COMPLETE, then erase each session it listed:
+
+```ts
+import { NodeStorageErase } from "@shimmerresearch/host-core";
+
+const download = await node.downloadStorage("2026-12-10_14.05.00");
+if (download.result.complete) {
+  for (const f of download.downloaded) await publish(f.path, f.bytes);
+  for (const { session } of download.sessions) {
+    await node.eraseStorage(NodeStorageErase.ONE, session.handle);
+  }
+}
+```
+
+A host that would rather stage each file as it comes takes the NODE_STORAGE_FILE events from the
+session's `onEvent`.
+
+**A NeuroLynQ node's files** (C ABI 42). A Verisense NeuroLynQ node logs each session as the files a
+ShimmerGQ writes to its SD card, and a host downloads them into NeuroLynQ's Backup tree,
+`<stamp>/<mac>/data/<trialName>_<configTime>/<shimmerName>-<NNN>/<NNN>`, from which NeuroLynQ
+imports them. `lib.checkGqFile(bytes, { mac, recordBytes })` checks one from its bytes: the header
+(`GqFileHeader`), the block layout, the records' timestamps, and `problems`, why it should not be
+imported (empty for a good file). A node's record size comes from its header; a ShimmerGQ's own
+file needs `recordBytes` (13 with GSR, ECG and the heart rate). `lib.nodeRecords(bytes)` reads a node's
+records. `lib.planNodeBackup(mac, listed, stamp)` lays out the sessions and files a node listed,
+and throws `NodeStorageError` for a MAC or a folder name no Backup folder can have;
+`lib.verifyNodeBackupFile(plan, i, data, mac)` checks each file once it is downloaded whole, and
+throws `NodeStorageError` for one not to be published; `lib.nodeStorageRefusal(state, flags)` says
+why a node's storage cannot be downloaded in the state its INFO gives. Reading the files off the
+node is a node session's.
+
+```ts
+const plan = lib.planNodeBackup(mac, listed); // listed: [{ session, files: [{ file, size }] }]
+for (const [i, f] of plan.files.entries()) {
+  const data = await readFromNode(f.session.handle, f.file, f.size);
+  lib.verifyNodeBackupFile(plan, i, data, mac); // throws NodeStorageError: publish nothing
+  await stage(f.segments, data);
+}
+```
+
+`test/neurolynqFiles.test.ts` checks a real ShimmerGQ file, the node firmware's golden files and
+files built here, the plan and its refusals.
+
+**A NeuroLynQ trial's plan** (C ABI 42): `lib.neurolynqPlanner` works out what the NeuroLynQ
+application works out when a trial starts, and sends nothing. Slots: a node answers a broadcast
+(low byte of its address - 1) x window after it (`slotIndex`, `expectedSlotOffsetMs`,
+`windowMsFromTicks`, `ticksFromWindowMs`, `sweepDurationMs`, `addressesCollide`), and
+`inferWindowMs` fits the window from replies' timing; check its `residualMs` before its `windowMs`,
+since replies through an FTDI bridge with its latency timer at 16 ms fit a window that is not there.
+Channels take a spectrum as a SPECTRUM event gives it (`SpanSession.spectrum`, 86 points, null for
+none): `surveyChannels` rates each channel 11 to 26 (`occupiedDbm`, the loudest of the centre and
+1 MHz either side, or the centre alone with `{ metric: "centre" }`), `rankChannels` puts the
+quietest first (a tie to 15, 20, 25 or 26, then the lower channel), `assignChannelsToSpans` gives
+each Span a different one, and none when no real reading came back (`isAnyChannelRated`). The
+application ranks not one sweep but a survey: `spectrumAccumulator()` takes each SPECTRUM, is
+`complete` after more than 200, and `reduce()`s each frequency to its 99th percentile. Pairing:
+`planPairing(nodeIds, spans)` deals the nodes across the Spans, numbering each with the lowest
+address free on its Span's channel (1 to 99), and says why a node was not placed (`unpaired`,
+`UnpairedReason`); `planTrial(spectrum, spanIds, nodeIds)` does both, a Span given no channel taking
+no nodes.
+
+**What is at the other end of a port** (C ABI 42): `probePort(lib, link, { usb })` opens the link,
+asks, and closes it once the library has decided: a `"span"`, a `"gq"` or a
+`"verisense-neurolynq"` node by its READ VER reply, `"unknown"` for another reply,
+`"verisense-native"` for a standard Verisense, `"verisense-dfu"` for its bootloader (sent nothing),
+or `"silent"`, with the `steps` that show why. The order is the library's, and a matter of safety:
+`$` is a write of a Verisense's operational configuration, so on Nordic's vendor ID (a Verisense or
+NeuroLynQ node is 1915:520F, the nRF52840 Span 1915:5210) and on a port with no ids, READ STATUS
+(`11 00 00`) goes first and `$` only once that has gone unanswered; behind an FTDI bridge (0403:6010)
+READ VER goes first. `usbHintOf(port)` gives a Web Serial port's ids, and `usbPortKind` (with
+`isVerisenseDfu`, `isNordicVid`, `isShimmerBridge`) what they alone say. Open the port again with
+the link its role calls for.
+
+```ts
+import { probePort, usbHintOf } from "@shimmerresearch/host-core";
+import { UsbSerialLink, requestUsbSerialPort } from "@shimmerresearch/host-core/web";
+
+const port = await requestUsbSerialPort();
+const found = await probePort(lib, new UsbSerialLink(port), { usb: usbHintOf(port) });
+
+const survey = lib.neurolynqPlanner.spectrumAccumulator();
+while (!survey.complete) { await span.spectrumScan(); survey.add(span.spectrum!); }
+const plan = lib.neurolynqPlanner.planTrial(survey.reduce(), ["span-a"], ["node-1", "node-2"]);
+survey.close();
+```
+
+`test/neurolynqPlan.test.ts` plans over a survey of 201 sweeps captured from a Span, and
+`test/neurolynqProbe.test.ts` probes ports that answer as each device does.
+
 ## Build and test
 
 From the repository's root, the module; then here:
@@ -648,6 +836,12 @@ C ABI 38: a call made in a state that does not take it is refused unsent, a DISC
 C ABI 35: `LogAndStreamProtocol.writeRunningSettings({ rateHz, sensors, gsrRange, internalExpPower })`: the rate, the enabled sensors' three bytes (the configuration's bytes 3 to 5), the GSR range and the internal expansion power set on the running device by their own setting commands, each only if it differs, then the channels again: one `ConfigurationResult`. The firmware copies each value into its configuration image as a configuration write does, and the held `configuration` is not changed (read it afresh). On `ShimmerSession` it is `writeRunningSettings(...)`. The Capture app does not use it.
 
 C ABI 34: `LogAndStreamProtocol.configRewrittenRanges` (`RewrittenRange`), on `ShimmerSession` too. The Capture app saves and loads the raw calibration dump (`calibrationDump`, `writeCalibrationDump`, C ABI 26) as a `.bin` and compares a configuration's read-back apart from the bytes the library lists.
+
+C ABI 42: `NodeProtocol`, a NeuroLynQ node over its own link (above); `lib.node()` makes one. `NodeSession` runs one over a link, and `/web`'s `NodeSerialLink` is a node's port.
+
+C ABI 41: `SpanProtocol`, the NeuroLynQ Span (above); `lib.span()` makes one. `SpanSession` runs one over a link, and `/web`'s `SpanSerialLink` is a Span's port.
+
+C ABI 42: a NeuroLynQ trial's plan (`lib.neurolynqPlanner`, `SpectrumAccumulator`) and a serial port's probe (`probePort`), above.
 
 C ABI 39: `protocol.setStreamKeepAlive(true)` has the library write to the device every 2 s while streaming (DUMMY_COMMAND where the firmware takes it unanswered, otherwise a status read), and `protocol.streamKeepAlive` says whether it does; off by default. A host turns it on for an Android Bluetooth Classic link, which Android puts into sniff mode once the phone has written nothing for 5 s; Web Serial on a PC does not sniff a streaming link, and BLE has no sniff mode.
 

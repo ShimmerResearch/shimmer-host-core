@@ -274,6 +274,125 @@ the Shimmer's UART is that slot's Shimmer's: the host opens it, if not open yet,
 port. Neither protocol sees the other's port, so the order of a slot's dock requests between two
 slot changes is the host's to keep.
 
+### A NeuroLynQ Span's link (C ABI 41)
+
+A Span is the USB dongle through which a NeuroLynQ host polls its nodes over an 802.15.4 radio.
+The library's `SpanProtocol` (`shimmer_host_core_neurolynq_span_*`) speaks to it over one serial port:
+
+| Span | USB | The port the library speaks on |
+|---|---|---|
+| SR9 (MSP430) | an FTDI FT2232H, 0403:6010, two ports (`HwDriverShimmerDeviceDetails.SERIAL_PORT.FTDI_FT2232H`, "used in the Shimmer Dock (Base1) and Shimmer SPAN") | The second, its UART (`Span.mSpanUARTComPort`); the first is its bootloader's (`mSpanBSLComPort`), not opened |
+| nRF52840 | Nordic's vendor ID, 1915 (`SERIAL_PORT.NORDIC_VEND_ID`), product ID 5210, one port: a product ID the Span's firmware chose that is not yet allocated, so it changes once one is (`verisense-firmware` `SR9_SPAN_NRF52840/span_config.h`, `SPAN_USB_PID`) | That port |
+
+**The port's settings,** as the Java Span driver opens it (`SpanComms.createSpanCommsInterface`, a
+`SerialPortCommJssc` at `SHIMMER_UART_BAUD_RATES.SPAN`): 230400 baud (`SPAN = 230400`; `Span`
+falls back to 115200 only for a hardware version it does not support), 8 data bits, no parity, 1
+stop bit, no flow control, RTS asserted on open (`setRtsOnConnect`, true) and DTR deasserted
+(`setDtrOnConnect`, false). The nRF52840 Span's firmware takes its CDC port as open whatever DTR
+says, for this reason (`SR9_SPAN_NRF52840/sdk_patches/app_usbd_cdc_acm.c`, `SPAN_CDC_IGNORE_DTR`), so
+the same signals serve both.
+
+**A port that stops taking writes.** A Span's port takes a frame at once. One that has not taken a
+write within the Span's reply time, 2 s, belongs to a Span that has stopped reading it, and a write
+to it may then never end (a blocking write on Windows cannot even be stopped until the device goes).
+A host bounds its writes and ends the session then, rather than waiting on them.
+
+**Choosing the port.** A Shimmer3's dock is an FT2232H too, with the same USB ids, so a chooser
+filtered on them lists both; on an SR9 the Span's is the second of the two. **A Verisense is on
+Nordic's vendor ID too** (its application 520F, its bootloader 521F), and a Span's frame starts
+with `$`, 0x24, which a Verisense reads as the header of a write to its operational configuration
+(Write, 0x20, with ConfigOper, 0x04). So a host sends nothing to a Nordic port with another product
+ID; the TypeScript binding's `SpanSerialLink` refuses to open one (`notASpanPort`). Nor does it
+open a port that gives no USB ids: a Span is always on USB, so such a port is not one, and it may
+be a Verisense's.
+
+**Finding out what is on a port** (C ABI 42). The library's port probe (`shimmer_host_core_neurolynq_port_probe_*`)
+asks before anything else speaks: a host gives it the port's USB ids, opens the port, and feeds it
+as it feeds a protocol. On Nordic's vendor ID, and on a port with no ids, it sends the Verisense's
+own READ STATUS (`11 00 00`), a read, first, and READ VER (`$`) only once that has gone unanswered
+for `SHIMMER_NEUROLYNQ_PROBE_TIMEOUT_MS`, 600 ms, however short a wait the host asks for. A Verisense reply
+that has begun by then, even after a node's power-on frame or a stray byte, keeps `$` from the port.
+Behind an FTDI bridge it sends READ VER first; to a Verisense's bootloader (1915:521F) it sends
+nothing, and to a Nordic port whose product ID the host does not give, which may be one, it never
+sends `$`. It names a Span, a ShimmerGQ or a Verisense NeuroLynQ node by its reply, and a standard
+Verisense by its answer to READ STATUS. A host then opens the port again as its role calls for.
+
+**The protocol.** Driven as the dock's is (open, `connect`, every chunk to `receive`, each write
+written, `tick` at `next_deadline`, `link_lost` when the port goes). `connect` reads the Span's
+version, which must name a Span (hardware 7, firmware identifier 11), and its radio settings. A
+port that answers with another device's identity fails the connection at once, and one that
+answers nothing fails it after four tries, 8 s. The nodes are reached only through the
+Span: each command the host makes to a node is carried by the Span over the radio, and the node's
+answer comes back as a radio frame on the same port. How long a command to every node waits for
+the answers (`neurolynq_span_set_sweep`) is the window the host has set on its nodes, in ticks of 32768 Hz,
+and its highest node address; by default 131 ticks (4 ms, the NeuroLynQ application's) and 50
+nodes.
+
+### A NeuroLynQ node's own link (C ABI 42)
+
+A NeuroLynQ node is reached over the radio through a Span, and also over its own link, which is how
+a host reads its battery, sets its clock, and reads or writes its radio settings and InfoMem
+before a trial. The library's `NodeProtocol` (`shimmer_host_core_neurolynq_node_*`) speaks to it there, with
+the dock protocol's `$` frames:
+
+| Node | Its link |
+|---|---|
+| ShimmerGQ (MSP430; hardware 57, or 56 for the long-range GQ) | Its dock, an FTDI FT2232H, 0403:6010, two ports: the second is the GQ's UART |
+| Verisense running NeuroLynQ's node firmware (hardware 61 to 68) | Its own USB port, which keeps the Verisense's application ID, 1915:520F |
+
+**The port's settings:** 115200 baud, 8 data bits, no parity, 1 stop bit, no flow control, with
+DTR and RTS asserted, as the GQ's dock is opened. A Verisense node's CDC port ignores the rate.
+
+**A Verisense port is checked before any `$` is sent.** A stock Verisense and a Verisense node have
+the same USB ids, and a stock Verisense reads a `$` frame as a write to its operational
+configuration. So a host first sends the Verisense's own status read, `11 00 00`, and listens: a
+stock Verisense answers it, and the host does not go on; NeuroLynQ's node firmware speaks only the
+dock protocol and leaves it unanswered (`verisense-firmware`
+`docs/VERISENSE_NEUROLYNQ_DOCK_PROTOCOL.md`). The library's port probe (below) makes that check, on a
+port with no ids too, and the TypeScript binding's `NodeSerialLink` runs it before the session
+speaks: it opens only for a ShimmerGQ or a Verisense node, so a node's power-on frame as the port
+opens, a Verisense's bootloader, a Span and a silent port are each told apart. A GQ's dock port
+needs no such check, and the probe sends it READ VER first.
+
+**The protocol.** Driven as the Span's is. `connect` reads the node's version, which must name a
+node (firmware identifier 9 with one of the hardware versions above), then its MAC, its identity
+page and the radio settings InfoMem holds. Another device's identity fails the connection at once;
+a request unanswered for 500 ms fails it, since a node on its own link answers at once or not at
+all, and no request is sent again. Every later call ends with one result, in the order made.
+
+**Where a ShimmerGQ and a Verisense node differ,** the library says so in the result rather than
+hiding it:
+
+- A GQ stores a radio settings write and runs on its old settings until it next starts; a node
+  applies them at once. The library reads InfoMem back after a write either way.
+- A GQ's live radio settings read as zero until its radio first starts.
+- A GQ answers a LED write with two bytes, `CA B0` (the CRC of an empty buffer, with no `$`), where
+  a node ACKs; the library reads the LED back.
+- A GQ has no bootloader entry over its dock (it answers BAD_CMD), so the library does not send one.
+- InfoMem is 512 bytes, read and written in requests of up to 128. The node keeps its own MAC
+  (offsets 224 to 229) whatever is written there.
+- A GQ keeps its sessions on its SD card, which NeuroLynQ imports from the card; its dock has no
+  storage component, so the library sends it no storage call (NOT_SENT).
+
+**A Verisense node's storage** (component 0x0C, verisense-firmware
+`docs/VERISENSE_NEUROLYNQ_STORAGE.md` §7) is read over the same link, with calls of its own:
+
+| Call | What it does |
+|---|---|
+| `neurolynq_node_read_storage_info` | INFO: the store's state, geometry and contents (NEUROLYNQ_NODE_STORAGE_INFO) |
+| `neurolynq_node_read_storage_session`, `neurolynq_node_read_storage_files` | One session by its index; a session's files, asked for 40 at a time |
+| `neurolynq_node_list_storage` | INFO, then every session and its files |
+| `neurolynq_node_read_storage_window` | One READ: a burst of data frames, then an END. The library listens until the END, a gap of 1 s between frames, or the window's budget (5 s plus 1 ms for every 100 bytes), and keeps what came in order however it ended (NEUROLYNQ_NODE_STORAGE_WINDOW). Losses do not fail it; a refusal does |
+| `neurolynq_node_read_storage_file` | A file whole: windows of up to 512 KiB, each from the first byte not yet held, until every byte has come. It fails (READ_FAILED) if the node gives another size, or if six windows running bring nothing usable: no data, a CRC-32 the bytes contradict, or a page the node cannot read |
+| `neurolynq_node_download_storage` | Every session into NeuroLynQ's Backup tree under a stamp the host gives (`yyyy-MM-dd_HH.mm.ss`, its local time): INFO, refused (REFUSED) in a state a download may not run in; the listing; the plan (NEUROLYNQ_NODE_STORAGE_PLAN), refused for a folder name it cannot lay out; then each file read whole and checked against the plan before its NEUROLYNQ_NODE_STORAGE_FILE, which carries its path below the Backup root and its bytes |
+| `neurolynq_node_erase_storage` | ERASE: one session, every session up to one, or all; the node may take 2 s |
+| `neurolynq_node_format_storage` | FORMAT, then INFO every 250 ms until the store is past FORMATTING and CHECKING, for up to 120 s; a poll the node misses is made again. NOT_STORED if the store is then in any state but READY. On a node holding stock Verisense data no host has fetched, this destroys it |
+
+A host stages each NEUROLYNQ_NODE_STORAGE_FILE and publishes them only when the download ends COMPLETE; on
+any other result it discards what it staged, and the node still holds everything. Erasing is the
+host's, once it has published: one `neurolynq_node_erase_storage` (ONE) for each session the download listed,
+the empty ones included. Nothing in the library erases on its own.
+
 ### The Bluetooth module's update channel (Shimmer3R, BLE)
 
 A Shimmer3R's IF820 takes a new image through Infineon's OTA firmware upgrade service, on the same
