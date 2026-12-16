@@ -1,5 +1,6 @@
 import CShimmerHostCore
 import Foundation
+import ShimmerHostCore
 
 /// An SD data file this library does not read: one from unsupported hardware or firmware, one
 /// whose header is cut short, or one logged with SD sync, which is not supported (Consensys imports
@@ -134,7 +135,7 @@ public final class SdDataFile {
             case .error:
                 error = text()
             default:
-                throw LogAndStreamError.unknownEvent(kind)
+                throw ShimmerLibraryError.unknownEvent(kind)
             }
         }
         if let error {

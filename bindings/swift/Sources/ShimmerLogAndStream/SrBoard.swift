@@ -1,5 +1,6 @@
 import CShimmerHostCore
 import Foundation
+import ShimmerHostCore
 
 /// A board a host offers when it programs a sensor's SR number, its identity (C ABI 24):
 /// `LogAndStreamProtocol.writeExpansionBoard` and `DockProtocol.writeExpansionBoard` program one.

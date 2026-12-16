@@ -7,6 +7,7 @@
 
 import Foundation
 import ShimmerHostCore
+import ShimmerIf820
 import Testing
 
 /// A trace's text, from conformance/traces or another folder of conformance/.
@@ -114,7 +115,7 @@ private func crc32(_ bytes: Data) -> UInt32 {
         #expect(shimmer.answers == .logAndStream && shimmer.name == "Shimmer3R (recorded)")
         let verisense = try recordedVerisense()
         #expect(verisense.answers == .verisense && verisense.verisense && verisense.name == "Verisense (recorded)")
-        #expect(throws: LogAndStreamError.self) { try RecordedSensor(traces: ["hello"]) }
+        #expect(throws: ShimmerLibraryError.self) { try RecordedSensor(traces: ["hello"]) }
     }
 
     @Test func theHooksHoldARequestsAnswersFailTheNextOfAKindOnceAndDropTheLink() async throws {

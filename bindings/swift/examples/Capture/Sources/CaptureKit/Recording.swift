@@ -5,6 +5,7 @@
 
 import Foundation
 import ShimmerHostCore
+import ShimmerLogAndStream
 
 /// A value as the CSV writes it, as JavaScript writes a number (Number.prototype.toString): the
 /// shortest digits that read back to the same double, plainly from 1e-7 up to 1e21 and with an

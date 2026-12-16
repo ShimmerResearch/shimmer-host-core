@@ -1,5 +1,6 @@
 import CShimmerHostCore
 import Foundation
+import ShimmerHostCore
 
 /// How a Bluetooth module update ended. One not complete is a result, not a failure: its message
 /// says why.
@@ -45,9 +46,7 @@ public struct ModuleUpdateResult: Equatable, Sendable {
 /// Not thread-safe: one thread (or one actor) at a time.
 public final class If820Update {
     /// Which of the two update services a link found: the plain one, or the one for signed images.
-    public enum Service: Equatable, Sendable {
-        case plain, secure
-    }
+    public typealias Service = If820Service
 
     /// What the link is to do, in order.
     public enum Step: Equatable, Sendable {
@@ -156,7 +155,7 @@ public final class If820Update {
                             crc32: UInt32(at(5)), chunk: Int(at(6)),
                             service: at(7) < 0 ? nil : at(7) == 1 ? .secure : .plain, durationMs: UInt64(at(8)))))
             default:
-                throw LogAndStreamError.unknownEvent(kind)
+                throw ShimmerLibraryError.unknownEvent(kind)
             }
         }
         return out

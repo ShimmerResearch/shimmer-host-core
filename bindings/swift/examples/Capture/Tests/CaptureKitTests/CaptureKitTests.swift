@@ -5,6 +5,7 @@
 
 import Foundation
 import ShimmerHostCore
+import ShimmerLogAndStream
 import Testing
 
 @testable import CaptureKit

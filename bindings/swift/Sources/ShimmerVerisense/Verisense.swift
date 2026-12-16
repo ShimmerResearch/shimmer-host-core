@@ -1,5 +1,6 @@
 import CShimmerHostCore
 import Foundation
+import ShimmerHostCore
 
 /// The requests a host writes to a Verisense, each with its C ABI code (SHIMMER_VERISENSE_REQUEST_).
 public enum VerisenseRequest: Int32, CaseIterable, Sendable {
@@ -71,44 +72,6 @@ public enum VerisensePayloadKind: Int32, CaseIterable, Sendable {
     case bleLinkParameters = 10
 }
 
-/// A payload field's value: a number or text.
-public enum VerisenseValue: Equatable, Sendable {
-    case number(Double)
-    case text(String)
-}
-
-/// One named field of a payload.
-public struct VerisenseField: Equatable, Sendable {
-    public var key: String
-    public var value: VerisenseValue
-}
-
-/// Named fields, in the order the library gives them.
-public struct VerisenseRecord: Equatable, Sendable {
-    public var fields: [VerisenseField]
-
-    public init(fields: [VerisenseField]) {
-        self.fields = fields
-    }
-
-    /// A field's value; nil for a field the payload does not hold.
-    public subscript(key: String) -> VerisenseValue? {
-        fields.first { $0.key == key }?.value
-    }
-
-    /// A number field's value; nil for a field the payload does not hold, or a text one.
-    public func number(_ key: String) -> Double? {
-        if case .number(let n) = self[key] { return n }
-        return nil
-    }
-
-    /// A text field's value; nil for a field the payload does not hold, or a number one.
-    public func text(_ key: String) -> String? {
-        if case .text(let t) = self[key] { return t }
-        return nil
-    }
-}
-
 /// A payload a Verisense sent, read as named fields (`VerisenseMessages.parsePayload(_:_:)`): every
 /// kind the same way. `fields` are the payload's own; each of `entries` is one of its entries (a
 /// record buffer, an event-log entry, a bank of the flash lookup table, a bank index). A field is a
@@ -118,8 +81,8 @@ public struct VerisenseRecord: Equatable, Sendable {
 /// ("CHARGING", "BATTERY_VOLTAGE").
 public struct VerisensePayload: Equatable, Sendable {
     public var kind: VerisensePayloadKind
-    public var fields: VerisenseRecord
-    public var entries: [VerisenseRecord]
+    public var fields: FieldRecord
+    public var entries: [FieldRecord]
 }
 
 /// What a notification completed: a message, or bytes skipped.
@@ -139,7 +102,7 @@ public enum VerisenseReceived: Equatable, Sendable {
 /// `request(_:)` and the methods named for the requests that take something build each request the
 /// host writes, as one write: as the Java driver's VerisenseProtocolByteCommunication writes it, or
 /// as the firmware's protocol document gives it where the driver has none. A request the firmware
-/// would refuse is refused here, with `LogAndStreamError.refused` and why. `receive(_:)` takes each
+/// would refuse is refused here, with `ShimmerLibraryError.refused` and why. `receive(_:)` takes each
 /// notification as it arrived, and returns the messages it completed and the bytes skipped before
 /// one: a message may arrive across notifications, and several in one. One not finished is kept
 /// until `reset()`, which the host calls as it writes each request. `parsePayload(_:_:)` reads a
@@ -167,36 +130,36 @@ public final class VerisenseMessages {
         shimmer_host_core_verisense_free(m)
     }
 
-    /// A request that takes nothing. Throws `LogAndStreamError.invalidArgument` for one that takes
+    /// A request that takes nothing. Throws `ShimmerLibraryError.invalidArgument` for one that takes
     /// something: use the method named for it.
     public func request(_ request: VerisenseRequest) throws -> Data {
         if request.takesSomething {
-            throw LogAndStreamError.invalidArgument("\(request) takes something: use the method named for it")
+            throw ShimmerLibraryError.invalidArgument("\(request) takes something: use the method named for it")
         }
         return try build(request, 0, Data())
     }
 
     /// Sets the device's clock to `timeMs`, milliseconds since 1970 on the clock the host means it to
-    /// keep. Throws `LogAndStreamError.refused` for a time before 1970.
+    /// keep. Throws `ShimmerLibraryError.refused` for a time before 1970.
     public func writeTime(_ timeMs: Int64) throws -> Data {
         try build(.writeTime, timeMs, Data())
     }
 
-    /// Writes a production configuration. Throws `LogAndStreamError.refused` outside 11 to 56
+    /// Writes a production configuration. Throws `ShimmerLibraryError.refused` outside 11 to 56
     /// bytes, which the firmware refuses.
     public func writeProductionConfig(_ config: Data) throws -> Data {
         try build(.writeProductionConfig, 0, config)
     }
 
     /// Writes an operational configuration (`VerisenseOperationalConfig.bytes`). Throws
-    /// `LogAndStreamError.refused` under 50 bytes, which the firmware refuses.
+    /// `ShimmerLibraryError.refused` under 50 bytes, which the firmware refuses.
     public func writeOperationalConfig(_ config: Data) throws -> Data {
         try build(.writeOperationalConfig, 0, config)
     }
 
     /// Reads the BLE link's parameters, from firmware v1.04.023 on: `productionConfig` is the
     /// production configuration the device sent, whose firmware decides; nil where it has not been
-    /// read. Throws `LogAndStreamError.refused` before v1.04.023, or where the firmware is not known.
+    /// read. Throws `ShimmerLibraryError.refused` before v1.04.023, or where the firmware is not known.
     public func readBleLinkParameters(_ productionConfig: Data?) throws -> Data {
         try build(.readBleLinkParameters, 0, productionConfig ?? Data())
     }
@@ -229,23 +192,23 @@ public final class VerisenseMessages {
         try check(shimmer_host_core_verisense_reset(m))
     }
 
-    /// Reads a payload as named fields. Throws `LogAndStreamError.refused` with why for a payload
+    /// Reads a payload as named fields. Throws `ShimmerLibraryError.refused` with why for a payload
     /// shorter than the firmware ever sends, or of a shape it never sends.
     public func parsePayload(_ kind: VerisensePayloadKind, _ payload: Data) throws -> VerisensePayload {
         try check(withBytes(payload) { shimmer_host_core_verisense_parse_payload(m, kind.rawValue, $0, $1) })
         let records = (0..<shimmer_host_core_verisense_payload_record_count(m)).map { r in
-            VerisenseRecord(
-                fields: (0..<shimmer_host_core_verisense_payload_field_count(m, r)).map { i -> VerisenseField in
+            FieldRecord(
+                fields: (0..<shimmer_host_core_verisense_payload_field_count(m, r)).map { i -> Field in
                     let key = string(shimmer_host_core_verisense_payload_field_key(m, r, i)) ?? ""
                     if let text = string(shimmer_host_core_verisense_payload_field_text(m, r, i)) {
-                        return VerisenseField(key: key, value: .text(text))
+                        return Field(key: key, value: .text(text))
                     }
-                    return VerisenseField(
+                    return Field(
                         key: key, value: .number(shimmer_host_core_verisense_payload_field_number(m, r, i)))
                 })
         }
         return VerisensePayload(
-            kind: kind, fields: records.first ?? VerisenseRecord(fields: []), entries: Array(records.dropFirst()))
+            kind: kind, fields: records.first ?? FieldRecord(fields: []), entries: Array(records.dropFirst()))
     }
 
     /// Whether a data response's payload passes its CRC: the host answers it with
@@ -266,7 +229,7 @@ public final class VerisenseMessages {
     /// A call's outcome: a refusal throws with the core's reason, read at once.
     private func check(_ code: Int32) throws {
         if code == SHIMMER_ERROR_REFUSED {
-            throw LogAndStreamError.refused(string(shimmer_host_core_verisense_refusal(m)) ?? "")
+            throw ShimmerLibraryError.refused(string(shimmer_host_core_verisense_refusal(m)) ?? "")
         }
         try ShimmerHostCore.check(code)
     }
@@ -302,7 +265,7 @@ public struct VerisenseBoard: Equatable, Sendable {
 /// turned off with the last sensor sharing it. After any change Bluetooth and USB are kept as the
 /// firmware keeps them: never both off, and Bluetooth on for firmware before v2.01.003 or of no
 /// known version. Each change returns what else it made, one note each. A change that is refused
-/// (no such setting or sensor, a code the firmware reserves) throws `LogAndStreamError.refused` with
+/// (no such setting or sensor, a code the firmware reserves) throws `ShimmerLibraryError.refused` with
 /// the core's reason, and changes nothing.
 ///
 /// Not thread-safe: one thread (or one actor) at a time.
@@ -312,7 +275,7 @@ public final class VerisenseOperationalConfig {
 
     /// The operational configuration a Verisense sent, on the board and firmware its production
     /// configuration gives (its payload's hardware_major, hardware_minor, firmware_major,
-    /// firmware_minor and firmware_internal). Throws `LogAndStreamError.invalidArgument` for a board
+    /// firmware_minor and firmware_internal). Throws `ShimmerLibraryError.invalidArgument` for a board
     /// that is not a Verisense's, fewer than the 50 bytes the firmware takes, or bytes that are not a
     /// configuration.
     public init(_ data: Data, board: VerisenseBoard) throws {
@@ -323,7 +286,7 @@ public final class VerisenseOperationalConfig {
                 UInt32(clamping: board.firmwareInternal), $0, $1)
         }
         guard let handle else {
-            throw LogAndStreamError.invalidArgument(
+            throw ShimmerLibraryError.invalidArgument(
                 "not a Verisense's operational configuration: a board that is not a Verisense's, fewer than 50 bytes, or bytes that are not one"
             )
         }
@@ -365,7 +328,7 @@ public final class VerisenseOperationalConfig {
     }
 
     /// Writes a setting into its field alone; what else that changed (Bluetooth and USB kept as the
-    /// firmware keeps them), one note each. Throws `LogAndStreamError.refused` with why for a setting
+    /// firmware keeps them), one note each. Throws `ShimmerLibraryError.refused` with why for a setting
     /// this configuration does not have, or a code the firmware reserves.
     @discardableResult
     public func set(_ key: String, to value: Int64) throws -> [String] {
@@ -384,13 +347,13 @@ public final class VerisenseOperationalConfig {
     public func sensorEnabled(_ key: String) throws -> Bool {
         let on = shimmer_host_core_verisense_config_sensor_enabled(c, key)
         if on < 0 {
-            throw LogAndStreamError.refused("this board has no sensor \(key)")
+            throw ShimmerLibraryError.refused("this board has no sensor \(key)")
         }
         return on == 1
     }
 
     /// Turns a sensor on or off; what else that changed (its rate, Bluetooth and USB), one note
-    /// each. Throws `LogAndStreamError.refused` with why for a sensor this board does not have.
+    /// each. Throws `ShimmerLibraryError.refused` with why for a sensor this board does not have.
     @discardableResult
     public func setSensorEnabled(_ key: String, _ on: Bool) throws -> [String] {
         try check(shimmer_host_core_verisense_config_set_sensor_enabled(c, key, on ? 1 : 0))
@@ -428,7 +391,7 @@ public final class VerisenseOperationalConfig {
     /// A change's outcome: a refusal throws with the core's reason, read at once.
     private func check(_ code: Int32) throws {
         if code == SHIMMER_ERROR_REFUSED {
-            throw LogAndStreamError.refused(string(shimmer_host_core_verisense_config_refusal(c)) ?? "")
+            throw ShimmerLibraryError.refused(string(shimmer_host_core_verisense_config_refusal(c)) ?? "")
         }
         try ShimmerHostCore.check(code)
     }
@@ -463,7 +426,7 @@ public struct VerisenseDataChannel: Equatable, Sendable {
 /// accel's samples, then its gyro's, then its mag's, each timed on its own), and a raw value where
 /// the channel has none.
 public struct VerisenseDataBlock: Equatable, Sendable {
-    public var fields: VerisenseRecord
+    public var fields: FieldRecord
     public var channels: [VerisenseDataChannel]
     public var times: [Double]
     /// Each channel's calibrated values, in the order of `channels`, one per sample.
@@ -482,24 +445,9 @@ public struct VerisenseDataBlock: Equatable, Sendable {
     }
 }
 
-/// A record of fields, by its accessors.
-func verisenseRecord(
-    _ count: UInt32, key: (UInt32) -> UnsafePointer<CChar>?, number: (UInt32) -> Double,
-    text: (UInt32) -> UnsafePointer<CChar>?
-) -> VerisenseRecord {
-    VerisenseRecord(
-        fields: (0..<count).map { i -> VerisenseField in
-            let k = string(key(i)) ?? ""
-            if let t = string(text(i)) {
-                return VerisenseField(key: k, value: .text(t))
-            }
-            return VerisenseField(key: k, value: .number(number(i)))
-        })
-}
-
 /// A block the core gave, copied out of it.
 func verisenseBlock(_ b: OpaquePointer?) -> VerisenseDataBlock {
-    let fields = verisenseRecord(
+    let fields = fieldRecord(
         shimmer_host_core_verisense_block_field_count(b),
         key: { shimmer_host_core_verisense_block_field_key(b, $0) },
         number: { shimmer_host_core_verisense_block_field_number(b, $0) },
@@ -556,13 +504,13 @@ public final class VerisenseDataStream {
     }
 
     /// Decodes a STREAMING message's payload (its CRC passed) into the stream's next block. Throws
-    /// `LogAndStreamError.refused` with why for one the core cannot decode: too short for a block, a
+    /// `ShimmerLibraryError.refused` with why for one the core cannot decode: too short for a block, a
     /// sensor ID with no decoder, a sensor the configuration has off, a rate that is off, samples
     /// that are not whole.
     public func decode(_ payload: Data) throws -> VerisenseDataBlock {
         let code = withBytes(payload) { shimmer_host_core_verisense_stream_decode(s, $0, $1) }
         if code == SHIMMER_ERROR_REFUSED {
-            throw LogAndStreamError.refused(string(shimmer_host_core_verisense_stream_refusal(s)) ?? "")
+            throw ShimmerLibraryError.refused(string(shimmer_host_core_verisense_stream_refusal(s)) ?? "")
         }
         try ShimmerHostCore.check(code)
         return verisenseBlock(shimmer_host_core_verisense_stream_block(s))
@@ -594,12 +542,12 @@ public struct VerisenseDataFile: Equatable, Sendable {
     /// RESET or MIDDAY_OR_MIDNIGHT, where the parser starts afresh), and its `blocks`, decoded on
     /// the real-world clock.
     public struct Payload: Equatable, Sendable {
-        public var fields: VerisenseRecord
+        public var fields: FieldRecord
         public var blocks: [VerisenseDataBlock]
     }
 
     public var payloads: [Payload]
-    public var problems: [VerisenseRecord]
+    public var problems: [FieldRecord]
 
     /// Reads one file, alone; its inertial sensors' samples calibrated with the device's blob where
     /// one is given (which blob the file was recorded against, its payloads' calibration CRC, is the
@@ -635,7 +583,7 @@ func verisenseFiles(_ files: [Data], recover: Bool, calibration: VerisenseCalibr
         let payloads = (0..<shimmer_host_core_verisense_files_payload_count(f, i)).map {
             p -> VerisenseDataFile.Payload in
             VerisenseDataFile.Payload(
-                fields: verisenseRecord(
+                fields: fieldRecord(
                     shimmer_host_core_verisense_files_payload_field_count(f, i, p),
                     key: { shimmer_host_core_verisense_files_payload_field_key(f, i, p, $0) },
                     number: { shimmer_host_core_verisense_files_payload_field_number(f, i, p, $0) },
@@ -645,8 +593,8 @@ func verisenseFiles(_ files: [Data], recover: Bool, calibration: VerisenseCalibr
                 })
         }
         let problems = (0..<shimmer_host_core_verisense_files_problem_count(f, i)).map {
-            k -> VerisenseRecord in
-            verisenseRecord(
+            k -> FieldRecord in
+            fieldRecord(
                 shimmer_host_core_verisense_files_problem_field_count(f, i, k),
                 key: { shimmer_host_core_verisense_files_problem_field_key(f, i, k, $0) },
                 number: { shimmer_host_core_verisense_files_problem_field_number(f, i, k, $0) },

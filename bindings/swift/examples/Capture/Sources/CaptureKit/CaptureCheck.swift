@@ -5,6 +5,7 @@
 
 import Foundation
 import ShimmerHostCore
+import ShimmerLogAndStream
 
 public enum CaptureCheck {
     /// Connect and handshake, read the battery and the status, start, record and check the CSV's

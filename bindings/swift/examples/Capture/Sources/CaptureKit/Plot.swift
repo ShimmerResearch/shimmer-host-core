@@ -4,6 +4,7 @@
 
 import Foundation
 import ShimmerHostCore
+import ShimmerLogAndStream
 
 public enum PlotPanel: String, CaseIterable, Sendable {
     case lowNoiseAccel = "Low-noise accel"

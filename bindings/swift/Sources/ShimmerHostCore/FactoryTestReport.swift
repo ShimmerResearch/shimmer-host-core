@@ -6,7 +6,7 @@ import Foundation
 /// platform uses, here through its C ABI. Nothing is refused: text that is no report reads as a
 /// report not started.
 ///
-/// Every part is named fields, as a Verisense payload's are (`VerisenseRecord`): an enum's value is
+/// Every part is named fields, as a Verisense payload's are (`FieldRecord`): an enum's value is
 /// text, its name in capitals, a flag is 1 or 0, and a value the report did not print is not there.
 /// `fields` are the report's own: `started` and `complete`; `board` (SHIMMER3R, SHIMMER3 or
 /// VERISENSE); `firmware`, `date`, `time_utc`; the model, the MCU's lines and its I/O status; the
@@ -28,7 +28,7 @@ public struct FactoryTestReport: Equatable, Sendable {
         /// All its fields: the four above, then the values its lines give (`vref_mv`,
         /// `temperature_c`, ...), and for a test the reader does not know each `name = number` it
         /// printed, as `printed_<name>`.
-        public var fields: VerisenseRecord
+        public var fields: FieldRecord
     }
 
     /// A test that failed, as the mask the firmware meant names it.
@@ -44,7 +44,7 @@ public struct FactoryTestReport: Equatable, Sendable {
         }
     }
 
-    public var fields: VerisenseRecord
+    public var fields: FieldRecord
     /// In the order printed.
     public var tests: [TestResult]
     public var failed: [FailedTest]
@@ -70,7 +70,7 @@ public struct FactoryTestReport: Equatable, Sendable {
         }
         defer { shimmer_host_core_factory_test_report_free(r) }
         let records = (0..<shimmer_host_core_factory_test_report_record_count(r)).map { record in
-            verisenseRecord(
+            fieldRecord(
                 shimmer_host_core_factory_test_report_field_count(r, record),
                 key: { shimmer_host_core_factory_test_report_field_key(r, record, $0) },
                 number: { shimmer_host_core_factory_test_report_field_number(r, record, $0) },

@@ -4,6 +4,7 @@
 
 import Foundation
 import ShimmerHostCore
+import ShimmerLogAndStream
 
 /// The sensors' names, as bindings/CAPTURE.md gives them.
 public let sensorNames: [String: String] = [

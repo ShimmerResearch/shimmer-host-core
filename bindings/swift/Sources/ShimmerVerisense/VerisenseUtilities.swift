@@ -1,5 +1,6 @@
 import CShimmerHostCore
 import Foundation
+import ShimmerHostCore
 
 /// A Verisense's advertised name, `<prefix>-<passkey ID>-<ID>`, in its parts
 /// (`VerisenseUtilities.parseAdvertisedName(_:)`).
@@ -22,8 +23,8 @@ public struct VerisenseAdvertisedName: Equatable, Sendable {
 /// copies the text and frees it.
 ///
 /// Where the library refuses (an ID that is not one, an empty data source, a folder that is not
-/// one), a call throws `LogAndStreamError.refused` with the library's reason; a number out of its
-/// field's range throws `LogAndStreamError.invalidArgument`. Times are milliseconds since 1970,
+/// one), a call throws `ShimmerLibraryError.refused` with the library's reason; a number out of its
+/// field's range throws `ShimmerLibraryError.invalidArgument`. Times are milliseconds since 1970,
 /// written as UTC: pass the device's clock to name files by local time.
 public enum VerisenseUtilities {
     /// The folders under a sensor's: its synced binary files, its calibration CSV files, and the
@@ -33,7 +34,7 @@ public enum VerisenseUtilities {
     public static let sensorCalibration = SHIMMER_VERISENSE_SENSOR_CALIBRATION_FOLDER
 
     /// The six-digit PIN a unit with no passkey set pairs with, from its ID (trimmed, a leading
-    /// `Verisense-` dropped). Throws `LogAndStreamError.refused` unless at least 8 hex digits are
+    /// `Verisense-` dropped). Throws `ShimmerLibraryError.refused` unless at least 8 hex digits are
     /// left.
     public static func pairingPin(_ uniqueId: String) throws -> String {
         try withMessages { m in
@@ -102,7 +103,7 @@ public enum VerisenseUtilities {
 
     /// A parsed CSV file's name, `yyMMdd_HHmmss_<source>_00000.csv`: when its data starts, what it
     /// holds (trimmed), and its first payload's index (0 to 65535). Throws
-    /// `LogAndStreamError.refused` for a source empty once trimmed.
+    /// `ShimmerLibraryError.refused` for a source empty once trimmed.
     public static func parsedCsvFileName(startTimeMs: Int64, dataSource: String, firstPayloadIndex: Int) throws
         -> String
     {
@@ -117,7 +118,7 @@ public enum VerisenseUtilities {
 
     /// The three folders a sensor's files go in, each trimmed: the trial's, the participant's and
     /// the sensor's, with `binaryFiles`, `calibrationParameters` and `sensorCalibration` under the
-    /// sensor's. Throws `LogAndStreamError.refused` where any is empty, `.` or `..`, or holds a
+    /// sensor's. Throws `ShimmerLibraryError.refused` where any is empty, `.` or `..`, or holds a
     /// slash or a backslash.
     public static func sensorFolderSegments(trialId: String, participantId: String, sensorUniqueId: String) throws
         -> [String]
@@ -132,10 +133,10 @@ public enum VerisenseUtilities {
     }
 
     /// A file's name as its duplicate `duplicateIndex`: ` (n)` before its extension. Throws
-    /// `LogAndStreamError.refused` for an index under 2.
+    /// `ShimmerLibraryError.refused` for an index under 2.
     public static func applyDuplicateSuffix(_ fileName: String, duplicateIndex: Int) throws -> String {
         guard let n = UInt32(exactly: duplicateIndex) else {
-            throw LogAndStreamError.invalidArgument("a duplicate's index is 2 or more, not \(duplicateIndex)")
+            throw ShimmerLibraryError.invalidArgument("a duplicate's index is 2 or more, not \(duplicateIndex)")
         }
         return try withMessages { m in
             try answer(m, shimmer_host_core_verisense_duplicate_file_name(m, fileName, n), "no duplicate's name")
@@ -143,14 +144,14 @@ public enum VerisenseUtilities {
     }
 
     /// The first of `fileName`, then its duplicates from ` (2)` up, that none of the names already
-    /// there is. Throws `LogAndStreamError.invalidArgument` for a name holding a NUL, which no file
+    /// there is. Throws `ShimmerLibraryError.invalidArgument` for a name holding a NUL, which no file
     /// name does.
     public static func nextAvailableDuplicateFileName(_ fileName: String, existing: [String]) throws -> String {
         // The names as the C ABI takes them: each one's UTF-8 ended by a NUL, one after another.
         var names = Data()
         for name in existing {
             if name.utf8.contains(0) {
-                throw LogAndStreamError.invalidArgument("\"\(name)\" holds a NUL, which no file name does")
+                throw ShimmerLibraryError.invalidArgument("\"\(name)\" holds a NUL, which no file name does")
             }
             names.append(contentsOf: name.utf8)
             names.append(0)
@@ -172,7 +173,7 @@ public enum VerisenseUtilities {
         let meaning = shimmer_host_core_verisense_charger_status_text(
             number(hardwareMajor), number(hardwareMinor), number(hardwareInternal), number(statusValue))
         guard let text = string(meaning) else {
-            throw LogAndStreamError.invalidArgument(
+            throw ShimmerLibraryError.invalidArgument(
                 "a charger status \(statusValue) on hardware \(hardwareMajor).\(hardwareMinor).\(hardwareInternal) is out of its range")
         }
         return text
@@ -209,7 +210,7 @@ public enum VerisenseUtilities {
     {
         if let text { return String(cString: text) }
         let why = string(shimmer_host_core_verisense_refusal(m)) ?? ""
-        throw why.isEmpty ? LogAndStreamError.invalidArgument(outOfRange) : LogAndStreamError.refused(why)
+        throw why.isEmpty ? ShimmerLibraryError.invalidArgument(outOfRange) : ShimmerLibraryError.refused(why)
     }
 
     /// A number as the C ABI takes it: one that does not fit is passed as the most it takes, for

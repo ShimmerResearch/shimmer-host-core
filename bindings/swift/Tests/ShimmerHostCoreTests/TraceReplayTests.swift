@@ -11,6 +11,11 @@
 
 import Foundation
 import ShimmerHostCore
+import ShimmerIf820
+import ShimmerLogAndStream
+import ShimmerNeuroLynq
+import ShimmerSmartDock
+import ShimmerVerisense
 import Testing
 
 /// The checkout: this file is bindings/swift/Tests/ShimmerHostCoreTests/TraceReplayTests.swift.
@@ -350,7 +355,7 @@ func probeAnswer(_ answer: Bool?) -> Int {
 /// A configuration of the connected device with a trace's edits made, and the view `op` asks of it:
 /// the answer line without its op.
 func configViewLine(_ p: LogAndStreamProtocol, _ op: String, _ args: [String]) throws -> String {
-    guard let c = p.editConfiguration() else { throw LogAndStreamError.refused("no configuration after the handshake") }
+    guard let c = p.editConfiguration() else { throw ShimmerLibraryError.refused("no configuration after the handshake") }
     if args[0] != "-" {
         for edit in args[0].split(separator: ",") {
             let parts = edit.split(separator: "=", maxSplits: 1).map(String.init)
@@ -437,7 +442,7 @@ func replayIf820Update(_ lines: [String]) throws {
         case "linklost": steps = try u.linkLost(n(0))
         case "cancel": steps = try u.cancel(n(0))
         case "tick": steps = try u.tick(n(0))
-        default: throw LogAndStreamError.refusedCall(-1)
+        default: throw ShimmerLibraryError.refusedCall(-1)
         }
         let got = stepLines(steps) + [u.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone"]
         let end = nextCall(lines, after: i)
@@ -573,7 +578,7 @@ func replaySdSession(_ lines: [String]) throws {
         case "choosefiles":
             do {
                 got = [(["files"] + (try SdSession.chooseFiles(Array(fields.dropFirst(2))))).joined(separator: "\t")]
-            } catch LogAndStreamError.refused(let why) {
+            } catch ShimmerLibraryError.refused(let why) {
                 got = ["refused\t\(why)"]
             }
         default:
@@ -659,7 +664,7 @@ func replayFileRecords(_ lines: [String]) throws {
                     }
                 }
             }
-        } catch LogAndStreamError.refused(let why) {
+        } catch ShimmerLibraryError.refused(let why) {
             got = ["refused\t\(why)"]
         }
         let end = nextCall(lines, after: i)
@@ -727,7 +732,7 @@ func replaySmartDock(_ lines: [String]) throws {
             got.append(d.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone")
         } else {
             if fields[1] == "base" {
-                let version = b.baseVersion.map {
+                let version = b.smartDockVersion.map {
                     "\($0.hardware)\t\($0.firmwareIdentifier)\t\($0.major)\t\($0.minor)\t\($0.internalVersion)"
                 }
                 got.append("base\t\(version ?? "none")\t\(b.slotCount)")
@@ -805,9 +810,9 @@ func eventLines(_ events: [Event], _ channels: [Channel]) -> [String] {
         case .activeSlot:
             let values: [Double] = e.activeSlot.map { [Double($0.slot), Double($0.access.rawValue)] } ?? [0, -1]
             lines.append("event\tactiveslot\t\(values.map(bits).joined(separator: " "))")
-        case .baseRestarted: lines.append("event\trestarted")
-        case .baseResult:
-            let r = e.base!
+        case .smartDockRestarted: lines.append("event\trestarted")
+        case .smartDockResult:
+            let r = e.smartDock!
             lines.append("event\tbaseresult\t\(r.values.map(bits).joined(separator: " "))\t\(r.message)")
         case .error: lines.append("event\terror\t\(message)")
         case .discarded: lines.append("event\tdiscarded\t\(message)")
@@ -975,7 +980,7 @@ func verisenseEventLines(_ e: Event, _ s: VerisenseSession?) -> [String] {
         var lines = ["event\tready"]
         let production = s?.production?.fields ?? []
         lines.append("production\t\(production.count)")
-        lines += fieldLines(VerisenseRecord(fields: production))
+        lines += fieldLines(FieldRecord(fields: production))
         lines.append("operational\t" + (s?.operational.map(hex) ?? "none"))
         return lines
     case .verisenseResult:

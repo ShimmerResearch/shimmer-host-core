@@ -1,18 +1,19 @@
 import CShimmerHostCore
 import Foundation
+import ShimmerHostCore
 
 // A multi-slot dock's own protocol (C ABI 18).
 
-/// What a `SmartDockProtocol` call asked, by the C ABI's fixed codes (SHIMMER_BASE_REQUEST_).
-public enum BaseRequest: Int32, CaseIterable, Sendable {
+/// What a `SmartDockProtocol` call asked, by the C ABI's fixed codes (SHIMMER_SMARTDOCK_REQUEST_).
+public enum SmartDockRequest: Int32, CaseIterable, Sendable {
     case readOccupancy = 0
     case readActiveSlot = 1
     case selectSlot = 2
     case disconnectAllSlots = 3
 }
 
-/// How it ended, by the C ABI's fixed codes (SHIMMER_BASE_).
-public enum BaseOutcome: Int32, CaseIterable, Sendable {
+/// How it ended, by the C ABI's fixed codes (SHIMMER_SMARTDOCK_).
+public enum SmartDockOutcome: Int32, CaseIterable, Sendable {
     case complete = 0
     /// The base answered `E`.
     case refused = 1
@@ -26,7 +27,7 @@ public enum BaseOutcome: Int32, CaseIterable, Sendable {
     case unfinished = 5
 }
 
-/// How a slot is routed, by the C ABI's fixed codes (SHIMMER_SLOT_): without its SD card, only the
+/// How a slot is routed, by the C ABI's fixed codes (SHIMMER_SMARTDOCK_SLOT_): without its SD card, only the
 /// Shimmer's UART; with it, the host sees the card as a USB drive too.
 public enum SlotAccess: Int32, CaseIterable, Sendable {
     case withoutSdCard = 0
@@ -45,7 +46,7 @@ public struct ActiveSlot: Equatable, Sendable {
 }
 
 /// A base's version, as it answers SDV$: hardware 1 is a Base15, 2 a Base6.
-public struct BaseVersion: Equatable, Sendable {
+public struct SmartDockVersion: Equatable, Sendable {
     public var hardware: Int
     public var firmwareIdentifier: Int
     public var major: Int
@@ -53,11 +54,11 @@ public struct BaseVersion: Equatable, Sendable {
     public var internalVersion: Int
 }
 
-/// How a `SmartDockProtocol` request ended (`Event.base`): every call but `connect` ends with
+/// How a `SmartDockProtocol` request ended (`Event.smartDock`): every call but `connect` ends with
 /// exactly one, in the order the calls were made.
-public struct BaseResult: Equatable, Sendable {
-    public var request: BaseRequest
-    public var outcome: BaseOutcome
+public struct SmartDockResult: Equatable, Sendable {
+    public var request: SmartDockRequest
+    public var outcome: SmartDockOutcome
     /// What was done, or why not.
     public var message: String
 
@@ -66,10 +67,10 @@ public struct BaseResult: Equatable, Sendable {
     /// The request and the outcome as the C ABI gives them.
     public var values: [Double] { [Double(request.rawValue), Double(outcome.rawValue)] }
 
-    /// From BASE_RESULT's values and message; nil for codes this binding does not know.
+    /// From SMARTDOCK_RESULT's values and message; nil for codes this binding does not know.
     public init?(values v: [Double], message: String) {
-        guard v.count >= 2, let request = BaseRequest(rawValue: Int32(v[0])),
-            let outcome = BaseOutcome(rawValue: Int32(v[1]))
+        guard v.count >= 2, let request = SmartDockRequest(rawValue: Int32(v[0])),
+            let outcome = SmartDockOutcome(rawValue: Int32(v[1]))
         else { return nil }
         self.request = request
         self.outcome = outcome
@@ -87,7 +88,7 @@ public struct BaseResult: Equatable, Sendable {
 /// Shimmer's UART is that slot's: the host connects a new `DockProtocol` on it, and ends that one
 /// with `linkLost(reason:)` before it changes slot again (bindings/HOST.md).
 ///
-/// Driven as `DockProtocol` is. Every request ends with one BASE_RESULT (`Event.base`), in the
+/// Driven as `DockProtocol` is. Every request ends with one SMARTDOCK_RESULT (`Event.smartDock`), in the
 /// order made; one command is in flight at a time. Both clocks default to now.
 ///
 /// Not thread-safe: one thread (or one actor) at a time. The core's base is freed with it.
@@ -164,7 +165,7 @@ public final class SmartDockProtocol {
         get throws {
             let code = shimmer_host_core_smartdock_state(b)
             try check(code)
-            guard let state = State(rawValue: code) else { throw LogAndStreamError.unknownState(code) }
+            guard let state = State(rawValue: code) else { throw ShimmerLibraryError.unknownState(code) }
             return state
         }
     }
@@ -176,11 +177,11 @@ public final class SmartDockProtocol {
     }
 
     /// The base's version as SDV$ gave it; nil before.
-    public var baseVersion: BaseVersion? {
+    public var smartDockVersion: SmartDockVersion? {
         let items = (Int32(SHIMMER_DEVICE_HARDWARE_VERSION)...Int32(SHIMMER_DEVICE_FIRMWARE_INTERNAL))
             .map { Int(shimmer_host_core_smartdock_base(b, $0)) }
         guard items.allSatisfy({ $0 >= 0 }) else { return nil }
-        return BaseVersion(
+        return SmartDockVersion(
             hardware: items[0], firmwareIdentifier: items[1], major: items[2], minor: items[3],
             internalVersion: items[4])
     }
@@ -213,14 +214,35 @@ public final class SmartDockProtocol {
     }
 
     private func event(_ kind: Int32) throws -> Event {
-        guard let type = EventType(rawValue: kind) else { throw LogAndStreamError.unknownEvent(kind) }
+        guard let type = EventType(rawValue: kind) else { throw ShimmerLibraryError.unknownEvent(kind) }
         if type == .stateChanged {
             let code = shimmer_host_core_smartdock_event_state(b)
-            guard let state = State(rawValue: code) else { throw LogAndStreamError.unknownState(code) }
+            guard let state = State(rawValue: code) else { throw ShimmerLibraryError.unknownState(code) }
             return Event(type: type, state: state)
         }
         var count: UInt32 = 0
         let values = doubles(shimmer_host_core_smartdock_event_values(b, &count), count)
         return Event(type: type, message: string(shimmer_host_core_smartdock_event_text(b)), values: values)
+    }
+}
+
+/// A Consensys Base6's or Base15's event values.
+extension Event {
+    /// OCCUPANCY's: whether each slot holds a Shimmer, slot 1 first.
+    public var occupancy: [Bool]? {
+        type == .occupancy ? values.map { $0 != 0 } : nil
+    }
+
+    /// ACTIVE_SLOT's: the slot routed, or nil for none (and for other events).
+    public var activeSlot: ActiveSlot? {
+        guard type == .activeSlot, values.count >= 2, values[0] >= 1,
+            let access = SlotAccess(rawValue: Int32(values[1]))
+        else { return nil }
+        return ActiveSlot(slot: Int(values[0]), access: access)
+    }
+
+    /// SMARTDOCK_RESULT's.
+    public var smartDock: SmartDockResult? {
+        type == .smartDockResult ? SmartDockResult(values: values, message: message ?? "") : nil
     }
 }
