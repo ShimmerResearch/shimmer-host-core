@@ -22,7 +22,7 @@ dotnet run --project hil/csharp-usb/CSharpUsbHil.csproj -- /dev/cu.usbmodem1  # 
 dotnet run --project hil/csharp-usb/CSharpUsbHil.csproj -- /dev/cu.usbmodem1 --write  # and usb.config_write
 swift run --package-path hil/swift-usb SwiftUsbHIL /dev/cu.usbmodem1  # Swift usb.reads
 swift run --package-path hil/swift-usb SwiftUsbHIL /dev/cu.usbmodem1 --write  # and usb.config_write
-cd bindings/java && ./gradlew hilUsb -PhilArgs="/dev/cu.usbmodem1"  # Java usb.reads (macOS, Linux)
+cd bindings/java && ./gradlew hilUsb -PhilArgs="/dev/cu.usbmodem1"  # Java usb.reads (COM<n> on Windows)
 cd bindings/java && ./gradlew hilUsb -PhilArgs="/dev/cu.usbmodem1 --write"  # and usb.config_write
 python hil/record.py --machine windows11-laptop hil/out/<time>-python/report.json  # record a run
 ```
@@ -79,7 +79,7 @@ through a multi-slot base's slot, a USB link.
 | Dart (`bindings/dart/capture/lib/hil.dart`) | `dart` | macOS | built on a Mac at C ABI 44 and run on a Shimmer3 and a Shimmer3R, 2026-12-16 (`bindings/test-runs/2026-12-16-macmini-m4-hil-swift-dart-after-restructure.md`). If `flutter run` cannot attach its debugger and stops, open the built app instead: `open -W --stdout <log> "build/macos/Build/Products/Debug/Shimmer Capture.app"` |
 | C# (`hil/csharp`), BLE and Classic | `csharp` | Windows | built and tested offline here |
 | C# USB (`hil/csharp-usb`) | `csharp` | Windows, macOS, Linux | built and tested offline here; `usb.reads` and `usb.config_write` run on a Shimmer3 in its dock from a Mac at C ABI 44, 2026-12-16 (`bindings/test-runs/2026-12-16-macmini-m4-hil-usb-be69-dock-writes.md`) |
-| Java USB (`bindings/java`, `hilUsb`) | `java` | macOS, Linux, Windows | built and tested offline here; `usb.reads` run on a Shimmer3 in its dock and a Shimmer3R from a Mac at C ABI 44, 2026-12-16 (`bindings/test-runs/2026-12-16-macmini-m4-hil-java-usb-serial-link.md`), and `usb.config_write` on the Shimmer3 (`bindings/test-runs/2026-12-16-macmini-m4-hil-usb-be69-dock-writes.md`); not yet run on Linux or Windows |
+| Java USB (`bindings/java`, `hilUsb`) | `java` | macOS, Linux, Windows | built and tested offline here; `usb.reads` run on a Shimmer3 in its dock and a Shimmer3R from a Mac at C ABI 44, 2026-12-16 (`bindings/test-runs/2026-12-16-macmini-m4-hil-java-usb-serial-link.md`), and `usb.config_write` on the Shimmer3 (`bindings/test-runs/2026-12-16-macmini-m4-hil-usb-be69-dock-writes.md`); on Windows `usb.reads` run on a Shimmer3R over its USB-C port, 2026-12-16 (`bindings/test-runs/2026-12-16-windows11-laptop-hil-csharp-java-python.md`); not yet run on Linux |
 | Java Classic (`bindings/java`, `hilClassic`) | `java` | Windows, macOS | built and tested offline here |
 | Android (`bindings/android/capture`, `HilTest`) | `android` | an Android phone | built and tested offline here |
 | React Native (the example app's HIL mode) | `react-native` | an Android phone; a Mac, as "Designed for iPad" | built and tested offline here; run on a Mac on a Shimmer3R, 2026-12-10 (`bindings/test-runs/2026-12-10-macmini-m4-first-stream-quiet.md`) |
@@ -255,7 +255,7 @@ the intended unit connected and idle; the USB dock protocol does not stream.
 binding's `DockProtocol`: `usb.reads` by default (the handshake, battery, clock, Bluetooth module
 and configuration), and `usb.config_write` with `--write`. A lost link fails at once, with its
 reason. `swift-usb` is macOS only. `hilUsb` opens the port with the binding's `SerialLink.openUsb`, so it
-needs no platform's tools, but it has run only on macOS, not yet on Linux or Windows. Until
+needs no platform's tools, and it has run on macOS and Windows, not yet on Linux. Until
 2026-12-16 it set the port up with `stty` and opened it as a file. macOS puts a port back to 9600
 baud when `stty` closes it, so a Shimmer3's dock never answered
 (`bindings/test-runs/2026-12-16-macmini-m4-hil-usb-be69-dock.md`). The C# and Swift Capture apps have no USB link, so these test the bindings, not the apps.
