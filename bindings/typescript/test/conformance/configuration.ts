@@ -124,7 +124,7 @@ export function configurationTests(lib: HostCore, traces: Traces, assert: Assert
     [
       "what a configuration breaks as it stands is each named",
       () => {
-        // As tests/config_settings_cases.rs breaks the same device's: GSR on with the internal ADC it
+        // As tests/logandstream/config_settings_cases.rs breaks the same device's: GSR on with the internal ADC it
         // reads, on a board that uses that ADC, and the expansion power off.
         const p = new LogAndStreamProtocol(lib);
         const held = handshake(p);

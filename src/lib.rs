@@ -17,7 +17,7 @@
 //!
 //! Over them, `recorded` replays any family's conformance traces as a sensor, and `ffi` is the C
 //! ABI. A family imports only `common`, except that `neurolynq`'s port probe knows a Verisense and
-//! `if820` knows the Shimmer3R; `tests/family_dependencies.rs` holds them to that.
+//! `if820` knows the Shimmer3R; `tests/library/family_dependencies.rs` holds them to that.
 //!
 //! The Java driver is the reference: the tests require identical results.
 

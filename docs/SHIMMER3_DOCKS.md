@@ -90,12 +90,13 @@ drained as a protocol is. Every binding wraps it as `DockProtocol`, beside its
 dock's port. The TypeScript, Python and Java Capture apps connect over USB, greying out what the
 dock cannot do.
 
-*Added in C ABI 17 (DEV-1134), in every binding. Tests: `tests/dock.rs` holds every frame to the
-bytes the Java driver writes and every reply to how it reads it, the C ABI 21 requests included.
-It runs them against a device scripted after the firmware's handlers (`Comms/shimmer_dock_usart.c`),
-with the recorded units' identity and configuration. 31 dock traces carry it to every binding. Run on units through the TypeScript binding over USB, a
-Shimmer3R and a Shimmer3 docked and a Shimmer3R over its USB-C port
-([bindings/TESTED.md](../bindings/TESTED.md) has the runs).*
+*Added in C ABI 17 (DEV-1134), in every binding. Tests: `tests/logandstream/dock.rs` holds every
+frame to the bytes the Java driver writes and every reply to how it reads it, the C ABI 21 requests
+included. It runs them against a device scripted after the firmware's handlers
+(`Comms/shimmer_dock_usart.c`), with the recorded units' identity and configuration. 31 dock traces
+carry it to every binding. Run on units through the TypeScript binding over USB, a Shimmer3R and a
+Shimmer3 docked and a Shimmer3R over its USB-C port ([bindings/TESTED.md](../bindings/TESTED.md) has
+the runs).*
 
 ## Multi-slot docks
 
@@ -182,11 +183,11 @@ dock's is. Every binding wraps it as `SmartDockProtocol`, beside its `DockProtoc
 TypeScript Capture app has a base view: Connect base, the slots, a slot selected with or without its
 SD card and its Shimmer then a docked device, and every slot released.
 
-*Added in C ABI 18 (DEV-1134), in every binding. Tests: `tests/smart_dock.rs` holds every command to
-the Java code's bytes and reads every answer as its listener does. It runs a scripted Base6 with
-Shimmers in its slots, each slot's Shimmer read and written over its UART once routed. 22 smart dock
-traces carry it to every binding, one of them both ports: a slot selected, then its Shimmer
-connected over the dock protocol. The library has run on a Base6 and a Base15 through
+*Added in C ABI 18 (DEV-1134), in every binding. Tests: `tests/smartdock/main.rs` holds every
+command to the Java code's bytes and reads every answer as its listener does. It runs a scripted
+Base6 with Shimmers in its slots, each slot's Shimmer read and written over its UART once routed. 22
+smart dock traces carry it to every binding, one of them both ports: a slot selected, then its
+Shimmer connected over the dock protocol. The library has run on a Base6 and a Base15 through
 `hil/base_hil.py`, on 2026-11-24 and 25
 (`bindings/test-runs/2026-11-25-windows11-laptop-hil-base6-15-tries.md`,
 `bindings/test-runs/2026-11-25-windows11-laptop-hil-base15-15-tries.md`). The TypeScript app's base

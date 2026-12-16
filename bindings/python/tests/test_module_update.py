@@ -1,7 +1,7 @@
 """The Bluetooth module's update over a link (bindings/HOST.md): Session.update_module on the recorded
 Shimmer3R (its firmware version set to v1.01.022) over a stand-in update channel, and BleLink's
 update channel over a stand-in for bleak's BleakClient. What the update decides is the library's,
-and tests/if820_update.rs holds it to its rules; these hold the session and the channel to theirs."""
+and tests/if820/main.rs holds it to its rules; these hold the session and the channel to theirs."""
 
 from __future__ import annotations
 

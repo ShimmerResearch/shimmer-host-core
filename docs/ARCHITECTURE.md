@@ -175,7 +175,7 @@ The code is grouped by product family, a folder each under `src/`. A family impo
 `common` and its own modules, with two exceptions: `neurolynq`'s port probe knows a Verisense
 by its USB IDs and status, and `if820` knows the Shimmer3R whose module it updates.
 `recorded`, which answers as any family from the traces, and `ffi`, the C ABI, sit over the
-families. `tests/family_dependencies.rs` fails on an import that breaks the rule.
+families. `tests/library/family_dependencies.rs` fails on an import that breaks the rule.
 
 | Family | Devices |
 |---|---|
@@ -211,7 +211,7 @@ families. `tests/family_dependencies.rs` fails on an import that breaks the rule
 | `src/if820/mod.rs` | Updating a Shimmer3R's Bluetooth module (IF820) over BLE. |
 | `src/recorded/mod.rs` | The recorded sensor: a Shimmer, dock, base or Verisense that answers from the traces, for trying a host with no hardware. |
 | `src/ffi.rs`, `src/ffi/`, `include/shimmer_host_core.h` | The C ABI: `ffi.rs` the handles, the strings and the library's own calls, and `ffi/` each family's calls, by family. |
-| `tests/` | Tests against the Java driver's output (`tests/data/`), and the tests that write the traces. |
+| `tests/` | Tests against the Java driver's output (`tests/data/`), and the tests that write the traces. One test binary per family, `tests/<family>/main.rs` with a module per file; `tests/library/` for the library as a whole and the `common` family's checksum; `tests/common/` the helpers they share. |
 | `conformance/` | The traces and the Verisense vectors, their format, and the WebAssembly interpreter that replays them (`run_traces.mjs`). |
 | `bindings/java/` | The Java binding (JNA), as Java 8 bytecode with the native libraries in its jar. Java Shimmer Capture, a Swing app over it (`examples/capture/`). |
 | `bindings/python/` | The Python binding (ctypes), Python 3.9 on, a wheel per platform. A BLE link over bleak (`BleLink`), a synchronous host (`Session`), a bleak example, and Shimmer Capture (BLE and Bluetooth Classic). |
