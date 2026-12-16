@@ -1,5 +1,5 @@
 /*
- * shimmer_host_core.h: the C interface to shimmer-host-core (ABI version 43).
+ * shimmer_host_core.h: the C interface to shimmer-host-core (ABI version 44).
  *
  * The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R) as an
  * I/O-free state machine, with the device model behind it: configuration, calibration and
@@ -12,7 +12,7 @@
  * (see "A Verisense's data" below). Every language binds this one interface; the core itself is
  * Rust (src/ffi.rs, and src/ffi/ by family).
  *
- * Names, from ABI 43: each name says which product family it is for.
+ * Names, from ABI 44: each name says which product family it is for.
  *   shimmer_host_core_logandstream_*, ShimmerLogAndStream*, SHIMMER_LOGANDSTREAM_* and
  *     SHIMMER_EVENT_LOGANDSTREAM_*: a Shimmer3 or Shimmer3R, over Bluetooth or its dock.
  *   shimmer_host_core_smartdock_*, ShimmerSmartDock, SHIMMER_SMARTDOCK_* and
@@ -22,7 +22,7 @@
  *   Unprefixed: what more than one family shares, the version and buffers, the states,
  *     errors and device fields, the factory test report, file records, the reconnector, the
  *     recorded sensor, and the events every protocol gives.
- * docs/C_ABI_RENAMES.md lists each name ABI 43 changed; nothing else changed with them. Below,
+ * docs/C_ABI_RENAMES.md lists each name ABI 44 changed; nothing else changed with them. Below,
  * a call is named without its shimmer_host_core_ prefix, and a LogAndStream call without its
  * logandstream_ too: dock_connect is shimmer_host_core_logandstream_dock_connect.
  *
@@ -858,22 +858,22 @@
  * protocol is: smartdock_connect once the port is open, smartdock_receive with every chunk it
  * reads, smartdock_tick at smartdock_next_deadline, smartdock_link_lost when the port goes;
  * after each, every write (smartdock_next_write) and every event (smartdock_next_event and the
- * smart_dock_event_ accessors). The commands are ASCII, each ending '$', and the base answers each
+ * smartdock_event_ accessors). The commands are ASCII, each ending '$', and the base answers each
  * with one line ending CR LF, or E for one it refuses, as Consensys's SmartDockUart and
  * SmartDockUartListener speak them. Its events are a protocol's kinds where they are the same
  * thing, with the same text: STATE_CHANGED (DISCONNECTED, CONNECTING, READY, FAILED), INITIALISED
  * (no channels follow), ERROR, DISCARDED and LINK_LOST; and four of its own: OCCUPANCY
  * (event_values one per slot, slot 1 first, each 1 if it holds a Shimmer), ACTIVE_SLOT
  * (event_values the slot, from 1, and SHIMMER_SMARTDOCK_SLOT_WITHOUT_SD_CARD or _WITH_SD_CARD; 0 and -1 for
- * none), BASE_RESTARTED (it printed its start-up line, and routes no slot) and BASE_RESULT.
+ * none), SMARTDOCK_RESTARTED (it printed its start-up line, and routes no slot) and SMARTDOCK_RESULT.
  *   smartdock_connect sends SDV$, the base's version (a hardware of 1 is a Base15, 2 a Base6;
  *     another fails the connection), then SDQ$: an OCCUPANCY, READY, and INITIALISED, its text
  *     naming the base. If either fails, an ERROR and FAILED. smartdock_base gives the version's
  *     items (SHIMMER_DEVICE_HARDWARE_VERSION to _FIRMWARE_INTERNAL) and smartdock_slot_count the
  *     slots.
- *   Each of these, from READY, ends with exactly one BASE_RESULT, in the order they were made:
- *     its event_values are two doubles, the request (SHIMMER_BASE_REQUEST_*) and the outcome
- *     (SHIMMER_BASE_*: complete; refused, E to the last try; no answer to the last try within
+ *   Each of these, from READY, ends with exactly one SMARTDOCK_RESULT, in the order they were made:
+ *     its event_values are two doubles, the request (SHIMMER_SMARTDOCK_REQUEST_*) and the outcome
+ *     (SHIMMER_SMARTDOCK_*: complete; refused, E to the last try; no answer to the last try within
  *     1000 ms, or 10000 ms for a slot change; a reply of the command's kind that does not hold
  *     what it holds; a slot change whose last try the base answered with another slot, or none;
  *     or unfinished, the link lost or the protocol failed first), and its event_text says what
@@ -898,7 +898,7 @@
  *         names slots from 1 as the base's labels do.
  *       smartdock_disconnect_all_slots: SDD$; an ACTIVE_SLOT of none first.
  *   A slot line the base sends unasked (S,) is an OCCUPANCY; its start-up line is a
- *   BASE_RESTARTED. A call before READY, or a slot the base does not have, fails the protocol, and
+ *   SMARTDOCK_RESTARTED. A call before READY, or a slot the base does not have, fails the protocol, and
  *   nothing is sent; a slot that is not a byte, or another access, is SHIMMER_ERROR_ARGUMENT.
  *   After smartdock_link_lost the handle is DISCONNECTED for good.
  *
@@ -1585,7 +1585,13 @@
  * recorded_drop. After each call, every action (recorded_next_action and the recorded_action_
  * accessors), which the host carries out in order:
  *   SEND: send recorded_action_bytes to the host's side after recorded_action_after_ms, then call
- *     recorded_sent with recorded_action_id. That is how a STOP knows where the stream it ends got to.
+ *     recorded_sent with recorded_action_id and carry out the actions it gives (it gives some
+ *     from ABI 43, and gave none before). That is how a STOP
+ *     knows where the stream it ends got to, and how a write made while replies to earlier writes
+ *     were still on their way is answered: once they have all been sent, each reply at its recorded
+ *     time from then, as a device answers in the order it is written to. A START's stream is no
+ *     reply to wait for, only its first SEND: a command made while streaming is answered among the
+ *     packets.
  *   CANCEL: cancel every SEND not yet sent.
  *   LOST: the link has ended: tell the host's side, with recorded_action_text.
  *   DROP_AFTER: after recorded_action_after_ms, recorded_drop with recorded_action_text.
@@ -1654,7 +1660,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_HOST_CORE_ABI_VERSION 43
+#define SHIMMER_HOST_CORE_ABI_VERSION 44
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -2747,7 +2753,7 @@ typedef struct ShimmerSmartDock ShimmerSmartDock;
 #define SHIMMER_EVENT_SMARTDOCK_RESTARTED 23 /* no values */
 #define SHIMMER_EVENT_SMARTDOCK_RESULT 24    /* event_values [request, outcome], event_text */
 
-/* A BASE_RESULT's request, its first value */
+/* A SMARTDOCK_RESULT's request, its first value */
 #define SHIMMER_SMARTDOCK_REQUEST_READ_OCCUPANCY 0
 #define SHIMMER_SMARTDOCK_REQUEST_READ_ACTIVE_SLOT 1
 #define SHIMMER_SMARTDOCK_REQUEST_SELECT_SLOT 2

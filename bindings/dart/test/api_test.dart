@@ -40,7 +40,7 @@ void main() {
     test('the library is the version this binding was built for', () {
       expect(libraryVersion(), '0.1.0');
       // The ABI this binding covers: a new one needs the binding brought up to it.
-      expect(libraryAbiVersion(), 43);
+      expect(libraryAbiVersion(), 44);
     });
 
     test('the sensor clock time is off until turned on, and nothing is placed before a stream', () {

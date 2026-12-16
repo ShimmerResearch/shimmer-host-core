@@ -80,6 +80,14 @@ namespace ShimmerResearch.HostCore.LogAndStream
         private bool _started;
         private bool _closed;
 
+        /// <summary>
+        /// The monotonic clock, in milliseconds, that a module update (<see cref="UpdateModuleAsync"/>)
+        /// keeps its timeouts by: <see cref="Library.MonotonicMs"/>. A test stops it to hold those
+        /// timeouts off, so that what it checks follows from the update's events alone, however slowly
+        /// the machine runs.
+        /// </summary>
+        internal Func<long> UpdateClock { get; set; } = Library.MonotonicMs;
+
         /// <summary>A session over <paramref name="link"/>, which <see cref="OpenAsync"/> opens.</summary>
         public ShimmerSession(ILink link)
         {
@@ -540,6 +548,7 @@ namespace ShimmerResearch.HostCore.LogAndStream
                 _timer.Change(Timeout.Infinite, Timeout.Infinite);
             }
 
+            var now = UpdateClock;
             var finished = false;
             Timer? deadlineTimer = null;
             CancellationTokenRegistration registration = default;
@@ -584,12 +593,12 @@ namespace ShimmerResearch.HostCore.LogAndStream
                                 var opening = s.Kind == UpdateStepKind.Open ? channel.OpenAsync(OnStatus, OnLost) : channel.ReconnectAsync();
                                 opening.ContinueWith(t =>
                                 {
-                                    if (t.Status == TaskStatus.RanToCompletion) Feed(() => update.Opened(attempt, t.Result, Library.MonotonicMs()));
+                                    if (t.Status == TaskStatus.RanToCompletion) Feed(() => update.Opened(attempt, t.Result, now()));
                                     else
                                     {
                                         var error = t.Exception?.GetBaseException();
                                         var transient = !(error is UpdateChannelException u) || u.Transient;
-                                        Feed(() => update.OpenFailed(attempt, error?.Message ?? "cancelled", transient, Library.MonotonicMs()));
+                                        Feed(() => update.OpenFailed(attempt, error?.Message ?? "cancelled", transient, now()));
                                     }
                                 }, TaskScheduler.Default);
                                 break;
@@ -601,7 +610,7 @@ namespace ShimmerResearch.HostCore.LogAndStream
                             {
                                 var id = s.Id;
                                 channel.WriteAsync(s.ToData, s.Data).ContinueWith(
-                                    t => Feed(() => update.Written(id, t.Status == TaskStatus.RanToCompletion, Library.MonotonicMs())),
+                                    t => Feed(() => update.Written(id, t.Status == TaskStatus.RanToCompletion, now())),
                                     TaskScheduler.Default);
                                 break;
                             }
@@ -620,19 +629,19 @@ namespace ShimmerResearch.HostCore.LogAndStream
                     deadlineTimer?.Dispose();
                     deadlineTimer = deadline == null
                         ? null
-                        : new Timer(_ => Feed(() => update.Tick(Library.MonotonicMs())), null,
-                            Math.Max(0, deadline.Value - Library.MonotonicMs()), Timeout.Infinite);
+                        : new Timer(_ => Feed(() => update.Tick(now())), null,
+                            Math.Max(0, deadline.Value - now()), Timeout.Infinite);
                 }
             }
 
-            void OnStatus(int status) => Feed(() => update.Status(status, Library.MonotonicMs()));
-            void OnLost() => Feed(() => update.LinkLost(Library.MonotonicMs()));
-            void OnCancel() => Feed(() => update.Cancel(Library.MonotonicMs()));
+            void OnStatus(int status) => Feed(() => update.Status(status, now()));
+            void OnLost() => Feed(() => update.LinkLost(now()));
+            void OnCancel() => Feed(() => update.Cancel(now()));
 
             lock (_gate)
             {
                 _updating = OnCancel;
-                Feed(() => update.Start(Library.MonotonicMs()));
+                Feed(() => update.Start(now()));
                 if (!finished) registration = cancellationToken.Register(OnCancel);
             }
             return done.Task;

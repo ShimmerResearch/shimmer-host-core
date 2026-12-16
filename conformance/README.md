@@ -517,21 +517,21 @@ base handle (`shimmer_host_core_smartdock_new`) serves the whole trace. They are
 | op | The call | argument |
 |---|---|---|
 | `connect`, `receive`, `tick`, `linklost` | `shimmer_host_core_smartdock_connect`, `_receive`, `_tick`, `_link_lost` | as a protocol trace's |
-| `readoccupancy`, `readactiveslot`, `disconnectall` | `smart_dock_read_occupancy`, `smart_dock_read_active_slot`, `smart_dock_disconnect_all_slots` | |
-| `selectslot` | `smart_dock_select_slot` | two fields: the slot and the access (`SHIMMER_SLOT_*`), decimal |
-| `base` | a query: each `smart_dock_base` item and `smart_dock_slot_count` | |
+| `readoccupancy`, `readactiveslot`, `disconnectall` | `smartdock_read_occupancy`, `smartdock_read_active_slot`, `smartdock_disconnect_all_slots` | |
+| `selectslot` | `smartdock_select_slot` | two fields: the slot and the access (`SHIMMER_SLOT_*`), decimal |
+| `base` | a query: each `smartdock_base` item and `smartdock_slot_count` | |
 | `uartconnect` | a new dock handle (`shimmer_host_core_logandstream_dock_new`) for the Shimmer's UART, freeing the one before, then `dock_connect` | |
 | `uartreceive`, `uarttick`, `uartlinklost` | `dock_receive`, `dock_tick` and `dock_link_lost` of that dock | as a dock trace's |
 
 **What a call produced.** A base call's: a query's answer first,
 `base  <the five SHIMMER_DEVICE_ items, HARDWARE_VERSION to FIRMWARE_INTERNAL, or none>  <slot
 count>`; then each write (`write  <bytes>`), each event, and `deadline  <ms>` or `deadline  none`
-(`smart_dock_next_deadline`). The events are a protocol trace's where they are the same kind
+(`smartdock_next_deadline`). The events are a protocol trace's where they are the same kind
 (`state`, `initialised` with no channel lines, `error`, `discarded`, `linklost`), and four of the
 base's own, their values written as a sample's are: `event  occupancy  <values>` (OCCUPANCY: one
 per slot, 1 or 0), `event  activeslot  <values>` (ACTIVE_SLOT: the slot and the access, or 0 and
--1), `event  restarted` (BASE_RESTARTED) and `event  baseresult  <values>  <text>` (BASE_RESULT:
-the request and the outcome, `SHIMMER_BASE_REQUEST_*` and `SHIMMER_BASE_*`, then the text). A
+-1), `event  restarted` (SMARTDOCK_RESTARTED) and `event  baseresult  <values>  <text>` (SMARTDOCK_RESULT:
+the request and the outcome, `SHIMMER_SMARTDOCK_REQUEST_*` and `SHIMMER_SMARTDOCK_*`, then the text). A
 `uart` call's is a dock trace's: that dock's writes, events and deadline.
 
 ## Span traces, version 1
