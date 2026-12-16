@@ -1,24 +1,24 @@
 """How bytes reach a Shimmer: BLE through bleak (the package's BleLink), or Bluetooth Classic through
-the serial port the operating system gives a paired device. Both carry the same LogAndStream bytes,
-so the protocol never knows which it is on. And USB: a Shimmer3R's USB-C port, or a Shimmer3's dock,
-a serial port that speaks the dock protocol (bindings/HOST.md, the USB link).
+the serial port the operating system gives a paired device (the package's SerialLink). Both carry the
+same LogAndStream bytes, so the protocol never knows which it is on. And USB: a Shimmer3R's USB-C
+port, or a Shimmer3's dock, a serial port that speaks the dock protocol (bindings/HOST.md, the USB
+link; the package's UsbSerialLink).
 
 Everything here runs on the app's I/O event loop, except a serial port's reader thread.
 """
 
 from __future__ import annotations
 
-import asyncio
-import concurrent.futures
 import re
 import sys
-import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
 from shimmer_host_core import TraceSensor
 from shimmer_host_core import ble as shimmer_ble
+from shimmer_host_core import serial as shimmer_serial
+from shimmer_host_core.serial import FTDI_USB_VENDOR_ID, dock_data_terminal_ready, usb_vendor_id  # noqa: F401
 from shimmer_host_core.logandstream import GATT_PROFILES, is_shimmer
 
 BLE = "BLE"
@@ -176,121 +176,27 @@ def _windows_paired_name(mac: str) -> str:
         return ""
 
 
-class SerialLink:
-    """A Shimmer over Bluetooth Classic: the serial port of the paired device. Opening the port
-    makes the connection. A thread reads it; writes go through one thread of their own, in order,
-    so a stalled link never holds up the other devices."""
+class SerialLink(shimmer_serial.SerialLink):
+    """A Shimmer over Bluetooth Classic: the package's link (shimmer_host_core.serial), to a target
+    from list_classic_ports. Opening the port makes the connection."""
 
     transport = CLASSIC
 
     def __init__(self, target: Target, log: Callable[[str], None]):
+        super().__init__(target.address, log)
         self._target = target
-        self._log = log
-        self._port = None
-        self._closing = False
-        self._writer = concurrent.futures.ThreadPoolExecutor(1, thread_name_prefix=f"write-{target.address}")
-
-    @property
-    def description(self) -> str:
-        return f"Classic, {self._target.address}"
-
-    async def open(self, on_bytes: Callable[[bytes], None], on_lost: Callable[[str], None]) -> None:
-        import serial
-
-        loop = asyncio.get_running_loop()
-        try:
-            await loop.run_in_executor(self._writer, self._hold_port)
-        except serial.SerialException as e:
-            raise ConnectionError(f"cannot open {self._target.address}: {e}") from None
-        threading.Thread(target=self._read, args=(loop, on_bytes, on_lost), daemon=True,
-                         name=f"read-{self._target.address}").start()
-
-    def _hold_port(self) -> None:
-        """On the writer's thread: the port is held as soon as it opens, also when the task that
-        asked for it was cancelled meanwhile, so that close finds it; one that opens after close is
-        closed here."""
-        self._port = port = self._open()
-        if self._closing:
-            port.close()
-
-    def _open(self):
-        import serial
-
-        return serial.Serial(self._target.address, 115200, timeout=0.05, write_timeout=2)
-
-    def _read(self, loop: asyncio.AbstractEventLoop, on_bytes, on_lost) -> None:
-        while not self._closing:
-            try:
-                data = self._port.read(4096)
-            except Exception as e:  # SerialException, or OSError once the port is gone
-                if not self._closing:
-                    loop.call_soon_threadsafe(on_lost, f"the serial port failed: {e}")
-                return
-            if data:
-                loop.call_soon_threadsafe(on_bytes, data)
-
-    async def write(self, data: bytes) -> None:
-        await asyncio.get_running_loop().run_in_executor(self._writer, self._port.write, data)
-
-    async def close(self) -> None:
-        self._closing = True
-        port = self._port
-        if port is not None:
-            try:
-                await asyncio.get_running_loop().run_in_executor(self._writer, port.close)
-            except RuntimeError:
-                # Closed before, while the port was still opening, which shut the writer down: the
-                # port that opened after that is closed here.
-                port.close()
-        self._writer.shutdown(wait=False)
 
 
-class UsbSerialLink(SerialLink):
-    """A USB serial port that speaks the dock protocol, opened as bindings/HOST.md's USB link says:
-    115200 baud, 8 data bits, no parity, 1 stop bit, no flow control, as Consensys opens a dock's port
-    (BasicDock.initialiseDock, through SerialPortCommJssc); RTS asserted; DTR as Consensys sets it,
-    from the port's USB vendor (dock_data_terminal_ready). A USB port opens at once or fails at once."""
+class UsbSerialLink(shimmer_serial.UsbSerialLink):
+    """A USB serial port that speaks the dock protocol: the package's link (shimmer_host_core.serial),
+    which opens it as bindings/HOST.md's USB link says, DTR set as Consensys sets it from the port's
+    USB vendor. A USB port opens at once or fails at once."""
 
     transport = USB
 
-    @property
-    def description(self) -> str:
-        return f"USB, {self._target.address}"
-
-    def _open(self):
-        import serial
-
-        port = serial.Serial(None, 115200, bytesize=serial.EIGHTBITS, parity=serial.PARITY_NONE,
-                             stopbits=serial.STOPBITS_ONE, timeout=0.05, write_timeout=2, xonxoff=False,
-                             rtscts=False, dsrdtr=False)
-        port.port = self._target.address
-        # Set before opening, so the line is never raised on a port where Consensys leaves it down.
-        port.rts = True
-        port.dtr = dock_data_terminal_ready(usb_vendor_id(self._target.address))
-        port.open()
-        return port
-
-
-# FTDI's USB vendor ID: a Shimmer3's dock (an FT2232, 0403:6010) and a base (an FT4232H, 0403:6011).
-FTDI_USB_VENDOR_ID = 0x0403
-
-
-def dock_data_terminal_ready(usb_vendor_id: int | None) -> bool:
-    """Whether Consensys asserts DTR on a port that speaks the dock protocol, from its USB vendor: not
-    on an FTDI port, a Shimmer3's dock or a base's (SerialPortCommJssc's default, and SmartDockUart's
-    setParams); yes otherwise, a Shimmer3R's USB-C port (BasicDock.initialiseDock, setDtrOnConnect for
-    a Shimmer3R). A port with no USB vendor is taken for a Shimmer3R's."""
-    return usb_vendor_id != FTDI_USB_VENDOR_ID
-
-
-def usb_vendor_id(device: str) -> int | None:
-    """The USB vendor ID of the serial port named `device`, or None if it gives none."""
-    from serial.tools import list_ports
-
-    for p in list_ports.comports():
-        if p.device == device:
-            return p.vid
-    return None
+    def __init__(self, target: Target, log: Callable[[str], None]):
+        super().__init__(target.address, log)
+        self._target = target
 
 
 # --- The recorded sensor -----------------------------------------------------------------------

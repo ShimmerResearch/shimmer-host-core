@@ -15,8 +15,10 @@ classifiers = [
 dependencies = []
 
 [project.optional-dependencies]
-# The package itself needs nothing; BleLink and Session.ble need bleak.
+# The package itself needs nothing; BleLink and Session.ble need bleak, and the serial links
+# (Session.serial, DockSession.usb) pyserial.
 ble = ["bleak>=0.22"]
+serial = ["pyserial>=3.5"]
 capture = ["bleak>=0.22", "pyserial>=3.5", "PySide6>=6.5", "pyqtgraph>=0.13"]  # examples/capture
 test = ["pytest>=7"]
 
