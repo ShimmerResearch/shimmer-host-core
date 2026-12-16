@@ -73,10 +73,10 @@ through a multi-slot base's slot, a USB link.
 | Base (`hil/base_hil.py`) | `python` | Windows, macOS, Linux | built and tested offline here |
 | Browser (`bindings/typescript/examples/capture/hil.mjs`) | `web` | Chrome on Windows, macOS, Linux | built and tested offline here |
 | Web Serial (`bindings/typescript/examples/capture/hil-serial.mjs`) | `web` | Chrome on Windows, macOS, Linux | built and tested offline here |
-| Swift BLE (`hil/swift-ble`) | `swift` | macOS | built on a Mac at C ABI 39 and run on a Shimmer3 and a Shimmer3R, 2026-12-10 (`bindings/test-runs/2026-12-10-macmini-m4-hil-swift.md`) |
-| Swift USB (`hil/swift-usb`) | `swift` | macOS | built on a Mac at C ABI 40 and `usb.reads` run on a Shimmer3R, 2026-12-14 (`bindings/test-runs/2026-12-14-macmini-m4-hil-swift.md`) |
+| Swift BLE (`hil/swift-ble`) | `swift` | macOS | built on a Mac at C ABI 44 and run on a Shimmer3 and a Shimmer3R, 2026-12-16 (`bindings/test-runs/2026-12-16-macmini-m4-hil-swift-dart-after-restructure.md`) |
+| Swift USB (`hil/swift-usb`) | `swift` | macOS | built on a Mac at C ABI 44 and `usb.reads` run on a Shimmer3 in its dock and a Shimmer3R, 2026-12-16 (`bindings/test-runs/2026-12-16-macmini-m4-hil-swift-dart-after-restructure.md`) |
 | Swift Classic (`hil/swift-classic`) | `swift` | macOS | built on a Mac at C ABI 39, its offline tests passing, 2026-12-10; not run on a unit then |
-| Dart (`bindings/dart/capture/lib/hil.dart`) | `dart` | macOS | built on a Mac at C ABI 40 and run on a Shimmer3R, 2026-12-14 (`bindings/test-runs/2026-12-14-macmini-m4-hil-dart.md`). If `flutter run` cannot attach its debugger and stops, open the built app instead: `open -W --stdout <log> "build/macos/Build/Products/Debug/Shimmer Capture.app"` |
+| Dart (`bindings/dart/capture/lib/hil.dart`) | `dart` | macOS | built on a Mac at C ABI 44 and run on a Shimmer3 and a Shimmer3R, 2026-12-16 (`bindings/test-runs/2026-12-16-macmini-m4-hil-swift-dart-after-restructure.md`). If `flutter run` cannot attach its debugger and stops, open the built app instead: `open -W --stdout <log> "build/macos/Build/Products/Debug/Shimmer Capture.app"` |
 | C# (`hil/csharp`), BLE and Classic | `csharp` | Windows | built and tested offline here |
 | C# USB (`hil/csharp-usb`) | `csharp` | Windows, macOS, Linux | built and tested offline here; `usb.reads` run on a Shimmer3R from a Mac at C ABI 40, 2026-12-14 (`bindings/test-runs/2026-12-14-macmini-m4-hil-csharp-java.md`) |
 | Java USB (`bindings/java`, `hilUsb`) | `java` | macOS, Linux | built and tested offline here; `usb.reads` run on a Shimmer3R from a Mac at C ABI 40, 2026-12-14 (`bindings/test-runs/2026-12-14-macmini-m4-hil-csharp-java.md`) |
