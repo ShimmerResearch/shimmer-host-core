@@ -34,6 +34,9 @@ Common to them, here:
 - Bluetooth LE through bleak (``pip install shimmer-host-core[ble]``): ``BleLink`` reaches a
   device by the serial services (``GattProfile``s) it is given, and ``matches_name`` and
   ``shown_name`` read the names a scan gives.
+- A serial port through pyserial (``pip install shimmer-host-core[serial]``): ``SerialLink`` is a
+  paired device's Bluetooth Classic port, and ``UsbSerialLink`` a USB port that speaks the dock
+  protocol (``shimmer_host_core.serial``).
 
 ``library_version()`` says which library is loaded; ``python -m shimmer_host_core`` says where from.
 """
@@ -53,6 +56,7 @@ from .reconnect import (
     Reconnector,
 )
 from .recorded_sensor import HeldReplies, RecordedSensor, RecordedUpdateChannel, TraceSensor
+from .serial import SerialLink, UsbSerialLink
 from .setting import Setting, SettingOption
 
 
@@ -82,11 +86,13 @@ __all__ = [
     "Reconnector",
     "RecordedSensor",
     "RecordedUpdateChannel",
+    "SerialLink",
     "Setting",
     "SettingOption",
     "State",
     "TestResult",
     "TraceSensor",
+    "UsbSerialLink",
     "library_version",
     "matches_name",
     "monotonic_ms",

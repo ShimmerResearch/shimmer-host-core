@@ -11,13 +11,14 @@ device model behind it, its dock protocol and the files its firmware logs.
 
 The transport is the host's. Over BLE, ``shimmer_host_core.BleLink`` is one, through bleak
 (``pip install shimmer-host-core[ble]``), given this family's serial services (``GATT_PROFILES``);
-``is_shimmer`` tells a Shimmer in a scan. ``Session`` runs the whole host on a link for code that is
-not asyncio: the handshake, streaming, configuration writes, SD logging, each a call that returns
-once done.
+``is_shimmer`` tells a Shimmer in a scan. Over Bluetooth Classic, ``shimmer_host_core.serial.SerialLink``
+is one, through pyserial (``pip install shimmer-host-core[serial]``), on the port of a paired device.
+``Session`` runs the whole host on a link for code that is not asyncio: the handshake, streaming,
+configuration writes, SD logging, each a call that returns once done.
 
     from shimmer_host_core.logandstream import Session
 
-    with Session.ble("E8:CB:ED:5A:2F:31") as s:
+    with Session.ble("E8:CB:ED:5A:2F:31") as s:   # or Session.serial("COM7")
         samples = s.stream(5)
 
 The files the same firmware logs to its SD card are read by ``SdDataFile``, as Consensys imports
@@ -35,6 +36,8 @@ recording, and what a press does to logging) by ``split_button_mode`` and joined
 
 A Shimmer3R's USB-C port, and a Shimmer3 in its dock, speak the dock protocol: ``DockProtocol``
 drives it over a serial port the host opens, as ``LogAndStreamProtocol`` drives a Bluetooth link.
+``DockSession`` runs it on a port for code that is not asyncio (``DockSession.usb("COM5")``, through
+``shimmer_host_core.serial.UsbSerialLink``).
 
 Once a lost link is back (``shimmer_host_core.Reconnector``), ``plan_stream_resume`` says what to
 send to put back what was running.
@@ -94,6 +97,7 @@ from .protocol import (
     sr_boards,
 )
 from .sd_data_file import SdDataFile, SdDataFileError
+from .dock_session import DockSession
 from .sd_session import SdSession
 from .session import (
     CommandResult,
@@ -126,6 +130,7 @@ __all__ = [
     "DeviceStatus",
     "DockOutcome",
     "DockProtocol",
+    "DockSession",
     "DockRequest",
     "DockResult",
     "EventChannelStatus",

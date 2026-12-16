@@ -476,7 +476,18 @@ Bluetooth module's version, or an event channel or audio call's result), or rais
 the link dropped, the protocol
 failed, or the step took too long. `on_sample` and `on_event` hear every sample and event as it
 comes, on the session's own thread. A `Session` runs any link with `BleLink`'s coroutines (`open`,
-`write`, `close`), so a Bluetooth Classic serial port serves too (see `examples/capture/links.py`).
+`write`, `close`). `Session.serial("COM7")` runs it over Bluetooth Classic, on the serial port the
+operating system made for the paired device (`/dev/cu.<name>` on macOS, the `/dev/rfcommN` that
+rfcomm binds on Linux), through `SerialLink`.
+
+**The serial links** (`shimmer_host_core.serial`, `pip install shimmer-host-core[serial]` for
+pyserial): `SerialLink(port)` is a paired device's Bluetooth Classic port, where opening the port is
+what connects; it keeps a READY link awake (`keep_alive`), as a Classic link needs. `UsbSerialLink(port)`
+is a USB serial port that speaks the dock protocol, opened as `bindings/HOST.md`'s USB link says
+(115200 8N1, no flow control, RTS asserted, DTR as Consensys sets it from the port's USB vendor:
+`dock_data_terminal_ready`, or `data_terminal_ready=` to say). Each reads its port on a thread of its
+own and writes on another, in order. A port name may be a pyserial URL: the tests run both over
+`loop://`. Shimmer Capture's links (`examples/capture/links.py`) are these, and the HIL's too.
 
 `BleLink` finds the device's serial service among the services it offers, not from its name, by the
 `profiles` it is given: `GATT_PROFILES` (in `shimmer_host_core.logandstream`, which `Session.ble`
@@ -504,6 +515,18 @@ what it read, and `read_names(record)` and `build_names(names)` read and build t
 the expansion board's memory. Shimmer Capture connects over USB (`DockDeviceSession` in
 `examples/capture/device.py`, `UsbSerialLink` in `links.py`), and greys out what the dock cannot do.
 The capture example has no names view yet, over Bluetooth or USB.
+
+`DockSession` runs the dock protocol on a port for code that is not asyncio, as `Session` runs
+LogAndStream: `DockSession.usb("COM5")` opens the port (`UsbSerialLink`) and returns once the device
+is identified and its configuration read. Each call returns once done: `read_battery()`,
+`read_real_time_clock()`, `set_real_time_clock()`, `read_clock_set_time()`,
+`read_bluetooth_module_version()`, `read_configuration()`, `write_configuration(data, set_clock=)`
+(the clock set first by default, as Consensys does; `clock_with_configuration` for every write),
+`read_expansion_board_memory`, `write_expansion_board_memory`, `read_names`, `write_names`,
+`restore_stock_names`, `write_expansion_board` (factory work) and `factory_test(suite)`. A read that
+does not complete raises `SessionError` with its result's message, and the session goes on; a write
+returns its result. `tests/test_dock_session.py` runs it against the dock traces; it has not run on
+a device yet.
 
 **A multi-slot dock** (C ABI 18): `SmartDockProtocol` drives a Base6's or a Base15's command port,
 as `DockProtocol` drives a Shimmer's: `connect()` (its `smartdock_version` and `slot_count`),

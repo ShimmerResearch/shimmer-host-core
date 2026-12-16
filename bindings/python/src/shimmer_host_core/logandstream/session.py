@@ -14,7 +14,7 @@ each a call that returns once it is done.
 It drives the protocol as every host does: each chunk from the link to ``receive``, each write to the
 link in order, ``tick`` at each deadline. That runs on an asyncio loop on a thread of its own, so the
 caller needs no asyncio. Any link with ``BleLink``'s three coroutines serves: ``open(on_bytes,
-on_lost)``, ``write(data)`` and ``close()``.
+on_lost)``, ``write(data)`` and ``close()``. ``Session.serial(port)`` runs it over Bluetooth Classic.
 
 A step that cannot finish raises ``SessionError``: the link dropped, the protocol failed (an
 unanswered command), or the step took too long. Once the link has dropped or the protocol has failed,
@@ -207,6 +207,15 @@ class Session:
         from .ble import GATT_PROFILES
 
         return cls(BleLink(device, log, profiles=GATT_PROFILES), **kwargs)
+
+    @classmethod
+    def serial(cls, port: str, *, log: Optional[Callable[[str], None]] = None, **kwargs: Any) -> "Session":
+        """A session over Bluetooth Classic (``shimmer_host_core.serial.SerialLink``): ``port`` is the
+        serial port the operating system made for the paired device (COM7 on Windows,
+        /dev/cu.Shimmer3R-86F8 on macOS, /dev/rfcomm0 on Linux). Opening it connects. Needs pyserial."""
+        from ..serial import SerialLink
+
+        return cls(SerialLink(port, log), **kwargs)
 
     # --- Steps --------------------------------------------------------------------------------
 
