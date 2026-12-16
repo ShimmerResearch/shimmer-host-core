@@ -36,8 +36,8 @@ installed side by side while you move.
 - **A refused or failed step raises `SessionError`,** where pyshimmer raises `CommandRefused`. A
   configuration write or a logging start also returns a result, whose `complete` says whether the
   sensor took all of it.
-- **Files logged with SD sync are not read yet.** pyshimmer's SD reader lines them up on the
-  master's clock. shimmer-host-core refuses them with `SdDataFileError`. Consensys imports them.
+- **Files logged with SD sync are not read.** pyshimmer's SD reader lines them up on the
+  master's clock. shimmer-host-core refuses them with `SdDataFileError`: Consensys PRO imports them.
 
 ## Stream over Bluetooth Classic
 
@@ -186,7 +186,7 @@ with DockSession.usb("COM12") as dock:      # the dock's serial port, or a Shimm
 | `reader[EChannelType.TIMESTAMP]` | `df["Timestamp_CAL"]`, in milliseconds |
 | `reader[channel]` | `df["<name>_CAL"]` or `df["<name>_RAW"]`. `df.attrs["units"]` gives each column's units |
 | A logging session's files, one at a time | `sd_session_dataframe(folder)`: the session's files (`000`, `001` and on) as one recording |
-| `ShimmerReader(file, sync=True)` on a file logged with SD sync | Refused with `SdDataFileError`. Consensys imports these |
+| `ShimmerReader(file, sync=True)` on a file logged with SD sync | Refused with `SdDataFileError`. Consensys PRO imports these |
 | `reader.exg_reg1`, `reader.exg_reg2` | Not yet |
 
 ```python
