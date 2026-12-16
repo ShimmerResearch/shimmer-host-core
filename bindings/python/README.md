@@ -162,7 +162,7 @@ with SdDataFile() as f, open("000", "rb") as file:
 ```
 
 A file it does not read raises `SdDataFileError`: unsupported hardware or firmware, a header cut
-short, or a file logged with SD sync, which is not supported (Consensys imports those).
+short, or a file logged with SD sync, which is not supported (Consensys PRO imports those).
 
 **As a pandas DataFrame** (`pip install shimmer-host-core[pandas]`): `sd_file_dataframe(path)` reads
 one data file whole, `sd_session_dataframe(folder)` every data file of a session as one recording,
