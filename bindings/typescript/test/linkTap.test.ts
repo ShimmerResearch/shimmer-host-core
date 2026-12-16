@@ -8,8 +8,9 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
-import { RawByteLines, ShimmerSession, TraceSensor, formatHexLine, tapLink, type Link, type TapChunk } from "../src/index.ts";
+import { RawByteLines, TraceSensor, formatHexLine, tapLink, type Link, type TapChunk } from "../src/index.ts";
 import { loadWasm } from "../src/wasm.ts";
+import { ShimmerSession } from "../src/logandstream.ts";
 
 const root = new URL("../../../", import.meta.url);
 const wasm =

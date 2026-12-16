@@ -1,14 +1,15 @@
 /** SD sessions, a logging session's files read as one recording by the shimmer-host-core
  * library through its C ABI. */
 
-import { check, ERROR_REFUSED, type Core, type Handle } from "./core.ts";
-import { EventType, Format, nameOf, type Channel, type Event } from "./types.ts";
+import { check, ERROR_REFUSED, type Core, type Handle } from "../core.ts";
+import { EventType, nameOf, type Event } from "../types.ts";
+import type { HostCore } from "../library.ts";
+import { Format, type Channel } from "./types.ts";
 
 /**
  * Reads the files of one logging session (`000`, `001`, ...: the firmware opens a new one every
- * hour of sampling) one after another as one recording, as Consensys imports a session. Made by
- * `LogAndStream.sdSession()`; `LogAndStream.chooseSessionFiles()` chooses the files, in the order
- * to read them, from the names in the session's folder.
+ * hour of sampling) one after another as one recording, as Consensys imports a session. `chooseSessionFiles`
+ * chooses the files, in the order to read them, from the names in the session's folder.
  *
  * The host starts each file in turn (`startFile()`, with the name it was chosen by), passes its
  * bytes to `receive()` in order, in chunks of any size, ends it (`finishFile()`, or the next
@@ -28,83 +29,68 @@ export class SdSession {
   private s: Handle;
   private _channels: readonly Channel[] = [];
 
-  /** @internal Use `LogAndStream.sdSession()`. */
-  constructor(core: Core) {
+  /** A reader for one logging session's files, read as one recording. Close it when done. */
+  constructor(lib: HostCore) {
+    const core = lib.core;
     this.core = core;
-    this.s = core.sdSessionNew();
-  }
-
-  /** @internal Use `LogAndStream.chooseSessionFiles()`. The session's files among `names`, in the
-   * order to read them; throws with the library's reason for any other name, a number given twice,
-   * or no data file. */
-  static chooseFiles(core: Core, names: readonly string[]): string[] {
-    if (names.some((n) => n.includes("\n"))) throw new RangeError("a file name holds no line feed");
-    const s = core.sdSessionNew();
-    try {
-      const count = core.sdSessionChooseFiles(s, names.join("\n"));
-      if (count === ERROR_REFUSED) throw new Error(core.sdSessionRefusal(s) ?? "refused");
-      check(count, "SdSession");
-      return Array.from({ length: count }, (_, i) => core.sdSessionFileName(s, i) ?? "");
-    } finally {
-      core.sdSessionFree(s);
-    }
+    this.s = core.logandstreamSdSessionNew();
   }
 
   /** Starts the session's next file, by the name it was chosen by; a file still open is finished
    * first, and its last events returned. */
   startFile(name: string): Event[] {
     const s = this.handle();
-    check(this.core.sdSessionStartFile(s, name), "SdSession");
+    check(this.core.logandstreamSdSessionStartFile(s, name), "SdSession");
     return this.drain(s);
   }
 
   /** The open file's next bytes, in order. */
   receive(data: Uint8Array): Event[] {
     const s = this.handle();
-    check(this.core.sdSessionReceive(s, data), "SdSession");
+    check(this.core.logandstreamSdSessionReceive(s, data), "SdSession");
     return this.drain(s);
   }
 
   /** The end of the open file: reports what was left over. */
   finishFile(): Event[] {
     const s = this.handle();
-    check(this.core.sdSessionFinishFile(s), "SdSession");
+    check(this.core.logandstreamSdSessionFinishFile(s), "SdSession");
     return this.drain(s);
   }
 
   /** The end of the session: finishes the open file, then an ERROR if no file held a sample. */
   finish(): Event[] {
     const s = this.handle();
-    check(this.core.sdSessionFinish(s), "SdSession");
+    check(this.core.logandstreamSdSessionFinish(s), "SdSession");
     return this.drain(s);
   }
 
   /** The sampling rate in Hz, from the headers; NaN before. */
   get samplingRate(): number {
-    return this.core.sdSessionSamplingRate(this.handle());
+    return this.core.logandstreamSdSessionSamplingRate(this.handle());
   }
 
   /** Records read in the session's files so far, including those dropped. */
   get records(): number {
-    return this.core.sdSessionRecords(this.handle());
+    return this.core.logandstreamSdSessionRecords(this.handle());
   }
 
   /** Records dropped because the firmware never stamped them, in all the session's files. */
   get droppedRecords(): number {
-    return this.core.sdSessionDroppedRecords(this.handle());
+    return this.core.logandstreamSdSessionDroppedRecords(this.handle());
   }
 
   /** The header's byte 225 of the session's last file whose header was accepted, as
    * `SdDataFile.buttonLogMode` (C ABI 22); null before one. */
   get buttonLogMode(): number | null {
-    const mode = this.core.sdSessionButtonLogMode(this.handle());
+    const mode = this.core.logandstreamSdSessionButtonLogMode(this.handle());
     return mode < 0 ? null : mode;
   }
 
   /** A Shimmer3R's header's byte 226 of the session's last file whose header was accepted, as
    * `SdDataFile.audioMode` (C ABI 22); null before one, and for a Shimmer3. */
   get audioMode(): number | null {
-    const mode = this.core.sdSessionAudioMode(this.handle());
+    const mode = this.core.logandstreamSdSessionAudioMode(this.handle());
     return mode < 0 ? null : mode;
   }
 
@@ -124,7 +110,7 @@ export class SdSession {
   /** Frees the core's reader. Further calls throw; closing again does nothing. */
   close(): void {
     if (this.s) {
-      this.core.sdSessionFree(this.s);
+      this.core.logandstreamSdSessionFree(this.s);
       this.s = 0;
     }
   }
@@ -144,13 +130,13 @@ export class SdSession {
   private drain(s: Handle): Event[] {
     const core = this.core;
     const events: Event[] = [];
-    for (let kind = core.sdSessionNextEvent(s); kind !== 0; kind = core.sdSessionNextEvent(s)) {
+    for (let kind = core.logandstreamSdSessionNextEvent(s); kind !== 0; kind = core.logandstreamSdSessionNextEvent(s)) {
       if (kind === EventType.SAMPLE) {
-        const values = core.sdSessionEventValues(s);
-        events.push({ type: kind, values, packet: core.sdSessionEventPacket(s) ?? new Uint8Array(0) });
+        const values = core.logandstreamSdSessionEventValues(s);
+        events.push({ type: kind, values, packet: core.logandstreamSdSessionEventPacket(s) ?? new Uint8Array(0) });
         continue;
       }
-      const text = core.sdSessionEventText(s) ?? "";
+      const text = core.logandstreamSdSessionEventText(s) ?? "";
       if (kind === EventType.INITIALISED) {
         this._channels = this.readChannels(s);
         events.push({ type: kind, message: text });
@@ -165,13 +151,30 @@ export class SdSession {
 
   private readChannels(s: Handle): Channel[] {
     const channels: Channel[] = [];
-    for (let i = 0, n = this.core.sdSessionChannelCount(s); i < n; i++) {
+    for (let i = 0, n = this.core.logandstreamSdSessionChannelCount(s); i < n; i++) {
       channels.push({
-        name: this.core.sdSessionChannelName(s, i) ?? "",
-        format: this.core.sdSessionChannelFormat(s, i) as Format,
-        units: this.core.sdSessionChannelUnits(s, i) ?? "",
+        name: this.core.logandstreamSdSessionChannelName(s, i) ?? "",
+        format: this.core.logandstreamSdSessionChannelFormat(s, i) as Format,
+        units: this.core.logandstreamSdSessionChannelUnits(s, i) ?? "",
       });
     }
     return channels;
+  }
+}
+
+/** A session's data files among the names in its folder, in the order to read them, which is by
+ * number (`999` before `1000`): a name with a dot is left out. Throws, with why, for any other
+ * name that is not a number, a number given twice, or no data file. */
+export function chooseSessionFiles(lib: HostCore, names: readonly string[]): string[] {
+  const core = lib.core;
+  if (names.some((n) => n.includes("\n"))) throw new RangeError("a file name holds no line feed");
+  const s = core.logandstreamSdSessionNew();
+  try {
+    const count = core.logandstreamSdSessionChooseFiles(s, names.join("\n"));
+    if (count === ERROR_REFUSED) throw new Error(core.logandstreamSdSessionRefusal(s) ?? "refused");
+    check(count, "SdSession");
+    return Array.from({ length: count }, (_, i) => core.logandstreamSdSessionFileName(s, i) ?? "");
+  } finally {
+    core.logandstreamSdSessionFree(s);
   }
 }

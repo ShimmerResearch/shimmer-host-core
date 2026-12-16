@@ -4,14 +4,9 @@
  * `BleLink`, in src/ble.ts). browser/ is the page around it.
  */
 
-import {
-  Format,
-  ShimmerSession,
-  type DataRate,
-  type LogAndStream,
-  type LogAndStreamProtocol,
-} from "../src/index.ts";
+import { type HostCore } from "../src/index.ts";
 import { BleLink, type BleDevice } from "../src/web.ts";
+import { Format, ShimmerSession, type DataRate, type LogAndStreamProtocol } from "../src/logandstream.ts";
 
 export interface SessionOptions {
   /** How long to stream, or to run the data-rate test for. */
@@ -39,7 +34,7 @@ export interface SessionResult {
 }
 
 /** Connects to `device`, streams (or runs the data-rate test) for `options.seconds`, and stops. */
-export async function runSession(lib: LogAndStream, device: BleDevice, options: SessionOptions): Promise<SessionResult> {
+export async function runSession(lib: HostCore, device: BleDevice, options: SessionOptions): Promise<SessionResult> {
   const log = options.log ?? ((line: string) => console.log(line));
   const started = performance.now();
   const ms = () => Math.round(performance.now() - started);

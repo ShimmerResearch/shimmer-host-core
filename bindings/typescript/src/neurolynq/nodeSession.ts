@@ -12,29 +12,23 @@
  * A ShimmerGQ is reached in its dock (the dock's second port); a Verisense node over its USB port.
  */
 
-import type { LogAndStream } from "./library.ts";
-import type { Link } from "./link.ts";
-import { NODE_REPLY_TIMEOUT_MS, type NodeBoard, type NodeProtocol } from "./node.ts";
+import type { HostCore } from "../library.ts";
+import type { Link } from "../link.ts";
+import { NODE_REPLY_TIMEOUT_MS, NodeProtocol, type NodeBoard } from "./node.ts";
 import {
-  EventType,
-  State,
-  monotonicMs,
-  nameOf,
-  type BaseVersion,
-  type Battery,
-  type Event,
+  NodeResult,
+  NodeStorageFile,
+  NodeStorageInfo,
+  NodeStorageSession,
+  NodeStorageWindow,
+  SpanSettings,
   type NodeKind,
   type NodeLed,
-  type NodeResult,
   type NodeStorageErase,
-  type NodeStorageFile,
   type NodeStorageFormat,
-  type NodeStorageInfo,
-  type NodeStorageSession,
-  type NodeStorageWindow,
-  type Output,
-  type SpanSettings,
+  type SpanVersion,
 } from "./types.ts";
+import { EventType, State, monotonicMs, nameOf, type Battery, type Event, type Output } from "../types.ts";
 
 /** A session a listing found, and its files. */
 export interface NodeListedSession {
@@ -123,7 +117,7 @@ interface Pending {
   downloaded: NodeDownloadedFile[];
 }
 
-/** A node on its port, through its own protocol (`LogAndStream.node()`). */
+/** A node on its port, through its own protocol (`NodeProtocol`). */
 export class NodeSession {
   readonly link: Link;
   readonly protocol: NodeProtocol;
@@ -139,10 +133,10 @@ export class NodeSession {
   private closed = false;
 
   /** A session over `link`, which `start()` opens. */
-  constructor(lib: LogAndStream, link: Link, handlers: NodeSessionHandlers = {}) {
+  constructor(lib: HostCore, link: Link, handlers: NodeSessionHandlers = {}) {
     this.link = link;
     this.handlers = handlers;
-    this.protocol = lib.node();
+    this.protocol = new NodeProtocol(lib);
   }
 
   get state(): State {
@@ -154,7 +148,7 @@ export class NodeSession {
     return this.protocol.kind;
   }
 
-  get version(): BaseVersion | null {
+  get version(): SpanVersion | null {
     return this.protocol.nodeVersion;
   }
 
@@ -398,25 +392,26 @@ export class NodeSession {
         if (p) p.infoMem = e.bytes;
         break;
       case EventType.NODE_RADIO_SETTINGS:
-        if (p) (p.settings = e.settings), (p.stored = e.stored);
+        if (p) (p.settings = SpanSettings.of(e)), (p.stored = e.stored);
         break;
       case EventType.NODE_STORAGE_INFO:
-        if (p) p.storage = e.storage;
+        if (p) p.storage = NodeStorageInfo.of(e);
         break;
       case EventType.NODE_STORAGE_SESSION:
-        if (p) p.sessions.push({ session: e.session, files: [] });
+        if (p) p.sessions.push({ session: NodeStorageSession.of(e), files: [] });
         break;
       case EventType.NODE_STORAGE_FILES:
         if (p) {
+          const files = NodeStorageFile.of(e);
           const last = p.sessions[p.sessions.length - 1];
           if (last && last.session.handle === e.handle && last.files.length === 0) {
-            p.sessions[p.sessions.length - 1] = { session: last.session, files: e.files };
+            p.sessions[p.sessions.length - 1] = { session: last.session, files };
           }
-          p.files = [...e.files];
+          p.files = [...files];
         }
         break;
       case EventType.NODE_STORAGE_WINDOW:
-        if (p) p.window = { window: e.window, bytes: e.bytes };
+        if (p) p.window = { window: NodeStorageWindow.of(e), bytes: e.bytes };
         break;
       case EventType.NODE_STORAGE_PLAN:
         if (p) p.plan = { files: e.files, bytes: e.bytes, root: e.message };
@@ -434,7 +429,7 @@ export class NodeSession {
       case EventType.NODE_RESULT: {
         const done = this.pending.shift();
         done?.resolve({
-          result: e.node,
+          result: NodeResult.of(e),
           battery: done.battery,
           realTimeClockMs: done.realTimeClockMs,
           infoMem: done.infoMem,

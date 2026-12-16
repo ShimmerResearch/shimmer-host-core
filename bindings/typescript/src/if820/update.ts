@@ -1,10 +1,9 @@
 /** A Shimmer3R's Bluetooth module updated over BLE, run by the shimmer-host-core library through
  * its C ABI. */
 
-import { check, type Core, type Handle } from "./core.ts";
-
-/** Which of the two update services a link found: the plain one, or the one for signed images. */
-export type UpdateService = "plain" | "secure";
+import { check, type Core, type Handle } from "../core.ts";
+import type { HostCore } from "../library.ts";
+import type { UpdateService } from "./gatt.ts";
 
 /** How a module update ended. One not complete is a result, not a failure: its message says why. */
 export interface ModuleUpdateResult {
@@ -51,15 +50,17 @@ const STEP_FINISHED = 7;
 /**
  * One update of a Shimmer3R's Bluetooth module (an IF820) with an image, as the library runs it: fed
  * what the link's update channel reports, it returns the steps the link is to take. No I/O and no
- * timers of its own: the host ticks it at `nextDeadline`. Made by `LogAndStream.if820Update()`;
+ * timers of its own: the host ticks it at `nextDeadline`.
  * `ShimmerSession.updateModule()` runs one over a link. Close it when done.
  */
 export class If820Update {
   private readonly core: Core;
   private u: Handle;
 
-  /** @internal Use `LogAndStream.if820Update()`. */
-  constructor(core: Core, image: Uint8Array, firstChunk = 0) {
+  /** A Shimmer3R's Bluetooth module update with `image`, starting at `firstChunk` bytes a write
+   * (512 if 0; 20 at the least). `ShimmerSession.updateModule()` runs one over a link. */
+  constructor(lib: HostCore, image: Uint8Array, firstChunk = 0) {
+    const core = lib.core;
     if (!Number.isInteger(firstChunk) || firstChunk < 0) {
       throw new RangeError(`a chunk size of ${firstChunk} bytes is not a whole positive number`);
     }
@@ -167,4 +168,10 @@ export class If820Update {
     }
     return steps;
   }
+}
+
+/** Whether an image of version `latest` is an update for the module whose banner this is
+ * (`ShimmerSession.readBluetoothModuleVersion()`): only for an IF820 on an older version. */
+export function if820UpdateAvailable(lib: HostCore, banner: string, latest: string): boolean {
+  return lib.core.if820UpdateAvailable(banner, latest) === 1;
 }

@@ -8,19 +8,26 @@
  * React Native example app on the native one.
  */
 
+import type { FieldRecord, HostCore } from "../../src/index.ts";
 import {
-  type LogAndStream,
+  VerisenseDataStream,
+  VerisenseMessages,
+  VerisenseOperationalConfig,
   VerisensePayloadKind,
   VerisenseRequest,
   VerisenseUtilities,
+  parseVerisenseCalibration,
+  readVerisenseFile,
+  recoverVerisenseRtc,
+  seedVerisenseCalibration,
+  verisenseCalibrationCrc,
+  verisenseCalibrationSensors,
+  verisenseFirmwareHasCalibration,
+  verisenseUsbDfuRefused,
   type VerisenseCalibration,
   type VerisenseDataBlock,
   type VerisenseDataFile,
-  type VerisenseDataStream,
-  type VerisenseFields,
-  type VerisenseMessages,
-  type VerisenseOperationalConfig,
-} from "../../src/index.ts";
+} from "../../src/verisense.ts";
 import { bits, expectedAfter, fileLines as textLines, hex, unhex, type Equal } from "./common.ts";
 
 const HEADER = "shimmer-host-core-verisense-vectors\t1";
@@ -49,7 +56,7 @@ function request(m: VerisenseMessages, name: string, timeMs: number, data: Uint8
 }
 
 /** A record's fields in the vectors' form. */
-function fieldLines(fields: VerisenseFields): string[] {
+function fieldLines(fields: FieldRecord): string[] {
   return Object.entries(fields).map(([key, value]) =>
     typeof value === "string" ? `text\t${key}\t${value}` : `number\t${key}\t${bits(value)}`,
   );
@@ -114,7 +121,7 @@ function calibrationLines(c: VerisenseCalibration): string[] {
  * next, a stream from each stream call, the files read since each files call, and a calibration
  * blob from each calibration call (the one the files read with, a copy of it). */
 class Replay {
-  private readonly lib: LogAndStream;
+  private readonly lib: HostCore;
   readonly m: VerisenseMessages;
   c: VerisenseOperationalConfig | null = null;
   stream: VerisenseDataStream | null = null;
@@ -123,9 +130,9 @@ class Replay {
   calibration: VerisenseCalibration | null = null;
   filesCalibration: VerisenseCalibration | null = null;
 
-  constructor(lib: LogAndStream) {
+  constructor(lib: HostCore) {
     this.lib = lib;
-    this.m = lib.verisenseMessages();
+    this.m = new VerisenseMessages(lib);
   }
 
   close(): void {
@@ -180,7 +187,7 @@ class Replay {
           .slice(2, 7)
           .map(Number) as [number, number, number, number, number];
         try {
-          this.c = this.lib.verisenseOperationalConfig(unhex(call[7] ?? ""), {
+          this.c = VerisenseOperationalConfig.fromBytes(this.lib, unhex(call[7] ?? ""), {
             hardwareMajor,
             hardwareMinor,
             firmwareMajor,
@@ -225,7 +232,7 @@ class Replay {
         const [hardwareMajor, hardwareMinor, firmwareMajor, firmwareMinor, firmwareInternal] = call
           .slice(2, 7)
           .map(Number) as [number, number, number, number, number];
-        const config = this.lib.verisenseOperationalConfig(unhex(call[7] ?? ""), {
+        const config = VerisenseOperationalConfig.fromBytes(this.lib, unhex(call[7] ?? ""), {
           hardwareMajor,
           hardwareMinor,
           firmwareMajor,
@@ -233,7 +240,7 @@ class Replay {
           firmwareInternal,
         });
         try {
-          this.stream = this.lib.verisenseDataStream(config);
+          this.stream = new VerisenseDataStream(this.lib, config);
         } finally {
           config.close();
         }
@@ -252,13 +259,13 @@ class Replay {
         return [];
       case "read": {
         this.files.push(unhex(a));
-        const file = this.lib.readVerisenseFile(this.files[this.files.length - 1]!, this.filesCalibration);
+        const file = readVerisenseFile(this.lib, this.files[this.files.length - 1]!, this.filesCalibration);
         return fileLines(this.files.length - 1, file);
       }
       case "recover":
-        return this.lib.recoverVerisenseRtc(this.files, this.filesCalibration).flatMap((f, i) => fileLines(i, f));
+        return recoverVerisenseRtc(this.lib, this.files, this.filesCalibration).flatMap((f, i) => fileLines(i, f));
       case "usbdfurefused":
-        return [`usbdfurefused\t${this.lib.verisenseUsbDfuRefused(parseInt(a, 16)) ? 1 : 0}`];
+        return [`usbdfurefused\t${verisenseUsbDfuRefused(this.lib, parseInt(a, 16)) ? 1 : 0}`];
       case "calibration":
         this.calibration?.close();
         this.calibration = null;
@@ -267,7 +274,7 @@ class Replay {
         this.calibration?.close();
         this.calibration = null;
         try {
-          this.calibration = this.lib.parseVerisenseCalibration(unhex(a));
+          this.calibration = parseVerisenseCalibration(this.lib, unhex(a));
         } catch (e) {
           return [refused(e)];
         }
@@ -277,7 +284,7 @@ class Replay {
         const [hardwareMajor, hardwareMinor, firmwareMajor, firmwareMinor, firmwareInternal] = call
           .slice(2, 7)
           .map(Number) as [number, number, number, number, number];
-        this.calibration = this.lib.seedVerisenseCalibration({
+        this.calibration = seedVerisenseCalibration(this.lib, {
           hardwareMajor,
           hardwareMinor,
           firmwareMajor,
@@ -291,11 +298,11 @@ class Replay {
         return [imu ? `imu\t${allBits([...imu.bias, ...imu.sensitivity, ...imu.alignment])}` : "imu\tnone"];
       }
       case "calibrationcrc":
-        return [`crc\t${this.lib.verisenseCalibrationCrc(unhex(a))}`];
+        return [`crc\t${verisenseCalibrationCrc(this.lib, unhex(a))}`];
       case "calibrationsensors":
-        return [["sensors", ...this.lib.verisenseCalibrationSensors(Number(a), Number(b))].join("\t")];
+        return [["sensors", ...verisenseCalibrationSensors(this.lib, Number(a), Number(b))].join("\t")];
       case "hasblob":
-        return [`hasblob\t${this.lib.verisenseFirmwareHasCalibration(Number(a), Number(b), Number(c3)) ? 1 : 0}`];
+        return [`hasblob\t${verisenseFirmwareHasCalibration(this.lib, Number(a), Number(b), Number(c3)) ? 1 : 0}`];
       case "streamcalibration":
         this.stream!.setCalibration(a === "1" ? this.calibration : null);
         return [];
@@ -303,7 +310,7 @@ class Replay {
         // The files take a copy: a later parse does not reach them.
         this.filesCalibration?.close();
         this.filesCalibration =
-          a === "1" && this.calibration ? this.lib.parseVerisenseCalibration(this.calibration.bytes) : null;
+          a === "1" && this.calibration ? parseVerisenseCalibration(this.lib, this.calibration.bytes) : null;
         return [];
       default:
         return this.utility(call);
@@ -312,7 +319,7 @@ class Replay {
 
   /** A host's utilities (C ABI 23), each one line: what it gave, or why the library refused. */
   utility(call: string[]): string[] {
-    const u = this.lib.verisenseUtilities;
+    const u = new VerisenseUtilities(this.lib);
     const [, op, a = "", b = "", c3 = ""] = call;
     const n = (k: number): number => Number(call[k]);
     const given = (what: string, f: () => string): string => {
@@ -364,7 +371,7 @@ class Replay {
 }
 
 /** Replays one vector file's text; `equal` compares each call's output with the file's. */
-export function replayVerisenseVectors(lib: LogAndStream, text: string, equal: Equal): void {
+export function replayVerisenseVectors(lib: HostCore, text: string, equal: Equal): void {
   const lines = textLines(text);
   equal([lines[0]!], [HEADER], "the header");
   const replay = new Replay(lib);

@@ -42,7 +42,8 @@ const inside = (file, dir) => file.startsWith(dir.endsWith(sep) ? dir : dir + se
 
 /** The file a path names, or null for none. */
 function resolve(path) {
-  const vendored = path.match(/^\/vendor\/host-core\/([\w.-]+)$/);
+  // dist/ has a folder per product family (dist/logandstream/protocol.js), which its modules import.
+  const vendored = path.match(/^\/vendor\/host-core\/((?:[\w-]+\/)*[\w.-]+)$/);
   if (vendored) {
     const name = vendored[1];
     if (name === "shimmer_host_core.wasm") return wasm;

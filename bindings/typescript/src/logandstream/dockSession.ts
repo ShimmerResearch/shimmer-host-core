@@ -13,31 +13,25 @@
  *     const volts = (await session.readBattery()).volts;
  */
 
-import { boardValues } from "./core.ts";
+import { boardValues } from "../core.ts";
 import type { Configuration } from "./configuration.ts";
-import type { DockProtocol } from "./dock.ts";
-import { NAME_RECORD_OFFSET, NAME_RECORD_SIZE } from "./dock.ts";
-import type { LogAndStream } from "./library.ts";
-import type { Link } from "./link.ts";
+import { DockProtocol, NAME_RECORD_OFFSET, NAME_RECORD_SIZE } from "./dock.ts";
+import type { HostCore } from "../library.ts";
+import type { Link } from "../link.ts";
+import { EventType, State, monotonicMs, nameOf, type Battery, type Event, type Output } from "../types.ts";
+import type { CommandResult, ConfigurationResult, FactoryTestOptions } from "./session.ts";
 import {
-  EventType,
+  DockResult,
+  FactoryTestResult,
   NameField,
-  State,
-  monotonicMs,
-  nameOf,
-  type Battery,
   type Calibration,
   type CalibrationWarning,
-  type DockResult,
-  type Event,
-  type FactoryTestResult,
   type Names,
   type NamesResult,
-  type Output,
   type RewrittenRange,
   type SrBoard,
 } from "./types.ts";
-import type { CommandResult, ConfigurationResult, FactoryTestOptions } from "./session.ts";
+import { srBoards } from "./expansionBoard.ts";
 
 export interface DockSessionHandlers {
   /** Every event, as it happens. */
@@ -59,11 +53,11 @@ interface Pending {
   readonly reject: (error: Error) => void;
 }
 
-/** A device on a USB serial port, through the dock protocol (`LogAndStream.dock()`). */
+/** A device on a USB serial port, through the dock protocol (`DockProtocol`). */
 export class DockSession {
   readonly link: Link;
   readonly protocol: DockProtocol;
-  private readonly lib: LogAndStream;
+  private readonly lib: HostCore;
   /** What connecting said of the device, e.g. "Shimmer3R GSR+ (SR48-8-1), LogAndStream v1.01.016,
    * MAC E747AA7D2F31". */
   identity: string | null = null;
@@ -84,11 +78,11 @@ export class DockSession {
   private closed = false;
 
   /** A session over `link`, which `start()` opens. */
-  constructor(lib: LogAndStream, link: Link, handlers: DockSessionHandlers = {}) {
+  constructor(lib: HostCore, link: Link, handlers: DockSessionHandlers = {}) {
     this.lib = lib;
     this.link = link;
     this.handlers = handlers;
-    this.protocol = lib.dock();
+    this.protocol = new DockProtocol(lib);
   }
 
   get state(): State {
@@ -196,9 +190,9 @@ export class DockSession {
   }
 
   /** The boards to offer when programming this device's SR number, for its hardware
-   * (`LogAndStream.srBoards`); a hardware not yet identified is offered the Shimmer3's. */
+   * (`srBoards`); a hardware not yet identified is offered the Shimmer3's. */
   srBoards(): SrBoard[] {
-    return this.lib.srBoards(this.protocol.deviceIdentity?.hardwareVersion ?? 0);
+    return srBoards(this.lib, this.protocol.deviceIdentity?.hardwareVersion ?? 0);
   }
 
   /** Programs the board's SR number, its identity page, then reads it back
@@ -345,8 +339,9 @@ export class DockSession {
     if (signal?.aborted) return Promise.reject(signal.reason);
     const run = this.call(true, () => this.protocol.startFactoryTest(suite)).then((e) => {
       if (e.type !== EventType.FACTORY_TEST_RESULT) throw new Error("not a factory test's result");
-      if (!signal?.aborted && e.factoryTest.report) onText?.(e.factoryTest.report);
-      return e.factoryTest;
+      const result = FactoryTestResult.of(e);
+      if (!signal?.aborted && result.report) onText?.(result.report);
+      return result;
     });
     if (!signal) return run;
     return new Promise<FactoryTestResult>((resolve, reject) => {
@@ -387,7 +382,7 @@ export class DockSession {
   private request(call: () => Output): Promise<DockResult> {
     return this.call(false, call).then((e) => {
       if (e.type !== EventType.DOCK_RESULT) throw new Error("not a dock result");
-      return e.dock;
+      return DockResult.of(e);
     });
   }
 

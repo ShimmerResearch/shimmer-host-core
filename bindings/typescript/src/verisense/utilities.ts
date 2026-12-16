@@ -1,6 +1,7 @@
 /** What a host does around a Verisense, by the shimmer-host-core library through its C ABI. */
 
-import type { Core, Handle } from "./core.ts";
+import type { Core, Handle } from "../core.ts";
+import type { HostCore } from "../library.ts";
 
 /** An advertised name in its parts, `<prefix>-<passkey ID>-<ID>`. */
 export interface VerisenseAdvertisedName {
@@ -14,14 +15,14 @@ export interface VerisenseAdvertisedName {
  * What a host does around a Verisense, named by the library so that every host does it the same
  * (C ABI 23): finding a unit by its advertised name, pairing it, naming the files it syncs (which
  * stay the host's to write) and saying what its charger status and firmware version mean.
- * `LogAndStream.verisenseUtilities`. Each call stands alone.
+ * Each call stands alone.
  *
  * Where the library refuses (an ID too short to give a PIN, an empty data source, a folder that is
  * empty or holds a path separator, a duplicate's index under 2), a RangeError says why in the
  * library's words; a number out of its field's range is a RangeError too. Times are milliseconds
  * since 1970, written as UTC: pass the device's clock to name a file by local time.
  *
- *     const pin = lib.verisenseUtilities.pairingPin("2107150342A9");   // "175169"
+ *     const pin = new VerisenseUtilities(lib).pairingPin("2107150342A9");   // "175169"
  */
 export class VerisenseUtilities {
   /** The folder under a sensor's for its synced binary files. */
@@ -33,8 +34,10 @@ export class VerisenseUtilities {
 
   private readonly core: Core;
 
-  /** @internal Use `LogAndStream.verisenseUtilities`. */
-  constructor(core: Core) {
+  /** What a host does around a Verisense (C ABI 23): its advertised name, its pairing PIN and
+   * passkey, the names of the files it syncs, its charger status and firmware version as text. */
+  constructor(lib: HostCore) {
+    const core = lib.core;
     this.core = core;
   }
 
@@ -88,7 +91,7 @@ export class VerisenseUtilities {
   }
 
   /** A calibration blob's name, yyMMdd_HHmmss_XXXX.calib: when it was read, and its CRC (0 to
-   * 65535, `LogAndStream.verisenseCalibrationCrc`). */
+   * 65535, `verisenseCalibrationCrc`). */
   calibrationFileName(readTimeMs: number, calibrationCrc: number): string {
     return this.given(
       (m) => this.core.verisenseCalibrationFileName(m, readTimeMs, calibrationCrc),

@@ -3,7 +3,9 @@
  * Swift, Python, C# and Flutter apps count them), so that the apps compare; and what a device shows.
  */
 
-import type { Battery, DeviceStatus, FactoryTestResult, ModuleUpdateResult } from '@shimmerresearch/host-core';
+import type { Battery } from '@shimmerresearch/host-core';
+import type { ModuleUpdateResult } from '@shimmerresearch/host-core/if820';
+import type { DeviceStatus, FactoryTestResult } from '@shimmerresearch/host-core/logandstream';
 
 import type { ClockDrift, ClockReading } from './clock';
 import type { ImageVerdict } from './configImage';

@@ -1,7 +1,9 @@
 /** SD data files, read by the shimmer-host-core library through its C ABI. */
 
-import { check, type Core, type Handle } from "./core.ts";
-import { EventType, Format, nameOf, type CalibrationWarning, type Channel, type Event } from "./types.ts";
+import { check, type Core, type Handle } from "../core.ts";
+import { EventType, nameOf, type Event } from "../types.ts";
+import type { HostCore } from "../library.ts";
+import { Format, type CalibrationWarning, type Channel } from "./types.ts";
 
 /**
  * An SD data file this library does not read: one from unsupported hardware or firmware, one
@@ -21,7 +23,7 @@ export class SdDataFileError extends Error {
 
 /**
  * Reads one SD data file a LogAndStream device logged to its SD card (`000`, `001`, ... in a
- * session's folder), as Consensys imports it. Made by `LogAndStream.sdDataFile()`.
+ * session's folder), as Consensys imports it.
  *
  * The host passes the file's bytes to `receive()` in order, in chunks of any size, then calls
  * `finish()` at the end. Each call returns the events it produced: INITIALISED once the header is
@@ -38,46 +40,47 @@ export class SdDataFile {
   private f: Handle;
   private _channels: readonly Channel[] = [];
 
-  /** @internal Use `LogAndStream.sdDataFile()`. */
-  constructor(core: Core) {
+  /** A reader for one SD data file. Close it when done. */
+  constructor(lib: HostCore) {
+    const core = lib.core;
     this.core = core;
-    this.f = core.sdDataFileNew();
+    this.f = core.logandstreamSdDataFileNew();
   }
 
   /** The file's next bytes, in order. */
   receive(data: Uint8Array): Event[] {
     const f = this.handle();
-    check(this.core.sdDataFileReceive(f, data), "SdDataFile");
+    check(this.core.logandstreamSdDataFileReceive(f, data), "SdDataFile");
     return this.drain(f);
   }
 
   /** The end of the file: reports what was left over. */
   finish(): Event[] {
     const f = this.handle();
-    check(this.core.sdDataFileFinish(f), "SdDataFile");
+    check(this.core.logandstreamSdDataFileFinish(f), "SdDataFile");
     return this.drain(f);
   }
 
   /** The sampling rate in Hz, from the header; NaN before. */
   get samplingRate(): number {
-    return this.core.sdDataFileSamplingRate(this.handle());
+    return this.core.logandstreamSdDataFileSamplingRate(this.handle());
   }
 
   /** Records read so far, including those dropped. */
   get records(): number {
-    return this.core.sdDataFileRecords(this.handle());
+    return this.core.logandstreamSdDataFileRecords(this.handle());
   }
 
   /** Records dropped because the firmware never stamped them. */
   get droppedRecords(): number {
-    return this.core.sdDataFileDroppedRecords(this.handle());
+    return this.core.logandstreamSdDataFileDroppedRecords(this.handle());
   }
 
   /** The header's byte 225 (C ABI 22): configuration byte 232, the event channel's settings, as
    * the firmware acted on it for this file, raw (0xFF from firmware before the field); null until
    * the header is read. */
   get buttonLogMode(): number | null {
-    const mode = this.core.sdDataFileButtonLogMode(this.handle());
+    const mode = this.core.logandstreamSdDataFileButtonLogMode(this.handle());
     return mode < 0 ? null : mode;
   }
 
@@ -85,7 +88,7 @@ export class SdDataFile {
    * settings, as the firmware acted on it for this file, raw; null until the header is read, and
    * for a Shimmer3. */
   get audioMode(): number | null {
-    const mode = this.core.sdDataFileAudioMode(this.handle());
+    const mode = this.core.logandstreamSdDataFileAudioMode(this.handle());
     return mode < 0 ? null : mode;
   }
 
@@ -97,10 +100,10 @@ export class SdDataFile {
   get calibrationWarnings(): CalibrationWarning[] {
     const f = this.handle();
     const out: CalibrationWarning[] = [];
-    for (let i = 0, n = this.core.sdDataFileCalibrationWarningCount(f); i < n; i++) {
+    for (let i = 0, n = this.core.logandstreamSdDataFileCalibrationWarningCount(f); i < n; i++) {
       out.push({
-        key: this.core.sdDataFileCalibrationWarningKey(f, i) ?? "",
-        message: this.core.sdDataFileCalibrationWarning(f, i) ?? "",
+        key: this.core.logandstreamSdDataFileCalibrationWarningKey(f, i) ?? "",
+        message: this.core.logandstreamSdDataFileCalibrationWarning(f, i) ?? "",
       });
     }
     return out;
@@ -122,7 +125,7 @@ export class SdDataFile {
   /** Frees the core's reader. Further calls throw; closing again does nothing. */
   close(): void {
     if (this.f) {
-      this.core.sdDataFileFree(this.f);
+      this.core.logandstreamSdDataFileFree(this.f);
       this.f = 0;
     }
   }
@@ -143,13 +146,13 @@ export class SdDataFile {
     const core = this.core;
     const events: Event[] = [];
     let error: string | null = null;
-    for (let kind = core.sdDataFileNextEvent(f); kind !== 0; kind = core.sdDataFileNextEvent(f)) {
+    for (let kind = core.logandstreamSdDataFileNextEvent(f); kind !== 0; kind = core.logandstreamSdDataFileNextEvent(f)) {
       if (kind === EventType.SAMPLE) {
-        const values = core.sdDataFileEventValues(f);
-        events.push({ type: kind, values, packet: core.sdDataFileEventPacket(f) ?? new Uint8Array(0) });
+        const values = core.logandstreamSdDataFileEventValues(f);
+        events.push({ type: kind, values, packet: core.logandstreamSdDataFileEventPacket(f) ?? new Uint8Array(0) });
         continue;
       }
-      const text = core.sdDataFileEventText(f) ?? "";
+      const text = core.logandstreamSdDataFileEventText(f) ?? "";
       if (kind === EventType.INITIALISED) {
         this._channels = this.readChannels(f);
         events.push({ type: kind, message: text });
@@ -167,11 +170,11 @@ export class SdDataFile {
 
   private readChannels(f: Handle): Channel[] {
     const channels: Channel[] = [];
-    for (let i = 0, n = this.core.sdDataFileChannelCount(f); i < n; i++) {
+    for (let i = 0, n = this.core.logandstreamSdDataFileChannelCount(f); i < n; i++) {
       channels.push({
-        name: this.core.sdDataFileChannelName(f, i) ?? "",
-        format: this.core.sdDataFileChannelFormat(f, i) as Format,
-        units: this.core.sdDataFileChannelUnits(f, i) ?? "",
+        name: this.core.logandstreamSdDataFileChannelName(f, i) ?? "",
+        format: this.core.logandstreamSdDataFileChannelFormat(f, i) as Format,
+        units: this.core.logandstreamSdDataFileChannelUnits(f, i) ?? "",
       });
     }
     return channels;

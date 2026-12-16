@@ -12,15 +12,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { after, describe, test } from "node:test";
 
-import {
-  IF820_UPDATE_GATT,
-  SHIMMER3R_GATT,
-  ShimmerSession,
-  TraceSensor,
-  UpdateChannelError,
-  type Link,
-  type UpdateChannel,
-} from "../src/index.ts";
+import { TraceSensor, UpdateChannelError, type Link, type UpdateChannel } from "../src/index.ts";
 import { loadWasm } from "../src/wasm.ts";
 import {
   BleLink,
@@ -28,6 +20,8 @@ import {
   whenModuleUpdateIdle,
   type BleDevice,
 } from "../src/web.ts";
+import { SHIMMER3R_GATT, ShimmerSession } from "../src/logandstream.ts";
+import { IF820_UPDATE_GATT } from "../src/if820.ts";
 
 const root = new URL("../../../", import.meta.url);
 const wasm =

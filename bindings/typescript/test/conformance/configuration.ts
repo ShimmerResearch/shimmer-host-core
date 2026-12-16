@@ -5,16 +5,17 @@
  * example app on the native one.
  */
 
-import type { Configuration, LogAndStream, LogAndStreamProtocol, Setting } from "../../src/index.ts";
+import type { HostCore, Setting } from "../../src/index.ts";
+import { Configuration, LogAndStreamProtocol } from "../../src/logandstream.ts";
 import { handshakeUntilWrite, type Assert, type SharedTest, type Traces } from "./common.ts";
 
-export function configurationTests(lib: LogAndStream, traces: Traces, assert: Assert): SharedTest[] {
+export function configurationTests(lib: HostCore, traces: Traces, assert: Assert): SharedTest[] {
   const trace = traces["config_bytes_unchanged.trace"]!;
   const handshake = (p: LogAndStreamProtocol): Uint8Array => handshakeUntilWrite(p, trace);
 
   /** A configuration of the device after the handshake, for `f`; everything closed after. */
   function edited(f: (c: Configuration) => void): void {
-    const p = lib.protocol();
+    const p = new LogAndStreamProtocol(lib);
     try {
       handshake(p);
       const c = p.editConfiguration()!;
@@ -34,7 +35,7 @@ export function configurationTests(lib: LogAndStream, traces: Traces, assert: As
     [
       "a connected device's configuration is the bytes it holds",
       () => {
-        const p = lib.protocol();
+        const p = new LogAndStreamProtocol(lib);
         assert.equal(p.editConfiguration(), null, "nothing before the handshake");
         const held = handshake(p);
         const c = p.editConfiguration()!;
@@ -101,11 +102,11 @@ export function configurationTests(lib: LogAndStream, traces: Traces, assert: As
     [
       "bytes read some other way are edited the same",
       () => {
-        const p = lib.protocol();
+        const p = new LogAndStreamProtocol(lib);
         const held = handshake(p);
         const device = p.deviceIdentity!;
         p.close();
-        const c = lib.configuration(held, device);
+        const c = Configuration.fromBytes(lib, held, device);
         assert.equal(setting(c, "device_name").isText, true);
         assert.equal(c.getText("device_name"), "Shimmer_2F31");
         c.setText("device_name", "Bench_2F31");
@@ -117,7 +118,7 @@ export function configurationTests(lib: LogAndStream, traces: Traces, assert: As
         c.close();
         c.close(); // a second close does nothing
         assert.throws(() => c.bytes, /closed/);
-        assert.throws(() => lib.configuration(held, { ...device, hardwareVersion: 2 }), /does not support/);
+        assert.throws(() => Configuration.fromBytes(lib, held, { ...device, hardwareVersion: 2 }), /does not support/);
       },
     ],
     [
@@ -125,7 +126,7 @@ export function configurationTests(lib: LogAndStream, traces: Traces, assert: As
       () => {
         // As tests/config_settings_cases.rs breaks the same device's: GSR on with the internal ADC it
         // reads, on a board that uses that ADC, and the expansion power off.
-        const p = lib.protocol();
+        const p = new LogAndStreamProtocol(lib);
         const held = handshake(p);
         const device = p.deviceIdentity!;
         p.close();
@@ -133,7 +134,7 @@ export function configurationTests(lib: LogAndStream, traces: Traces, assert: As
         broken[3] = 0xe4;
         broken[4] = 0x24;
         broken[9] = 0x08;
-        const c = lib.configuration(broken, device);
+        const c = Configuration.fromBytes(lib, broken, device);
         assert.deepEqual([...c.problems].sort(), [
           "gsr and int_exp_adc_a1 are both on, and conflict",
           "int_exp_adc_a1 is on, but this board does not have it",

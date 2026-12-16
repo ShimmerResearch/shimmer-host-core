@@ -11,6 +11,9 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
+import { type Link } from "../src/index.ts";
+import { UsbSerialLink, type SerialPortLike } from "../src/serial.ts";
+import { loadWasm } from "../src/wasm.ts";
 import {
   PROBE_TIMEOUT_MS,
   PortProbeRole,
@@ -21,11 +24,8 @@ import {
   probePort,
   usbHintOf,
   usbPortKind,
-  type Link,
   type UsbHint,
-} from "../src/index.ts";
-import { UsbSerialLink, type SerialPortLike } from "../src/serial.ts";
-import { loadWasm } from "../src/wasm.ts";
+} from "../src/neurolynq.ts";
 
 const root = new URL("../../../", import.meta.url);
 const wasm =

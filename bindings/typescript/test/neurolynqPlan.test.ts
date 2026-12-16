@@ -10,22 +10,23 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
+import { loadWasm } from "../src/wasm.ts";
 import {
   ChannelMetric,
+  NeuroLynqPlanner,
   PAIRING_DEFAULTS,
   SPECTRUM_SURVEY_DEFAULTS,
   UnpairedReason,
   type ChannelSurveyEntry,
   type Spectrum,
-} from "../src/index.ts";
-import { loadWasm } from "../src/wasm.ts";
+} from "../src/neurolynq.ts";
 
 const root = new URL("../../../", import.meta.url);
 const wasm =
   process.env.SHIMMER_HOST_CORE_WASM ??
   new URL("target/wasm32-unknown-unknown/release/shimmer_host_core.wasm", root);
 const lib = await loadWasm(await readFile(wasm));
-const planner = lib.neurolynqPlanner;
+const planner = new NeuroLynqPlanner(lib);
 const header = await readFile(new URL("include/shimmer_host_core.h", root), "utf8");
 
 const POINTS = 86;

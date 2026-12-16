@@ -9,8 +9,9 @@
  * (device.ts).
  */
 
-import type { Configuration, DeviceIdentity, LogAndStream } from '@shimmerresearch/host-core';
+import type { HostCore } from '@shimmerresearch/host-core';
 import { changedBytes, configurationImageProblem } from '@shimmerresearch/host-core/capture';
+import { Configuration, type DeviceIdentity } from '@shimmerresearch/host-core/logandstream';
 
 /** What the image's banner says: the last read from the device, load or write's read-back. */
 export interface ImageVerdict {
@@ -49,7 +50,7 @@ export type LoadedImage =
  * Nothing reaches the sensor: only Write does that.
  */
 export function loadImage(
-  lib: LogAndStream,
+  lib: HostCore,
   name: string,
   bytes: Uint8Array,
   deviceBytes: Uint8Array,
@@ -61,7 +62,7 @@ export function loadImage(
   if (why !== null) return refuse(why);
   let edit: Configuration;
   try {
-    edit = lib.configuration(bytes, identity);
+    edit = Configuration.fromBytes(lib, bytes, identity);
   } catch (e) {
     return refuse(e instanceof Error ? e.message : String(e));
   }

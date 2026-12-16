@@ -1,7 +1,8 @@
 /** A Verisense's firmware update, the buttonless entry into its bootloader, and the attempts a host
  * makes, run by the shimmer-host-core library through its C ABI. */
 
-import { check, type Core, type Handle } from "./core.ts";
+import { check, type Core, type Handle } from "../core.ts";
+import type { HostCore } from "../library.ts";
 
 /** The gap a BLE host leaves between an object's packet writes, by default. */
 export const VERISENSE_DFU_BLE_PACKET_GAP_MS = 10;
@@ -54,7 +55,7 @@ export type VerisenseDfuTransport =
   | { readonly kind: "serial" }
   | { readonly kind: "ble"; readonly writeSize: number; readonly packetGapMs?: number };
 
-/** An attempt's package and settings: `LogAndStream.verisenseDfu()`. */
+/** An attempt's package and settings (`VerisenseDfu`'s constructor). */
 export interface VerisenseDfuOptions {
   readonly transport: VerisenseDfuTransport;
   /** The package's init packet and image: application-only, or the attempt finishes at its start. */
@@ -80,15 +81,24 @@ const CHANNELS: readonly VerisenseDfuChannel[] = ["serial", "controlPoint", "pac
  * the buttonless entry into the bootloader over BLE, as the library runs it: fed what the link
  * reports, it returns the steps the link is to take. No I/O and no timers of its own: the host
  * ticks it at `nextDeadline`. Only an application-only package is sent; one carrying a SoftDevice or
- * a bootloader finishes at its start, nothing sent. Made by `LogAndStream.verisenseDfu()` and
- * `LogAndStream.verisenseButtonlessEntry()`. Close it when done.
+ * a bootloader finishes at its start, nothing sent. Made by its constructor, or
+ * `VerisenseDfu.buttonlessEntry`. Close it when done.
  */
 export class VerisenseDfu {
   private readonly core: Core;
   private d: Handle;
 
-  /** @internal Use `LogAndStream.verisenseDfu()` or `LogAndStream.verisenseButtonlessEntry()`. */
-  constructor(core: Core, options: VerisenseDfuOptions | null) {
+  /** The buttonless entry into a Verisense's bootloader over BLE, run as an update's attempt is.
+   * Close it when done. */
+  static buttonlessEntry(lib: HostCore): VerisenseDfu {
+    return new VerisenseDfu(lib, null);
+  }
+
+  /** One attempt at updating a Verisense's firmware with an application-only package, over the
+   * bootloader's USB port or its BLE service; with `options` null, the buttonless entry into its
+   * bootloader over BLE (`VerisenseDfu.buttonlessEntry`). Close it when done. */
+  constructor(lib: HostCore, options: VerisenseDfuOptions | null) {
+    const core = lib.core;
     this.core = core;
     if (options === null) {
       this.d = core.verisenseDfuNewButtonless();
@@ -221,14 +231,16 @@ export interface VerisenseDfuRetry {
  * Whether to make another attempt at entering DFU mode ("enterDfuMode": the host drops the link and
  * connects again first) or at the transfer ("transfer": it connects to the bootloader again, which
  * resumes where it is), after one ends: only when it was worth one, and only `total` times in all,
- * the first included. Made by `LogAndStream.verisenseDfuAttempts()`. Close it when done.
+ * the first included. Close it when done.
  */
 export class VerisenseDfuAttempts {
   private readonly core: Core;
   private a: Handle;
 
-  /** @internal Use `LogAndStream.verisenseDfuAttempts()`. */
-  constructor(core: Core, stage: "enterDfuMode" | "transfer", total = VERISENSE_DFU_ATTEMPTS) {
+  /** The attempts a host makes at entering DFU mode or at the transfer, `total` in all. Close it
+   * when done. */
+  constructor(lib: HostCore, stage: "enterDfuMode" | "transfer", total = VERISENSE_DFU_ATTEMPTS) {
+    const core = lib.core;
     if (!Number.isInteger(total) || total < 0) throw new RangeError(`${total} attempts is not a whole number`);
     this.core = core;
     this.a = core.verisenseDfuAttemptsNew(stage === "enterDfuMode" ? 0 : 1, total);
@@ -268,4 +280,10 @@ export class VerisenseDfuAttempts {
     if (!this.a) throw new Error("these VerisenseDfuAttempts are closed");
     return this.a;
   }
+}
+
+/** Whether this reply header to `VerisenseRequest.WRITE_DFU_MODE` over USB says the unit cannot
+ * take its update there (its bootloader is v2): it goes over BLE instead. */
+export function verisenseUsbDfuRefused(lib: HostCore, header: number): boolean {
+  return lib.core.verisenseUsbDfuRefused(header) === 1;
 }

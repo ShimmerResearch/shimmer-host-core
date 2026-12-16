@@ -5,7 +5,7 @@
  * drives a device the same way.
  */
 
-import { type LogAndStream, type RecordedSensor, type ReconnectPolicy } from '@shimmerresearch/host-core';
+import { type HostCore, type RecordedSensor, type ReconnectPolicy } from '@shimmerresearch/host-core';
 import { BlePlxLink, scanForShimmers, type BlePlxDevice, type BlePlxManager } from '@shimmerresearch/host-core-react-native';
 
 import { Device, errorText, type Target } from './device';
@@ -43,7 +43,7 @@ export interface CaptureOptions {
 }
 
 export class CaptureModel {
-  readonly lib: LogAndStream;
+  readonly lib: HostCore;
   readonly devices: Device[] = [];
   readonly reception = new Map<Device, ReceptionPoint[]>();
   log: LogEntry[] = [];
@@ -76,7 +76,7 @@ export class CaptureModel {
   /** The setting was changed here: what the file says no longer counts. */
   private settingsTouched = false;
 
-  constructor(lib: LogAndStream, options: CaptureOptions) {
+  constructor(lib: HostCore, options: CaptureOptions) {
     this.lib = lib;
     this.options = options;
     this.folder = options.folder ?? appFolder;

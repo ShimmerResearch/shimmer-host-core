@@ -13,17 +13,10 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
-import {
-  EventType,
-  RecordedSensor,
-  ShimmerSession,
-  monotonicMs,
-  State,
-  TraceSensor,
-  type VerisenseSession,
-  type VerisenseSessionEvent,
-} from "../src/index.ts";
+import { EventType, RecordedSensor, State, TraceSensor, monotonicMs } from "../src/index.ts";
 import { loadWasm } from "../src/wasm.ts";
+import { VerisenseSession, type VerisenseSessionEvent } from "../src/verisense.ts";
+import { DeviceStatus, ShimmerSession } from "../src/logandstream.ts";
 
 const root = new URL("../../../", import.meta.url);
 const wasm =
@@ -93,7 +86,7 @@ test("the binding's Verisense session runs its bootstrap and a calibration read 
   const sensor = await recorded();
   assert.equal(sensor.verisense, true);
   assert.equal(sensor.name, "Verisense (recorded)");
-  const session = lib.verisenseSession();
+  const session = new VerisenseSession(lib);
   const d = drive(session, sensor);
   try {
     await d.ready;
@@ -289,7 +282,7 @@ test("what a replay cannot give, the device keeps: its red LED, a status it push
   let written = -1;
   const s = new ShimmerSession(lib, device.link(), {
     onEvent: (e) => {
-      if (e.type === EventType.STATUS) statuses.push(e.status.redLedOn);
+      if (e.type === EventType.STATUS) statuses.push(DeviceStatus.of(e).redLedOn);
     },
   });
   try {

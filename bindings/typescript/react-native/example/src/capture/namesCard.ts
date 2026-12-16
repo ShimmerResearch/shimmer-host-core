@@ -5,9 +5,14 @@
  * calls, over USB through the dock's memory calls; the library does the record either way.
  */
 
-import { NameField, ShimmerSession, type NameRecord, type Names } from '@shimmerresearch/host-core';
-
 import { NOT_OVER_USB, type Device, type Session } from './device';
+
+import {
+  NameField,
+  ShimmerSession,
+  type NameRecord,
+  type Names,
+} from '@shimmerresearch/host-core/logandstream';
 
 export const NAME_FIELDS = [
   { field: NameField.BT_CLASSIC, key: 'btClassic', label: 'Bluetooth Classic' },

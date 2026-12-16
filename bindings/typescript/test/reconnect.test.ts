@@ -13,16 +13,22 @@ import { test } from "node:test";
 
 import {
   DEFAULT_RECONNECT_POLICY,
+  Reconnector,
   RecordedSensor,
-  ReconnectingSession,
   State,
   type Link,
   type ReconnectClock,
-  type Reconnected,
-  type ReconnectingSessionOptions,
 } from "../src/index.ts";
 import { loadWasm } from "../src/wasm.ts";
 import { BleLink, bleLinkFactory, type BleDevice } from "../src/web.ts";
+import {
+  planStreamResume,
+  ReconnectingSession,
+  type ActivityAtDrop,
+  type Reconnected,
+  type ReconnectingSessionOptions,
+  type StatusAfter,
+} from "../src/logandstream.ts";
 
 const root = new URL("../../../", import.meta.url);
 const wasm =
@@ -124,7 +130,7 @@ function watch(options: ReconnectingSessionOptions = {}) {
 // --- The Reconnector and planStreamResume ------------------------------------------------------
 
 test("a Reconnector's first try is due after the policy's initial delay; its times are checked, and a closed one throws", () => {
-  const r = lib.reconnector(500);
+  const r = new Reconnector(lib, 500);
   assert.equal(r.nextDeadline, 500 + DEFAULT_RECONNECT_POLICY.initialDelayMs);
   assert.deepEqual(r.tick(1499), [], "not yet due");
   assert.deepEqual(r.tick(1500), [{ kind: "start", attempt: 1 }]);
@@ -136,12 +142,12 @@ test("a Reconnector's first try is due after the policy's initial delay; its tim
   r.close();
   r.close();
   assert.throws(() => r.tick(5000), /closed/);
-  assert.throws(() => lib.reconnector(0, { initialDelayMs: -1 }), RangeError);
-  assert.throws(() => lib.reconnector(0, { maxAttempts: 1.5 }), RangeError);
+  assert.throws(() => new Reconnector(lib, 0, { initialDelayMs: -1 }), RangeError);
+  assert.throws(() => new Reconnector(lib, 0, { maxAttempts: 1.5 }), RangeError);
 });
 
 test("a policy's limit on tries gives up; what it leaves out is the default's", () => {
-  const r = lib.reconnector(0, { initialDelayMs: 10, maxAttempts: 1 });
+  const r = new Reconnector(lib, 0, { initialDelayMs: 10, maxAttempts: 1 });
   assert.equal(r.nextDeadline, 10);
   r.tick(10);
   assert.deepEqual(r.attemptFailed(1, 20), [
@@ -152,7 +158,7 @@ test("a policy's limit on tries gives up; what it leaves out is the default's", 
 });
 
 test("planStreamResume puts back a stream, and a log only when the status after says it ended", () => {
-  const plan = lib.planStreamResume.bind(lib);
+  const plan = (before: ActivityAtDrop, after: StatusAfter | null) => planStreamResume(lib, before, after);
   assert.equal(plan({ streaming: false, sdLogging: true }, { streaming: false, sdLogging: false }), "none");
   assert.equal(plan({ streaming: true, sdLogging: false }, { streaming: false, sdLogging: false }), "startStreaming");
   assert.equal(plan({ streaming: true, sdLogging: true }, { streaming: false, sdLogging: true }), "startStreaming");

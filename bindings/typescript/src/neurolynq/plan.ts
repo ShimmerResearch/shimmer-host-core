@@ -1,6 +1,7 @@
 /** A NeuroLynQ trial's plan (C ABI 42), from the shimmer-host-core library through its C ABI. */
 
-import { ERROR_ARGUMENT, check, type Core, type Handle } from "./core.ts";
+import { ERROR_ARGUMENT, check, type Core, type Handle } from "../core.ts";
+import type { HostCore } from "../library.ts";
 
 /** A spectrum as a SPECTRUM event gives it (`SpanSession.spectrum`): dBm on each MHz from 2400, 86
  * points, null for a point not measured. */
@@ -194,21 +195,25 @@ function whole(value: number, low: number, high: number, what: string): number {
  * A NeuroLynQ trial's plan, worked out by the library as the NeuroLynQ application works it out when
  * a trial starts (C ABI 42): the slot each node answers a broadcast in, the window fitted from
  * replies, the channels a spectrum rates and ranks, and the nodes dealt across the Spans and
- * numbered. `LogAndStream.neurolynqPlanner`. Each call stands alone and sends nothing.
+ * numbered. Each call stands alone and sends nothing.
  *
  * A spectrum is a SPECTRUM event's (`SpanSession.spectrum`), or a survey's
  * (`spectrumAccumulator().reduce()`): the application ranks not one sweep but more than 200, each
  * frequency at its 99th percentile.
  *
- *     const survey = lib.neurolynqPlanner.spectrumAccumulator();
+ *     const planner = new NeuroLynqPlanner(lib);
+ *     const survey = planner.spectrumAccumulator();
  *     while (!survey.complete) { await session.spectrumScan(); survey.add(session.spectrum!); }
- *     const plan = lib.neurolynqPlanner.planTrial(survey.reduce(), ["span-a"], nodeIds);
+ *     const plan = planner.planTrial(survey.reduce(), ["span-a"], nodeIds);
  */
 export class NeuroLynqPlanner {
   private readonly core: Core;
 
-  /** @internal Use `LogAndStream.neurolynqPlanner`. */
-  constructor(core: Core) {
+  /** A NeuroLynQ trial's plan (C ABI 42): the slot each node answers in, the channels a spectrum
+   * ranks and a survey of sweeps, and the nodes dealt across the Spans. `probePort` says what is at
+   * the other end of a port first. */
+  constructor(lib: HostCore) {
+    const core = lib.core;
     this.core = core;
   }
 

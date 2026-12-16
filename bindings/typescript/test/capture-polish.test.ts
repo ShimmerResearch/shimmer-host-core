@@ -15,8 +15,9 @@ import {
   INFOMEM_CALIBRATION_NOTE,
   readUsbIdentity,
 } from "../src/capture.ts";
-import { DockSession, ShimmerSession, State, TraceSensor } from "../src/index.ts";
+import { State, TraceSensor } from "../src/index.ts";
 import { loadWasm } from "../src/wasm.ts";
+import { DockSession, ShimmerSession } from "../src/logandstream.ts";
 
 const root = new URL("../../../", import.meta.url);
 const wasm =

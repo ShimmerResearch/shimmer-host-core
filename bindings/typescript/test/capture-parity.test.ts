@@ -48,9 +48,10 @@ import {
   SILENT_DOCK_PORT_HINT,
   isSilentDockPort,
 } from "../src/capture.ts";
-import { ShimmerSession, TraceSensor, type Calibration, type DeviceStatus } from "../src/index.ts";
-import { Format, TimelineSource, type Channel, type Timeline } from "../src/types.ts";
+import { TraceSensor } from "../src/index.ts";
 import { loadWasm } from "../src/wasm.ts";
+import { Format, TimelineSource, type Channel, type Timeline } from "../src/logandstream/types.ts";
+import { Configuration, ShimmerSession, type Calibration, type DeviceStatus } from "../src/logandstream.ts";
 
 const root = new URL("../../../", import.meta.url);
 const wasm =
@@ -365,7 +366,7 @@ test("on the recorded Shimmer3R, an edited configuration written and read back v
     assert.equal(readBackVerdict(edit.bytes, s.configuration, s.configRewrittenRanges).tone, "ok");
     assert.equal(edit.bytes.length, s.configuration.length);
     // A file of the device's own length loads through the library as an image of its own.
-    const again = lib.configuration(edit.bytes, s.deviceIdentity!);
+    const again = Configuration.fromBytes(lib, edit.bytes, s.deviceIdentity!);
     assert.deepEqual([...again.bytes], [...edit.bytes]);
     again.close();
     edit.close();

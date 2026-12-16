@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
-import { ShimmerSession, State, TraceSensor } from "../src/index.ts";
+import { State, TraceSensor } from "../src/index.ts";
 import { loadWasm } from "../src/wasm.ts";
 import {
   SHIMMER_SERIAL_REQUEST_OPTIONS,
@@ -17,6 +17,7 @@ import {
   requestSerialPort,
   type SerialPortLike,
 } from "../src/web.ts";
+import { ShimmerSession } from "../src/logandstream.ts";
 
 const root = new URL("../../../", import.meta.url);
 const wasm =
