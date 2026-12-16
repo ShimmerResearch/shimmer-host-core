@@ -16,8 +16,8 @@ final _finalizer = NativeFinalizer(
 );
 
 /// An SD data file this library does not read: one from unsupported hardware or firmware, one
-/// whose header is cut short, or one logged with SD sync (Consensys imports those). The message is
-/// the core's. The reader takes nothing more after it.
+/// whose header is cut short, or one logged with SD sync (Consensys PRO imports those). The
+/// message is the core's. The reader takes nothing more after it.
 final class SdDataFileException implements Exception {
   const SdDataFileException(this.message, this.eventsBefore);
   final String message;

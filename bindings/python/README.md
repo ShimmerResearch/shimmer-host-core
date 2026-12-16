@@ -158,7 +158,7 @@ with SdDataFile() as f, open("000", "rb") as file:
 ```
 
 A file it does not read raises `SdDataFileError`: unsupported hardware or firmware, a header cut
-short, or a file logged with SD sync, which is not supported (Consensys imports those).
+short, or a file logged with SD sync, which is not supported (Consensys PRO imports those).
 
 **SD sessions, the factory test report, and streaming and logging together** (C ABI 19). `SdSession`
 reads a logging session's files (`000`, `001`, ...: a new one every hour of sampling) one after
