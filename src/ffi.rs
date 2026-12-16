@@ -107,7 +107,8 @@ use crate::logandstream::sd_data_file::SdDataFile;
 use crate::logandstream::sd_session::{self, SdSession};
 use crate::logandstream::sd_transfer::{self, COMPANION_KINDS};
 use crate::smartdock::{
-    BaseOutcome, BaseRequest, SlotAccess, SmartDockEvent, SmartDockOutput, SmartDockProtocol,
+    SlotAccess, SmartDockEvent, SmartDockOutcome, SmartDockOutput, SmartDockProtocol,
+    SmartDockRequest,
 };
 use crate::verisense::calibration::{self, CalibrationBlob};
 use crate::verisense::data_block::{decode_stream_payload, DataBlock, DataState};
@@ -151,7 +152,7 @@ use crate::verisense::{FirmwareVersion, HardwareVersion};
 /// NAMES_RESULT). 16: the Bluetooth module's update (if820_update_*). 17: the dock protocol, a
 /// handle of its own (dock_*, EXPANSION_BOARD_MEMORY, DOCK_RESULT), and the name record over it.
 /// 18: a multi-slot dock's own protocol, a handle of its own (smart_dock_*, OCCUPANCY,
-/// ACTIVE_SLOT, BASE_RESTARTED, BASE_RESULT).
+/// ACTIVE_SLOT, SMARTDOCK_RESTARTED, SMARTDOCK_RESULT).
 /// 19: SD sessions (sd_session_*), the factory test report read test by test
 /// (factory_test_report_*), streaming and logging together (start_streaming_and_logging,
 /// stop_streaming_and_logging), and the factory test reading the device's status first. 20: a
@@ -239,7 +240,14 @@ use crate::verisense::{FirmwareVersion, HardwareVersion};
 /// downloaded (neurolynq_node_storage_refusal); and a trial's plan (the slot arithmetic,
 /// neurolynq_slot_fit_*, neurolynq_spectrum_survey_*, neurolynq_trial_plan_*) and the port probe
 /// (neurolynq_usb_port_kind, neurolynq_port_probe_*).
-pub const ABI_VERSION: u32 = 43;
+/// 43: no new call. recorded_sent now gives actions, the answers to writes made while replies to
+/// earlier writes were on their way, which the recorded sensor holds until those replies have been
+/// reported sent (DEV-1741): a host carries out the actions after recorded_sent as after every
+/// other recorded call. One that does not leaves those writes unanswered.
+/// 44: no new call. Every name says its product family (DEV-1737): `shimmer_host_core_logandstream_*`
+/// and `shimmer_host_core_smartdock_*` for what had no prefix or `smart_dock_`, with their types and
+/// constants. docs/C_ABI_RENAMES.md lists each old name beside its new one; nothing else changed.
+pub const ABI_VERSION: u32 = 44;
 
 pub const SHIMMER_OK: i32 = 0;
 /// A null handle or pointer.

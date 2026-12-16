@@ -13,7 +13,7 @@ import sys
 from ctypes import POINTER, c_char_p, c_double, c_int32, c_int64, c_uint32, c_uint64, c_void_p
 from pathlib import Path
 
-ABI_VERSION = 43
+ABI_VERSION = 44
 
 OK = 0
 ERROR_ARGUMENT = -1

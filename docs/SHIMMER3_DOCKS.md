@@ -174,9 +174,9 @@ Through C ABI 18 it is a handle of its own (`shimmer_host_core_smart_dock_*`), f
 dock's is. Every binding wraps it as `SmartDockProtocol`, beside its `DockProtocol`.
 
 - **Events**: the protocol's kinds where they are the same thing, and four of its own: OCCUPANCY
-  (the slots that hold a Shimmer), ACTIVE_SLOT (the slot routed), BASE_RESTARTED, and each
-  request's BASE_RESULT, by `BaseRequest`'s and `BaseOutcome`'s fixed codes.
-- **Queries**: `smart_dock_base` and `smart_dock_slot_count` give its version and slots.
+  (the slots that hold a Shimmer), ACTIVE_SLOT (the slot routed), SMARTDOCK_RESTARTED, and each
+  request's SMARTDOCK_RESULT, by `SmartDockRequest`'s and `SmartDockOutcome`'s fixed codes.
+- **Queries**: `smartdock_base` and `smartdock_slot_count` give its version and slots.
 
 `bindings/HOST.md` gives the base's link: two of its four ports, and how a host tells them apart. The
 TypeScript Capture app has a base view: Connect base, the slots, a slot selected with or without its

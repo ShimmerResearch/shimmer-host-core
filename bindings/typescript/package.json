@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "description": "The Shimmer LogAndStream protocol and device model, from the shimmer-host-core library: what every platform shares, the core built as WebAssembly (/wasm) for browsers and Node, and the browser's links (/web)",
   "private": true,
-  "license": "BSD-3-Clause",
+  "license": "LicenseRef-Shimmer-Hardware",
   "type": "module",
   "exports": {
     ".": {
@@ -32,7 +32,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p test/tsconfig.json && tsc -p examples/tsconfig.json --noEmit",
-    "test": "node --test test/*.test.ts examples/capture/hil-serial.test.mjs examples/capture/plot.test.mjs",
+    "test": "node --test --test-timeout=120000 --test-force-exit test/*.test.ts examples/capture/hil-serial.test.mjs examples/capture/plot.test.mjs",
     "example:build": "tsc -p examples/tsconfig.json",
     "example:browser": "npm run example:build && node examples/serve.mjs",
     "example:capture": "npm run build && node examples/capture/serve.mjs",

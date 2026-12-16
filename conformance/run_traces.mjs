@@ -1174,8 +1174,8 @@ function dockReplay(name, trace) {
 
 const OCCUPANCY = 21;
 const ACTIVE_SLOT = 22;
-const BASE_RESTARTED = 23;
-const BASE_RESULT = 24;
+const SMARTDOCK_RESTARTED = 23;
+const SMARTDOCK_RESULT = 24;
 
 /** Everything one base call produced, in the trace's form: writes, events, the next deadline. */
 function smartDockDrain(b) {
@@ -1190,8 +1190,8 @@ function smartDockDrain(b) {
     else if (kind === 2) lines.push(`event\tinitialised\t${eventText()}`);
     else if (kind === OCCUPANCY) lines.push(`event\toccupancy\t${bits()}`);
     else if (kind === ACTIVE_SLOT) lines.push(`event\tactiveslot\t${bits()}`);
-    else if (kind === BASE_RESTARTED) lines.push("event\trestarted");
-    else if (kind === BASE_RESULT) lines.push(`event\tbaseresult\t${bits()}\t${eventText()}`);
+    else if (kind === SMARTDOCK_RESTARTED) lines.push("event\trestarted");
+    else if (kind === SMARTDOCK_RESULT) lines.push(`event\tbaseresult\t${bits()}\t${eventText()}`);
     else if (KINDS[kind]) lines.push(`event\t${KINDS[kind]}\t${eventText()}`);
     else throw new Error(`a base has no event kind ${kind}`);
   }
