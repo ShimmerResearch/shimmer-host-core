@@ -161,18 +161,22 @@ checks.
 
 **Set up once, before the first upload:**
 
-1. **The project's owners on PyPI:** the accounts that will own `shimmer-host-core` there, decided
-   before the first upload (DEV-1753).
-2. **A pending trusted publisher,** registered on PyPI (Account → Publishing) by one of those
-   owners:
-   - project `shimmer-host-core`;
-   - owner `ShimmerResearch`;
+1. **The project's owner on PyPI:** the company account `ShimmerResearch`
+   (https://pypi.org/user/ShimmerResearch/), not a person's (decided 2026-12-16, DEV-1753). PyPI
+   requires two-factor authentication on it. Once the project exists, add a second owner, so that
+   the project does not rest on one sign-in.
+2. **A pending trusted publisher,** registered on PyPI (Account → Publishing) by that account:
+   - PyPI project name `shimmer-host-core`;
+   - owner `ShimmerResearch`: the GitHub organisation, which has the same name as the PyPI account;
    - repository `shimmer-host-core`;
    - workflow `release-python.yml`;
    - environment `pypi`.
 
-   The first upload creates the project, owned by that account. To rehearse, register the same on
-   TestPyPI, with environment `testpypi`.
+   The first upload creates the project, owned by that account. A pending publisher does not
+   reserve the name: until that upload, anyone can still register `shimmer-host-core`.
+
+   To rehearse, register the same on TestPyPI, with environment `testpypi`. TestPyPI is a separate
+   site with its own accounts, so this needs a TestPyPI account too.
 3. **The environments,** in this repository's settings: `pypi` and `testpypi`, each limited to tags
    `python-v*` (Deployment branches and tags). That way no other branch's copy of the workflow can
    upload.
