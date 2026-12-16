@@ -1,0 +1,37 @@
+shimmer-host-core-node-trace	1
+call	connect	6240001000	1797200000000
+write	2403020103cadc
+event	state	CONNECTING
+deadline	6240001500
+call	receive	6240001010	1797200000010	2402090103390900010001018b96
+write	2403020102fbef
+deadline	6240001510
+call	receive	6240001020	1797200000020	2402080102aabbccdd01a4c910
+write	24030403021000f9d4
+deadline	6240001520
+call	receive	6240001030	1797200000030	2402120302390200ffffaabbccdd01a4ffffffffffe3bf
+write	2403050106070001f9c9
+deadline	6240001530
+call	receive	6240001040	1797200000040	2402090106139bc800020083d3ad
+event	noderadiosettings	4033000000000000 40e3790000000000 4000000000000000 4060600000000000 3ff0000000000000
+event	initialised	ShimmerGQ, hardware 57, firmware 1.1.1, MAC AABBCCDD01A4, stored radio settings: channel 19, group 0x9BC8, address 0x0002, window 131 ticks (3.998 ms)
+event	state	READY
+deadline	none
+call	readstorageinfo	6240001100	1797200000100
+event	noderesult	4026000000000000 4020000000000000	storage info read: not sent; a ShimmerGQ has no storage on its dock link: its sessions are on its SD card, which NeuroLynQ imports from the card
+deadline	none
+call	liststorage	6240001101	1797200000101
+event	noderesult	402c000000000000 4020000000000000	storage listing: not sent; a ShimmerGQ has no storage on its dock link: its sessions are on its SD card, which NeuroLynQ imports from the card
+deadline	none
+call	readstoragefile	6240001102	1797200000102	3	0	100
+event	noderesult	4030000000000000 4020000000000000	storage file read: not sent; a ShimmerGQ has no storage on its dock link: its sessions are on its SD card, which NeuroLynQ imports from the card
+deadline	none
+call	downloadstorage	6240001103	1797200000103	2026-12-10_14.05.00
+event	noderesult	4031000000000000 4020000000000000	storage download: not sent; a ShimmerGQ has no storage on its dock link: its sessions are on its SD card, which NeuroLynQ imports from the card
+deadline	none
+call	erasestorage	6240001104	1797200000104	2	0
+event	noderesult	4032000000000000 4020000000000000	storage erase: not sent; a ShimmerGQ has no storage on its dock link: its sessions are on its SD card, which NeuroLynQ imports from the card
+deadline	none
+call	formatstorage	6240001105	1797200000105	0
+event	noderesult	4033000000000000 4020000000000000	storage format: not sent; a ShimmerGQ has no storage on its dock link: its sessions are on its SD card, which NeuroLynQ imports from the card
+deadline	none

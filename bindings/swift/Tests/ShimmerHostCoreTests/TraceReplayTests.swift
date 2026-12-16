@@ -4,9 +4,10 @@
 // through SmartDockProtocol (and a DockProtocol on its Shimmer's UART), an SD session's through
 // SdSession, a factory report's through FactoryTestReport, a file records trace's through
 // FileRecords, a Verisense session's through VerisenseSession, a Verisense DFU's through
-// VerisenseDfu, a button mode trace's through Configuration's button mode calls and a reconnect
-// trace's through Reconnector and planStreamResume, and what it produced written back in the
-// trace's form, must be the trace's lines exactly. Values are compared as their IEEE bits.
+// VerisenseDfu, a button mode trace's through Configuration's button mode calls, a reconnect
+// trace's through Reconnector and planStreamResume, and a NeuroLynQ Span's through SpanProtocol,
+// and what it produced written back in the trace's form, must be the trace's lines exactly. Values
+// are compared as their IEEE bits.
 
 import Foundation
 import ShimmerHostCore
@@ -29,6 +30,7 @@ let verisenseSessionHeader = "shimmer-host-core-verisense-session-trace\t1"
 let verisenseDfuHeader = "shimmer-host-core-verisense-dfu-trace\t1"
 let buttonModeHeader = "shimmer-host-core-button-mode-trace\t1"
 let reconnectHeader = "shimmer-host-core-reconnect-trace\t1"
+let spanHeader = "shimmer-host-core-span-trace\t1"
 
 func traceNames() -> [String] {
     let names = (try? FileManager.default.contentsOfDirectory(atPath: traces.path)) ?? []
@@ -86,6 +88,10 @@ func replaysIdentically(_ trace: String) throws {
     }
     if lines[0] == reconnectHeader {
         try replayReconnect(lines)
+        return
+    }
+    if lines[0] == spanHeader {
+        try replaySpan(lines)
         return
     }
     try #require(lines[0] == header)
@@ -245,6 +251,7 @@ func replaysIdentically(_ trace: String) throws {
     #expect(names.filter { $0.hasPrefix("factory_report_") }.count >= 11)
     #expect(names.filter { $0.hasPrefix("event_channel_") }.count >= 14)
     #expect(names.filter { $0.hasPrefix("audio_") }.count >= 10)
+    #expect(names.filter { $0.hasPrefix("span_") }.count >= 8)
     #expect(names.filter { $0.hasPrefix("file_records_") }.count >= 3)
     #expect(names.filter { $0.hasPrefix("verisense_session_") }.count >= 19)
     #expect(names.filter { $0.hasPrefix("verisense_dfu_") }.count >= 6)
@@ -810,9 +817,96 @@ func eventLines(_ events: [Event], _ channels: [Channel]) -> [String] {
             .verisenseFactoryTestReportText, .verisenseFactoryTestReport, .verisenseOperationResult:
             // A Verisense session's own, which a protocol, a reader and a dock never make.
             lines += verisenseEventLines(e, nil)
+        // A Span's (C ABI 41), each from its typed fields, so that their reading is checked too.
+        case .spanSettings:
+            lines.append("event\tspansettings\t\(e.spanSettings!.values.map(bits).joined(separator: " "))")
+        case .spectrum:
+            lines.append("event\tspectrum\t\(e.spectrum!.map { bits($0 ?? quietNaN) }.joined(separator: " "))")
+        case .nodeData:
+            let d = e.nodeData!
+            let v = e.frame!.values + [Double(d.gsrRange), Double(d.gsrAdc), Double(d.heartRate ?? -1)]
+            lines.append("event\tnodedata\t\(v.map(bits).joined(separator: " "))\t\(hex(e.frame!.payload))")
+        case .nodeStatus:
+            let st = e.nodeStatus!
+            let fields = [Double(st.status), Double(st.batteryAdc), Double(st.charger), Double(st.usedKib ?? -1)]
+            let v = e.frame!.values + fields
+            lines.append("event\tnodestatus\t\(v.map(bits).joined(separator: " "))\t\(hex(e.frame!.payload))")
+        case .radioFrame:
+            lines.append(
+                "event\tradioframe\t\(e.frame!.values.map(bits).joined(separator: " "))\t\(hex(e.frame!.payload))")
+        case .powerOnReset: lines.append("event\tpoweronreset")
+        case .spanResult:
+            let r = e.span!
+            lines.append("event\tspanresult\t\(r.values.map(bits).joined(separator: " "))\t\(r.message)")
         }
     }
     return lines
+}
+
+/// The core's quiet NaN, as a trace writes a spectrum's point not measured.
+let quietNaN = double(bits: "7ff8000000000000")
+
+// MARK: - The NeuroLynQ Span (C ABI 41)
+
+func spanCall(_ s: SpanProtocol, _ op: String, _ m: UInt64, _ w: UInt64, _ a: [String]) throws -> Output? {
+    func n(_ i: Int) -> UInt32 { UInt32(a[i])! }
+    func i(_ k: Int) -> Int { Int(a[k])! }
+    switch op {
+    case "connect": return try s.connect(monotonicMs: m, wallMs: w)
+    case "receive": return try s.receive(bytes(hex: a[0]), monotonicMs: m, wallMs: w)
+    case "tick": return try s.tick(monotonicMs: m, wallMs: w)
+    case "linklost": return try s.linkLost(reason: a.first ?? "", monotonicMs: m, wallMs: w)
+    case "readsettings": return try s.readSettings(monotonicMs: m, wallMs: w)
+    case "writesettings":
+        return try s.writeSettings(
+            SpanSettings(channel: i(0), group: i(1), address: i(2), windowTicks: i(3)), monotonicMs: m, wallMs: w)
+    case "spectrumscan": return try s.spectrumScan(monotonicMs: m, wallMs: w)
+    case "send": return try s.send(n(0), bytes(hex: a[1]), monotonicMs: m, wallMs: w)
+    case "requestdata": return try s.requestData(n(0), monotonicMs: m, wallMs: w)
+    case "requeststatus": return try s.requestStatus(n(0), monotonicMs: m, wallMs: w)
+    case "startrecording": return try s.startRecording(n(0), session: n(1), monotonicMs: m, wallMs: w)
+    case "stoprecording": return try s.stopRecording(n(0), monotonicMs: m, wallMs: w)
+    case "stopall": return try s.stopAll(n(0), monotonicMs: m, wallMs: w)
+    case "testcommand":
+        // The trace's code, which may be one the core refuses.
+        return try s.testCommand(n(0), .sdAndLed, led: n(2), subCode: n(1), monotonicMs: m, wallMs: w)
+    case "sync": return try s.sync(n(0), monotonicMs: m, wallMs: w)
+    case "sweep":
+        // Sends nothing; its times are only the line's.
+        try s.setSweep(windowTicks: n(0), highestAddress: n(1))
+        return nil
+    case "span": return nil  // a query: its answer comes first, below
+    default: throw TraceError.unknownCall(op)
+    }
+}
+
+/// A Span query's answer, the trace's line before the call's output.
+func spanAnswer(_ s: SpanProtocol, _ op: String) -> [String] {
+    guard op == "span" else { return [] }
+    let version = s.spanVersion.map {
+        "\($0.hardware)\t\($0.firmwareIdentifier)\t\($0.major)\t\($0.minor)\t\($0.internalVersion)"
+    }
+    let settings = s.settings.map { "\($0.channel)\t\($0.group)\t\($0.address)\t\($0.windowTicks)" }
+    return ["span\t\(version ?? "none")\t\(settings ?? "none")"]
+}
+
+/// A Span trace through one SpanProtocol.
+func replaySpan(_ lines: [String]) throws {
+    let s = SpanProtocol()
+    var i = 1
+    while i < lines.count {
+        let fields = lines[i].split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+        try #require(fields[0] == "call", "line \(i + 1)")
+        let args = Array(fields.dropFirst(4))
+        var got = spanAnswer(s, fields[1])
+        let out = try spanCall(s, fields[1], UInt64(fields[2])!, UInt64(fields[3])!, args)
+        got += (out?.writes ?? []).map { "write\t\(hex($0))" }
+        got += eventLines(out?.events ?? [], [])
+        got.append(s.nextDeadline.map { "deadline\t\($0)" } ?? "deadline\tnone")
+        let end = nextCall(lines, after: i)
+        try #require(got == Array(lines[i + 1..<end]), "the output of the call on line \(i + 1)")
+        i = end
+    }
 }
 
 /// A state as the trace names it: `factoryTesting` is FACTORY_TESTING.

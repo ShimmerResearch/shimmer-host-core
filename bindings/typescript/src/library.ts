@@ -5,6 +5,9 @@ import { Configuration } from "./configuration.ts";
 import { ABI_VERSION, ERROR_REFUSED, type Core } from "./core.ts";
 import { DockProtocol } from "./dock.ts";
 import { SmartDockProtocol } from "./smartDock.ts";
+import { NodeProtocol } from "./node.ts";
+import { SpanProtocol } from "./span.ts";
+import { NeuroLynqPlanner } from "./neurolynqPlan.ts";
 import { LogAndStreamProtocol } from "./protocol.ts";
 import { If820Update } from "./if820Update.ts";
 import {
@@ -17,6 +20,18 @@ import {
 } from "./reconnect.ts";
 import { parseFactoryTestReport, type FactoryTestReport } from "./factoryTestReport.ts";
 import { readFileRecords, type FileRecords } from "./fileRecords.ts";
+import {
+  checkGqFile,
+  nodeRecords,
+  planNodeBackup,
+  verifyNodeBackupFile,
+  type CheckGqFileOptions,
+  type GqFileCheck,
+  type NodeBackupFileEntry,
+  type NodeBackupPlan,
+  type NodeBackupSession,
+  type NodeRecord,
+} from "./neurolynqFiles.ts";
 import { SdDataFile } from "./sdDataFile.ts";
 import { SdSession } from "./sdSession.ts";
 import {
@@ -67,12 +82,18 @@ export class LogAndStream {
    * passkey, the names of the files it syncs, its charger status and firmware version as text. */
   readonly verisenseUtilities: VerisenseUtilities;
 
+  /** A NeuroLynQ trial's plan (C ABI 42): the slot each node answers in, the channels a spectrum
+   * ranks and a survey of sweeps, and the nodes dealt across the Spans. `probePort` says what is at
+   * the other end of a port first. */
+  readonly neurolynqPlanner: NeuroLynqPlanner;
+
   /** The library over `core`; throws unless it has the ABI version this binding is written for. */
   constructor(core: Core) {
     const abi = core.abiVersion();
     if (abi !== ABI_VERSION) throw new Error(`the core has ABI version ${abi}; this binding needs ${ABI_VERSION}`);
     this.core = core;
     this.verisenseUtilities = new VerisenseUtilities(core);
+    this.neurolynqPlanner = new NeuroLynqPlanner(core);
   }
 
   /** The ABI version of the core loaded. */
@@ -100,6 +121,18 @@ export class LogAndStream {
    * selects is then a `dock()`'s, on the base's other port. Close it when done. */
   smartDock(): SmartDockProtocol {
     return new SmartDockProtocol(this.core);
+  }
+
+  /** The NeuroLynQ Span, for its port: the USB dongle that polls NeuroLynQ's nodes over an
+   * 802.15.4 radio. Close it when done. */
+  span(): SpanProtocol {
+    return new SpanProtocol(this.core);
+  }
+
+  /** A NeuroLynQ node over its own link: a ShimmerGQ in its dock, or a Verisense running
+   * NeuroLynQ's node firmware over USB. Close it when done. */
+  node(): NodeProtocol {
+    return new NodeProtocol(this.core);
   }
 
   /** A reader for one SD data file. Close it when done. */
@@ -216,6 +249,54 @@ export class LogAndStream {
    * dt, df, f1, hash and record_ticks (when it occurred). */
   parseAudioFingerprintFile(bytes: Uint8Array): FileRecords {
     return readFileRecords(this.core, this.core.audioFingerprintFileParse(bytes));
+  }
+
+  /** A GQ-format file, whole, checked from its bytes (C ABI 42): a NeuroLynQ node's, or a
+   * ShimmerGQ's SD file. Its header against itself and against `mac`, the MAC the device answered
+   * over `$`; its length against its blocks; every record's timestamp against the one before.
+   * `recordBytes` is the record size for a file whose header does not give it (a ShimmerGQ's: 13
+   * with GSR, ECG and the heart rate); a node's is taken from its header. What is wrong with the file is
+   * in `problems`; throws only for a file shorter than its header, or a record size no block can
+   * hold. */
+  checkGqFile(bytes: Uint8Array, opts: CheckGqFileOptions = {}): GqFileCheck {
+    return checkGqFile(this.core, bytes, opts);
+  }
+
+  /** Every record of a node's file, each whole block's in order (C ABI 42). Throws for a file that
+   * is not a node's, a ShimmerGQ's own included, or that `checkGqFile` would throw for. */
+  nodeRecords(bytes: Uint8Array, opts: CheckGqFileOptions = {}): NodeRecord[] {
+    return nodeRecords(this.core, bytes, opts);
+  }
+
+  /** Where each file a NeuroLynQ node listed goes below NeuroLynQ's Backup root (C ABI 42):
+   * `<stamp>/<mac>/data/<trialName>_<configTime>/<shimmerName>-<NNN>/<NNN>`, for the device whose
+   * MAC is `macId` (as `$ MAC` answered it) and the import stamp `stamp` (this host's local time,
+   * yyyy-MM-dd_HH.mm.ss, by default now). Throws `NodeStorageError` for a MAC that is not six bytes
+   * of hex; a stamp that is not one folder's name; a folder name the node should never have sent:
+   * one a host's folder cannot have, one longer than 24 bytes, or one that is not
+   * `<trialName>_<n>` and `<shimmerName>-<NNN>`; and two files with one path, case aside. */
+  planNodeBackup<S extends NodeBackupSession>(
+    macId: string,
+    listed: readonly { session: S; files: readonly NodeBackupFileEntry[] }[],
+    stamp?: string,
+  ): NodeBackupPlan<S> {
+    return planNodeBackup(this.core, macId, listed, stamp);
+  }
+
+  /** Checks file `index` of a plan, downloaded whole, before it is staged for publishing (C ABI
+   * 42): its own header and blocks, the device it came off (`deviceMac`, as `$ MAC` answered it),
+   * and the trial and session it was listed under. Throws `NodeStorageError`, its path from
+   * `data/` on and every problem, for a file that is not to be published; then nothing staged is
+   * to be published. */
+  verifyNodeBackupFile(plan: NodeBackupPlan, index: number, data: Uint8Array, deviceMac: string): void {
+    verifyNodeBackupFile(this.core, plan, index, data, deviceMac);
+  }
+
+  /** Why a NeuroLynQ node's storage cannot be downloaded in the state and flags its INFO gives (C
+   * ABI 42): the orphaned flag, stock Verisense data, logging, formatting or checking, or any state
+   * but READY and UNFORMATTED; null for a state a download runs in. */
+  nodeStorageRefusal(state: number, flags: number): string | null {
+    return this.core.neurolynqNodeStorageRefusal(state, flags);
   }
 
   /** Whether a value of configuration byte 233, or of its "audio_mode" setting, keeps raw audio

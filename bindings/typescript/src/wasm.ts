@@ -495,6 +495,175 @@ export interface Exports {
   shimmer_host_core_smart_dock_event_state(b: Handle): number;
   shimmer_host_core_smart_dock_event_text(b: Handle): Ptr;
   shimmer_host_core_smart_dock_event_values(b: Handle, count: Ptr): Ptr;
+  shimmer_host_core_neurolynq_span_new(): Handle;
+  shimmer_host_core_neurolynq_span_free(s: Handle): void;
+  shimmer_host_core_neurolynq_span_connect(s: Handle, mono: Time, wall: Time): number;
+  shimmer_host_core_neurolynq_span_receive(s: Handle, data: Ptr, len: number, mono: Time, wall: Time): number;
+  shimmer_host_core_neurolynq_span_tick(s: Handle, mono: Time, wall: Time): number;
+  shimmer_host_core_neurolynq_span_link_lost(s: Handle, reason: Ptr, mono: Time, wall: Time): number;
+  shimmer_host_core_neurolynq_span_read_settings(s: Handle, mono: Time, wall: Time): number;
+  shimmer_host_core_neurolynq_span_write_settings(
+    s: Handle,
+    channel: number,
+    group: number,
+    address: number,
+    windowTicks: number,
+    mono: Time,
+    wall: Time,
+  ): number;
+  shimmer_host_core_neurolynq_span_spectrum_scan(s: Handle, mono: Time, wall: Time): number;
+  shimmer_host_core_neurolynq_span_send(s: Handle, destination: number, payload: Ptr, len: number, mono: Time, wall: Time): number;
+  shimmer_host_core_neurolynq_span_request_data(s: Handle, destination: number, mono: Time, wall: Time): number;
+  shimmer_host_core_neurolynq_span_request_status(s: Handle, destination: number, mono: Time, wall: Time): number;
+  shimmer_host_core_neurolynq_span_start_recording(s: Handle, destination: number, session: number, mono: Time, wall: Time): number;
+  shimmer_host_core_neurolynq_span_stop_recording(s: Handle, destination: number, mono: Time, wall: Time): number;
+  shimmer_host_core_neurolynq_span_stop_all(s: Handle, destination: number, mono: Time, wall: Time): number;
+  shimmer_host_core_neurolynq_span_test_command(s: Handle, destination: number, sub: number, led: number, mono: Time, wall: Time): number;
+  shimmer_host_core_neurolynq_span_sync(s: Handle, destination: number, mono: Time, wall: Time): number;
+  shimmer_host_core_neurolynq_span_set_sweep(s: Handle, windowTicks: number, highestAddress: number): number;
+  shimmer_host_core_neurolynq_span_state(s: Handle): number;
+  shimmer_host_core_neurolynq_span_next_deadline(s: Handle): bigint;
+  shimmer_host_core_neurolynq_span_version(s: Handle, item: number): number;
+  shimmer_host_core_neurolynq_span_settings(s: Handle, item: number): number;
+  shimmer_host_core_neurolynq_span_next_write(s: Handle, len: Ptr): Ptr;
+  shimmer_host_core_neurolynq_span_next_event(s: Handle): number;
+  shimmer_host_core_neurolynq_span_event_state(s: Handle): number;
+  shimmer_host_core_neurolynq_span_event_text(s: Handle): Ptr;
+  shimmer_host_core_neurolynq_span_event_values(s: Handle, count: Ptr): Ptr;
+  shimmer_host_core_neurolynq_span_event_bytes(s: Handle, len: Ptr): Ptr;
+  shimmer_host_core_neurolynq_node_new(): Handle;
+  shimmer_host_core_neurolynq_node_free(n: Handle): void;
+  shimmer_host_core_neurolynq_node_connect(n: Handle, monotonicMs: bigint, wallMs: bigint): number;
+  shimmer_host_core_neurolynq_node_receive(n: Handle, data: Ptr, len: number, monotonicMs: bigint, wallMs: bigint): number;
+  shimmer_host_core_neurolynq_node_tick(n: Handle, monotonicMs: bigint, wallMs: bigint): number;
+  shimmer_host_core_neurolynq_node_link_lost(n: Handle, reason: Ptr, monotonicMs: bigint, wallMs: bigint): number;
+  shimmer_host_core_neurolynq_node_read_battery(n: Handle, monotonicMs: bigint, wallMs: bigint): number;
+  shimmer_host_core_neurolynq_node_read_real_time_clock(n: Handle, monotonicMs: bigint, wallMs: bigint): number;
+  shimmer_host_core_neurolynq_node_set_real_time_clock(n: Handle, monotonicMs: bigint, wallMs: bigint): number;
+  shimmer_host_core_neurolynq_node_read_clock_set_time(n: Handle, monotonicMs: bigint, wallMs: bigint): number;
+  shimmer_host_core_neurolynq_node_read_infomem(n: Handle, offset: number, len: number, monotonicMs: bigint, wallMs: bigint): number;
+  shimmer_host_core_neurolynq_node_write_infomem(n: Handle, offset: number, data: Ptr, len: number, monotonicMs: bigint, wallMs: bigint): number;
+  shimmer_host_core_neurolynq_node_read_radio_settings(n: Handle, monotonicMs: bigint, wallMs: bigint): number;
+  shimmer_host_core_neurolynq_node_read_live_radio_settings(n: Handle, monotonicMs: bigint, wallMs: bigint): number;
+  shimmer_host_core_neurolynq_node_write_radio_settings(
+    n: Handle,
+    channel: number,
+    group: number,
+    address: number,
+    windowTicks: number,
+    monotonicMs: bigint, wallMs: bigint,
+  ): number;
+  shimmer_host_core_neurolynq_node_set_led(n: Handle, state: number, monotonicMs: bigint, wallMs: bigint): number;
+  shimmer_host_core_neurolynq_node_enter_bootloader(n: Handle, seconds: number, monotonicMs: bigint, wallMs: bigint): number;
+  shimmer_host_core_neurolynq_node_read_storage_info(n: Handle, monotonicMs: bigint, wallMs: bigint): number;
+  shimmer_host_core_neurolynq_node_read_storage_session(n: Handle, index: number, monotonicMs: bigint, wallMs: bigint): number;
+  shimmer_host_core_neurolynq_node_read_storage_files(n: Handle, handle: number, monotonicMs: bigint, wallMs: bigint): number;
+  shimmer_host_core_neurolynq_node_list_storage(n: Handle, monotonicMs: bigint, wallMs: bigint): number;
+  shimmer_host_core_neurolynq_node_read_storage_window(
+    n: Handle, handle: number, file: number, offset: number, length: number,
+    monotonicMs: bigint, wallMs: bigint,
+  ): number;
+  shimmer_host_core_neurolynq_node_read_storage_file(
+    n: Handle, handle: number, file: number, size: number, monotonicMs: bigint, wallMs: bigint,
+  ): number;
+  shimmer_host_core_neurolynq_node_download_storage(n: Handle, stamp: Ptr, monotonicMs: bigint, wallMs: bigint): number;
+  shimmer_host_core_neurolynq_node_erase_storage(n: Handle, scope: number, handle: number, monotonicMs: bigint, wallMs: bigint): number;
+  shimmer_host_core_neurolynq_node_format_storage(n: Handle, mode: number, monotonicMs: bigint, wallMs: bigint): number;
+  shimmer_host_core_neurolynq_node_state(n: Handle): number;
+  shimmer_host_core_neurolynq_node_next_deadline(n: Handle): bigint;
+  shimmer_host_core_neurolynq_node_kind(n: Handle): number;
+  shimmer_host_core_neurolynq_node_version(n: Handle, item: number): number;
+  shimmer_host_core_neurolynq_node_mac(n: Handle): Ptr;
+  shimmer_host_core_neurolynq_node_board(n: Handle, item: number): number;
+  shimmer_host_core_neurolynq_node_stored_settings(n: Handle, item: number): number;
+  shimmer_host_core_neurolynq_node_clock_set_time(n: Handle): bigint;
+  shimmer_host_core_neurolynq_node_next_write(n: Handle, len: Ptr): Ptr;
+  shimmer_host_core_neurolynq_node_next_event(n: Handle): number;
+  shimmer_host_core_neurolynq_node_event_state(n: Handle): number;
+  shimmer_host_core_neurolynq_node_event_text(n: Handle): Ptr;
+  shimmer_host_core_neurolynq_node_event_values(n: Handle, count: Ptr): Ptr;
+  shimmer_host_core_neurolynq_node_event_bytes(n: Handle, len: Ptr): Ptr;
+  shimmer_host_core_neurolynq_gq_file_check(data: Ptr, len: number, recordBytes: number, mac: Ptr): Handle;
+  shimmer_host_core_neurolynq_gq_file_free(f: Handle): void;
+  shimmer_host_core_neurolynq_gq_file_refusal(f: Handle): Ptr;
+  shimmer_host_core_neurolynq_gq_file_field_count(f: Handle): number;
+  shimmer_host_core_neurolynq_gq_file_field_key(f: Handle, i: number): Ptr;
+  shimmer_host_core_neurolynq_gq_file_field_number(f: Handle, i: number): number;
+  shimmer_host_core_neurolynq_gq_file_field_text(f: Handle, i: number): Ptr;
+  shimmer_host_core_neurolynq_gq_file_problem_count(f: Handle): number;
+  shimmer_host_core_neurolynq_gq_file_problem(f: Handle, i: number): Ptr;
+  shimmer_host_core_neurolynq_gq_file_record_count(f: Handle): number;
+  shimmer_host_core_neurolynq_gq_file_records(f: Handle, column: number, count: Ptr): Ptr;
+  shimmer_host_core_neurolynq_node_backup_plan_new(): Handle;
+  shimmer_host_core_neurolynq_node_backup_plan_free(p: Handle): void;
+  shimmer_host_core_neurolynq_node_backup_plan_add_session(p: Handle, handle: number, dbSession: number, trial: Ptr, session: Ptr): number;
+  shimmer_host_core_neurolynq_node_backup_plan_add_file(p: Handle, file: number, size: number): number;
+  shimmer_host_core_neurolynq_node_backup_plan_make(p: Handle, mac: Ptr, stamp: Ptr): number;
+  shimmer_host_core_neurolynq_node_backup_plan_refusal(p: Handle): Ptr;
+  shimmer_host_core_neurolynq_node_backup_plan_mac(p: Handle): Ptr;
+  shimmer_host_core_neurolynq_node_backup_plan_stamp(p: Handle): Ptr;
+  shimmer_host_core_neurolynq_node_backup_plan_bytes(p: Handle): bigint;
+  shimmer_host_core_neurolynq_node_backup_plan_file_count(p: Handle): number;
+  shimmer_host_core_neurolynq_node_backup_plan_file_path(p: Handle, i: number): Ptr;
+  shimmer_host_core_neurolynq_node_backup_plan_file_session(p: Handle, i: number): number;
+  shimmer_host_core_neurolynq_node_backup_plan_file_handle(p: Handle, i: number): number;
+  shimmer_host_core_neurolynq_node_backup_plan_file_number(p: Handle, i: number): number;
+  shimmer_host_core_neurolynq_node_backup_plan_file_size(p: Handle, i: number): bigint;
+  shimmer_host_core_neurolynq_node_backup_plan_verify(p: Handle, i: number, data: Ptr, len: number, mac: Ptr): Ptr;
+  shimmer_host_core_neurolynq_node_storage_refusal(state: number, flags: number): Ptr;
+
+  shimmer_host_core_neurolynq_slot_index(address: number): number;
+  shimmer_host_core_neurolynq_addresses_collide(a: number, b: number): number;
+  shimmer_host_core_neurolynq_window_ms(ticks: number): number;
+  shimmer_host_core_neurolynq_window_ticks(windowMs: number): number;
+  shimmer_host_core_neurolynq_slot_offset_ms(address: number, windowMs: number): number;
+  shimmer_host_core_neurolynq_sweep_duration_ms(addresses: Ptr, len: number, windowMs: number): number;
+  shimmer_host_core_neurolynq_max_nodes_per_span(samplingHz: number, windowMs: number): number;
+  shimmer_host_core_neurolynq_slot_fit_new(): Handle;
+  shimmer_host_core_neurolynq_slot_fit_free(f: Handle): void;
+  shimmer_host_core_neurolynq_slot_fit_add(f: Handle, address: number, offsetMs: number): number;
+  shimmer_host_core_neurolynq_slot_fit_values(f: Handle, count: Ptr): Ptr;
+  shimmer_host_core_neurolynq_channel_value(spectrum: Ptr, channel: number, item: number): number;
+  shimmer_host_core_neurolynq_channel_ranked(spectrum: Ptr, allowed: number, metric: number, place: number): number;
+  shimmer_host_core_neurolynq_channel_rated(spectrum: Ptr, metric: number): number;
+  shimmer_host_core_neurolynq_channel_assigned(spectrum: Ptr, allowed: number, metric: number, span: number): number;
+  shimmer_host_core_neurolynq_spectrum_survey_new(samplesToGet: number, percentile: number): Handle;
+  shimmer_host_core_neurolynq_spectrum_survey_free(s: Handle): void;
+  shimmer_host_core_neurolynq_spectrum_survey_add(s: Handle, spectrum: Ptr): number;
+  shimmer_host_core_neurolynq_spectrum_survey_sweeps(s: Handle): number;
+  shimmer_host_core_neurolynq_spectrum_survey_complete(s: Handle): number;
+  shimmer_host_core_neurolynq_spectrum_survey_progress(s: Handle): number;
+  shimmer_host_core_neurolynq_spectrum_survey_reduce(s: Handle, count: Ptr): Ptr;
+  shimmer_host_core_neurolynq_trial_plan_new(): Handle;
+  shimmer_host_core_neurolynq_trial_plan_free(p: Handle): void;
+  shimmer_host_core_neurolynq_trial_plan_set(p: Handle, option: number, value: number): number;
+  shimmer_host_core_neurolynq_trial_plan_add_id_in_use(p: Handle, channel: number, id: number): number;
+  shimmer_host_core_neurolynq_trial_plan_pair(p: Handle, channels: Ptr, len: number, nodes: number): number;
+  shimmer_host_core_neurolynq_trial_plan_plan(
+    p: Handle,
+    spectrum: Ptr,
+    allowed: number,
+    metric: number,
+    spans: number,
+    nodes: number,
+  ): number;
+  shimmer_host_core_neurolynq_trial_plan_value(p: Handle, item: number): number;
+  shimmer_host_core_neurolynq_trial_plan_span(p: Handle, span: number, item: number): number;
+  shimmer_host_core_neurolynq_trial_plan_node(p: Handle, node: number, item: number): number;
+  shimmer_host_core_neurolynq_trial_plan_node_text(p: Handle, node: number): Ptr;
+
+  shimmer_host_core_neurolynq_usb_port_kind(vendor: number, product: number): number;
+  shimmer_host_core_neurolynq_port_probe_new(usbVendor: number, usbProduct: number, timeoutMs: number, nativeFirst: number): Handle;
+  shimmer_host_core_neurolynq_port_probe_free(p: Handle): void;
+  shimmer_host_core_neurolynq_port_probe_start(p: Handle, mono: Time): number;
+  shimmer_host_core_neurolynq_port_probe_receive(p: Handle, data: Ptr, len: number, mono: Time): number;
+  shimmer_host_core_neurolynq_port_probe_tick(p: Handle, mono: Time): number;
+  shimmer_host_core_neurolynq_port_probe_next_deadline(p: Handle): bigint;
+  shimmer_host_core_neurolynq_port_probe_next_write(p: Handle, len: Ptr): Ptr;
+  shimmer_host_core_neurolynq_port_probe_role(p: Handle): number;
+  shimmer_host_core_neurolynq_port_probe_version(p: Handle, item: number): number;
+  shimmer_host_core_neurolynq_port_probe_step_count(p: Handle): number;
+  shimmer_host_core_neurolynq_port_probe_step_text(p: Handle, step: number, item: number): Ptr;
 
   shimmer_host_core_sd_session_new(): Handle;
   shimmer_host_core_sd_session_free(s: Handle): void;
@@ -2518,6 +2687,672 @@ export class WasmCore implements Core {
     return ptr ? this.doublesOut(ptr) : new Float64Array(0);
   }
 
+  // --- The NeuroLynQ Span ----------------------------------------------------------------------
+
+  neurolynqSpanNew(): Handle {
+    return this.x.shimmer_host_core_neurolynq_span_new();
+  }
+
+  neurolynqSpanFree(s: Handle): void {
+    this.x.shimmer_host_core_neurolynq_span_free(s);
+  }
+
+  neurolynqSpanConnect(s: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_neurolynq_span_connect(s, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  neurolynqSpanReceive(s: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number {
+    return this.withBytes(data, (ptr, len) =>
+      this.x.shimmer_host_core_neurolynq_span_receive(s, ptr, len, BigInt(monotonicMs), BigInt(wallMs)),
+    );
+  }
+
+  neurolynqSpanTick(s: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_neurolynq_span_tick(s, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  neurolynqSpanLinkLost(s: Handle, reason: string, monotonicMs: number, wallMs: number): number {
+    return this.withText(reason, (r) =>
+      this.x.shimmer_host_core_neurolynq_span_link_lost(s, r, BigInt(monotonicMs), BigInt(wallMs)),
+    );
+  }
+
+  neurolynqSpanReadSettings(s: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_neurolynq_span_read_settings(s, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  neurolynqSpanWriteSettings(
+    s: Handle,
+    channel: number,
+    group: number,
+    address: number,
+    windowTicks: number,
+    monotonicMs: number,
+    wallMs: number,
+  ): number {
+    return this.x.shimmer_host_core_neurolynq_span_write_settings(
+      s,
+      channel,
+      group,
+      address,
+      windowTicks,
+      BigInt(monotonicMs),
+      BigInt(wallMs),
+    );
+  }
+
+  neurolynqSpanSpectrumScan(s: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_neurolynq_span_spectrum_scan(s, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  neurolynqSpanSend(s: Handle, destination: number, payload: Uint8Array, monotonicMs: number, wallMs: number): number {
+    return this.withBytes(payload, (ptr, len) =>
+      this.x.shimmer_host_core_neurolynq_span_send(s, destination, ptr, len, BigInt(monotonicMs), BigInt(wallMs)),
+    );
+  }
+
+  neurolynqSpanRequestData(s: Handle, destination: number, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_neurolynq_span_request_data(s, destination, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  neurolynqSpanRequestStatus(s: Handle, destination: number, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_neurolynq_span_request_status(s, destination, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  neurolynqSpanStartRecording(s: Handle, destination: number, session: number, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_neurolynq_span_start_recording(
+      s,
+      destination,
+      session,
+      BigInt(monotonicMs),
+      BigInt(wallMs),
+    );
+  }
+
+  neurolynqSpanStopRecording(s: Handle, destination: number, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_neurolynq_span_stop_recording(s, destination, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  neurolynqSpanStopAll(s: Handle, destination: number, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_neurolynq_span_stop_all(s, destination, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  neurolynqSpanTestCommand(s: Handle, destination: number, sub: number, led: number, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_neurolynq_span_test_command(s, destination, sub, led, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  neurolynqSpanSync(s: Handle, destination: number, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_neurolynq_span_sync(s, destination, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  neurolynqSpanSetSweep(s: Handle, windowTicks: number, highestAddress: number): number {
+    return this.x.shimmer_host_core_neurolynq_span_set_sweep(s, windowTicks, highestAddress);
+  }
+
+  neurolynqSpanState(s: Handle): number {
+    return this.x.shimmer_host_core_neurolynq_span_state(s);
+  }
+
+  neurolynqSpanNextDeadline(s: Handle): number {
+    return Number(this.x.shimmer_host_core_neurolynq_span_next_deadline(s));
+  }
+
+  neurolynqSpanVersion(s: Handle, item: number): number {
+    return this.x.shimmer_host_core_neurolynq_span_version(s, item);
+  }
+
+  neurolynqSpanSettings(s: Handle, item: number): number {
+    return this.x.shimmer_host_core_neurolynq_span_settings(s, item);
+  }
+
+  neurolynqSpanNextWrite(s: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_host_core_neurolynq_span_next_write(s, this.scratch));
+  }
+
+  neurolynqSpanNextEvent(s: Handle): number {
+    return this.x.shimmer_host_core_neurolynq_span_next_event(s);
+  }
+
+  neurolynqSpanEventState(s: Handle): number {
+    return this.x.shimmer_host_core_neurolynq_span_event_state(s);
+  }
+
+  neurolynqSpanEventText(s: Handle): string | null {
+    return this.text(this.x.shimmer_host_core_neurolynq_span_event_text(s));
+  }
+
+  neurolynqSpanEventValues(s: Handle): Float64Array {
+    const ptr = this.x.shimmer_host_core_neurolynq_span_event_values(s, this.scratch);
+    return ptr ? this.doublesOut(ptr) : new Float64Array(0);
+  }
+
+  neurolynqSpanEventBytes(s: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_host_core_neurolynq_span_event_bytes(s, this.scratch));
+  }
+
+  // --- A NeuroLynQ node over its own link ------------------------------------------------------
+
+  neurolynqNodeNew(): Handle {
+    return this.x.shimmer_host_core_neurolynq_node_new();
+  }
+
+  neurolynqNodeFree(n: Handle): void {
+    this.x.shimmer_host_core_neurolynq_node_free(n);
+  }
+
+  neurolynqNodeConnect(n: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_neurolynq_node_connect(n, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  neurolynqNodeReceive(n: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number {
+    return this.withBytes(data, (ptr, len) =>
+      this.x.shimmer_host_core_neurolynq_node_receive(n, ptr, len, BigInt(monotonicMs), BigInt(wallMs)),
+    );
+  }
+
+  neurolynqNodeTick(n: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_neurolynq_node_tick(n, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  neurolynqNodeLinkLost(n: Handle, reason: string, monotonicMs: number, wallMs: number): number {
+    return this.withText(reason, (r) => this.x.shimmer_host_core_neurolynq_node_link_lost(n, r, BigInt(monotonicMs), BigInt(wallMs)));
+  }
+
+  neurolynqNodeReadBattery(n: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_neurolynq_node_read_battery(n, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  neurolynqNodeReadRealTimeClock(n: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_neurolynq_node_read_real_time_clock(n, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  neurolynqNodeSetRealTimeClock(n: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_neurolynq_node_set_real_time_clock(n, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  neurolynqNodeReadClockSetTime(n: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_neurolynq_node_read_clock_set_time(n, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  neurolynqNodeReadInfomem(n: Handle, offset: number, length: number, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_neurolynq_node_read_infomem(n, offset, length, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  neurolynqNodeWriteInfomem(n: Handle, offset: number, data: Uint8Array, monotonicMs: number, wallMs: number): number {
+    return this.withBytes(data, (ptr, len) =>
+      this.x.shimmer_host_core_neurolynq_node_write_infomem(n, offset, ptr, len, BigInt(monotonicMs), BigInt(wallMs)),
+    );
+  }
+
+  neurolynqNodeReadRadioSettings(n: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_neurolynq_node_read_radio_settings(n, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  neurolynqNodeReadLiveRadioSettings(n: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_neurolynq_node_read_live_radio_settings(n, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  neurolynqNodeWriteRadioSettings(
+    n: Handle,
+    channel: number,
+    group: number,
+    address: number,
+    windowTicks: number,
+    monotonicMs: number,
+    wallMs: number,
+  ): number {
+    return this.x.shimmer_host_core_neurolynq_node_write_radio_settings(
+      n,
+      channel,
+      group,
+      address,
+      windowTicks,
+      BigInt(monotonicMs), BigInt(wallMs),
+    );
+  }
+
+  neurolynqNodeSetLed(n: Handle, state: number, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_neurolynq_node_set_led(n, state, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  neurolynqNodeEnterBootloader(n: Handle, seconds: number, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_neurolynq_node_enter_bootloader(n, seconds, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  neurolynqNodeReadStorageInfo(n: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_neurolynq_node_read_storage_info(n, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  neurolynqNodeReadStorageSession(n: Handle, index: number, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_neurolynq_node_read_storage_session(n, index, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  neurolynqNodeReadStorageFiles(n: Handle, handle: number, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_neurolynq_node_read_storage_files(n, handle, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  neurolynqNodeListStorage(n: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_neurolynq_node_list_storage(n, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  neurolynqNodeReadStorageWindow(
+    n: Handle,
+    handle: number,
+    file: number,
+    offset: number,
+    length: number,
+    monotonicMs: number,
+    wallMs: number,
+  ): number {
+    return this.x.shimmer_host_core_neurolynq_node_read_storage_window(
+      n,
+      handle,
+      file,
+      offset,
+      length,
+      BigInt(monotonicMs),
+      BigInt(wallMs),
+    );
+  }
+
+  neurolynqNodeReadStorageFile(n: Handle, handle: number, file: number, size: number, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_neurolynq_node_read_storage_file(n, handle, file, size, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  neurolynqNodeDownloadStorage(n: Handle, stamp: string, monotonicMs: number, wallMs: number): number {
+    return this.withText(stamp, (s) =>
+      this.x.shimmer_host_core_neurolynq_node_download_storage(n, s, BigInt(monotonicMs), BigInt(wallMs)),
+    );
+  }
+
+  neurolynqNodeEraseStorage(n: Handle, scope: number, handle: number, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_neurolynq_node_erase_storage(n, scope, handle, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  neurolynqNodeFormatStorage(n: Handle, mode: number, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_neurolynq_node_format_storage(n, mode, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  neurolynqNodeState(n: Handle): number {
+    return this.x.shimmer_host_core_neurolynq_node_state(n);
+  }
+
+  neurolynqNodeNextDeadline(n: Handle): number {
+    return Number(this.x.shimmer_host_core_neurolynq_node_next_deadline(n));
+  }
+
+  neurolynqNodeKind(n: Handle): number {
+    return this.x.shimmer_host_core_neurolynq_node_kind(n);
+  }
+
+  neurolynqNodeVersion(n: Handle, item: number): number {
+    return this.x.shimmer_host_core_neurolynq_node_version(n, item);
+  }
+
+  neurolynqNodeMac(n: Handle): string | null {
+    return this.text(this.x.shimmer_host_core_neurolynq_node_mac(n));
+  }
+
+  neurolynqNodeBoard(n: Handle, item: number): number {
+    return this.x.shimmer_host_core_neurolynq_node_board(n, item);
+  }
+
+  neurolynqNodeStoredSettings(n: Handle, item: number): number {
+    return this.x.shimmer_host_core_neurolynq_node_stored_settings(n, item);
+  }
+
+  neurolynqNodeClockSetTime(n: Handle): number {
+    return Number(this.x.shimmer_host_core_neurolynq_node_clock_set_time(n));
+  }
+
+  neurolynqNodeNextWrite(n: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_host_core_neurolynq_node_next_write(n, this.scratch));
+  }
+
+  neurolynqNodeNextEvent(n: Handle): number {
+    return this.x.shimmer_host_core_neurolynq_node_next_event(n);
+  }
+
+  neurolynqNodeEventState(n: Handle): number {
+    return this.x.shimmer_host_core_neurolynq_node_event_state(n);
+  }
+
+  neurolynqNodeEventText(n: Handle): string | null {
+    return this.text(this.x.shimmer_host_core_neurolynq_node_event_text(n));
+  }
+
+  neurolynqNodeEventValues(n: Handle): Float64Array {
+    const ptr = this.x.shimmer_host_core_neurolynq_node_event_values(n, this.scratch);
+    return ptr ? this.doublesOut(ptr) : new Float64Array(0);
+  }
+
+  neurolynqNodeEventBytes(n: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_host_core_neurolynq_node_event_bytes(n, this.scratch));
+  }
+
+  // --- A NeuroLynQ node's files ----------------------------------------------------------------
+
+  neurolynqGqFileCheck(data: Uint8Array, recordBytes: number, mac: string): Handle {
+    return this.withBytes(data, (ptr, len) =>
+      this.withText(mac, (macPtr) => this.x.shimmer_host_core_neurolynq_gq_file_check(ptr, len, recordBytes, macPtr)),
+    );
+  }
+
+  neurolynqGqFileFree(file: Handle): void {
+    this.x.shimmer_host_core_neurolynq_gq_file_free(file);
+  }
+
+  neurolynqGqFileRefusal(file: Handle): string | null {
+    return this.text(this.x.shimmer_host_core_neurolynq_gq_file_refusal(file));
+  }
+
+  neurolynqGqFileFieldCount(file: Handle): number {
+    return this.x.shimmer_host_core_neurolynq_gq_file_field_count(file);
+  }
+
+  neurolynqGqFileFieldKey(file: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_host_core_neurolynq_gq_file_field_key(file, i));
+  }
+
+  neurolynqGqFileFieldNumber(file: Handle, i: number): number {
+    return this.x.shimmer_host_core_neurolynq_gq_file_field_number(file, i);
+  }
+
+  neurolynqGqFileFieldText(file: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_host_core_neurolynq_gq_file_field_text(file, i));
+  }
+
+  neurolynqGqFileProblemCount(file: Handle): number {
+    return this.x.shimmer_host_core_neurolynq_gq_file_problem_count(file);
+  }
+
+  neurolynqGqFileProblem(file: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_host_core_neurolynq_gq_file_problem(file, i));
+  }
+
+  neurolynqGqFileRecordCount(file: Handle): number {
+    return this.x.shimmer_host_core_neurolynq_gq_file_record_count(file);
+  }
+
+  neurolynqGqFileRecords(file: Handle, column: number): Float64Array {
+    return this.doublesOut(this.x.shimmer_host_core_neurolynq_gq_file_records(file, column, this.scratch));
+  }
+
+  neurolynqNodeBackupPlanNew(): Handle {
+    return this.x.shimmer_host_core_neurolynq_node_backup_plan_new();
+  }
+
+  neurolynqNodeBackupPlanFree(plan: Handle): void {
+    this.x.shimmer_host_core_neurolynq_node_backup_plan_free(plan);
+  }
+
+  neurolynqNodeBackupPlanAddSession(plan: Handle, handle: number, dbSession: number, trialFolder: string, sessionFolder: string): number {
+    return this.withText(trialFolder, (trial) =>
+      this.withText(sessionFolder, (session) =>
+        this.x.shimmer_host_core_neurolynq_node_backup_plan_add_session(plan, handle, dbSession, trial, session),
+      ),
+    );
+  }
+
+  neurolynqNodeBackupPlanAddFile(plan: Handle, file: number, size: number): number {
+    return this.x.shimmer_host_core_neurolynq_node_backup_plan_add_file(plan, file, size);
+  }
+
+  neurolynqNodeBackupPlanMake(plan: Handle, mac: string, stamp: string): number {
+    return this.withText(mac, (macPtr) =>
+      this.withText(stamp, (stampPtr) => this.x.shimmer_host_core_neurolynq_node_backup_plan_make(plan, macPtr, stampPtr)),
+    );
+  }
+
+  neurolynqNodeBackupPlanRefusal(plan: Handle): string | null {
+    return this.text(this.x.shimmer_host_core_neurolynq_node_backup_plan_refusal(plan));
+  }
+
+  neurolynqNodeBackupPlanMac(plan: Handle): string | null {
+    return this.text(this.x.shimmer_host_core_neurolynq_node_backup_plan_mac(plan));
+  }
+
+  neurolynqNodeBackupPlanStamp(plan: Handle): string | null {
+    return this.text(this.x.shimmer_host_core_neurolynq_node_backup_plan_stamp(plan));
+  }
+
+  neurolynqNodeBackupPlanBytes(plan: Handle): number {
+    return Number(this.x.shimmer_host_core_neurolynq_node_backup_plan_bytes(plan));
+  }
+
+  neurolynqNodeBackupPlanFileCount(plan: Handle): number {
+    return this.x.shimmer_host_core_neurolynq_node_backup_plan_file_count(plan);
+  }
+
+  neurolynqNodeBackupPlanFilePath(plan: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_host_core_neurolynq_node_backup_plan_file_path(plan, i));
+  }
+
+  neurolynqNodeBackupPlanFileSession(plan: Handle, i: number): number {
+    return this.x.shimmer_host_core_neurolynq_node_backup_plan_file_session(plan, i);
+  }
+
+  neurolynqNodeBackupPlanFileHandle(plan: Handle, i: number): number {
+    return this.x.shimmer_host_core_neurolynq_node_backup_plan_file_handle(plan, i);
+  }
+
+  neurolynqNodeBackupPlanFileNumber(plan: Handle, i: number): number {
+    return this.x.shimmer_host_core_neurolynq_node_backup_plan_file_number(plan, i);
+  }
+
+  neurolynqNodeBackupPlanFileSize(plan: Handle, i: number): number {
+    return Number(this.x.shimmer_host_core_neurolynq_node_backup_plan_file_size(plan, i));
+  }
+
+  neurolynqNodeBackupPlanVerify(plan: Handle, i: number, data: Uint8Array, deviceMac: string): string | null {
+    return this.withBytes(data, (ptr, len) =>
+      this.withText(deviceMac, (macPtr) =>
+        this.text(this.x.shimmer_host_core_neurolynq_node_backup_plan_verify(plan, i, ptr, len, macPtr)),
+      ),
+    );
+  }
+
+  neurolynqNodeStorageRefusal(state: number, flags: number): string | null {
+    return this.text(this.x.shimmer_host_core_neurolynq_node_storage_refusal(state, flags));
+  }
+
+  // --- A NeuroLynQ trial's plan --------------------------------------------------------------
+
+  neurolynqSlotIndex(address: number): number {
+    return this.x.shimmer_host_core_neurolynq_slot_index(address);
+  }
+
+  neurolynqAddressesCollide(a: number, b: number): number {
+    return this.x.shimmer_host_core_neurolynq_addresses_collide(a, b);
+  }
+
+  neurolynqWindowMs(ticks: number): number {
+    return this.x.shimmer_host_core_neurolynq_window_ms(ticks);
+  }
+
+  neurolynqWindowTicks(windowMs: number): number {
+    return this.x.shimmer_host_core_neurolynq_window_ticks(windowMs) >>> 0;
+  }
+
+  neurolynqSlotOffsetMs(address: number, windowMs: number): number {
+    return this.x.shimmer_host_core_neurolynq_slot_offset_ms(address, windowMs);
+  }
+
+  neurolynqSweepDurationMs(addresses: Uint8Array, windowMs: number): number {
+    return this.withBytes(addresses, (ptr, len) =>
+      this.x.shimmer_host_core_neurolynq_sweep_duration_ms(ptr, len, windowMs),
+    );
+  }
+
+  neurolynqMaxNodesPerSpan(samplingHz: number, windowMs: number): number {
+    return this.x.shimmer_host_core_neurolynq_max_nodes_per_span(samplingHz, windowMs) >>> 0;
+  }
+
+  neurolynqSlotFitNew(): Handle {
+    return this.x.shimmer_host_core_neurolynq_slot_fit_new();
+  }
+
+  neurolynqSlotFitFree(f: Handle): void {
+    this.x.shimmer_host_core_neurolynq_slot_fit_free(f);
+  }
+
+  neurolynqSlotFitAdd(f: Handle, address: number, offsetMs: number): number {
+    return this.x.shimmer_host_core_neurolynq_slot_fit_add(f, address, offsetMs);
+  }
+
+  neurolynqSlotFitValues(f: Handle): Float64Array {
+    return this.doublesOut(this.x.shimmer_host_core_neurolynq_slot_fit_values(f, this.scratch));
+  }
+
+  neurolynqChannelValue(spectrum: ArrayLike<number>, channel: number, item: number): number {
+    return this.withSpectrum(spectrum, (ptr) => this.x.shimmer_host_core_neurolynq_channel_value(ptr, channel, item));
+  }
+
+  neurolynqChannelRanked(spectrum: ArrayLike<number>, allowed: number, metric: number, place: number): number {
+    return this.withSpectrum(spectrum, (ptr) =>
+      this.x.shimmer_host_core_neurolynq_channel_ranked(ptr, allowed, metric, place),
+    );
+  }
+
+  neurolynqChannelRated(spectrum: ArrayLike<number>, metric: number): number {
+    return this.withSpectrum(spectrum, (ptr) => this.x.shimmer_host_core_neurolynq_channel_rated(ptr, metric));
+  }
+
+  neurolynqChannelAssigned(spectrum: ArrayLike<number>, allowed: number, metric: number, span: number): number {
+    return this.withSpectrum(spectrum, (ptr) =>
+      this.x.shimmer_host_core_neurolynq_channel_assigned(ptr, allowed, metric, span),
+    );
+  }
+
+  neurolynqSpectrumSurveyNew(samplesToGet: number, percentile: number): Handle {
+    return this.x.shimmer_host_core_neurolynq_spectrum_survey_new(samplesToGet, percentile);
+  }
+
+  neurolynqSpectrumSurveyFree(s: Handle): void {
+    this.x.shimmer_host_core_neurolynq_spectrum_survey_free(s);
+  }
+
+  neurolynqSpectrumSurveyAdd(s: Handle, spectrum: ArrayLike<number>): number {
+    return this.withSpectrum(spectrum, (ptr) => this.x.shimmer_host_core_neurolynq_spectrum_survey_add(s, ptr));
+  }
+
+  neurolynqSpectrumSurveySweeps(s: Handle): number {
+    return this.x.shimmer_host_core_neurolynq_spectrum_survey_sweeps(s) >>> 0;
+  }
+
+  neurolynqSpectrumSurveyComplete(s: Handle): number {
+    return this.x.shimmer_host_core_neurolynq_spectrum_survey_complete(s);
+  }
+
+  neurolynqSpectrumSurveyProgress(s: Handle): number {
+    return this.x.shimmer_host_core_neurolynq_spectrum_survey_progress(s);
+  }
+
+  neurolynqSpectrumSurveyReduce(s: Handle): Float64Array {
+    return this.doublesOut(this.x.shimmer_host_core_neurolynq_spectrum_survey_reduce(s, this.scratch));
+  }
+
+  neurolynqTrialPlanNew(): Handle {
+    return this.x.shimmer_host_core_neurolynq_trial_plan_new();
+  }
+
+  neurolynqTrialPlanFree(p: Handle): void {
+    this.x.shimmer_host_core_neurolynq_trial_plan_free(p);
+  }
+
+  neurolynqTrialPlanSet(p: Handle, option: number, value: number): number {
+    return this.x.shimmer_host_core_neurolynq_trial_plan_set(p, option, value);
+  }
+
+  neurolynqTrialPlanAddIdInUse(p: Handle, channel: number, id: number): number {
+    return this.x.shimmer_host_core_neurolynq_trial_plan_add_id_in_use(p, channel, id);
+  }
+
+  neurolynqTrialPlanPair(p: Handle, channels: Uint8Array, nodes: number): number {
+    return this.withBytes(channels, (ptr, len) => this.x.shimmer_host_core_neurolynq_trial_plan_pair(p, ptr, len, nodes));
+  }
+
+  neurolynqTrialPlanPlan(
+    p: Handle,
+    spectrum: ArrayLike<number>,
+    allowed: number,
+    metric: number,
+    spans: number,
+    nodes: number,
+  ): number {
+    return this.withSpectrum(spectrum, (ptr) =>
+      this.x.shimmer_host_core_neurolynq_trial_plan_plan(p, ptr, allowed, metric, spans, nodes),
+    );
+  }
+
+  neurolynqTrialPlanValue(p: Handle, item: number): number {
+    return this.x.shimmer_host_core_neurolynq_trial_plan_value(p, item);
+  }
+
+  neurolynqTrialPlanSpan(p: Handle, span: number, item: number): number {
+    return this.x.shimmer_host_core_neurolynq_trial_plan_span(p, span, item);
+  }
+
+  neurolynqTrialPlanNode(p: Handle, node: number, item: number): number {
+    return this.x.shimmer_host_core_neurolynq_trial_plan_node(p, node, item);
+  }
+
+  neurolynqTrialPlanNodeText(p: Handle, node: number): string | null {
+    return this.text(this.x.shimmer_host_core_neurolynq_trial_plan_node_text(p, node));
+  }
+
+  // --- A serial port's probe -----------------------------------------------------------------
+
+  neurolynqUsbPortKind(vendor: number, product: number): number {
+    return this.x.shimmer_host_core_neurolynq_usb_port_kind(vendor, product);
+  }
+
+  neurolynqPortProbeNew(usbVendor: number, usbProduct: number, timeoutMs: number, nativeFirst: number): Handle {
+    return this.x.shimmer_host_core_neurolynq_port_probe_new(usbVendor, usbProduct, timeoutMs, nativeFirst);
+  }
+
+  neurolynqPortProbeFree(p: Handle): void {
+    this.x.shimmer_host_core_neurolynq_port_probe_free(p);
+  }
+
+  neurolynqPortProbeStart(p: Handle, monotonicMs: number): number {
+    return this.x.shimmer_host_core_neurolynq_port_probe_start(p, BigInt(monotonicMs));
+  }
+
+  neurolynqPortProbeReceive(p: Handle, data: Uint8Array, monotonicMs: number): number {
+    return this.withBytes(data, (ptr, len) =>
+      this.x.shimmer_host_core_neurolynq_port_probe_receive(p, ptr, len, BigInt(monotonicMs)),
+    );
+  }
+
+  neurolynqPortProbeTick(p: Handle, monotonicMs: number): number {
+    return this.x.shimmer_host_core_neurolynq_port_probe_tick(p, BigInt(monotonicMs));
+  }
+
+  neurolynqPortProbeNextDeadline(p: Handle): number {
+    return Number(this.x.shimmer_host_core_neurolynq_port_probe_next_deadline(p));
+  }
+
+  neurolynqPortProbeNextWrite(p: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_host_core_neurolynq_port_probe_next_write(p, this.scratch));
+  }
+
+  neurolynqPortProbeRole(p: Handle): number {
+    return this.x.shimmer_host_core_neurolynq_port_probe_role(p);
+  }
+
+  neurolynqPortProbeVersion(p: Handle, item: number): number {
+    return this.x.shimmer_host_core_neurolynq_port_probe_version(p, item);
+  }
+
+  neurolynqPortProbeStepCount(p: Handle): number {
+    return this.x.shimmer_host_core_neurolynq_port_probe_step_count(p) >>> 0;
+  }
+
+  neurolynqPortProbeStepText(p: Handle, step: number, item: number): string | null {
+    return this.text(this.x.shimmer_host_core_neurolynq_port_probe_step_text(p, step, item));
+  }
+
   // --- SD sessions ---------------------------------------------------------------------------
 
   sdSessionNew(): Handle {
@@ -3323,6 +4158,12 @@ export class WasmCore implements Core {
   /** `len` zeroed bytes in the module, aligned for a double or an int64, for `f`; freed after. */
   private withBuffer<T>(len: number, f: (ptr: Ptr) => T): T {
     return this.withBytes(new Uint8Array(len + 7), (ptr) => f(Math.ceil(ptr / 8) * 8));
+  }
+
+  /** As `withDoubles`, for a NeuroLynQ spectrum: 86 points, or a RangeError. */
+  private withSpectrum<T>(values: ArrayLike<number>, f: (ptr: Ptr) => T): T {
+    if (values.length !== 86) throw new RangeError(`a spectrum is 86 points, not ${values.length}`);
+    return this.withDoubles(values, f);
   }
 
   /** As `withBytes`, for doubles: `f` gets their address. */

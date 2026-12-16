@@ -32,23 +32,27 @@ public class AndroidTraceReplayTest {
 		return InstrumentationRegistry.getInstrumentation().getContext().getAssets();
 	}
 
-	@Parameters(name = "{0}")
+	@Parameters(name = "{0}/{1}")
 	public static Collection<Object[]> traces() throws IOException {
-		String[] names = assets().list("traces");
-		assertTrue("no traces in the test's assets", names != null && names.length > 0);
-		Arrays.sort(names);
 		List<Object[]> traces = new ArrayList<Object[]>();
-		for (String name : names) {
-			if (name.endsWith(".trace")) {
-				traces.add(new Object[] { name });
+		for (String folder : new String[] { "traces" }) {
+			String[] names = assets().list(folder);
+			assertTrue("no traces in the test's assets/" + folder, names != null && names.length > 0);
+			Arrays.sort(names);
+			for (String name : names) {
+				if (name.endsWith(".trace")) {
+					traces.add(new Object[] { folder, name });
+				}
 			}
 		}
 		return traces;
 	}
 
+	private final String mFolder;
 	private final String mName;
 
-	public AndroidTraceReplayTest(String name) {
+	public AndroidTraceReplayTest(String folder, String name) {
+		mFolder = folder;
 		mName = name;
 	}
 
@@ -56,7 +60,7 @@ public class AndroidTraceReplayTest {
 	public void replaysIdentically() throws IOException {
 		List<String> lines = new ArrayList<String>();
 		try (BufferedReader r = new BufferedReader(
-				new InputStreamReader(assets().open("traces/" + mName), StandardCharsets.UTF_8))) {
+				new InputStreamReader(assets().open(mFolder + "/" + mName), StandardCharsets.UTF_8))) {
 			for (String line = r.readLine(); line != null; line = r.readLine()) {
 				lines.add(line);
 			}

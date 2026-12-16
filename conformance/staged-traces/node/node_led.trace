@@ -1,0 +1,57 @@
+shimmer-host-core-node-trace	1
+call	connect	6140001000	1797100000000
+write	2403020103cadc
+event	state	CONNECTING
+deadline	6140001500
+call	receive	6140001060	1797100000060	2402090103390900010001018b96
+write	2403020102fbef
+deadline	6140001560
+call	receive	6140001120	1797100000120	2402080102aabbccdd01a4c910
+write	24030403021000f9d4
+deadline	6140001620
+call	receive	6140001180	1797100000180	2402120302390200ffffaabbccdd01a4ffffffffffe3bf
+write	2403050106070001f9c9
+deadline	6140001680
+call	receive	6140001240	1797100000240	2402090106139bc800020083d3ad
+event	noderadiosettings	4033000000000000 40e3790000000000 4000000000000000 4060600000000000 3ff0000000000000
+event	initialised	ShimmerGQ, hardware 57, firmware 1.1.1, MAC AABBCCDD01A4, stored radio settings: channel 19, group 0x9BC8, address 0x0002, window 131 ticks (3.998 ms)
+event	state	READY
+deadline	none
+call	setled	6140001300	1797100000300	3
+write	2401030107035a12
+deadline	6140001800
+call	receive	6140001340	1797100000340	cab0
+write	24030201070e10
+deadline	6140001840
+call	receive	6140001380	1797100000380	24020301070388fc
+event	noderesult	4022000000000000 0000000000000000	LED: held on
+deadline	none
+call	setled	6140001400	1797100000400	0
+write	2401030107003922
+deadline	6140001900
+call	receive	6140001440	1797100000440	ca
+deadline	6140001900
+call	receive	6140001441	1797100000441	b0
+write	24030201070e10
+deadline	6140001941
+call	receive	6140001480	1797100000480	240203010700ebcc
+event	noderesult	4022000000000000 0000000000000000	LED: released to the node
+deadline	none
+call	setled	6140001500	1797100000500	2
+write	2401030107027b02
+deadline	6140002000
+call	receive	6140001540	1797100000540	cab0
+write	24030201070e10
+deadline	6140002040
+call	receive	6140001580	1797100000580	24020301070388fc
+event	noderesult	4022000000000000 4022000000000000	LED: wrote 2 (held off) but reads back 3 (held on)
+deadline	none
+call	setled	6140001600	1797100000600	4
+event	noderesult	4022000000000000 4020000000000000	LED: not sent; LED state 4 is not one a node takes (0 release, 2 hold off, 3 hold on; bit 1 the hold, bit 0 the state)
+deadline	none
+call	enterbootloader	6140001601	1797100000601	0
+event	noderesult	4024000000000000 4020000000000000	bootloader entry: not sent; a ShimmerGQ has no bootloader entry over its dock (its main processor's properties stop at POR, 0x08)
+deadline	none
+call	receive	6140001602	1797100000602	cab0
+event	discarded	2 unexpected byte(s) dropped
+deadline	none

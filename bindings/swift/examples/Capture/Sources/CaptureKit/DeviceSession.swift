@@ -916,6 +916,9 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
             .verisenseFactoryTestReportText, .verisenseFactoryTestReport, .verisenseOperationResult:
             // A Verisense session's own; a Shimmer's protocol makes none.
             break
+        case .spanSettings, .spectrum, .nodeData, .nodeStatus, .radioFrame, .powerOnReset, .spanResult:
+            // A NeuroLynQ Span's own (SpanProtocol's); a Shimmer's protocol makes none.
+            break
         case .eventStreamResult:
             // A probe's answer, or the event markers turned on or off.
             guard let r = e.eventStream else { break }

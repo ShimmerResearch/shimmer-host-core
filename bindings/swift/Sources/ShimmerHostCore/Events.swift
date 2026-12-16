@@ -197,6 +197,20 @@ public enum EventType: Int32, Sendable {
     /// How a `VerisenseSession` operation ended (C ABI 23); each ends with exactly one, the state
     /// left as it was. See `Event.verisenseOperationResult`.
     case verisenseOperationResult = 41
+    /// A Span's radio settings, as it read them (C ABI 41); see `Event.spanSettings`.
+    case spanSettings = 43
+    /// A Span's spectrum scan; see `Event.spectrum`.
+    case spectrum = 44
+    /// A node's reading; see `Event.nodeData` and `Event.frame`.
+    case nodeData = 45
+    /// A node's status; see `Event.nodeStatus` and `Event.frame`.
+    case nodeStatus = 46
+    /// Any other radio frame addressed to the Span; see `Event.frame`.
+    case radioFrame = 47
+    /// The Span restarted, and said so.
+    case powerOnReset = 48
+    /// How a `SpanProtocol` request ended; see `Event.span`.
+    case spanResult = 49
 }
 
 /// How a factory test ended: FACTORY_TEST_RESULT's second value.
@@ -654,6 +668,37 @@ public struct Event: Equatable, Sendable {
     /// BASE_RESULT's.
     public var base: BaseResult? {
         type == .baseResult ? BaseResult(values: values, message: message ?? "") : nil
+    }
+
+    /// SPAN_SETTINGS's (C ABI 41).
+    public var spanSettings: SpanSettings? {
+        type == .spanSettings ? SpanSettings(values: values) : nil
+    }
+
+    /// SPECTRUM's: one point a MHz from 2400 MHz, in dBm, nil where the Span measured none.
+    public var spectrum: [Double?]? {
+        type == .spectrum ? values.map { $0.isNaN ? nil : $0 } : nil
+    }
+
+    /// The radio frame of a NODE_DATA, NODE_STATUS or RADIO_FRAME, as the Span received it.
+    public var frame: RadioFrame? {
+        type == .nodeData || type == .nodeStatus || type == .radioFrame
+            ? RadioFrame(values: values, payload: packet) : nil
+    }
+
+    /// NODE_DATA's reading.
+    public var nodeData: NodeData? {
+        type == .nodeData ? NodeData(values: values) : nil
+    }
+
+    /// NODE_STATUS's status.
+    public var nodeStatus: NodeStatus? {
+        type == .nodeStatus ? NodeStatus(values: values) : nil
+    }
+
+    /// SPAN_RESULT's; nil for codes this binding does not know.
+    public var span: SpanResult? {
+        type == .spanResult ? SpanResult(values: values, message: message ?? "") : nil
     }
 
     /// SD_DATA's: where its bytes go in the file.

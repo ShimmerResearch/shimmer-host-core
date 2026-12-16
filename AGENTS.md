@@ -1,8 +1,8 @@
 # shimmer-host-core
 
 The `shimmer-host-core` library: one implementation of the Shimmer device protocols and device
-models, written in Rust. It covers Shimmer3 and Shimmer3R (LogAndStream) and Verisense, with
-NeuroLynQ in development. It sits behind one C ABI and has a binding for each language. It is meant
+models, written in Rust. It covers Shimmer3 and Shimmer3R (LogAndStream), Verisense and
+NeuroLynQ. It sits behind one C ABI and has a binding for each language. It is meant
 to replace the hand-written host APIs over time. Until an API has moved onto it, that API is still
 its own implementation.
 
@@ -35,8 +35,10 @@ The core's tests require it to reproduce the Java driver's results
   Until then the library keeps the old rule, and nothing reports it.
 - **Where the driver has no such feature, or is wrong, the firmware is the reference.** For
   Shimmer3 and Shimmer3R that is `log-and-stream-common`'s `docs/` and source; for Verisense it is
-  `verisense-firmware`. Say so in the doc comment, and keep the test asserting the departure next
-  to the Java value, as the Verisense tests do.
+  `verisense-firmware`; for the NeuroLynQ Span and its nodes it is `shimmerGQ-firmware`'s
+  `SR9_SPAN` and `SR56_GQ_802154`, and their nRF52840 ports in `verisense-firmware`. Say so in
+  the doc comment, and keep the test asserting the departure next to the Java value, as the
+  Verisense tests do.
 - **State the rule itself, and cite the firmware or the Java driver where they agree.** Never cite
   another host API's port as the reference: the library is meant to replace those ports.
 
@@ -44,6 +46,11 @@ The core's tests require it to reproduce the Java driver's results
 
 The core's Rust tests write `conformance/traces/` and the Verisense vectors. Every binding replays
 them through its own API and must reproduce every line, on every OS.
+
+`conformance/staged-traces/` holds traces of calls the C ABI carries that not every binding has
+yet (a NeuroLynQ node's, C ABI 42, in `node/`). `tests/abi.rs`, `conformance/run_traces.mjs` and
+each binding that has those calls replay them; a trace moves to `traces/` once every binding does,
+as the NeuroLynQ Span's (C ABI 41) did.
 
 - **Regenerate traces only when the core's behaviour changes on purpose.** Run
   `SHIMMER_UPDATE_TRACES=1 cargo test --release`, then read the diff line by line. Every changed
@@ -164,5 +171,5 @@ Run `python tools/check_docs.py` before pushing a change to any Markdown file. I
 broken link or heading anchor, and warns on a sentence over 40 words, a heading that names a
 change, and change-log phrasing. Leave no new warning behind.
 
-Branches and PR titles start with the Jira key: `DEV-1134` is the umbrella ticket, and `DEV-1381`
-covers Verisense. PRs are squash-merged.
+Branches and PR titles start with the Jira key: `DEV-1134` is the umbrella ticket, `DEV-1381`
+covers Verisense, and `DEV-1726` the NeuroLynQ Span and its nodes. PRs are squash-merged.
