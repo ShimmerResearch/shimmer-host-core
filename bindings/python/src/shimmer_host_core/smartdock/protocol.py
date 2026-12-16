@@ -14,7 +14,7 @@ from ..events import Event, EventType, Output, State
 
 
 class SmartDockRequest(enum.IntEnum):
-    """What a ``SmartDockProtocol`` call asked, by the C ABI's fixed codes (SHIMMER_BASE_REQUEST_)."""
+    """What a ``SmartDockProtocol`` call asked, by the C ABI's fixed codes (SHIMMER_SMARTDOCK_REQUEST_)."""
 
     READ_OCCUPANCY = 0
     READ_ACTIVE_SLOT = 1
@@ -23,7 +23,7 @@ class SmartDockRequest(enum.IntEnum):
 
 
 class SmartDockOutcome(enum.IntEnum):
-    """How it ended, by the C ABI's fixed codes (SHIMMER_BASE_)."""
+    """How it ended, by the C ABI's fixed codes (SHIMMER_SMARTDOCK_)."""
 
     COMPLETE = 0
     REFUSED = 1
@@ -39,7 +39,7 @@ class SmartDockOutcome(enum.IntEnum):
 
 
 class SlotAccess(enum.IntEnum):
-    """How a slot is routed, by the C ABI's fixed codes (SHIMMER_SLOT_): without its SD card, only
+    """How a slot is routed, by the C ABI's fixed codes (SHIMMER_SMARTDOCK_SLOT_): without its SD card, only
     the Shimmer's UART; with it, the host sees the card as a USB drive too."""
 
     WITHOUT_SD_CARD = 0
