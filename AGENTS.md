@@ -1,8 +1,8 @@
 # shimmer-host-core
 
 The `shimmer-host-core` library: one implementation of the Shimmer device protocols and device
-models, written in Rust. It covers Shimmer3 and Shimmer3R (LogAndStream) and Verisense, with
-NeuroLynQ in development. It sits behind one C ABI and has a binding for each language. It is meant
+models, written in Rust. It covers Shimmer3 and Shimmer3R (LogAndStream), Verisense and
+NeuroLynQ. It sits behind one C ABI and has a binding for each language. It is meant
 to replace the hand-written host APIs over time. Until an API has moved onto it, that API is still
 its own implementation.
 
@@ -35,8 +35,10 @@ The core's tests require it to reproduce the Java driver's results
   Until then the library keeps the old rule, and nothing reports it.
 - **Where the driver has no such feature, or is wrong, the firmware is the reference.** For
   Shimmer3 and Shimmer3R that is `log-and-stream-common`'s `docs/` and source; for Verisense it is
-  `verisense-firmware`. Say so in the doc comment, and keep the test asserting the departure next
-  to the Java value, as the Verisense tests do.
+  `verisense-firmware`; for the NeuroLynQ Span and its nodes it is `shimmerGQ-firmware`'s
+  `SR9_SPAN` and `SR56_GQ_802154`, and their nRF52840 ports in `verisense-firmware`. Say so in
+  the doc comment, and keep the test asserting the departure next to the Java value, as the
+  Verisense tests do.
 - **State the rule itself, and cite the firmware or the Java driver where they agree.** Never cite
   another host API's port as the reference: the library is meant to replace those ports.
 
@@ -44,6 +46,11 @@ The core's tests require it to reproduce the Java driver's results
 
 The core's Rust tests write `conformance/traces/` and the Verisense vectors. Every binding replays
 them through its own API and must reproduce every line, on every OS.
+
+`conformance/staged-traces/` holds traces of calls the C ABI carries that not every binding has
+yet (a NeuroLynQ node's, C ABI 42, in `node/`). `tests/abi.rs`, `conformance/run_traces.mjs` and
+each binding that has those calls replay them; a trace moves to `traces/` once every binding does,
+as the NeuroLynQ Span's (C ABI 41) did.
 
 - **Regenerate traces only when the core's behaviour changes on purpose.** Run
   `SHIMMER_UPDATE_TRACES=1 cargo test --release`, then read the diff line by line. Every changed
@@ -86,17 +93,20 @@ LTO: about a sixth of the compiling, the same results. CI uses it. Each binding 
 toolchain: a JDK and Gradle, Node, the Android SDK with the NDK and cargo-ndk, Xcode, .NET, or Dart
 and Flutter. `docs/BUILDING.md` has their commands.
 
-CI (`.github/workflows/ci.yml`) runs a PR when it is opened, pushed to or marked
-ready for review, never as a draft. It runs only what the PR's change reaches, on Linux and
-Windows: a change to the core or the traces reaches every binding, a change to one binding reaches
-that binding. macOS runs on a PR only when the change reaches Swift or the C header (Dart's
-generated bindings). A newer push cancels the PR's run still going, and a PR of Markdown or run
-records alone runs nothing. The whole matrix, every OS, runs on main on weekday nights (22:00 UTC)
-when main has moved since the last one passed, on a PR that changes the workflow, and by hand:
-`gh workflow run CI --ref <branch>`, which also checks a draft. Swift and the iOS builds run only on
-macOS, and Android only on an emulator, so most changes to them are checked only there. It was off
-from 2026-11-03 to 2026-12-14 for its cost. Run locally what it does not cover (an app on a Mac or
-a phone, the iOS Simulator, a unit), and say in the PR which you ran.
+CI (`.github/workflows/ci.yml`) runs a PR when it is opened, pushed to or marked ready for review,
+never as a draft. It runs only what the change reaches, on Linux and Windows: a change to the core
+or the traces reaches every binding, a change to one binding reaches that binding. The change is
+what has changed since the PR's last run that passed, since what that run tested still stands; on
+the PR's first run, after a rebase, or past 300 files, it is the PR's own files. So a push of
+Markdown or run records alone runs nothing past deciding that, and main moving on does not run a PR
+again until main is merged into it. macOS runs on a PR only when the change reaches Swift or the C
+header (Dart's generated bindings). A newer push cancels the PR's run still going, and a PR of
+Markdown or run records alone runs nothing. The whole matrix, every OS, runs on main on weekday
+nights (22:00 UTC) when main has moved since the last one passed, on a PR that changes the workflow,
+and by hand: `gh workflow run CI --ref <branch>`, which also checks a draft. Swift and the iOS
+builds run only on macOS, and Android only on an emulator, so most changes to them are checked only
+there. It was off from 2026-11-03 to 2026-12-14 for its cost. Run locally what it does not cover (an
+app on a Mac or a phone, the iOS Simulator, a unit), and say in the PR which you ran.
 
 ## Recording what was tested
 
@@ -164,5 +174,5 @@ Run `python tools/check_docs.py` before pushing a change to any Markdown file. I
 broken link or heading anchor, and warns on a sentence over 40 words, a heading that names a
 change, and change-log phrasing. Leave no new warning behind.
 
-Branches and PR titles start with the Jira key: `DEV-1134` is the umbrella ticket, and `DEV-1381`
-covers Verisense. PRs are squash-merged.
+Branches and PR titles start with the Jira key: `DEV-1134` is the umbrella ticket, `DEV-1381`
+covers Verisense, and `DEV-1726` the NeuroLynQ Span and its nodes. PRs are squash-merged.

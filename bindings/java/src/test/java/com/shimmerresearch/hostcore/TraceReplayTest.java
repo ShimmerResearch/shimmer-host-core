@@ -26,8 +26,8 @@ import org.junit.runners.Parameterized.Parameters;
  * {@link SdSession}, a factory report's through {@link FactoryTestReport}, a file records trace's
  * through {@link FileRecords}, a Verisense session's
  * through {@link VerisenseSession}, a Verisense DFU's through {@link VerisenseDfu}, a button mode
- * trace's through {@link Configuration}'s button mode calls and a reconnect trace's through
- * {@link Reconnector}, and what it
+ * trace's through {@link Configuration}'s button mode calls, a reconnect trace's through
+ * {@link Reconnector} and a NeuroLynQ Span's through {@link SpanProtocol}, and what it
  * produced
  * written back in the trace's form, must be the trace's
  * lines exactly. Values are compared as their IEEE bits.
@@ -47,17 +47,27 @@ public class TraceReplayTest {
 	static final String VERISENSE_DFU_HEADER = "shimmer-host-core-verisense-dfu-trace\t1";
 	static final String BUTTON_MODE_HEADER = "shimmer-host-core-button-mode-trace\t1";
 	static final String RECONNECT_HEADER = "shimmer-host-core-reconnect-trace\t1";
+	/** A NeuroLynQ Span's (C ABI 41). */
+	static final String SPAN_HEADER = "shimmer-host-core-span-trace\t1";
+
+	/** conformance/traces: where the shimmer.traces property says, else the checkout's. */
+	static File tracesDir() {
+		return new File(System.getProperty("shimmer.traces", "../../conformance/traces"));
+	}
 
 	@Parameters(name = "{0}")
 	public static Collection<Object[]> traces() {
-		File dir = new File(System.getProperty("shimmer.traces", "../../conformance/traces"));
+		File dir = tracesDir();
 		File[] files = dir.listFiles((d, name) -> name.endsWith(".trace"));
 		assertTrue("no traces in " + dir.getAbsolutePath(), files != null && files.length > 0);
 		Arrays.sort(files);
 		List<Object[]> traces = new ArrayList<Object[]>();
+		int spans = 0;
 		for (File f : files) {
 			traces.add(new Object[] { f.getName(), f });
+			spans += f.getName().startsWith("span_") ? 1 : 0;
 		}
+		assertTrue(spans + " Span traces in " + dir.getAbsolutePath() + "; at least 8 expected", spans >= 8);
 		return traces;
 	}
 
@@ -75,11 +85,16 @@ public class TraceReplayTest {
 	}
 
 	/**
-	 * Replays one trace's lines: each call made through {@link LogAndStreamProtocol}, and what it
-	 * produced must be the trace's lines exactly. Shared with the Android binding's test, which
-	 * reads the same traces from its assets.
+	 * Replays one trace's lines: each call made through {@link LogAndStreamProtocol}, or through the
+	 * API its header names (the class's comment),
+	 * and what it produced must be the trace's lines exactly. Shared with the Android binding's test,
+	 * which reads the same traces from its assets.
 	 */
 	static void replay(String name, List<String> lines) {
+		if (lines.get(0).equals(SPAN_HEADER)) {
+			replaySpan(name, lines);
+			return;
+		}
 		if (lines.get(0).equals(SD_HEADER)) {
 			replaySdDataFile(name, lines);
 			return;
@@ -931,6 +946,103 @@ public class TraceReplayTest {
 		}
 	}
 
+	/** Replays a Span trace (C ABI 41) through one {@link SpanProtocol}. */
+	static void replaySpan(String name, List<String> lines) {
+		try (SpanProtocol s = new SpanProtocol()) {
+			int i = 1;
+			while (i < lines.size()) {
+				String[] call = lines.get(i).split("\t", -1);
+				assertEquals(name + " line " + (i + 1), "call", call[0]);
+				long mono = Long.parseLong(call[2]);
+				long wall = Long.parseLong(call[3]);
+				List<String> got = new ArrayList<String>();
+				Output out = spanCall(name + " line " + (i + 1), s, call, mono, wall, got);
+				for (byte[] w : out.getWrites()) {
+					got.add("write\t" + hex(w));
+				}
+				eventLines(out.getEvents(), new ArrayList<Channel>(), got);
+				long deadline = s.nextDeadline();
+				got.add("deadline\t" + (deadline == Long.MAX_VALUE ? "none" : Long.toString(deadline)));
+				int end = i + 1;
+				while (end < lines.size() && !lines.get(end).startsWith("call\t")) {
+					end++;
+				}
+				assertEquals(name + ": the output of the call on line " + (i + 1), lines.subList(i + 1, end), got);
+				i = end;
+			}
+		}
+	}
+
+	/** Makes one Span trace call through {@link SpanProtocol}: its output, with a query's answer added to {@code got}. */
+	static Output spanCall(String where, SpanProtocol s, String[] call, long mono, long wall, List<String> got) {
+		Output out = new Output(new ArrayList<byte[]>(), new ArrayList<Event>());
+		switch (call[1]) {
+		case "connect":
+			out = s.connect(mono, wall);
+			break;
+		case "receive":
+			out = s.receive(unhex(call[4]), mono, wall);
+			break;
+		case "tick":
+			out = s.tick(mono, wall);
+			break;
+		case "linklost":
+			out = s.linkLost(call[4], mono, wall);
+			break;
+		case "readsettings":
+			out = s.readSettings(mono, wall);
+			break;
+		case "writesettings":
+			out = s.writeSettings(new SpanSettings(Integer.parseInt(call[4]), Integer.parseInt(call[5]),
+					Integer.parseInt(call[6]), Integer.parseInt(call[7])), mono, wall);
+			break;
+		case "spectrumscan":
+			out = s.spectrumScan(mono, wall);
+			break;
+		case "send":
+			out = s.send(Integer.parseInt(call[4]), unhex(call[5]), mono, wall);
+			break;
+		case "requestdata":
+			out = s.requestData(Integer.parseInt(call[4]), mono, wall);
+			break;
+		case "requeststatus":
+			out = s.requestStatus(Integer.parseInt(call[4]), mono, wall);
+			break;
+		case "startrecording":
+			out = s.startRecording(Integer.parseInt(call[4]), Integer.parseInt(call[5]), mono, wall);
+			break;
+		case "stoprecording":
+			out = s.stopRecording(Integer.parseInt(call[4]), mono, wall);
+			break;
+		case "stopall":
+			out = s.stopAll(Integer.parseInt(call[4]), mono, wall);
+			break;
+		case "testcommand":
+			out = s.testCommand(Integer.parseInt(call[4]), Integer.parseInt(call[5]), Integer.parseInt(call[6]), mono, wall);
+			break;
+		case "sync":
+			out = s.sync(Integer.parseInt(call[4]), mono, wall);
+			break;
+		case "sweep":
+			// It sends nothing; its times are only the line's.
+			s.setSweep(Integer.parseInt(call[4]), Integer.parseInt(call[5]));
+			break;
+		case "span": {
+			// A query: the version's five items and the settings' four, from the typed fields.
+			SpanVersion v = s.getSpanVersion();
+			SpanSettings st = s.getSettings();
+			String version = v == null ? "none"
+					: v.hardware + "\t" + v.firmwareIdentifier + "\t" + v.major + "\t" + v.minor + "\t" + v.internal;
+			String settings = st == null ? "none" : st.channel + "\t" + st.group + "\t" + st.address + "\t" + st.windowTicks;
+			got.add("span\t" + version + "\t" + settings);
+			break;
+		}
+		default:
+			throw new AssertionError(where + ": unknown call " + call[1]);
+		}
+		return out;
+	}
+
 	static void replaySdDataFile(String name, List<String> lines) {
 		try (SdDataFile f = new SdDataFile()) {
 			int i = 1;
@@ -1627,6 +1739,34 @@ public class TraceReplayTest {
 			case BASE_RESULT:
 				lines.add("event\tbaseresult\t" + bits(e.base.values()) + "\t" + e.base.message);
 				break;
+			// A Span's (C ABI 41), each from its typed fields, so that their reading of the values is
+			// checked too.
+			case SPAN_SETTINGS:
+				lines.add("event\tspansettings\t" + bits(e.spanSettings.values()));
+				break;
+			case SPECTRUM: {
+				double[] points = new double[e.spectrum.length];
+				for (int k = 0; k < points.length; k++) {
+					points[k] = e.spectrum[k] == null ? Double.NaN : e.spectrum[k];
+				}
+				lines.add("event\tspectrum\t" + bits(points));
+				break;
+			}
+			case NODE_DATA:
+				lines.add("event\tnodedata\t" + bits(concat(e.frame.values(), e.nodeData.values())) + "\t" + hex(e.frame.payload));
+				break;
+			case NODE_STATUS:
+				lines.add("event\tnodestatus\t" + bits(concat(e.frame.values(), e.nodeStatus.values())) + "\t" + hex(e.frame.payload));
+				break;
+			case RADIO_FRAME:
+				lines.add("event\tradioframe\t" + bits(e.frame.values()) + "\t" + hex(e.frame.payload));
+				break;
+			case POWER_ON_RESET:
+				lines.add("event\tpoweronreset");
+				break;
+			case SPAN_RESULT:
+				lines.add("event\tspanresult\t" + bits(e.span.values()) + "\t" + e.span.message);
+				break;
 			// The event channel's and audio recording's events, each from its typed result, so that
 			// its reading of the values is checked too.
 			case EVENT_STREAM_RESULT:
@@ -1655,6 +1795,13 @@ public class TraceReplayTest {
 				break;
 			}
 		}
+	}
+
+	/** Two runs of values, one after the other. */
+	static double[] concat(double[] a, double[] b) {
+		double[] both = Arrays.copyOf(a, a.length + b.length);
+		System.arraycopy(b, 0, both, a.length, b.length);
+		return both;
 	}
 
 	/** An answer that may not be known yet, as the C ABI gives it: 1, 0, or -1 for not known. */

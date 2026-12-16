@@ -1,0 +1,15 @@
+shimmer-host-core-span-trace	1
+call	connect	1000	1790960000000
+write	2403020103cadc
+event	state	CONNECTING
+deadline	3000
+call	receive	1005	1790960000005	240209010338090000000900d6c1
+event	error	connect: hardware 56 with firmware id 9 (version 0.9.0) is not a Span (hardware 7, firmware id 11)
+event	state	FAILED
+deadline	none
+call	span	1006	1790960000006
+span	none	none
+deadline	none
+call	readsettings	1007	1790960000007
+event	spanresult	0000000000000000 4020000000000000	settings read: not sent; called in state Failed
+deadline	none

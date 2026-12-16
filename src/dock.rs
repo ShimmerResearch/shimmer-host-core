@@ -312,15 +312,15 @@ fn memory_payload(property_is_card_id: bool, offset: usize, length: usize, data:
 
 /// A frame the device sent. An ACK or an error has no component, property or payload.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Frame {
-    command: u8,
-    component: u8,
-    property: u8,
-    payload: Vec<u8>,
+pub(crate) struct Frame {
+    pub(crate) command: u8,
+    pub(crate) component: u8,
+    pub(crate) property: u8,
+    pub(crate) payload: Vec<u8>,
 }
 
 /// What the bytes at the front of the receive buffer are.
-enum Front {
+pub(crate) enum Front {
     /// Not enough bytes yet to tell.
     Partial,
     /// The first byte starts no frame: it is dropped, and the next looked at.
@@ -335,7 +335,15 @@ enum Front {
 /// The frame the receive buffer starts with, as AbstractCommsProtocolWired.processRxBuf and
 /// UartRxPacketObject cut them: a DATA_RESPONSE (or READ or WRITE) is its length plus five bytes,
 /// with its payload the length less two from byte 5; an ACK or an error is four bytes.
-fn front(rx: &[u8]) -> Front {
+pub(crate) fn front(rx: &[u8]) -> Front {
+    front_up_to(rx, MAX_LENGTH)
+}
+
+/// `front`, for firmware that sends lengths up to `max_length`. A NeuroLynQ node's takes any a byte
+/// holds (verisense-firmware `docs/VERISENSE_NEUROLYNQ_DOCK_PROTOCOL.md` §2, its buffers sized
+/// for a LEN of 255), and a storage READ frame uses all of it: the component, the property, 8 bytes
+/// of handle, file and offset, and 245 of data.
+pub(crate) fn front_up_to(rx: &[u8], max_length: u8) -> Front {
     let Some(&first) = rx.first() else {
         return Front::Partial;
     };
@@ -350,7 +358,7 @@ fn front(rx: &[u8]) -> Front {
             let Some(&length) = rx.get(2) else {
                 return Front::Partial;
             };
-            if !(2..=MAX_LENGTH).contains(&length) {
+            if !(2..=max_length).contains(&length) {
                 return Front::Junk;
             }
             5 + length as usize
