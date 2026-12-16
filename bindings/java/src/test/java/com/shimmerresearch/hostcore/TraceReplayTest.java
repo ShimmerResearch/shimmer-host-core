@@ -109,7 +109,7 @@ public class TraceReplayTest {
 	}
 
 	/** A trace by its name alone, from whichever family's folder of conformance/traces holds it. */
-	static File trace(String name) {
+	public static File trace(String name) {
 		for (File f : allTraces()) {
 			if (f.getName().equals(name + ".trace")) {
 				return f;

@@ -7,7 +7,6 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:shimmer_host_core/logandstream.dart' as sls;
-import 'package:shimmer_host_core/shimmer_host_core.dart' as sls;
 
 import '../kit/capture_model.dart';
 import '../kit/figures.dart';
