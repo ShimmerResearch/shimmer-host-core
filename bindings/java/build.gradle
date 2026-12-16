@@ -26,8 +26,8 @@ java {
     targetCompatibility = JavaVersion.VERSION_1_8
 }
 
-// Opt-in physical hardware checks (hil/SPEC.md). The USB runner drives DockProtocol through a serial
-// port it sets up with stty, so it runs on macOS and Linux, not Windows; the Classic runner drives
+// Opt-in physical hardware checks (hil/SPEC.md). The USB runner drives DockProtocol through the
+// binding's serial link (SerialLink.openUsb); the Classic runner drives
 // LogAndStreamProtocol through a paired unit's Bluetooth serial port (jSerialComm, not the binding's). They
 // are source sets of their own, so a normal Gradle test run never opens hardware. hilTest holds the
 // runners' offline tests (their arithmetic, arguments and report), which touch no hardware.
@@ -59,7 +59,7 @@ dependencies {
 
 tasks.register('hilUsb', JavaExec) {
     group = 'verification'
-    description = 'Runs the USB HIL items on a unit (macOS and Linux only, not Windows); pass -PhilArgs="<port> [--write]"'
+    description = 'Runs the USB HIL items on a unit; pass -PhilArgs="<port> [--write]"'
     dependsOn tasks.named('hilClasses')
     classpath = sourceSets.hil.runtimeClasspath
     mainClass = 'com.shimmerresearch.hostcore.hil.JavaUsbHil'

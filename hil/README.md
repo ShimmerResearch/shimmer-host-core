@@ -79,7 +79,7 @@ through a multi-slot base's slot, a USB link.
 | Dart (`bindings/dart/capture/lib/hil.dart`) | `dart` | macOS | built on a Mac at C ABI 44 and run on a Shimmer3 and a Shimmer3R, 2026-12-16 (`bindings/test-runs/2026-12-16-macmini-m4-hil-swift-dart-after-restructure.md`). If `flutter run` cannot attach its debugger and stops, open the built app instead: `open -W --stdout <log> "build/macos/Build/Products/Debug/Shimmer Capture.app"` |
 | C# (`hil/csharp`), BLE and Classic | `csharp` | Windows | built and tested offline here |
 | C# USB (`hil/csharp-usb`) | `csharp` | Windows, macOS, Linux | built and tested offline here; `usb.reads` run on a Shimmer3R from a Mac at C ABI 40, 2026-12-14 (`bindings/test-runs/2026-12-14-macmini-m4-hil-csharp-java.md`) |
-| Java USB (`bindings/java`, `hilUsb`) | `java` | macOS, Linux | built and tested offline here; `usb.reads` run on a Shimmer3R from a Mac at C ABI 40, 2026-12-14 (`bindings/test-runs/2026-12-14-macmini-m4-hil-csharp-java.md`) |
+| Java USB (`bindings/java`, `hilUsb`) | `java` | macOS, Linux, Windows | built and tested offline here; `usb.reads` run on a Shimmer3 in its dock and a Shimmer3R from a Mac at C ABI 44, 2026-12-16 (`bindings/test-runs/2026-12-16-macmini-m4-hil-java-usb-serial-link.md`); not yet run on Linux or Windows |
 | Java Classic (`bindings/java`, `hilClassic`) | `java` | Windows, macOS | built and tested offline here |
 | Android (`bindings/android/capture`, `HilTest`) | `android` | an Android phone | built and tested offline here |
 | React Native (the example app's HIL mode) | `react-native` | an Android phone; a Mac, as "Designed for iPad" | built and tested offline here; run on a Mac on a Shimmer3R, 2026-12-10 (`bindings/test-runs/2026-12-10-macmini-m4-first-stream-quiet.md`) |
@@ -87,8 +87,8 @@ through a multi-slot base's slot, a USB link.
 "Built and tested offline here" is the repository's Windows checks: each runner compiles and its
 own tests pass with no unit and no port. None of these runners has yet run on a unit
 (`bindings/TESTED.md`). The browser's `smoke.quick` and `link.reconnect_loop` are BLE only; its
-`web.*` items run over Web Bluetooth or, with `--classic`, Web Serial. The Java USB runner sets the
-port up with `stty`, so it runs on macOS and Linux, not Windows. Each runner writes its report to
+`web.*` items run over Web Bluetooth or, with `--classic`, Web Serial. The Java USB runner opens the
+port through the binding's `SerialLink`, as Java Shimmer Capture does; it has run only on macOS. Each runner writes its report to
 `hil/out/<time>-<binding>/report.json` (`<time>-base`, `<time>-web-serial` and
 `<time>-swift-classic` for the runners that share a binding with another).
 
@@ -254,8 +254,11 @@ the intended unit connected and idle; the USB dock protocol does not stream.
 `csharp-usb`, `swift-usb` and the Java binding's `hilUsb` Gradle task do the same through each
 binding's `DockProtocol`: `usb.reads` by default (the handshake, battery, clock, Bluetooth module
 and configuration), and `usb.config_write` with `--write`. A lost link fails at once, with its
-reason. `swift-usb` is macOS only; `hilUsb` is macOS and Linux (`stty -f` and `stty -F`), not
-Windows. The C# and Swift Capture apps have no USB link, so these test the bindings, not the apps.
+reason. `swift-usb` is macOS only. `hilUsb` opens the port with the binding's `SerialLink.openUsb`, so it
+needs no platform's tools, but it has run only on macOS, not yet on Linux or Windows. Until
+2026-12-16 it set the port up with `stty` and opened it as a file. macOS puts a port back to 9600
+baud when `stty` closes it, so a Shimmer3's dock never answered
+(`bindings/test-runs/2026-12-16-macmini-m4-hil-usb-be69-dock.md`). The C# and Swift Capture apps have no USB link, so these test the bindings, not the apps.
 Java has no BLE transport in this binding, so its physical HIL is USB.
 
 ## A multi-slot base (Base6, Base15)
