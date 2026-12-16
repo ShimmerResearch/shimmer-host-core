@@ -54,7 +54,7 @@ enum SmartDockOutcome {
   static SmartDockOutcome? fromCode(int code) => values.where((o) => o.code == code).firstOrNull;
 }
 
-/// How a slot is routed, by the C ABI's fixed codes (SHIMMER_SLOT_): without its SD card, only the
+/// How a slot is routed, by the C ABI's fixed codes (SHIMMER_SMARTDOCK_SLOT_): without its SD card, only the
 /// Shimmer's UART; with it, the host sees the card as a USB drive too.
 enum SlotAccess {
   withoutSdCard(SHIMMER_SMARTDOCK_SLOT_WITHOUT_SD_CARD),
