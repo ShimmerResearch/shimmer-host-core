@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "description": "The shimmer-host-core library on React Native: the core as a native module, under the TypeScript binding's classes, and its BLE link over react-native-ble-plx",
   "private": true,
-  "license": "BSD-3-Clause",
+  "license": "LicenseRef-Shimmer-Hardware",
   "main": "./lib/module/index.js",
   "types": "./lib/typescript/src/index.d.ts",
   "exports": {

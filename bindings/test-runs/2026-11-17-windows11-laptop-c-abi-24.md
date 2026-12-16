@@ -2,7 +2,7 @@
 
 - **When:** 2026-11-17
 - **Commit:** the DEV-1493 branch, from `e04c3e7` (the core) on, with the C ABI 24 commit on top
-- **Where:** a Windows 11 laptop (Dell G16 7630, Intel Core i9-13900HX), Windows 11 Business 10.0.26200
+- **Where:** a Windows 11 laptop (Intel Core i9-13900HX), Windows 11 Business 10.0.26200
 - **Toolchains:**
   - Rust 1.99.0 for `x86_64-pc-windows-gnu` (WinLibs MinGW-w64 GCC 16.2.0 as the linker), and its
     `wasm32-unknown-unknown` target. This laptop has no MSVC build tools, so the library the
