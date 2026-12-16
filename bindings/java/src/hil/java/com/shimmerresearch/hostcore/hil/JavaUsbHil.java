@@ -2,7 +2,6 @@ package com.shimmerresearch.hostcore.hil;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -24,20 +23,26 @@ import com.shimmerresearch.hostcore.logandstream.Configuration;
 import com.shimmerresearch.hostcore.logandstream.DockProtocol;
 import com.shimmerresearch.hostcore.logandstream.DockResult;
 import com.shimmerresearch.hostcore.logandstream.LogAndStreamProtocol;
+import com.shimmerresearch.hostcore.serial.SerialLink;
 
 /**
  * The HIL's USB items (hil/SPEC.md) through the Java binding's DockProtocol: {@code usb.reads} by
  * default, and {@code usb.config_write} only with {@code --write}. Writes
  * {@code hil/out/<time>-java/report.json}.
  *
- * <p>macOS and Linux only: it sets the serial port up with {@code stty} ({@code -f} on macOS,
- * {@code -F} on Linux) and reads it as a file. Not for Windows.
+ * <p>It opens the port through the binding's {@link SerialLink#openUsb}, as Java Shimmer Capture
+ * does: 115200 baud, 8N1, RTS asserted, DTR from the port's USB vendor (bindings/HOST.md). The
+ * settings are made on the handle it keeps open. Setting the port up with {@code stty} and then
+ * opening it as a file did not work on macOS, which puts a serial port back to 9600 baud when
+ * {@code stty} closes it: a Shimmer3's dock never answered, and only a Shimmer3R's USB-C port,
+ * which ignores the baud rate, did.
  */
 public final class JavaUsbHil {
     private static final String SETTING = "rtc_error_leds";
     private static final int TIMEOUT_MS = 15000;
     private static final String USAGE = "Usage: JavaUsbHil <USB serial port> [--write]\n"
-            + "macOS and Linux only (the port is set up with stty); not for Windows.";
+            + "The port as the operating system names it: /dev/cu.usbmodem<n> or /dev/cu.usbserial-<n>1 "
+            + "(a Shimmer3's dock: its second port) on macOS, /dev/ttyACM<n> or /dev/ttyUSB<n> on Linux, COM<n> on Windows.";
 
     private final String port;
     private final List<String[]> results = new ArrayList<String[]>(); // id, status, note
@@ -48,11 +53,6 @@ public final class JavaUsbHil {
 
     public static void main(String[] args) throws Exception {
         if (args.length < 1 || args.length > 2 || (args.length == 2 && !"--write".equals(args[1]))) {
-            System.err.println(USAGE);
-            System.exit(2);
-        }
-        String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
-        if (os.startsWith("windows")) {
             System.err.println(USAGE);
             System.exit(2);
         }
@@ -267,8 +267,7 @@ public final class JavaUsbHil {
     private static final class Bench implements AutoCloseable {
         private final String port;
         final DockProtocol protocol = new DockProtocol();
-        private FileInputStream input;
-        private FileOutputStream output;
+        private SerialLink link;
         private final List<Event> events = new ArrayList<Event>();
         String identity;
         /** Why the link was lost, once it was. */
@@ -278,14 +277,7 @@ public final class JavaUsbHil {
         Bench(String port) { this.port = port; }
 
         void open() throws Exception {
-            boolean mac = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("mac");
-            Process stty = new ProcessBuilder("stty", mac ? "-f" : "-F", port, "115200", "raw", "-echo")
-                    .redirectErrorStream(true).start();
-            byte[] message = readAll(stty.getInputStream());
-            if (stty.waitFor() != 0) throw new IOException("stty could not set up the USB port: "
-                    + new String(message, StandardCharsets.UTF_8).trim());
-            input = new FileInputStream(port);
-            output = new FileOutputStream(port);
+            link = SerialLink.openUsb(port);
             apply(protocol.connect(now(), System.currentTimeMillis()));
             runUntil(() -> protocol.getState() == State.READY, TIMEOUT_MS);
         }
@@ -309,29 +301,22 @@ public final class JavaUsbHil {
 
         private void runUntil(Check condition, int timeoutMs) throws Exception {
             long end = System.nanoTime() + timeoutMs * 1_000_000L;
-            byte[] buffer = new byte[4096];
-            File device = new File(port);
+            // A port named by its device file (macOS, Linux) is gone once the file is.
+            File device = port.startsWith("/dev/") ? new File(port) : null;
             while (!condition.ok()) {
                 // A lost link: the port is gone, or reading it fails. Fail now, with the reason,
                 // rather than wait out the timeout.
-                int available;
+                byte[] chunk;
                 try {
-                    available = input.available();
+                    chunk = link.read();
                 } catch (IOException e) {
                     throw linkLost(e.getMessage());
                 }
-                if (available > 0) {
-                    int n;
-                    try {
-                        n = input.read(buffer, 0, Math.min(available, buffer.length));
-                    } catch (IOException e) {
-                        throw linkLost(e.getMessage());
-                    }
-                    if (n < 0) throw linkLost("the port closed");
-                    if (n > 0) apply(protocol.receive(Arrays.copyOf(buffer, n), now(), System.currentTimeMillis()));
+                if (chunk.length > 0) {
+                    apply(protocol.receive(chunk, now(), System.currentTimeMillis()));
                     continue;
                 }
-                if (!device.exists()) throw linkLost(port + " is gone");
+                if (device != null && !device.exists()) throw linkLost(port + " is gone");
                 if (System.nanoTime() >= end) throw new IOException("no USB response in " + timeoutMs / 1000 + " s");
                 long deadline = protocol.nextDeadline();
                 if (deadline != Long.MAX_VALUE && now() >= deadline) {
@@ -353,8 +338,7 @@ public final class JavaUsbHil {
         private void apply(Output result) throws IOException {
             for (byte[] bytes : result.getWrites()) {
                 try {
-                    output.write(bytes);
-                    output.flush();
+                    link.write(bytes);
                 } catch (IOException e) {
                     throw linkLost(e.getMessage());
                 }
@@ -380,8 +364,7 @@ public final class JavaUsbHil {
             if (closed) return;
             closed = true;
             try {
-                if (input != null) input.close();
-                if (output != null) output.close();
+                if (link != null) link.close();
             } catch (IOException e) {
                 System.err.println("while closing the link: " + e.getMessage());
             }
