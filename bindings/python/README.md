@@ -907,6 +907,10 @@ The package's page on PyPI is `PYPI.md`. Its licence is `LICENSE`, a copy of the
 which `tests/test_package.py` keeps the same. CI builds a wheel on each OS and loads it from a clean
 environment (`python -m shimmer_host_core` prints which library it loaded).
 
+A release builds its wheels the same way, with `build_wheel.py --target`, in
+`.github/workflows/release-python.yml`. Publishing the release uploads them to PyPI: see
+`docs/RELEASING.md`, "Python on PyPI".
+
 **The streaming keep-alive** (C ABI 39): `set_stream_keep_alive(True)` has the library write to the device every 2 s while streaming (DUMMY_COMMAND where the firmware takes it unanswered, otherwise a status read), and `stream_keep_alive` says whether it does; off by default. A host turns it on for an Android Bluetooth Classic link, which Android puts into sniff mode once the phone has written nothing for 5 s; a PC does not sniff a streaming link, and BLE has no sniff mode.
 
 **A Shimmer3R's first command on a Mac** (C ABI 40): `set_first_stream_quiet(True)` has the first command after a Shimmer3R's handshake, whichever it is, wait until the host has written nothing to the device for 2.5 s, and `first_stream_quiet` says whether it does; off by default. macOS reads a connected device's name by itself shortly after the app's writes stop, and a Shimmer3R that is busy then (streaming hard, sending an SD file, just after a logging start) often never answers it, after which no write leaves the Mac (DEV-1622). A command made 2.5 s or more after the handshake is not held, nor any command after a link's first, nor a Shimmer3. `BleLink.first_stream_quiet` is True on macOS, and `Session` takes it from its link unless given `first_stream_quiet`.

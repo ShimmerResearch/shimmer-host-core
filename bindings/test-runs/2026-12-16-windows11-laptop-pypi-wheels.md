@@ -35,3 +35,25 @@ The package's metadata in the PEP 639 form, its licence carried in the wheel, `P
   needs a glibc symbol newer than 2.17.
 - **The wheel had not carried the licence before this change.** The licence's condition 2 asks for it in a binary
   redistribution.
+
+## The release workflow
+
+`.github/workflows/release-python.yml`, added to the same change. It can't run before it is on `main`, since GitHub
+runs a workflow by hand only from the default branch, and a tag pushed from this branch would be refused as not on
+`main`. So its parts were checked here, without running it.
+
+| What | Result |
+|---|---|
+| actionlint 1.7.12, with shellcheck 0.11.0 on its scripts | no findings |
+| The gate's commands, run against this repository: `python-v0.1.0`'s commit (`86953532`) | on `main` (`compare` says `behind`); its `hostcore-hil (python)` status found, `success`, with its description; not yet published (a draft) |
+| The same commands at this branch's head | not on `main` (`ahead`), and no HIL status: both refused |
+| The version and C ABI read from `Cargo.toml`, `pyproject.toml` and the header | 0.1.0, 0.1.0 and 44 |
+| The tag rule on `python-v0.1.1`, `python-v0.1` and `python-v0.1.1-rc1` | the first taken, the other two refused |
+| The draft's notes, written by the workflow's own script from five wheel names | as intended: the "Not written yet" line that holds back the upload, the version, the C ABI, the commit, the five wheels, and the HIL line |
+| A waiver read back from the notes ("waived under DEV-1234") | `DEV-1234` |
+| `python -m pytest tests/test_package.py`, with the two new tests | passed, 4 of 4 |
+| `python tools/check_docs.py` on `docs/RELEASING.md` and `README.md` | 0 errors, 0 warnings |
+
+**Not run:** the workflow itself. Its wheel jobs run `build_wheel.py --target`, whose Windows and Linux builds are in
+the table above; its macOS builds have never run. The first run is a dry run on `main` once this merges
+(`gh workflow run "Release Python" --ref main`), and an upload needs the setup in `docs/RELEASING.md` first.
