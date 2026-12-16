@@ -13,7 +13,7 @@ import sys
 from ctypes import POINTER, c_char_p, c_double, c_int32, c_int64, c_uint32, c_uint64, c_void_p
 from pathlib import Path
 
-ABI_VERSION = 44
+ABI_VERSION = 45
 
 OK = 0
 ERROR_ARGUMENT = -1
@@ -230,6 +230,9 @@ _CALIBRATION = c_void_p  # a Verisense's calibration blob
 _RECORDS = c_void_p  # a file written beside a data file, read
 _RECORDED = c_void_p  # the recorded sensor
 _RECONNECTOR = c_void_p  # a reconnect after a lost link
+_STREAM_DESCRIPTION = c_void_p  # an LSL stream's description
+_STREAM_CLOCK = c_void_p  # an LSL stream's clock
+_LSL_OUTLET = c_void_p  # an open LSL outlet
 _TIME = [c_uint64, c_uint64]  # monotonic_ms, wall_ms
 
 # name: (restype, argtypes)
@@ -432,6 +435,41 @@ _SIGNATURES = {
     "shimmer_host_core_logandstream_button_logging_option_count": (c_uint32, []),
     "shimmer_host_core_logandstream_button_logging_option_value": (c_int32, [c_uint32]),
     "shimmer_host_core_logandstream_button_logging_option_label": (c_char_p, [c_uint32]),
+    # The LSL stream's description, clock and outlet (ABI 45)
+    "shimmer_host_core_logandstream_stream_describe": (_STREAM_DESCRIPTION, [_PROTOCOL, c_char_p, c_char_p]),
+    "shimmer_host_core_stream_description_free": (None, [_STREAM_DESCRIPTION]),
+    "shimmer_host_core_stream_description_name": (c_char_p, [_STREAM_DESCRIPTION]),
+    "shimmer_host_core_stream_description_type": (c_char_p, [_STREAM_DESCRIPTION]),
+    "shimmer_host_core_stream_description_source_id": (c_char_p, [_STREAM_DESCRIPTION]),
+    "shimmer_host_core_stream_description_nominal_rate": (c_double, [_STREAM_DESCRIPTION]),
+    "shimmer_host_core_stream_description_channel_count": (c_uint32, [_STREAM_DESCRIPTION]),
+    "shimmer_host_core_stream_description_channel_index": (c_int32, [_STREAM_DESCRIPTION, c_uint32]),
+    "shimmer_host_core_stream_description_channel_label": (c_char_p, [_STREAM_DESCRIPTION, c_uint32]),
+    "shimmer_host_core_stream_description_channel_unit": (c_char_p, [_STREAM_DESCRIPTION, c_uint32]),
+    "shimmer_host_core_stream_description_channel_type": (c_char_p, [_STREAM_DESCRIPTION, c_uint32]),
+    "shimmer_host_core_stream_description_acquisition_count": (c_uint32, [_STREAM_DESCRIPTION]),
+    "shimmer_host_core_stream_description_acquisition_key": (c_char_p, [_STREAM_DESCRIPTION, c_uint32]),
+    "shimmer_host_core_stream_description_acquisition_value": (c_char_p, [_STREAM_DESCRIPTION, c_uint32]),
+    "shimmer_host_core_stream_clock_new": (_STREAM_CLOCK, []),
+    "shimmer_host_core_stream_clock_new_with_params": (
+        _STREAM_CLOCK,
+        [c_double, c_double, c_double, c_double, c_double, c_double, c_double],
+    ),
+    "shimmer_host_core_stream_clock_free": (None, [_STREAM_CLOCK]),
+    "shimmer_host_core_stream_clock_stamp": (c_double, [_STREAM_CLOCK, c_double, c_double]),
+    "shimmer_host_core_stream_clock_offset": (c_double, [_STREAM_CLOCK]),
+    "shimmer_host_core_stream_clock_drift_ppm": (c_double, [_STREAM_CLOCK]),
+    "shimmer_host_core_stream_clock_warmed_up": (c_int32, [_STREAM_CLOCK]),
+    "shimmer_host_core_stream_clock_reset": (None, [_STREAM_CLOCK]),
+    # The user's LSL clock offset (ABI 45)
+    "shimmer_host_core_stream_clock_set_latency": (c_int32, [_STREAM_CLOCK, c_double]),
+    "shimmer_host_core_stream_clock_latency": (c_double, [_STREAM_CLOCK]),
+    "shimmer_host_core_lsl_outlet_available": (c_int32, []),
+    "shimmer_host_core_lsl_outlet_open": (_LSL_OUTLET, [_STREAM_DESCRIPTION]),
+    "shimmer_host_core_lsl_outlet_free": (None, [_LSL_OUTLET]),
+    "shimmer_host_core_lsl_outlet_push": (c_int32, [_LSL_OUTLET, POINTER(c_double), c_uint32, c_double]),
+    "shimmer_host_core_lsl_outlet_has_consumers": (c_int32, [_LSL_OUTLET]),
+    "shimmer_host_core_lsl_local_clock": (c_double, []),
     # A Verisense's messages (ABI 11)
     "shimmer_host_core_verisense_new": (_VERISENSE, []),
     "shimmer_host_core_verisense_free": (None, [_VERISENSE]),
