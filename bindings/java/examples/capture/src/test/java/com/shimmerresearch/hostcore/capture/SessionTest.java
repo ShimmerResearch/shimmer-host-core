@@ -76,8 +76,11 @@ public class SessionTest {
 		public void write(byte[] bytes) {
 		}
 
+		// One close at a time. The session closes its link from two threads when it is closed while
+		// the link opens: its own, in open(), and the one that ends it (Session-close). Closing again
+		// does nothing, as Link says, so two that overlap must not both find the link open.
 		@Override
-		public void close() {
+		public synchronized void close() {
 			if (open) {
 				closedOnceOpen++;
 				open = false;

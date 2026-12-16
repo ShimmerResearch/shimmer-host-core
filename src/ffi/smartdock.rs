@@ -8,8 +8,8 @@ use crate::ffi::*;
 // drained as a protocol is. Its events share the protocol's kinds where they are the same thing
 // (STATE_CHANGED, INITIALISED, ERROR, DISCARDED, LINK_LOST), with the same text, and add four: the
 // slots that hold a Shimmer, the slot routed to the Shimmer's UART, the base's restart, and how
-// each request ended (BASE_RESULT), whose request and outcome are `BaseRequest`'s and
-// `BaseOutcome`'s fixed codes. The slot's Shimmer is then a dock's (`dock_*`), on the base's
+// each request ended (SMARTDOCK_RESULT), whose request and outcome are `SmartDockRequest`'s and
+// `SmartDockOutcome`'s fixed codes. The slot's Shimmer is then a dock's (`dock_*`), on the base's
 // other port.
 
 /// Which slots hold a Shimmer: values one per slot, slot 1 first, each 1 or 0.
@@ -21,18 +21,18 @@ pub const SHIMMER_EVENT_SMARTDOCK_RESTARTED: i32 = 23;
 /// How a base request ended: values `[request, outcome]`, and the text.
 pub const SHIMMER_EVENT_SMARTDOCK_RESULT: i32 = 24;
 
-pub const SHIMMER_SMARTDOCK_REQUEST_READ_OCCUPANCY: i32 = BaseRequest::ReadOccupancy as i32;
-pub const SHIMMER_SMARTDOCK_REQUEST_READ_ACTIVE_SLOT: i32 = BaseRequest::ReadActiveSlot as i32;
-pub const SHIMMER_SMARTDOCK_REQUEST_SELECT_SLOT: i32 = BaseRequest::SelectSlot as i32;
+pub const SHIMMER_SMARTDOCK_REQUEST_READ_OCCUPANCY: i32 = SmartDockRequest::ReadOccupancy as i32;
+pub const SHIMMER_SMARTDOCK_REQUEST_READ_ACTIVE_SLOT: i32 = SmartDockRequest::ReadActiveSlot as i32;
+pub const SHIMMER_SMARTDOCK_REQUEST_SELECT_SLOT: i32 = SmartDockRequest::SelectSlot as i32;
 pub const SHIMMER_SMARTDOCK_REQUEST_DISCONNECT_ALL_SLOTS: i32 =
-    BaseRequest::DisconnectAllSlots as i32;
+    SmartDockRequest::DisconnectAllSlots as i32;
 
-pub const SHIMMER_SMARTDOCK_COMPLETE: i32 = BaseOutcome::Complete as i32;
-pub const SHIMMER_SMARTDOCK_REFUSED: i32 = BaseOutcome::Refused as i32;
-pub const SHIMMER_SMARTDOCK_UNANSWERED: i32 = BaseOutcome::Unanswered as i32;
-pub const SHIMMER_SMARTDOCK_MALFORMED_REPLY: i32 = BaseOutcome::MalformedReply as i32;
-pub const SHIMMER_SMARTDOCK_OTHER_SLOT: i32 = BaseOutcome::OtherSlot as i32;
-pub const SHIMMER_SMARTDOCK_UNFINISHED: i32 = BaseOutcome::Unfinished as i32;
+pub const SHIMMER_SMARTDOCK_COMPLETE: i32 = SmartDockOutcome::Complete as i32;
+pub const SHIMMER_SMARTDOCK_REFUSED: i32 = SmartDockOutcome::Refused as i32;
+pub const SHIMMER_SMARTDOCK_UNANSWERED: i32 = SmartDockOutcome::Unanswered as i32;
+pub const SHIMMER_SMARTDOCK_MALFORMED_REPLY: i32 = SmartDockOutcome::MalformedReply as i32;
+pub const SHIMMER_SMARTDOCK_OTHER_SLOT: i32 = SmartDockOutcome::OtherSlot as i32;
+pub const SHIMMER_SMARTDOCK_UNFINISHED: i32 = SmartDockOutcome::Unfinished as i32;
 
 /// How a slot is routed: without its SD card, or with it.
 pub const SHIMMER_SMARTDOCK_SLOT_WITHOUT_SD_CARD: i32 = SlotAccess::WithoutSdCard as i32;
@@ -206,7 +206,7 @@ pub unsafe extern "C" fn shimmer_host_core_smartdock_link_lost(
     })
 }
 
-/// SDQ$: an OCCUPANCY, then a BASE_RESULT.
+/// SDQ$: an OCCUPANCY, then a SMARTDOCK_RESULT.
 #[no_mangle]
 pub extern "C" fn shimmer_host_core_smartdock_read_occupancy(
     b: *mut ShimmerSmartDock,
@@ -216,7 +216,7 @@ pub extern "C" fn shimmer_host_core_smartdock_read_occupancy(
     smart_dock_input(b, |b| b.read_occupancy(Time::new(monotonic_ms, wall_ms)))
 }
 
-/// SDP$: an ACTIVE_SLOT, then a BASE_RESULT.
+/// SDP$: an ACTIVE_SLOT, then a SMARTDOCK_RESULT.
 #[no_mangle]
 pub extern "C" fn shimmer_host_core_smartdock_read_active_slot(
     b: *mut ShimmerSmartDock,
@@ -228,7 +228,7 @@ pub extern "C" fn shimmer_host_core_smartdock_read_active_slot(
 
 /// Routes `slot` (from 1) to the Shimmer's UART, `access` SHIMMER_SMARTDOCK_SLOT_WITHOUT_SD_CARD (SDP,NN$)
 /// or SHIMMER_SMARTDOCK_SLOT_WITH_SD_CARD (SDC,NN$). Once the base confirms it and it has settled (1500 ms
-/// without the SD card, 6000 ms with it), an ACTIVE_SLOT and a BASE_RESULT. A slot the base does
+/// without the SD card, 6000 ms with it), an ACTIVE_SLOT and a SMARTDOCK_RESULT. A slot the base does
 /// not have fails the protocol; a slot that is not a byte, or another access, is
 /// SHIMMER_ERROR_ARGUMENT.
 #[no_mangle]
@@ -252,7 +252,7 @@ pub extern "C" fn shimmer_host_core_smartdock_select_slot(
     })
 }
 
-/// SDD$, routing no slot: an ACTIVE_SLOT of none, then a BASE_RESULT.
+/// SDD$, routing no slot: an ACTIVE_SLOT of none, then a SMARTDOCK_RESULT.
 #[no_mangle]
 pub extern "C" fn shimmer_host_core_smartdock_disconnect_all_slots(
     b: *mut ShimmerSmartDock,
@@ -273,7 +273,7 @@ pub extern "C" fn shimmer_host_core_smartdock_state(b: *mut ShimmerSmartDock) ->
     with(b, SHIMMER_ERROR_INTERNAL, |b| state_code(b.base.state()))
 }
 
-/// When to call `smart_dock_tick` next, on the monotonic clock; -1 if nothing is pending.
+/// When to call `smartdock_tick` next, on the monotonic clock; -1 if nothing is pending.
 #[no_mangle]
 pub extern "C" fn shimmer_host_core_smartdock_next_deadline(b: *mut ShimmerSmartDock) -> i64 {
     with(b, -1, |b| b.base.next_deadline().map_or(-1, |t| t as i64))
@@ -347,7 +347,7 @@ pub extern "C" fn shimmer_host_core_smartdock_event_state(b: *mut ShimmerSmartDo
 }
 
 /// The current event's text: INITIALISED's summary, ERROR's and DISCARDED's message, LINK_LOST's
-/// reason and BASE_RESULT's text. Null for others.
+/// reason and SMARTDOCK_RESULT's text. Null for others.
 #[no_mangle]
 pub extern "C" fn shimmer_host_core_smartdock_event_text(
     b: *mut ShimmerSmartDock,
@@ -358,7 +358,7 @@ pub extern "C" fn shimmer_host_core_smartdock_event_text(
 }
 
 /// The current event's values, `count` of them: OCCUPANCY's one per slot, ACTIVE_SLOT's slot and
-/// access, BASE_RESULT's request and outcome. Null for events without.
+/// access, SMARTDOCK_RESULT's request and outcome. Null for events without.
 ///
 /// # Safety
 /// `count` must be a valid pointer.

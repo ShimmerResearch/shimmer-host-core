@@ -61,6 +61,23 @@ void main() {
     device.dispose();
   });
 
+  test('writes are answered in the order they were made, each in turn as the reply before it is reported sent', () async {
+    // GET_SHIMMER_VERSION twice, then GET_FW_VERSION, all made before a reply has come: answered in
+    // that order, as a device answers, though GET_FW_VERSION's reply was recorded sooner after its
+    // write (DEV-1741). The later two come from reporting the sends before them.
+    final device = RecordedSensor([trace('shimmer3r_session')]);
+    final link = device.link();
+    final (received, _) = await opened(link);
+    for (final w in ['3f', '3f', '2e']) {
+      await link.write(bytes(w));
+    }
+    const expected = 'ff250a' 'ff250a' 'ff2f030001000110';
+    await eventually(() => joined(received).length >= expected.length ~/ 2, ms: 5000);
+    expect(hexOf(joined(received)), expected);
+    await link.close();
+    device.dispose();
+  });
+
   test("the hooks hold a request's answers until released, fail the next of a kind once, and drop the link", () async {
     final device = verisense();
     final link = device.link();

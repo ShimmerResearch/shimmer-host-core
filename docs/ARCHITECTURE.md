@@ -127,11 +127,11 @@ The [Bluetooth session](SHIMMER3_BLUETOOTH_SESSION.md) page has each command's r
 `include/shimmer_host_core.h` is the one interface every language binds, and `src/ffi.rs` and
 `src/ffi/` implement it.
 
-- **Each name says its family** (C ABI 43): `shimmer_host_core_logandstream_*`,
+- **Each name says its family** (C ABI 44): `shimmer_host_core_logandstream_*`,
   `ShimmerLogAndStream*`, `SHIMMER_LOGANDSTREAM_*` and `SHIMMER_EVENT_LOGANDSTREAM_*` for a
   Shimmer3 or Shimmer3R; `smartdock`, `verisense`, `neurolynq` and `if820` likewise. What more
   than one family shares has no family in its name. [C_ABI_RENAMES.md](C_ABI_RENAMES.md) lists
-  what C ABI 43 renamed. The pages here name a LogAndStream call as the header does, without
+  what C ABI 44 renamed. The pages here name a LogAndStream call as the header does, without
   `shimmer_host_core_logandstream_`: `dock_connect` is
   `shimmer_host_core_logandstream_dock_connect`.
 - **No callbacks and no shared structs.** Writes and events are drained by polling, and each
