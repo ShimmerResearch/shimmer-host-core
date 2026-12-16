@@ -9,7 +9,9 @@ passed in, and the events each produced; a module update trace, of a Shimmer3R's
 update: every call into it, the steps each produced, and its next deadline; a dock trace, of the
 dock protocol over a USB port: every call and query, and everything each produced; a smart dock
 trace, of a multi-slot dock's own protocol on its command port, and of the dock protocol on its
-Shimmer's UART: every call into either, and everything each produced; an SD session trace, of an
+Shimmer's UART: every call into either, and everything each produced; a Span trace, of the
+NeuroLynQ Span over its USB port: every call and query, and everything each produced; an SD
+session trace, of an
 SD session's reader: the files chosen, each file started and its bytes passed in, and the events
 each produced; a factory report trace, of the factory test report readers: each report's text,
 and every record and failed test read from it; a file records trace, of the readers of the files
@@ -41,7 +43,7 @@ The traces in `traces/` are written by the core's Rust tests (`tests/protocol.rs
 `tests/older_firmware_configuration.rs`, `tests/event_channel.rs`, `tests/audio.rs`,
 `tests/sound_level.rs`, `tests/verisense_session_operations.rs`,
 `tests/verisense_factory_test_run.rs`, `tests/expansion_board.rs`,
-`tests/inquiry_and_status_bytes.rs`),
+`tests/inquiry_and_status_bytes.rs`, `tests/neurolynq_span.rs`),
 which also check the core
 against the Java driver's own output (see `tests/data/README.md`). They are regenerated, when the core's behaviour changes on purpose, with
 `SHIMMER_UPDATE_TRACES=1 cargo test`; otherwise those tests fail if a trace differs.
@@ -120,6 +122,51 @@ the Verisense session's queries (`tests/verisense_session_queries.rs`):
 | `timeline_shimmer3r_exact`, `timeline_shimmer3_estimated`, `timeline_shimmer3_estimated_first_packets_late`, `timeline_host_with_a_missed_wrap` | Each sample's time on the device's clock (`tests/timeline.rs`, C ABI 32), the `RealTime` channel turned on before `connect` (`sensorclocktime 1`), after the recorded handshakes: a clock read on the Shimmer3R, then its stream placed to the tick; a clock read on the Shimmer3, then its stream placed from the read's midpoint against the packet with the least delay in its first 500 ms of arrivals, its samples held until then (once as recorded, once with its first data notification 60 ms late); and no read on the Shimmer3R, its stream placed on the first arrival, with 600 s of host time before the 20th notification and one wrap of the counter added back. `timeline` before a stream and after each |
 | `calibration_warning_stale_ln_accel_default`, `calibration_warning_none`, `sd_calibration_warning_stale_ln_accel_default` | What to tell a person about the device's calibrations (`tests/calibration_warnings.rs`, C ABI 30): `calibrationwarnings` before the recorded Shimmer3's handshake (none), then after it (the pre-2025 low-noise accel default its calibration dump holds); after the recorded Shimmer3R's (none); and the recorded Shimmer3's SD file, before its header (none) and after it (the same record in the header) |
 
+The NeuroLynQ Span's traces (C ABI 41, `tests/neurolynq_span.rs`), from bytes captured from a Span and its
+nodes, were staged (below) until every binding carried the Span. The recorded sensor does not
+answer from them:
+
+| Span trace | What it covers |
+|---|---|
+| `span_connect` | The Span identified (READ VER) and its settings read, the reply split across two reads; its version and settings as a host reads them before and after; connect again, discarded |
+| `span_connect_not_a_span` | A version naming another device: an ERROR and FAILED, and a call after it not sent |
+| `span_connect_unanswered` | READ VER unanswered, asked three times more, 2000 ms apart, then FAILED; the link lost after |
+| `span_settings` | A channel written and read back as captured; a write read back otherwise (NOT_APPLIED); a channel outside 11 to 26 not sent; a read answered BAD_CRC and asked again; a read unanswered four times |
+| `span_spectrum_scan` | A spectrum scan as captured (86 points, from 2400 MHz); one refused BAD_CMD on every try; a reply too short on every try (MALFORMED_REPLY) |
+| `span_broadcast_poll` | GET_STATUS to every node, two nodes answering in one read; the sweep set to 2 nodes; GET_DATA to every node with a SYNC queued behind it and stamped when sent; replies split across reads, and two in one read |
+| `span_node_commands` | GET_DATA to one node, ended by its answer and not by another node's; SYNC to a node that does not answer; recording start and stop, stop of everything, the test commands and a raw send, each to one node and to every node; five calls not sent (session 0, a test command past 5, payloads of 125 and 0 bytes, the Span's own address); unasked frames: one for another address, one too short, a SYNC reply, a reading and a status too short to read, a status without its used space, the Span's power-on notice, junk and a damaged frame; the link lost with two calls queued, and a call and bytes after it |
+| `span_calls_before_ready` | Calls before connect, and one while connecting, each ended NOT_SENT |
+
+`staged-traces/` holds the traces of calls the C ABI carries and not every binding does yet, in
+the formats below. They move to `traces/` once every binding carries their calls, as the Span's
+did, and the recorded sensor does not answer from them. Today they are a NeuroLynQ node's over its
+own link, in `staged-traces/node/` (C ABI 42, `tests/neurolynq_node.rs` and
+`tests/neurolynq_node_storage.rs`): the C ABI's own replay (`tests/abi.rs`), the WebAssembly's
+(`run_traces.mjs`) and the TypeScript binding's (`test/traces.test.ts`) replay them; the other
+bindings do not carry the node yet. The bytes are a ShimmerGQ's, captured in its dock,
+apart from a Verisense node's identity, built from the node firmware's dock protocol, and its
+storage's, built from the storage spec (verisense-firmware `docs/VERISENSE_NEUROLYNQ_STORAGE.md`
+§7) by the test's simulation of the node, with its files laid out as the spec's §3 says.
+
+| Node trace | What it covers |
+|---|---|
+| `node_connect` | A ShimmerGQ identified (READ VER, MAC, its identity page split across two reads, the stored radio settings); the query before and after; connect again, discarded |
+| `node_connect_span` | A Span's version: an ERROR and FAILED, and a call after it not sent |
+| `node_connect_unanswered` | READ VER unanswered for 500 ms, not asked again: FAILED; the link lost after |
+| `node_connect_verisense` | A power-on notice before connect; a Verisense node identified; a LED write ACKed and read back; a bootloader entry in 5 s, ACKed |
+| `node_reads` | The battery, the clock, the clock's set time and the live radio settings (zero, before the radio has started) asked at once and answered in turn; the stored settings read |
+| `node_clock_set` | The clock set to the wall clock of the call that sent it |
+| `node_radio_settings` | Channel 20 written and read back stored; the live settings still 19 (a GQ runs on its old ones until it next starts); a write read back otherwise (NOT_STORED); channel 10 and address 0xFFFF not sent |
+| `node_led` | A LED held on, answered `CA B0` and read back; released, the `CA B0` split across reads; held off, read back otherwise (NOT_STORED); LED state 4 and a GQ's bootloader entry not sent; `CA B0` with no LED write under way |
+| `node_infomem` | 200 bytes read in two requests; 150 written at 192 in two; a range past 512 and one of no bytes not sent; a read answered BAD_ARG |
+| `node_failures` | Four calls queued: BAD_CRC, a reply too short (MALFORMED_REPLY), one unanswered, and a damaged reply after junk and a power-on notice; a LED state not taken; the link lost, and a call after it |
+| `node_storage_list` | A Verisense node's storage INFO; a session read and one past the last (BAD_ARGUMENT); a session's files; the whole listing; files answered for another session (MALFORMED_REPLY) |
+| `node_storage_read` | READ windows: whole, with its END; a frame lost (the rest past the gap); the END lost (a stall); a damaged frame; an earlier READ's END first; a window of no bytes not sent; one refused (BAD_ARGUMENT). Files read whole: across a lost frame, with the END lost, and of no bytes |
+| `node_storage_read_failures` | A file read whole that fails (READ_FAILED): nothing six windows running, a CRC-32 that disagrees six times, a page the node cannot read, a size the node gives otherwise |
+| `node_storage_download` | A download of three sessions, one empty, into the Backup tree; refused (REFUSED) while the node logs, for a file off another device, and for a folder name that climbs out of the tree; the link lost part way |
+| `node_storage_erase_format` | Erases of one session and up to one, ACKed; a scope past ALL not sent; one refused (BAD_ARGUMENT) and one unanswered for 2 s; a quick format polled through FORMATTING and CHECKING; a mode past FULL not sent |
+| `node_storage_gq` | Every storage call to a ShimmerGQ not sent: its sessions are on its SD card |
+
 ## Replaying
 
 | Binding | Traces | Verisense vectors |
@@ -132,7 +179,7 @@ the Verisense session's queries (`tests/verisense_session_queries.rs`):
 | Android (the Java binding, on an emulator or device) | `bindings/android/src/androidTest/java/com/shimmerresearch/hostcore/AndroidTraceReplayTest.java`, through the Java's replay | `AndroidVerisenseVectorsTest.java`, beside it, through the Java's replay |
 | Swift (over the XCFramework) | `bindings/swift/Tests/ShimmerHostCoreTests/TraceReplayTests.swift` | `VerisenseVectorTests.swift`, beside it |
 | C# (P/Invoke) | `bindings/csharp/tests/ShimmerResearch.HostCore.Tests/TraceReplayTests.cs` | `utilities` only, through `VerisenseUtilities` (C ABI 23): the binding has no Verisense messages, configuration, stream or files classes yet |
-| Dart (`dart:ffi`, for Dart and Flutter) | `bindings/dart/test/traces_test.dart`: the dock's through `DockProtocol`, the bases' through `SmartDockProtocol`, the SD sessions' through `SdSession`, the factory reports' through `FactoryTestReport` (a Verisense's with `parseVerisense`), the Verisense sessions' through `VerisenseSession` and `VerisenseConnectRetry`, and the DFUs' through `VerisenseDfu` and `VerisenseDfuAttempts` | `verisense_vectors_test.dart`, beside it |
+| Dart (`dart:ffi`, for Dart and Flutter) | `bindings/dart/test/traces_test.dart`: the dock's through `DockProtocol`, the bases' through `SmartDockProtocol`, the SD sessions' through `SdSession`, the factory reports' through `FactoryTestReport` (a Verisense's with `parseVerisense`), the Verisense sessions' through `VerisenseSession` and `VerisenseConnectRetry`, the DFUs' through `VerisenseDfu` and `VerisenseDfuAttempts`, and the Span's through `SpanProtocol` | `verisense_vectors_test.dart`, beside it |
 
 The traces C ABI 22 added (`event_channel_*`, `events_and_audio_view`, `audio_*` and `file_records_*`), and the eleven
 values of every trace's status lines, are replayed by every binding above, each at C ABI 22. The
@@ -166,8 +213,10 @@ with no change to the ABI. The handshake's log-start NACK opt-in came later with
 ABI: it added three lines to every handshake trace (the SET_FEATURE write, the NACK of firmware
 without the feature, and its COMMAND_RESULT) and five traces (`log_start_nack_*`), all replayed at
 C ABI 39. Turning the opt-in off (`set_log_start_nack(false)`) is a Rust call only, with no `op`, so
-no trace has it; `tests/log_start_nack.rs` covers it. The Swift and Dart
-replays were written without their toolchains and are still to be run (`bindings/TESTED.md`).
+no trace has it; `tests/log_start_nack.rs` covers it. The eight Span traces (`span_*`), C ABI 41's,
+were staged until the Swift and Dart bindings carried the Span, and are replayed by every binding
+above at C ABI 42. The Swift
+replays were written without their toolchain and are still to be run (`bindings/TESTED.md`).
 
 For each `call` line: make that call, then collect what it produced in the trace's form, and
 compare it with the lines up to the next `call` line. One protocol object serves the whole trace;
@@ -484,6 +533,98 @@ per slot, 1 or 0), `event  activeslot  <values>` (ACTIVE_SLOT: the slot and the 
 -1), `event  restarted` (BASE_RESTARTED) and `event  baseresult  <values>  <text>` (BASE_RESULT:
 the request and the outcome, `SHIMMER_BASE_REQUEST_*` and `SHIMMER_BASE_*`, then the text). A
 `uart` call's is a dock trace's: that dock's writes, events and deadline.
+
+## Span traces, version 1
+
+The same, for the NeuroLynQ Span (ABI 41): the 802.15.4 dongle that polls NeuroLynQ's nodes, over
+its USB port. The first line is `shimmer-host-core-span-trace<TAB>1`, and the file name starts with
+`span_`. One Span handle (`shimmer_host_core_neurolynq_span_new`) serves the whole trace. They are written
+by `tests/neurolynq_span.rs`, from bytes captured from a Span and its nodes, and are in
+`traces/` (above).
+
+**Calls,** `call  <op>  <monotonic_ms>  <wall_ms>  [arguments]`, as a protocol trace's, the
+arguments decimal unless said otherwise:
+
+| op | The call | arguments |
+|---|---|---|
+| `connect`, `receive`, `tick`, `linklost` | `shimmer_host_core_neurolynq_span_connect`, `_receive`, `_tick`, `_link_lost` | as a protocol trace's |
+| `readsettings`, `spectrumscan` | `neurolynq_span_read_settings`, `neurolynq_span_spectrum_scan` | |
+| `writesettings` | `neurolynq_span_write_settings` | four fields: the channel, group, address and window in ticks |
+| `send` | `neurolynq_span_send` | two fields: the destination, and the payload, hex; an empty payload is an empty last field, so the line ends in a tab |
+| `requestdata`, `requeststatus`, `stoprecording`, `stopall`, `sync` | `neurolynq_span_request_data`, `neurolynq_span_request_status`, `neurolynq_span_stop_recording`, `neurolynq_span_stop_all`, `neurolynq_span_sync` | the destination (65535: every node) |
+| `startrecording` | `neurolynq_span_start_recording` | two fields: the destination and the session |
+| `testcommand` | `neurolynq_span_test_command` | three fields: the destination, the sub-command and the LED byte |
+| `sweep` | `neurolynq_span_set_sweep` (which sends nothing; its times are only the line's) | two fields: the window in ticks and the highest node address |
+| `span` | a query: each `neurolynq_span_version` item and each `neurolynq_span_settings` item | |
+
+**What a call produced.** A query's answer first, `span  <the five SHIMMER_DEVICE_ items,
+HARDWARE_VERSION to FIRMWARE_INTERNAL, or none>  <the four SHIMMER_NEUROLYNQ_SPAN_SETTING_ items, or none>`
+(one `none` for each part, not one for each item);
+then each write (`write  <bytes>`), each event, and `deadline  <ms>` or `deadline  none`
+(`neurolynq_span_next_deadline`). The events are a protocol trace's where they are the same kind (`state`,
+`initialised` with no channel lines, `error`, `discarded`, `linklost`), and seven of the Span's
+own, their values written as a sample's are:
+
+| Event | Line |
+|---|---|
+| NEUROLYNQ_SPAN_SETTINGS | `event  spansettings  <values>`: the channel, group, address and window in ticks |
+| NEUROLYNQ_SPECTRUM | `event  spectrum  <values>`: 86 values in dBm, NaN for a point not measured |
+| NEUROLYNQ_NODE_DATA | `event  nodedata  <values>  <bytes>`: the frame's seven values (destination, source, AM id, raw RSSI, RSSI in dBm, and the monotonic and wall times of the read that ended the frame), then the GSR range, the GSR ADC value and the heart rate (-1: none); then `neurolynq_span_event_bytes`, hex |
+| NEUROLYNQ_NODE_STATUS | `event  nodestatus  <values>  <bytes>`: the frame's seven, then the status, the battery ADC value, the charger and the used space in KiB (-1: not sent); then the bytes |
+| NEUROLYNQ_RADIO_FRAME | `event  radioframe  <values>  <bytes>`: the frame's seven, then the bytes |
+| NEUROLYNQ_POWER_ON_RESET | `event  poweronreset` |
+| NEUROLYNQ_SPAN_RESULT | `event  spanresult  <values>  <text>`: the request and the outcome, `SHIMMER_NEUROLYNQ_SPAN_REQUEST_*` and `SHIMMER_NEUROLYNQ_SPAN_*`, then the text |
+
+## Node traces, version 1
+
+The same, for a NeuroLynQ node over its own link (ABI 42): a ShimmerGQ in its dock, or a Verisense
+running NeuroLynQ's node firmware over USB. The first line is `shimmer-host-core-node-trace<TAB>1`,
+and the file name starts with `node_`. One node handle (`shimmer_host_core_neurolynq_node_new`) serves the
+whole trace. They are written by `tests/neurolynq_node.rs` and, for a Verisense node's storage,
+`tests/neurolynq_node_storage.rs`, and are in `staged-traces/node/` (above).
+
+**Calls,** `call  <op>  <monotonic_ms>  <wall_ms>  [arguments]`, as a Span trace's:
+
+| op | The call | arguments |
+|---|---|---|
+| `connect`, `receive`, `tick`, `linklost` | `shimmer_host_core_neurolynq_node_connect`, `_receive`, `_tick`, `_link_lost` | as a protocol trace's |
+| `readbattery`, `readclock`, `setclock`, `readclocksettime` | `neurolynq_node_read_battery`, `neurolynq_node_read_real_time_clock`, `neurolynq_node_set_real_time_clock`, `neurolynq_node_read_clock_set_time` | |
+| `readradiosettings`, `readliveradiosettings` | `neurolynq_node_read_radio_settings`, `neurolynq_node_read_live_radio_settings` | |
+| `writeradiosettings` | `neurolynq_node_write_radio_settings` | four fields: the channel, group, address and window in ticks |
+| `readinfomem` | `neurolynq_node_read_infomem` | two fields: the offset and the length |
+| `writeinfomem` | `neurolynq_node_write_infomem` | two fields: the offset, and the bytes, hex; no bytes is an empty last field |
+| `setled` | `neurolynq_node_set_led` | the LED state, `SHIMMER_NEUROLYNQ_NODE_LED_*` |
+| `enterbootloader` | `neurolynq_node_enter_bootloader` | the delay in seconds |
+| `readstorageinfo`, `liststorage` | `neurolynq_node_read_storage_info`, `neurolynq_node_list_storage` | |
+| `readstoragesession` | `neurolynq_node_read_storage_session` | the index |
+| `readstoragefiles` | `neurolynq_node_read_storage_files` | the session's handle |
+| `readstoragewindow` | `neurolynq_node_read_storage_window` | four fields: the handle, the file, the offset and the length |
+| `readstoragefile` | `neurolynq_node_read_storage_file` | three fields: the handle, the file and its size |
+| `downloadstorage` | `neurolynq_node_download_storage` | the stamp |
+| `erasestorage` | `neurolynq_node_erase_storage` | two fields: the scope, `SHIMMER_NEUROLYNQ_NODE_STORAGE_ERASE_*`, and the handle |
+| `formatstorage` | `neurolynq_node_format_storage` | the mode, `SHIMMER_NEUROLYNQ_NODE_STORAGE_FORMAT_*` |
+| `node` | a query: `neurolynq_node_kind`, each `neurolynq_node_version` item, `neurolynq_node_mac`, each `neurolynq_node_board` item, each `neurolynq_node_stored_settings` item and `neurolynq_node_clock_set_time` | |
+
+**What a call produced.** A query's answer first, `node  <kind>  <the five SHIMMER_DEVICE_ items>
+<the MAC>  <the three SHIMMER_NEUROLYNQ_NODE_BOARD_ items>  <the four SHIMMER_NEUROLYNQ_SPAN_SETTING_ items>  <the
+clock's set time>`, each part `none` while unknown (one `none` for each part, not one for each item);
+then each write, each event, and the deadline (`neurolynq_node_next_deadline`), as a Span trace's. The events
+are a protocol trace's where they are the same kind (`state`, `initialised`, `error`, `discarded`,
+`linklost`, `battery`, `clock`, `poweronreset`), and the node's own:
+
+| Event | Line |
+|---|---|
+| NEUROLYNQ_NODE_INFOMEM | `event  nodeinfomem  <values>  <bytes>`: the offset; then `neurolynq_node_event_bytes`, hex |
+| NEUROLYNQ_NODE_RADIO_SETTINGS | `event  noderadiosettings  <values>`: the channel, group, address and window in ticks, then 1 for InfoMem's (stored) or 0 for the radio's own |
+| NEUROLYNQ_NODE_RESULT | `event  noderesult  <values>  <text>`: the request and the outcome, `SHIMMER_NEUROLYNQ_NODE_REQUEST_*` and `SHIMMER_NEUROLYNQ_NODE_*`, then the text |
+| NEUROLYNQ_NODE_STORAGE_INFO | `event  nodestorageinfo  <values>`: INFO's 18 values, `SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_*` in order |
+| NEUROLYNQ_NODE_STORAGE_SESSION | `event  nodestoragesession  <values>  <text>`: the total, index, handle, state, flags, session number, folder number, file count and bytes; then `<trial folder>/<session folder>` |
+| NEUROLYNQ_NODE_STORAGE_FILES | `event  nodestoragefiles  <values>`: the handle, then each file's number and size |
+| NEUROLYNQ_NODE_STORAGE_WINDOW | `event  nodestoragewindow  <values>  <bytes>`: the handle, file, offset, complete, CRC-32 mismatch, duplicates, frames past a gap, damaged frames, 1 if the END came (else 0), and the END's bytes sent, file size, CRC-32 and status (each -1 without an END); then the bytes kept, hex |
+| NEUROLYNQ_NODE_STORAGE_PROGRESS | `event  nodestorageprogress  <values>`: the handle, file, the file's bytes so far, its size, the download's bytes so far and its total |
+| NEUROLYNQ_NODE_STORAGE_PLAN | `event  nodestorageplan  <values>  <text>`: the files and bytes; then `<stamp>/<mac folder>` |
+| NEUROLYNQ_NODE_STORAGE_DATA | `event  nodestoragedata  <values>  <bytes>`: the handle and file; then the file, hex |
+| NEUROLYNQ_NODE_STORAGE_FILE | `event  nodestoragefile  <values>  <path>  <bytes>`: its place in the plan, the handle, file and size; then its path below the Backup root, and the file, hex |
 
 ## SD session traces, version 1
 

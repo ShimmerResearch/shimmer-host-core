@@ -37,6 +37,14 @@ export const KINDS = {
   ShimmerFileRecords: "FileRecords",
   ShimmerRecordedSensor: "RecordedSensor",
   ShimmerReconnector: "Reconnector",
+  ShimmerNeuroLynqSpan: "Span",
+  ShimmerNeuroLynqNode: "Node",
+  ShimmerNeuroLynqGqFile: "GqFile",
+  ShimmerNeuroLynqNodeBackupPlan: "NodeBackupPlan",
+  ShimmerNeuroLynqSlotFit: "SlotFit",
+  ShimmerNeuroLynqSpectrumSurvey: "SpectrumSurvey",
+  ShimmerNeuroLynqTrialPlan: "TrialPlan",
+  ShimmerNeuroLynqPortProbe: "PortProbe",
 };
 /** Handles another lends rather than the app owning: a stream's one block (a new one ends the last),
  * and the files' blocks. */
@@ -44,8 +52,9 @@ const LENT = { verisense_stream_block: { onlyOne: true }, verisense_files_block:
 /** Calls after which a lender's earlier blocks may be gone: the header's "a new stream starts
  * afresh" and "reads every file read so far again". */
 const ENDS_LENT = new Set(["verisense_stream_decode", "verisense_files_read", "verisense_files_recover_rtc"]);
-/** The fixed arrays write_calibration takes, by parameter name. */
-const DOUBLE_ARRAYS = { offset: 3, sensitivity: 3, alignment: 9 };
+/** The fixed arrays write_calibration takes, and the NeuroLynQ spectrum (86 points), by parameter
+ * name. */
+const DOUBLE_ARRAYS = { offset: 3, sensitivity: 3, alignment: 9, spectrum: 86 };
 
 /** `Core`'s name for a C function. */
 export function jsName(cName) {

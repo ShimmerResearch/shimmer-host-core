@@ -34,12 +34,12 @@ A conformance trace records a run through the library: every call made into it, 
 each call produced. Every binding replays every trace identically, and the nine Verisense vector
 files too ([VERISENSE.md](VERISENSE.md)).
 
-At C ABI 40 there are 401 traces. The C ABI's own replay (`tests/abi.rs`), the WebAssembly
-interpreter and each binding below replay them all, each at C ABI 40.
+At C ABI 42 there are 412 traces. The C ABI's own replay (`tests/abi.rs`), the WebAssembly
+interpreter and each binding below replay them all, each at C ABI 42.
 
 | Traces of | Count |
 |---|---|
-| The protocol | 270 |
+| The protocol | 273 |
 | SD data files | 12 |
 | SD sessions | 3 |
 | The Bluetooth module's update | 14 |
@@ -51,9 +51,21 @@ interpreter and each binding below replay them all, each at C ABI 40.
 | Verisense firmware updates | 7 |
 | File records | 3 |
 | The button mode | 1 |
+| The NeuroLynQ Span | 8 |
 
 Five more traces, of the Verisense session's queries, are in `conformance/library-traces/`. The
 library has those calls but the C ABI does not yet, so no binding replays them.
+
+### Staged traces
+
+A staged trace is one of calls the C ABI carries that not every binding has yet. It is kept in
+`conformance/staged-traces/`, and replayed by the C ABI's own replay, the WebAssembly interpreter
+and each binding that has its calls. It moves to `conformance/traces/` once every binding does, as
+the NeuroLynQ Span's eight did.
+
+There are 16 staged traces now, of a NeuroLynQ node over its own link (C ABI 42), in
+`conformance/staged-traces/node/`. The C ABI's replay, the WebAssembly interpreter and the
+TypeScript binding replay them ([NEUROLYNQ.md](NEUROLYNQ.md#a-node-over-its-own-link)).
 
 The trace format, every kind of trace, and the test that replays them in each binding are in
 [conformance/README.md](../conformance/README.md).
@@ -62,9 +74,10 @@ The trace format, every kind of trace, and the test that replays them in each bi
 
 **CI is on again since 2026-12-14,** after it was off from 2026-11-03 for its cost. A PR runs only
 what its change reaches, on Linux and Windows, with macOS only for Swift and Dart's generated
-bindings, and the whole table runs on main on weekday nights (`AGENTS.md` has the rules). Runs CI
-does not make (an app on a Mac or a phone, the iOS Simulator, a unit) are local and recorded in
-`bindings/test-runs/`, and `bindings/TESTED.md` holds each binding's latest, platform by platform.
+bindings, where the change is what has changed since the PR's last run that passed. The whole table
+runs on main on weekday nights (`AGENTS.md` has the rules). Runs CI does not make (an app on a Mac
+or a phone, the iOS Simulator, a unit) are local and recorded in `bindings/test-runs/`, and
+`bindings/TESTED.md` holds each binding's latest, platform by platform.
 
 | Binding | Where CI runs it in the whole matrix |
 |---|---|

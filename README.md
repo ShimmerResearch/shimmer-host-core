@@ -7,7 +7,7 @@ behaviour from the same code, instead of a hand port per API.
 - **Shimmer3 and Shimmer3R** (LogAndStream firmware), over Bluetooth Classic and BLE, over USB-C
   and the docks, and the files they log to their SD cards.
 - **Verisense**: its own BLE protocol, its configuration, data and files, and its firmware update.
-- **NeuroLynQ**, *in development*: the Span radio dongle and the nodes it polls
+- **NeuroLynQ**: the Span radio dongle and the nodes it polls, a node's storage, and a trial's plan
   ([docs/NEUROLYNQ.md](docs/NEUROLYNQ.md)).
 
 The core has no I/O, no threads, no clock and no dependencies, so the same code builds for Windows,
@@ -30,7 +30,7 @@ serial stack) and its clocks, and each language binds one C interface.
 | Shimmer3R | BLE, Bluetooth Classic, USB-C | Every LogAndStream release: what a Shimmer3 gets, and the SD card over Bluetooth, event markers, audio recording and the sound level, and the Bluetooth module's update | As above, and [events and audio](docs/SHIMMER3_EVENTS_AND_AUDIO.md) |
 | Base6, Base15 | USB | A slot routed to its Shimmer, with or without its SD card | [Docks](docs/SHIMMER3_DOCKS.md) |
 | Verisense | BLE | Messages, the operational and production configuration, data and logged files, a session, the calibration blob, and the firmware update (application-only) | [Verisense](docs/VERISENSE.md) |
-| NeuroLynQ | USB (the Span; a docked node) | In development | [NeuroLynQ](docs/NEUROLYNQ.md) |
+| NeuroLynQ | USB: the Span, a docked ShimmerGQ, a Verisense node | The Span and the nodes it polls in every binding. In TypeScript so far: a node over its own link and its storage downloaded into NeuroLynQ's Backup tree, a trial's channels and pairing, and a serial port's probe | [NeuroLynQ](docs/NEUROLYNQ.md) |
 
 Which firmware releases the library takes, and what each one changes for a host, is in
 [docs/FIRMWARE_SUPPORT.md](docs/FIRMWARE_SUPPORT.md).

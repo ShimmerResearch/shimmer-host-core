@@ -884,6 +884,885 @@ external ffi.Pointer<ffi.Char> shimmer_host_core_names(ffi.Pointer<ShimmerHostCo
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerHostCore>)>()
 external int shimmer_host_core_names_valid(ffi.Pointer<ShimmerHostCore> protocol);
 
+@ffi.Native<ffi.Int32 Function(ffi.Uint32, ffi.Uint32)>()
+external int shimmer_host_core_neurolynq_addresses_collide(int a, int b);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ffi.Double>, ffi.Uint32, ffi.Int32, ffi.Uint32)>()
+external int shimmer_host_core_neurolynq_channel_assigned(
+  ffi.Pointer<ffi.Double> spectrum,
+  int allowed,
+  int metric,
+  int span,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ffi.Double>, ffi.Uint32, ffi.Int32, ffi.Uint32)>()
+external int shimmer_host_core_neurolynq_channel_ranked(
+  ffi.Pointer<ffi.Double> spectrum,
+  int allowed,
+  int metric,
+  int place,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ffi.Double>, ffi.Int32)>()
+external int shimmer_host_core_neurolynq_channel_rated(ffi.Pointer<ffi.Double> spectrum, int metric);
+
+@ffi.Native<ffi.Double Function(ffi.Pointer<ffi.Double>, ffi.Uint32, ffi.Int32)>()
+external double shimmer_host_core_neurolynq_channel_value(ffi.Pointer<ffi.Double> spectrum, int channel, int item);
+
+@ffi.Native<
+  ffi.Pointer<ShimmerNeuroLynqGqFile> Function(ffi.Pointer<ffi.Uint8>, ffi.Uint32, ffi.Uint32, ffi.Pointer<ffi.Char>)
+>()
+external ffi.Pointer<ShimmerNeuroLynqGqFile> shimmer_host_core_neurolynq_gq_file_check(
+  ffi.Pointer<ffi.Uint8> data,
+  int len,
+  int record_bytes,
+  ffi.Pointer<ffi.Char> mac,
+);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerNeuroLynqGqFile>)>()
+external int shimmer_host_core_neurolynq_gq_file_field_count(ffi.Pointer<ShimmerNeuroLynqGqFile> file);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerNeuroLynqGqFile>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_neurolynq_gq_file_field_key(
+  ffi.Pointer<ShimmerNeuroLynqGqFile> file,
+  int i,
+);
+
+@ffi.Native<ffi.Double Function(ffi.Pointer<ShimmerNeuroLynqGqFile>, ffi.Uint32)>()
+external double shimmer_host_core_neurolynq_gq_file_field_number(ffi.Pointer<ShimmerNeuroLynqGqFile> file, int i);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerNeuroLynqGqFile>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_neurolynq_gq_file_field_text(
+  ffi.Pointer<ShimmerNeuroLynqGqFile> file,
+  int i,
+);
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<ShimmerNeuroLynqGqFile>)>()
+external void shimmer_host_core_neurolynq_gq_file_free(ffi.Pointer<ShimmerNeuroLynqGqFile> file);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerNeuroLynqGqFile>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_neurolynq_gq_file_problem(
+  ffi.Pointer<ShimmerNeuroLynqGqFile> file,
+  int i,
+);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerNeuroLynqGqFile>)>()
+external int shimmer_host_core_neurolynq_gq_file_problem_count(ffi.Pointer<ShimmerNeuroLynqGqFile> file);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerNeuroLynqGqFile>)>()
+external int shimmer_host_core_neurolynq_gq_file_record_count(ffi.Pointer<ShimmerNeuroLynqGqFile> file);
+
+@ffi.Native<ffi.Pointer<ffi.Double> Function(ffi.Pointer<ShimmerNeuroLynqGqFile>, ffi.Int32, ffi.Pointer<ffi.Uint32>)>()
+external ffi.Pointer<ffi.Double> shimmer_host_core_neurolynq_gq_file_records(
+  ffi.Pointer<ShimmerNeuroLynqGqFile> file,
+  int column,
+  ffi.Pointer<ffi.Uint32> count,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerNeuroLynqGqFile>)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_neurolynq_gq_file_refusal(ffi.Pointer<ShimmerNeuroLynqGqFile> file);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Double, ffi.Double)>()
+external int shimmer_host_core_neurolynq_max_nodes_per_span(double sampling_hz, double window_ms);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqNodeBackupPlan>, ffi.Uint32, ffi.Uint32)>()
+external int shimmer_host_core_neurolynq_node_backup_plan_add_file(
+  ffi.Pointer<ShimmerNeuroLynqNodeBackupPlan> plan,
+  int file,
+  int size,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<ShimmerNeuroLynqNodeBackupPlan>,
+    ffi.Uint32,
+    ffi.Uint32,
+    ffi.Pointer<ffi.Char>,
+    ffi.Pointer<ffi.Char>,
+  )
+>()
+external int shimmer_host_core_neurolynq_node_backup_plan_add_session(
+  ffi.Pointer<ShimmerNeuroLynqNodeBackupPlan> plan,
+  int handle,
+  int db_session,
+  ffi.Pointer<ffi.Char> trial_folder,
+  ffi.Pointer<ffi.Char> session_folder,
+);
+
+@ffi.Native<ffi.Uint64 Function(ffi.Pointer<ShimmerNeuroLynqNodeBackupPlan>)>()
+external int shimmer_host_core_neurolynq_node_backup_plan_bytes(ffi.Pointer<ShimmerNeuroLynqNodeBackupPlan> plan);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerNeuroLynqNodeBackupPlan>)>()
+external int shimmer_host_core_neurolynq_node_backup_plan_file_count(ffi.Pointer<ShimmerNeuroLynqNodeBackupPlan> plan);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqNodeBackupPlan>, ffi.Uint32)>()
+external int shimmer_host_core_neurolynq_node_backup_plan_file_handle(
+  ffi.Pointer<ShimmerNeuroLynqNodeBackupPlan> plan,
+  int i,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqNodeBackupPlan>, ffi.Uint32)>()
+external int shimmer_host_core_neurolynq_node_backup_plan_file_number(
+  ffi.Pointer<ShimmerNeuroLynqNodeBackupPlan> plan,
+  int i,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerNeuroLynqNodeBackupPlan>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_neurolynq_node_backup_plan_file_path(
+  ffi.Pointer<ShimmerNeuroLynqNodeBackupPlan> plan,
+  int i,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqNodeBackupPlan>, ffi.Uint32)>()
+external int shimmer_host_core_neurolynq_node_backup_plan_file_session(
+  ffi.Pointer<ShimmerNeuroLynqNodeBackupPlan> plan,
+  int i,
+);
+
+@ffi.Native<ffi.Int64 Function(ffi.Pointer<ShimmerNeuroLynqNodeBackupPlan>, ffi.Uint32)>()
+external int shimmer_host_core_neurolynq_node_backup_plan_file_size(
+  ffi.Pointer<ShimmerNeuroLynqNodeBackupPlan> plan,
+  int i,
+);
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<ShimmerNeuroLynqNodeBackupPlan>)>()
+external void shimmer_host_core_neurolynq_node_backup_plan_free(ffi.Pointer<ShimmerNeuroLynqNodeBackupPlan> plan);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerNeuroLynqNodeBackupPlan>)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_neurolynq_node_backup_plan_mac(
+  ffi.Pointer<ShimmerNeuroLynqNodeBackupPlan> plan,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqNodeBackupPlan>, ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Char>)
+>()
+external int shimmer_host_core_neurolynq_node_backup_plan_make(
+  ffi.Pointer<ShimmerNeuroLynqNodeBackupPlan> plan,
+  ffi.Pointer<ffi.Char> mac,
+  ffi.Pointer<ffi.Char> stamp,
+);
+
+@ffi.Native<ffi.Pointer<ShimmerNeuroLynqNodeBackupPlan> Function()>()
+external ffi.Pointer<ShimmerNeuroLynqNodeBackupPlan> shimmer_host_core_neurolynq_node_backup_plan_new();
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerNeuroLynqNodeBackupPlan>)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_neurolynq_node_backup_plan_refusal(
+  ffi.Pointer<ShimmerNeuroLynqNodeBackupPlan> plan,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerNeuroLynqNodeBackupPlan>)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_neurolynq_node_backup_plan_stamp(
+  ffi.Pointer<ShimmerNeuroLynqNodeBackupPlan> plan,
+);
+
+@ffi.Native<
+  ffi.Pointer<ffi.Char> Function(
+    ffi.Pointer<ShimmerNeuroLynqNodeBackupPlan>,
+    ffi.Uint32,
+    ffi.Pointer<ffi.Uint8>,
+    ffi.Uint32,
+    ffi.Pointer<ffi.Char>,
+  )
+>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_neurolynq_node_backup_plan_verify(
+  ffi.Pointer<ShimmerNeuroLynqNodeBackupPlan> plan,
+  int i,
+  ffi.Pointer<ffi.Uint8> data,
+  int len,
+  ffi.Pointer<ffi.Char> device_mac,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqNode>, ffi.Int32)>()
+external int shimmer_host_core_neurolynq_node_board(ffi.Pointer<ShimmerNeuroLynqNode> node, int item);
+
+@ffi.Native<ffi.Int64 Function(ffi.Pointer<ShimmerNeuroLynqNode>)>()
+external int shimmer_host_core_neurolynq_node_clock_set_time(ffi.Pointer<ShimmerNeuroLynqNode> node);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqNode>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_neurolynq_node_connect(
+  ffi.Pointer<ShimmerNeuroLynqNode> node,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqNode>, ffi.Pointer<ffi.Char>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_neurolynq_node_download_storage(
+  ffi.Pointer<ShimmerNeuroLynqNode> node,
+  ffi.Pointer<ffi.Char> stamp,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqNode>, ffi.Uint32, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_neurolynq_node_enter_bootloader(
+  ffi.Pointer<ShimmerNeuroLynqNode> node,
+  int seconds,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqNode>, ffi.Uint32, ffi.Uint32, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_neurolynq_node_erase_storage(
+  ffi.Pointer<ShimmerNeuroLynqNode> node,
+  int scope,
+  int handle,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerNeuroLynqNode>, ffi.Pointer<ffi.Uint32>)>()
+external ffi.Pointer<ffi.Uint8> shimmer_host_core_neurolynq_node_event_bytes(
+  ffi.Pointer<ShimmerNeuroLynqNode> node,
+  ffi.Pointer<ffi.Uint32> len,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqNode>)>()
+external int shimmer_host_core_neurolynq_node_event_state(ffi.Pointer<ShimmerNeuroLynqNode> node);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerNeuroLynqNode>)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_neurolynq_node_event_text(ffi.Pointer<ShimmerNeuroLynqNode> node);
+
+@ffi.Native<ffi.Pointer<ffi.Double> Function(ffi.Pointer<ShimmerNeuroLynqNode>, ffi.Pointer<ffi.Uint32>)>()
+external ffi.Pointer<ffi.Double> shimmer_host_core_neurolynq_node_event_values(
+  ffi.Pointer<ShimmerNeuroLynqNode> node,
+  ffi.Pointer<ffi.Uint32> count,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqNode>, ffi.Uint32, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_neurolynq_node_format_storage(
+  ffi.Pointer<ShimmerNeuroLynqNode> node,
+  int mode,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<ShimmerNeuroLynqNode>)>()
+external void shimmer_host_core_neurolynq_node_free(ffi.Pointer<ShimmerNeuroLynqNode> node);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqNode>)>()
+external int shimmer_host_core_neurolynq_node_kind(ffi.Pointer<ShimmerNeuroLynqNode> node);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqNode>, ffi.Pointer<ffi.Char>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_neurolynq_node_link_lost(
+  ffi.Pointer<ShimmerNeuroLynqNode> node,
+  ffi.Pointer<ffi.Char> reason,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqNode>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_neurolynq_node_list_storage(
+  ffi.Pointer<ShimmerNeuroLynqNode> node,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerNeuroLynqNode>)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_neurolynq_node_mac(ffi.Pointer<ShimmerNeuroLynqNode> node);
+
+@ffi.Native<ffi.Pointer<ShimmerNeuroLynqNode> Function()>()
+external ffi.Pointer<ShimmerNeuroLynqNode> shimmer_host_core_neurolynq_node_new();
+
+@ffi.Native<ffi.Int64 Function(ffi.Pointer<ShimmerNeuroLynqNode>)>()
+external int shimmer_host_core_neurolynq_node_next_deadline(ffi.Pointer<ShimmerNeuroLynqNode> node);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqNode>)>()
+external int shimmer_host_core_neurolynq_node_next_event(ffi.Pointer<ShimmerNeuroLynqNode> node);
+
+@ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerNeuroLynqNode>, ffi.Pointer<ffi.Uint32>)>()
+external ffi.Pointer<ffi.Uint8> shimmer_host_core_neurolynq_node_next_write(
+  ffi.Pointer<ShimmerNeuroLynqNode> node,
+  ffi.Pointer<ffi.Uint32> len,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqNode>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_neurolynq_node_read_battery(
+  ffi.Pointer<ShimmerNeuroLynqNode> node,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqNode>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_neurolynq_node_read_clock_set_time(
+  ffi.Pointer<ShimmerNeuroLynqNode> node,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqNode>, ffi.Uint32, ffi.Uint32, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_neurolynq_node_read_infomem(
+  ffi.Pointer<ShimmerNeuroLynqNode> node,
+  int offset,
+  int len,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqNode>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_neurolynq_node_read_live_radio_settings(
+  ffi.Pointer<ShimmerNeuroLynqNode> node,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqNode>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_neurolynq_node_read_radio_settings(
+  ffi.Pointer<ShimmerNeuroLynqNode> node,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqNode>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_neurolynq_node_read_real_time_clock(
+  ffi.Pointer<ShimmerNeuroLynqNode> node,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqNode>, ffi.Uint32, ffi.Uint32, ffi.Uint32, ffi.Uint64, ffi.Uint64)
+>()
+external int shimmer_host_core_neurolynq_node_read_storage_file(
+  ffi.Pointer<ShimmerNeuroLynqNode> node,
+  int handle,
+  int file,
+  int size,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqNode>, ffi.Uint32, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_neurolynq_node_read_storage_files(
+  ffi.Pointer<ShimmerNeuroLynqNode> node,
+  int handle,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqNode>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_neurolynq_node_read_storage_info(
+  ffi.Pointer<ShimmerNeuroLynqNode> node,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqNode>, ffi.Uint32, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_neurolynq_node_read_storage_session(
+  ffi.Pointer<ShimmerNeuroLynqNode> node,
+  int index,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<ShimmerNeuroLynqNode>,
+    ffi.Uint32,
+    ffi.Uint32,
+    ffi.Uint32,
+    ffi.Uint32,
+    ffi.Uint64,
+    ffi.Uint64,
+  )
+>()
+external int shimmer_host_core_neurolynq_node_read_storage_window(
+  ffi.Pointer<ShimmerNeuroLynqNode> node,
+  int handle,
+  int file,
+  int offset,
+  int length,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqNode>, ffi.Pointer<ffi.Uint8>, ffi.Uint32, ffi.Uint64, ffi.Uint64)
+>()
+external int shimmer_host_core_neurolynq_node_receive(
+  ffi.Pointer<ShimmerNeuroLynqNode> node,
+  ffi.Pointer<ffi.Uint8> data,
+  int len,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqNode>, ffi.Uint32, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_neurolynq_node_set_led(
+  ffi.Pointer<ShimmerNeuroLynqNode> node,
+  int state,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqNode>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_neurolynq_node_set_real_time_clock(
+  ffi.Pointer<ShimmerNeuroLynqNode> node,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqNode>)>()
+external int shimmer_host_core_neurolynq_node_state(ffi.Pointer<ShimmerNeuroLynqNode> node);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Uint32, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_neurolynq_node_storage_refusal(int state, int flags);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqNode>, ffi.Int32)>()
+external int shimmer_host_core_neurolynq_node_stored_settings(ffi.Pointer<ShimmerNeuroLynqNode> node, int item);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqNode>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_neurolynq_node_tick(
+  ffi.Pointer<ShimmerNeuroLynqNode> node,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqNode>, ffi.Int32)>()
+external int shimmer_host_core_neurolynq_node_version(ffi.Pointer<ShimmerNeuroLynqNode> node, int item);
+
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<ShimmerNeuroLynqNode>,
+    ffi.Uint32,
+    ffi.Pointer<ffi.Uint8>,
+    ffi.Uint32,
+    ffi.Uint64,
+    ffi.Uint64,
+  )
+>()
+external int shimmer_host_core_neurolynq_node_write_infomem(
+  ffi.Pointer<ShimmerNeuroLynqNode> node,
+  int offset,
+  ffi.Pointer<ffi.Uint8> data,
+  int len,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<ShimmerNeuroLynqNode>,
+    ffi.Uint32,
+    ffi.Uint32,
+    ffi.Uint32,
+    ffi.Uint32,
+    ffi.Uint64,
+    ffi.Uint64,
+  )
+>()
+external int shimmer_host_core_neurolynq_node_write_radio_settings(
+  ffi.Pointer<ShimmerNeuroLynqNode> node,
+  int channel,
+  int group,
+  int address,
+  int window_ticks,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<ShimmerNeuroLynqPortProbe>)>()
+external void shimmer_host_core_neurolynq_port_probe_free(ffi.Pointer<ShimmerNeuroLynqPortProbe> probe);
+
+@ffi.Native<ffi.Pointer<ShimmerNeuroLynqPortProbe> Function(ffi.Uint32, ffi.Uint32, ffi.Uint32, ffi.Int32)>()
+external ffi.Pointer<ShimmerNeuroLynqPortProbe> shimmer_host_core_neurolynq_port_probe_new(
+  int usb_vendor,
+  int usb_product,
+  int timeout_ms,
+  int native_first,
+);
+
+@ffi.Native<ffi.Int64 Function(ffi.Pointer<ShimmerNeuroLynqPortProbe>)>()
+external int shimmer_host_core_neurolynq_port_probe_next_deadline(ffi.Pointer<ShimmerNeuroLynqPortProbe> probe);
+
+@ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerNeuroLynqPortProbe>, ffi.Pointer<ffi.Uint32>)>()
+external ffi.Pointer<ffi.Uint8> shimmer_host_core_neurolynq_port_probe_next_write(
+  ffi.Pointer<ShimmerNeuroLynqPortProbe> probe,
+  ffi.Pointer<ffi.Uint32> len,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqPortProbe>, ffi.Pointer<ffi.Uint8>, ffi.Uint32, ffi.Uint64)
+>()
+external int shimmer_host_core_neurolynq_port_probe_receive(
+  ffi.Pointer<ShimmerNeuroLynqPortProbe> probe,
+  ffi.Pointer<ffi.Uint8> data,
+  int len,
+  int monotonic_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqPortProbe>)>()
+external int shimmer_host_core_neurolynq_port_probe_role(ffi.Pointer<ShimmerNeuroLynqPortProbe> probe);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqPortProbe>, ffi.Uint64)>()
+external int shimmer_host_core_neurolynq_port_probe_start(
+  ffi.Pointer<ShimmerNeuroLynqPortProbe> probe,
+  int monotonic_ms,
+);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerNeuroLynqPortProbe>)>()
+external int shimmer_host_core_neurolynq_port_probe_step_count(ffi.Pointer<ShimmerNeuroLynqPortProbe> probe);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerNeuroLynqPortProbe>, ffi.Uint32, ffi.Int32)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_neurolynq_port_probe_step_text(
+  ffi.Pointer<ShimmerNeuroLynqPortProbe> probe,
+  int step,
+  int item,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqPortProbe>, ffi.Uint64)>()
+external int shimmer_host_core_neurolynq_port_probe_tick(
+  ffi.Pointer<ShimmerNeuroLynqPortProbe> probe,
+  int monotonic_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqPortProbe>, ffi.Int32)>()
+external int shimmer_host_core_neurolynq_port_probe_version(ffi.Pointer<ShimmerNeuroLynqPortProbe> probe, int item);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqSlotFit>, ffi.Uint32, ffi.Double)>()
+external int shimmer_host_core_neurolynq_slot_fit_add(
+  ffi.Pointer<ShimmerNeuroLynqSlotFit> fit,
+  int address,
+  double offset_ms,
+);
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<ShimmerNeuroLynqSlotFit>)>()
+external void shimmer_host_core_neurolynq_slot_fit_free(ffi.Pointer<ShimmerNeuroLynqSlotFit> fit);
+
+@ffi.Native<ffi.Pointer<ShimmerNeuroLynqSlotFit> Function()>()
+external ffi.Pointer<ShimmerNeuroLynqSlotFit> shimmer_host_core_neurolynq_slot_fit_new();
+
+@ffi.Native<ffi.Pointer<ffi.Double> Function(ffi.Pointer<ShimmerNeuroLynqSlotFit>, ffi.Pointer<ffi.Uint32>)>()
+external ffi.Pointer<ffi.Double> shimmer_host_core_neurolynq_slot_fit_values(
+  ffi.Pointer<ShimmerNeuroLynqSlotFit> fit,
+  ffi.Pointer<ffi.Uint32> count,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Uint32)>()
+external int shimmer_host_core_neurolynq_slot_index(int address);
+
+@ffi.Native<ffi.Double Function(ffi.Uint32, ffi.Double)>()
+external double shimmer_host_core_neurolynq_slot_offset_ms(int address, double window_ms);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqSpan>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_neurolynq_span_connect(
+  ffi.Pointer<ShimmerNeuroLynqSpan> span,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerNeuroLynqSpan>, ffi.Pointer<ffi.Uint32>)>()
+external ffi.Pointer<ffi.Uint8> shimmer_host_core_neurolynq_span_event_bytes(
+  ffi.Pointer<ShimmerNeuroLynqSpan> span,
+  ffi.Pointer<ffi.Uint32> len,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqSpan>)>()
+external int shimmer_host_core_neurolynq_span_event_state(ffi.Pointer<ShimmerNeuroLynqSpan> span);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerNeuroLynqSpan>)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_neurolynq_span_event_text(ffi.Pointer<ShimmerNeuroLynqSpan> span);
+
+@ffi.Native<ffi.Pointer<ffi.Double> Function(ffi.Pointer<ShimmerNeuroLynqSpan>, ffi.Pointer<ffi.Uint32>)>()
+external ffi.Pointer<ffi.Double> shimmer_host_core_neurolynq_span_event_values(
+  ffi.Pointer<ShimmerNeuroLynqSpan> span,
+  ffi.Pointer<ffi.Uint32> count,
+);
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<ShimmerNeuroLynqSpan>)>()
+external void shimmer_host_core_neurolynq_span_free(ffi.Pointer<ShimmerNeuroLynqSpan> span);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqSpan>, ffi.Pointer<ffi.Char>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_neurolynq_span_link_lost(
+  ffi.Pointer<ShimmerNeuroLynqSpan> span,
+  ffi.Pointer<ffi.Char> reason,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Pointer<ShimmerNeuroLynqSpan> Function()>()
+external ffi.Pointer<ShimmerNeuroLynqSpan> shimmer_host_core_neurolynq_span_new();
+
+@ffi.Native<ffi.Int64 Function(ffi.Pointer<ShimmerNeuroLynqSpan>)>()
+external int shimmer_host_core_neurolynq_span_next_deadline(ffi.Pointer<ShimmerNeuroLynqSpan> span);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqSpan>)>()
+external int shimmer_host_core_neurolynq_span_next_event(ffi.Pointer<ShimmerNeuroLynqSpan> span);
+
+@ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerNeuroLynqSpan>, ffi.Pointer<ffi.Uint32>)>()
+external ffi.Pointer<ffi.Uint8> shimmer_host_core_neurolynq_span_next_write(
+  ffi.Pointer<ShimmerNeuroLynqSpan> span,
+  ffi.Pointer<ffi.Uint32> len,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqSpan>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_neurolynq_span_read_settings(
+  ffi.Pointer<ShimmerNeuroLynqSpan> span,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqSpan>, ffi.Pointer<ffi.Uint8>, ffi.Uint32, ffi.Uint64, ffi.Uint64)
+>()
+external int shimmer_host_core_neurolynq_span_receive(
+  ffi.Pointer<ShimmerNeuroLynqSpan> span,
+  ffi.Pointer<ffi.Uint8> data,
+  int len,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqSpan>, ffi.Uint32, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_neurolynq_span_request_data(
+  ffi.Pointer<ShimmerNeuroLynqSpan> span,
+  int destination,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqSpan>, ffi.Uint32, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_neurolynq_span_request_status(
+  ffi.Pointer<ShimmerNeuroLynqSpan> span,
+  int destination,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<ShimmerNeuroLynqSpan>,
+    ffi.Uint32,
+    ffi.Pointer<ffi.Uint8>,
+    ffi.Uint32,
+    ffi.Uint64,
+    ffi.Uint64,
+  )
+>()
+external int shimmer_host_core_neurolynq_span_send(
+  ffi.Pointer<ShimmerNeuroLynqSpan> span,
+  int destination,
+  ffi.Pointer<ffi.Uint8> payload,
+  int len,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqSpan>, ffi.Uint32, ffi.Uint32)>()
+external int shimmer_host_core_neurolynq_span_set_sweep(
+  ffi.Pointer<ShimmerNeuroLynqSpan> span,
+  int window_ticks,
+  int highest_address,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqSpan>, ffi.Int32)>()
+external int shimmer_host_core_neurolynq_span_settings(ffi.Pointer<ShimmerNeuroLynqSpan> span, int item);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqSpan>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_neurolynq_span_spectrum_scan(
+  ffi.Pointer<ShimmerNeuroLynqSpan> span,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqSpan>, ffi.Uint32, ffi.Uint32, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_neurolynq_span_start_recording(
+  ffi.Pointer<ShimmerNeuroLynqSpan> span,
+  int destination,
+  int session,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqSpan>)>()
+external int shimmer_host_core_neurolynq_span_state(ffi.Pointer<ShimmerNeuroLynqSpan> span);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqSpan>, ffi.Uint32, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_neurolynq_span_stop_all(
+  ffi.Pointer<ShimmerNeuroLynqSpan> span,
+  int destination,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqSpan>, ffi.Uint32, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_neurolynq_span_stop_recording(
+  ffi.Pointer<ShimmerNeuroLynqSpan> span,
+  int destination,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqSpan>, ffi.Uint32, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_neurolynq_span_sync(
+  ffi.Pointer<ShimmerNeuroLynqSpan> span,
+  int destination,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqSpan>, ffi.Uint32, ffi.Uint32, ffi.Uint32, ffi.Uint64, ffi.Uint64)
+>()
+external int shimmer_host_core_neurolynq_span_test_command(
+  ffi.Pointer<ShimmerNeuroLynqSpan> span,
+  int destination,
+  int sub,
+  int led,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqSpan>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_neurolynq_span_tick(
+  ffi.Pointer<ShimmerNeuroLynqSpan> span,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqSpan>, ffi.Int32)>()
+external int shimmer_host_core_neurolynq_span_version(ffi.Pointer<ShimmerNeuroLynqSpan> span, int item);
+
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<ShimmerNeuroLynqSpan>,
+    ffi.Uint32,
+    ffi.Uint32,
+    ffi.Uint32,
+    ffi.Uint32,
+    ffi.Uint64,
+    ffi.Uint64,
+  )
+>()
+external int shimmer_host_core_neurolynq_span_write_settings(
+  ffi.Pointer<ShimmerNeuroLynqSpan> span,
+  int channel,
+  int group,
+  int address,
+  int window_ticks,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqSpectrumSurvey>, ffi.Pointer<ffi.Double>)>()
+external int shimmer_host_core_neurolynq_spectrum_survey_add(
+  ffi.Pointer<ShimmerNeuroLynqSpectrumSurvey> survey,
+  ffi.Pointer<ffi.Double> spectrum,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqSpectrumSurvey>)>()
+external int shimmer_host_core_neurolynq_spectrum_survey_complete(ffi.Pointer<ShimmerNeuroLynqSpectrumSurvey> survey);
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<ShimmerNeuroLynqSpectrumSurvey>)>()
+external void shimmer_host_core_neurolynq_spectrum_survey_free(ffi.Pointer<ShimmerNeuroLynqSpectrumSurvey> survey);
+
+@ffi.Native<ffi.Pointer<ShimmerNeuroLynqSpectrumSurvey> Function(ffi.Uint32, ffi.Double)>()
+external ffi.Pointer<ShimmerNeuroLynqSpectrumSurvey> shimmer_host_core_neurolynq_spectrum_survey_new(
+  int samples_to_get,
+  double percentile,
+);
+
+@ffi.Native<ffi.Double Function(ffi.Pointer<ShimmerNeuroLynqSpectrumSurvey>)>()
+external double shimmer_host_core_neurolynq_spectrum_survey_progress(
+  ffi.Pointer<ShimmerNeuroLynqSpectrumSurvey> survey,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Double> Function(ffi.Pointer<ShimmerNeuroLynqSpectrumSurvey>, ffi.Pointer<ffi.Uint32>)>()
+external ffi.Pointer<ffi.Double> shimmer_host_core_neurolynq_spectrum_survey_reduce(
+  ffi.Pointer<ShimmerNeuroLynqSpectrumSurvey> survey,
+  ffi.Pointer<ffi.Uint32> count,
+);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerNeuroLynqSpectrumSurvey>)>()
+external int shimmer_host_core_neurolynq_spectrum_survey_sweeps(ffi.Pointer<ShimmerNeuroLynqSpectrumSurvey> survey);
+
+@ffi.Native<ffi.Double Function(ffi.Pointer<ffi.Uint8>, ffi.Uint32, ffi.Double)>()
+external double shimmer_host_core_neurolynq_sweep_duration_ms(
+  ffi.Pointer<ffi.Uint8> addresses$1,
+  int len,
+  double window_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqTrialPlan>, ffi.Uint32, ffi.Uint32)>()
+external int shimmer_host_core_neurolynq_trial_plan_add_id_in_use(
+  ffi.Pointer<ShimmerNeuroLynqTrialPlan> plan,
+  int channel,
+  int id,
+);
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<ShimmerNeuroLynqTrialPlan>)>()
+external void shimmer_host_core_neurolynq_trial_plan_free(ffi.Pointer<ShimmerNeuroLynqTrialPlan> plan);
+
+@ffi.Native<ffi.Pointer<ShimmerNeuroLynqTrialPlan> Function()>()
+external ffi.Pointer<ShimmerNeuroLynqTrialPlan> shimmer_host_core_neurolynq_trial_plan_new();
+
+@ffi.Native<ffi.Double Function(ffi.Pointer<ShimmerNeuroLynqTrialPlan>, ffi.Uint32, ffi.Int32)>()
+external double shimmer_host_core_neurolynq_trial_plan_node(
+  ffi.Pointer<ShimmerNeuroLynqTrialPlan> plan,
+  int node,
+  int item,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerNeuroLynqTrialPlan>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_neurolynq_trial_plan_node_text(
+  ffi.Pointer<ShimmerNeuroLynqTrialPlan> plan,
+  int node,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqTrialPlan>, ffi.Pointer<ffi.Uint8>, ffi.Uint32, ffi.Uint32)
+>()
+external int shimmer_host_core_neurolynq_trial_plan_pair(
+  ffi.Pointer<ShimmerNeuroLynqTrialPlan> plan,
+  ffi.Pointer<ffi.Uint8> channels,
+  int len,
+  int nodes,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<ShimmerNeuroLynqTrialPlan>,
+    ffi.Pointer<ffi.Double>,
+    ffi.Uint32,
+    ffi.Int32,
+    ffi.Uint32,
+    ffi.Uint32,
+  )
+>()
+external int shimmer_host_core_neurolynq_trial_plan_plan(
+  ffi.Pointer<ShimmerNeuroLynqTrialPlan> plan,
+  ffi.Pointer<ffi.Double> spectrum,
+  int allowed,
+  int metric,
+  int spans,
+  int nodes,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqTrialPlan>, ffi.Int32, ffi.Double)>()
+external int shimmer_host_core_neurolynq_trial_plan_set(
+  ffi.Pointer<ShimmerNeuroLynqTrialPlan> plan,
+  int option,
+  double value,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerNeuroLynqTrialPlan>, ffi.Uint32, ffi.Int32)>()
+external int shimmer_host_core_neurolynq_trial_plan_span(
+  ffi.Pointer<ShimmerNeuroLynqTrialPlan> plan,
+  int span,
+  int item,
+);
+
+@ffi.Native<ffi.Double Function(ffi.Pointer<ShimmerNeuroLynqTrialPlan>, ffi.Int32)>()
+external double shimmer_host_core_neurolynq_trial_plan_value(ffi.Pointer<ShimmerNeuroLynqTrialPlan> plan, int item);
+
+@ffi.Native<ffi.Int32 Function(ffi.Uint32, ffi.Uint32)>()
+external int shimmer_host_core_neurolynq_usb_port_kind(int vendor, int product);
+
+@ffi.Native<ffi.Double Function(ffi.Uint32)>()
+external double shimmer_host_core_neurolynq_window_ms(int ticks);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Double)>()
+external int shimmer_host_core_neurolynq_window_ticks(double window_ms);
+
 @ffi.Native<ffi.Pointer<ShimmerHostCore> Function()>()
 external ffi.Pointer<ShimmerHostCore> shimmer_host_core_new();
 
@@ -2813,6 +3692,22 @@ final class ShimmerHostCore extends ffi.Opaque {}
 
 final class ShimmerIf820Update extends ffi.Opaque {}
 
+final class ShimmerNeuroLynqGqFile extends ffi.Opaque {}
+
+final class ShimmerNeuroLynqNode extends ffi.Opaque {}
+
+final class ShimmerNeuroLynqNodeBackupPlan extends ffi.Opaque {}
+
+final class ShimmerNeuroLynqPortProbe extends ffi.Opaque {}
+
+final class ShimmerNeuroLynqSlotFit extends ffi.Opaque {}
+
+final class ShimmerNeuroLynqSpan extends ffi.Opaque {}
+
+final class ShimmerNeuroLynqSpectrumSurvey extends ffi.Opaque {}
+
+final class ShimmerNeuroLynqTrialPlan extends ffi.Opaque {}
+
 final class ShimmerReconnector extends ffi.Opaque {}
 
 final class ShimmerRecordedSensor extends ffi.Opaque {}
@@ -2844,7 +3739,7 @@ final class ShimmerVerisenseSession extends ffi.Opaque {}
 final class ShimmerVerisenseStream extends ffi.Opaque {}
 
 // The header's constants.
-const int SHIMMER_HOST_CORE_ABI_VERSION = 40;
+const int SHIMMER_HOST_CORE_ABI_VERSION = 42;
 const int SHIMMER_OK = 0;
 const int SHIMMER_ERROR_ARGUMENT = -1;
 const int SHIMMER_ERROR_INTERNAL = -2;
@@ -3117,3 +4012,160 @@ const int SHIMMER_RECORDED_UPDATE_STALL_ABOVE = 2;
 const int SHIMMER_RECORDED_UPDATE_BYTE_DELAY_MS = 3;
 const int SHIMMER_RECORDED_UPDATE_LATE_RESTART = 4;
 const int SHIMMER_RECORDED_UPDATE_REFUSE_VERIFY = 5;
+const int SHIMMER_EVENT_NEUROLYNQ_SPAN_SETTINGS = 43;
+const int SHIMMER_EVENT_NEUROLYNQ_SPECTRUM = 44;
+const int SHIMMER_EVENT_NEUROLYNQ_NODE_DATA = 45;
+const int SHIMMER_EVENT_NEUROLYNQ_NODE_STATUS = 46;
+const int SHIMMER_EVENT_NEUROLYNQ_RADIO_FRAME = 47;
+const int SHIMMER_EVENT_NEUROLYNQ_POWER_ON_RESET = 48;
+const int SHIMMER_EVENT_NEUROLYNQ_SPAN_RESULT = 49;
+const int SHIMMER_NEUROLYNQ_SPAN_REQUEST_READ_SETTINGS = 0;
+const int SHIMMER_NEUROLYNQ_SPAN_REQUEST_WRITE_SETTINGS = 1;
+const int SHIMMER_NEUROLYNQ_SPAN_REQUEST_SPECTRUM_SCAN = 2;
+const int SHIMMER_NEUROLYNQ_SPAN_REQUEST_SEND = 3;
+const int SHIMMER_NEUROLYNQ_SPAN_REQUEST_REQUEST_DATA = 4;
+const int SHIMMER_NEUROLYNQ_SPAN_REQUEST_REQUEST_STATUS = 5;
+const int SHIMMER_NEUROLYNQ_SPAN_REQUEST_START_RECORDING = 6;
+const int SHIMMER_NEUROLYNQ_SPAN_REQUEST_STOP_RECORDING = 7;
+const int SHIMMER_NEUROLYNQ_SPAN_REQUEST_STOP_ALL = 8;
+const int SHIMMER_NEUROLYNQ_SPAN_REQUEST_TEST_COMMAND = 9;
+const int SHIMMER_NEUROLYNQ_SPAN_REQUEST_SYNC = 10;
+const int SHIMMER_NEUROLYNQ_SPAN_COMPLETE = 0;
+const int SHIMMER_NEUROLYNQ_SPAN_BAD_COMMAND = 1;
+const int SHIMMER_NEUROLYNQ_SPAN_BAD_ARGUMENT = 2;
+const int SHIMMER_NEUROLYNQ_SPAN_BAD_CRC = 3;
+const int SHIMMER_NEUROLYNQ_SPAN_UNANSWERED = 4;
+const int SHIMMER_NEUROLYNQ_SPAN_DAMAGED_REPLY = 5;
+const int SHIMMER_NEUROLYNQ_SPAN_MALFORMED_REPLY = 6;
+const int SHIMMER_NEUROLYNQ_SPAN_UNFINISHED = 7;
+const int SHIMMER_NEUROLYNQ_SPAN_NOT_SENT = 8;
+const int SHIMMER_NEUROLYNQ_SPAN_NOT_APPLIED = 9;
+const int SHIMMER_NEUROLYNQ_SPAN_SETTING_CHANNEL = 0;
+const int SHIMMER_NEUROLYNQ_SPAN_SETTING_GROUP = 1;
+const int SHIMMER_NEUROLYNQ_SPAN_SETTING_ADDRESS = 2;
+const int SHIMMER_NEUROLYNQ_SPAN_SETTING_WINDOW_TICKS = 3;
+const int SHIMMER_EVENT_NEUROLYNQ_NODE_INFOMEM = 50;
+const int SHIMMER_EVENT_NEUROLYNQ_NODE_RADIO_SETTINGS = 51;
+const int SHIMMER_EVENT_NEUROLYNQ_NODE_RESULT = 52;
+const int SHIMMER_EVENT_NEUROLYNQ_NODE_STORAGE_INFO = 53;
+const int SHIMMER_EVENT_NEUROLYNQ_NODE_STORAGE_SESSION = 54;
+const int SHIMMER_EVENT_NEUROLYNQ_NODE_STORAGE_FILES = 55;
+const int SHIMMER_EVENT_NEUROLYNQ_NODE_STORAGE_WINDOW = 56;
+const int SHIMMER_EVENT_NEUROLYNQ_NODE_STORAGE_PROGRESS = 57;
+const int SHIMMER_EVENT_NEUROLYNQ_NODE_STORAGE_PLAN = 58;
+const int SHIMMER_EVENT_NEUROLYNQ_NODE_STORAGE_DATA = 59;
+const int SHIMMER_EVENT_NEUROLYNQ_NODE_STORAGE_FILE = 60;
+const int SHIMMER_NEUROLYNQ_NODE_KIND_SHIMMER_GQ = 1;
+const int SHIMMER_NEUROLYNQ_NODE_KIND_VERISENSE = 2;
+const int SHIMMER_NEUROLYNQ_NODE_REQUEST_READ_BATTERY = 0;
+const int SHIMMER_NEUROLYNQ_NODE_REQUEST_READ_REAL_TIME_CLOCK = 1;
+const int SHIMMER_NEUROLYNQ_NODE_REQUEST_SET_REAL_TIME_CLOCK = 2;
+const int SHIMMER_NEUROLYNQ_NODE_REQUEST_READ_CLOCK_SET_TIME = 3;
+const int SHIMMER_NEUROLYNQ_NODE_REQUEST_READ_INFOMEM = 4;
+const int SHIMMER_NEUROLYNQ_NODE_REQUEST_WRITE_INFOMEM = 5;
+const int SHIMMER_NEUROLYNQ_NODE_REQUEST_READ_RADIO_SETTINGS = 6;
+const int SHIMMER_NEUROLYNQ_NODE_REQUEST_READ_LIVE_RADIO_SETTINGS = 7;
+const int SHIMMER_NEUROLYNQ_NODE_REQUEST_WRITE_RADIO_SETTINGS = 8;
+const int SHIMMER_NEUROLYNQ_NODE_REQUEST_SET_LED = 9;
+const int SHIMMER_NEUROLYNQ_NODE_REQUEST_ENTER_BOOTLOADER = 10;
+const int SHIMMER_NEUROLYNQ_NODE_REQUEST_READ_STORAGE_INFO = 11;
+const int SHIMMER_NEUROLYNQ_NODE_REQUEST_READ_STORAGE_SESSION = 12;
+const int SHIMMER_NEUROLYNQ_NODE_REQUEST_READ_STORAGE_FILES = 13;
+const int SHIMMER_NEUROLYNQ_NODE_REQUEST_LIST_STORAGE = 14;
+const int SHIMMER_NEUROLYNQ_NODE_REQUEST_READ_STORAGE_WINDOW = 15;
+const int SHIMMER_NEUROLYNQ_NODE_REQUEST_READ_STORAGE_FILE = 16;
+const int SHIMMER_NEUROLYNQ_NODE_REQUEST_DOWNLOAD_STORAGE = 17;
+const int SHIMMER_NEUROLYNQ_NODE_REQUEST_ERASE_STORAGE = 18;
+const int SHIMMER_NEUROLYNQ_NODE_REQUEST_FORMAT_STORAGE = 19;
+const int SHIMMER_NEUROLYNQ_NODE_COMPLETE = 0;
+const int SHIMMER_NEUROLYNQ_NODE_BAD_COMMAND = 1;
+const int SHIMMER_NEUROLYNQ_NODE_BAD_ARGUMENT = 2;
+const int SHIMMER_NEUROLYNQ_NODE_BAD_CRC = 3;
+const int SHIMMER_NEUROLYNQ_NODE_UNANSWERED = 4;
+const int SHIMMER_NEUROLYNQ_NODE_DAMAGED_REPLY = 5;
+const int SHIMMER_NEUROLYNQ_NODE_MALFORMED_REPLY = 6;
+const int SHIMMER_NEUROLYNQ_NODE_UNFINISHED = 7;
+const int SHIMMER_NEUROLYNQ_NODE_NOT_SENT = 8;
+const int SHIMMER_NEUROLYNQ_NODE_NOT_STORED = 9;
+const int SHIMMER_NEUROLYNQ_NODE_REFUSED = 10;
+const int SHIMMER_NEUROLYNQ_NODE_READ_FAILED = 11;
+const int SHIMMER_NEUROLYNQ_NODE_STORAGE_ERASE_ONE = 0;
+const int SHIMMER_NEUROLYNQ_NODE_STORAGE_ERASE_UP_TO = 1;
+const int SHIMMER_NEUROLYNQ_NODE_STORAGE_ERASE_ALL = 2;
+const int SHIMMER_NEUROLYNQ_NODE_STORAGE_FORMAT_QUICK = 0;
+const int SHIMMER_NEUROLYNQ_NODE_STORAGE_FORMAT_FULL = 1;
+const int SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_LAYOUT_VERSION = 0;
+const int SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_STATE = 1;
+const int SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_FLAGS = 2;
+const int SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_PART = 3;
+const int SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_PAGE_BYTES = 4;
+const int SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_PAGES_PER_BLOCK = 5;
+const int SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_BLOCKS = 6;
+const int SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_BAD_BLOCKS = 7;
+const int SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_CAPACITY_KIB = 8;
+const int SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_USED_KIB = 9;
+const int SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_SESSIONS = 10;
+const int SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_MAX_SESSIONS = 11;
+const int SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_GENERATION = 12;
+const int SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_FORMAT_PERCENT = 13;
+const int SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_READ_FRAME_MAX = 14;
+const int SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_READ_MAX = 15;
+const int SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_DROPPED_RECORDS = 16;
+const int SHIMMER_NEUROLYNQ_NODE_STORAGE_INFO_NAND_ERRORS = 17;
+const int SHIMMER_NEUROLYNQ_NODE_LED_RELEASE = 0;
+const int SHIMMER_NEUROLYNQ_NODE_LED_HOLD_OFF = 2;
+const int SHIMMER_NEUROLYNQ_NODE_LED_HOLD_ON = 3;
+const int SHIMMER_NEUROLYNQ_NODE_BOARD_ID = 0;
+const int SHIMMER_NEUROLYNQ_NODE_BOARD_REVISION = 1;
+const int SHIMMER_NEUROLYNQ_NODE_BOARD_SPECIAL_REVISION = 2;
+const int SHIMMER_NEUROLYNQ_GQ_RECORD_TIMESTAMP = 0;
+const int SHIMMER_NEUROLYNQ_GQ_RECORD_GSR = 1;
+const int SHIMMER_NEUROLYNQ_GQ_RECORD_HEART_RATE = 2;
+const int SHIMMER_NEUROLYNQ_GQ_RECORD_PPG = 3;
+const int SHIMMER_NEUROLYNQ_CHANNELS_ALL = 0x07FFF800;
+const int SHIMMER_NEUROLYNQ_CHANNEL_METRIC_OCCUPIED = 0;
+const int SHIMMER_NEUROLYNQ_CHANNEL_METRIC_CENTRE = 1;
+const int SHIMMER_NEUROLYNQ_CHANNEL_FREQUENCY_MHZ = 0;
+const int SHIMMER_NEUROLYNQ_CHANNEL_SCAN_INDEX = 1;
+const int SHIMMER_NEUROLYNQ_CHANNEL_RSSI_DBM = 2;
+const int SHIMMER_NEUROLYNQ_CHANNEL_RSSI_RAW = 3;
+const int SHIMMER_NEUROLYNQ_CHANNEL_OCCUPIED_DBM = 4;
+const int SHIMMER_NEUROLYNQ_CHANNEL_NEIGHBOURHOOD_DBM = 5;
+const int SHIMMER_NEUROLYNQ_SURVEY_SAMPLES_TO_GET = 200;
+const int SHIMMER_NEUROLYNQ_SURVEY_PERCENTILE = 99;
+const int SHIMMER_NEUROLYNQ_TRIAL_WINDOW_TICKS = 0;
+const int SHIMMER_NEUROLYNQ_TRIAL_SAMPLING_HZ = 1;
+const int SHIMMER_NEUROLYNQ_TRIAL_MAX_NODES = 2;
+const int SHIMMER_NEUROLYNQ_TRIAL_MAX_NODES_PER_SPAN = 0;
+const int SHIMMER_NEUROLYNQ_TRIAL_PLAN_WINDOW_MS = 1;
+const int SHIMMER_NEUROLYNQ_TRIAL_SWEEP_DURATION_MS = 2;
+const int SHIMMER_NEUROLYNQ_TRIAL_SPAN_COUNT = 3;
+const int SHIMMER_NEUROLYNQ_TRIAL_NODE_COUNT = 4;
+const int SHIMMER_NEUROLYNQ_TRIAL_PAIRED_COUNT = 5;
+const int SHIMMER_NEUROLYNQ_TRIAL_SPAN_CHANNEL = 0;
+const int SHIMMER_NEUROLYNQ_TRIAL_SPAN_PLACED = 1;
+const int SHIMMER_NEUROLYNQ_TRIAL_NODE_SPAN = 0;
+const int SHIMMER_NEUROLYNQ_TRIAL_NODE_CHANNEL = 1;
+const int SHIMMER_NEUROLYNQ_TRIAL_NODE_RADIO_ADDRESS = 2;
+const int SHIMMER_NEUROLYNQ_TRIAL_NODE_SLOT_INDEX = 3;
+const int SHIMMER_NEUROLYNQ_TRIAL_NODE_SLOT_OFFSET_MS = 4;
+const int SHIMMER_NEUROLYNQ_TRIAL_NODE_UNPAIRED_REASON = 5;
+const int SHIMMER_NEUROLYNQ_UNPAIRED_NO_SPAN = 0;
+const int SHIMMER_NEUROLYNQ_UNPAIRED_TRIAL_LIMIT = 1;
+const int SHIMMER_NEUROLYNQ_UNPAIRED_SPANS_FULL = 2;
+const int SHIMMER_NEUROLYNQ_UNPAIRED_NO_RADIO_ID = 3;
+const int SHIMMER_NEUROLYNQ_USB_PORT_UNKNOWN = 0;
+const int SHIMMER_NEUROLYNQ_USB_PORT_SHIMMER_BRIDGE = 1;
+const int SHIMMER_NEUROLYNQ_USB_PORT_VERISENSE_DFU = 2;
+const int SHIMMER_NEUROLYNQ_USB_PORT_NORDIC = 3;
+const int SHIMMER_NEUROLYNQ_PROBE_SPAN = 0;
+const int SHIMMER_NEUROLYNQ_PROBE_GQ = 1;
+const int SHIMMER_NEUROLYNQ_PROBE_VERISENSE_NEUROLYNQ = 2;
+const int SHIMMER_NEUROLYNQ_PROBE_UNKNOWN = 3;
+const int SHIMMER_NEUROLYNQ_PROBE_VERISENSE_NATIVE = 4;
+const int SHIMMER_NEUROLYNQ_PROBE_VERISENSE_DFU = 5;
+const int SHIMMER_NEUROLYNQ_PROBE_SILENT = 6;
+const int SHIMMER_NEUROLYNQ_PROBE_TIMEOUT_MS = 600;
+const int SHIMMER_NEUROLYNQ_PROBE_STEP_SENT = 0;
+const int SHIMMER_NEUROLYNQ_PROBE_STEP_RECEIVED = 1;
+const int SHIMMER_NEUROLYNQ_PROBE_STEP_NOTE = 2;

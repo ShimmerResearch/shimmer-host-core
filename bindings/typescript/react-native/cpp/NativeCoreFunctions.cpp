@@ -3976,6 +3976,1038 @@ jsi::Value recordedActionStatus(jsi::Runtime& rt, Handles& h, const jsi::Value* 
   return number(shimmer_host_core_recorded_action_status(sensor_));
 }
 
+// ShimmerNeuroLynqSpan *shimmer_host_core_neurolynq_span_new(void)
+jsi::Value neurolynqSpanNew(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqSpanNew", a, n, 0);
+  return h.own(Kind::Span, shimmer_host_core_neurolynq_span_new());
+}
+
+// void shimmer_host_core_neurolynq_span_free(ShimmerNeuroLynqSpan *span)
+jsi::Value neurolynqSpanFree(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqSpanFree", a, n, 1);
+  auto* span_ = static_cast<ShimmerNeuroLynqSpan*>(h.get(args, 0, Kind::Span));
+  shimmer_host_core_neurolynq_span_free(span_);
+  h.remove(args.handle(0));
+  return jsi::Value::undefined();
+}
+
+// int32_t shimmer_host_core_neurolynq_span_connect(ShimmerNeuroLynqSpan *span, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value neurolynqSpanConnect(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqSpanConnect", a, n, 3);
+  auto* span_ = static_cast<ShimmerNeuroLynqSpan*>(h.get(args, 0, Kind::Span));
+  return number(shimmer_host_core_neurolynq_span_connect(span_, args.u64(1), args.u64(2)));
+}
+
+// int32_t shimmer_host_core_neurolynq_span_receive(ShimmerNeuroLynqSpan *span, const uint8_t *data, uint32_t len, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value neurolynqSpanReceive(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqSpanReceive", a, n, 4);
+  auto* span_ = static_cast<ShimmerNeuroLynqSpan*>(h.get(args, 0, Kind::Span));
+  Bytes data_(args, 1);
+  return number(shimmer_host_core_neurolynq_span_receive(span_, data_.data(), data_.size(), args.u64(2), args.u64(3)));
+}
+
+// int32_t shimmer_host_core_neurolynq_span_tick(ShimmerNeuroLynqSpan *span, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value neurolynqSpanTick(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqSpanTick", a, n, 3);
+  auto* span_ = static_cast<ShimmerNeuroLynqSpan*>(h.get(args, 0, Kind::Span));
+  return number(shimmer_host_core_neurolynq_span_tick(span_, args.u64(1), args.u64(2)));
+}
+
+// int32_t shimmer_host_core_neurolynq_span_link_lost(ShimmerNeuroLynqSpan *span, const char *reason, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value neurolynqSpanLinkLost(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqSpanLinkLost", a, n, 4);
+  auto* span_ = static_cast<ShimmerNeuroLynqSpan*>(h.get(args, 0, Kind::Span));
+  std::string reason_ = args.text(1);
+  return number(shimmer_host_core_neurolynq_span_link_lost(span_, reason_.c_str(), args.u64(2), args.u64(3)));
+}
+
+// int32_t shimmer_host_core_neurolynq_span_read_settings(ShimmerNeuroLynqSpan *span, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value neurolynqSpanReadSettings(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqSpanReadSettings", a, n, 3);
+  auto* span_ = static_cast<ShimmerNeuroLynqSpan*>(h.get(args, 0, Kind::Span));
+  return number(shimmer_host_core_neurolynq_span_read_settings(span_, args.u64(1), args.u64(2)));
+}
+
+// int32_t shimmer_host_core_neurolynq_span_write_settings(ShimmerNeuroLynqSpan *span, uint32_t channel, uint32_t group, uint32_t address, uint32_t window_ticks, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value neurolynqSpanWriteSettings(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqSpanWriteSettings", a, n, 7);
+  auto* span_ = static_cast<ShimmerNeuroLynqSpan*>(h.get(args, 0, Kind::Span));
+  return number(shimmer_host_core_neurolynq_span_write_settings(span_, args.u32(1), args.u32(2), args.u32(3), args.u32(4), args.u64(5), args.u64(6)));
+}
+
+// int32_t shimmer_host_core_neurolynq_span_spectrum_scan(ShimmerNeuroLynqSpan *span, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value neurolynqSpanSpectrumScan(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqSpanSpectrumScan", a, n, 3);
+  auto* span_ = static_cast<ShimmerNeuroLynqSpan*>(h.get(args, 0, Kind::Span));
+  return number(shimmer_host_core_neurolynq_span_spectrum_scan(span_, args.u64(1), args.u64(2)));
+}
+
+// int32_t shimmer_host_core_neurolynq_span_send(ShimmerNeuroLynqSpan *span, uint32_t destination, const uint8_t *payload, uint32_t len, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value neurolynqSpanSend(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqSpanSend", a, n, 5);
+  auto* span_ = static_cast<ShimmerNeuroLynqSpan*>(h.get(args, 0, Kind::Span));
+  Bytes payload_(args, 2);
+  return number(shimmer_host_core_neurolynq_span_send(span_, args.u32(1), payload_.data(), payload_.size(), args.u64(3), args.u64(4)));
+}
+
+// int32_t shimmer_host_core_neurolynq_span_request_data(ShimmerNeuroLynqSpan *span, uint32_t destination, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value neurolynqSpanRequestData(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqSpanRequestData", a, n, 4);
+  auto* span_ = static_cast<ShimmerNeuroLynqSpan*>(h.get(args, 0, Kind::Span));
+  return number(shimmer_host_core_neurolynq_span_request_data(span_, args.u32(1), args.u64(2), args.u64(3)));
+}
+
+// int32_t shimmer_host_core_neurolynq_span_request_status(ShimmerNeuroLynqSpan *span, uint32_t destination, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value neurolynqSpanRequestStatus(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqSpanRequestStatus", a, n, 4);
+  auto* span_ = static_cast<ShimmerNeuroLynqSpan*>(h.get(args, 0, Kind::Span));
+  return number(shimmer_host_core_neurolynq_span_request_status(span_, args.u32(1), args.u64(2), args.u64(3)));
+}
+
+// int32_t shimmer_host_core_neurolynq_span_start_recording(ShimmerNeuroLynqSpan *span, uint32_t destination, uint32_t session, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value neurolynqSpanStartRecording(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqSpanStartRecording", a, n, 5);
+  auto* span_ = static_cast<ShimmerNeuroLynqSpan*>(h.get(args, 0, Kind::Span));
+  return number(shimmer_host_core_neurolynq_span_start_recording(span_, args.u32(1), args.u32(2), args.u64(3), args.u64(4)));
+}
+
+// int32_t shimmer_host_core_neurolynq_span_stop_recording(ShimmerNeuroLynqSpan *span, uint32_t destination, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value neurolynqSpanStopRecording(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqSpanStopRecording", a, n, 4);
+  auto* span_ = static_cast<ShimmerNeuroLynqSpan*>(h.get(args, 0, Kind::Span));
+  return number(shimmer_host_core_neurolynq_span_stop_recording(span_, args.u32(1), args.u64(2), args.u64(3)));
+}
+
+// int32_t shimmer_host_core_neurolynq_span_stop_all(ShimmerNeuroLynqSpan *span, uint32_t destination, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value neurolynqSpanStopAll(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqSpanStopAll", a, n, 4);
+  auto* span_ = static_cast<ShimmerNeuroLynqSpan*>(h.get(args, 0, Kind::Span));
+  return number(shimmer_host_core_neurolynq_span_stop_all(span_, args.u32(1), args.u64(2), args.u64(3)));
+}
+
+// int32_t shimmer_host_core_neurolynq_span_test_command(ShimmerNeuroLynqSpan *span, uint32_t destination, uint32_t sub, uint32_t led, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value neurolynqSpanTestCommand(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqSpanTestCommand", a, n, 6);
+  auto* span_ = static_cast<ShimmerNeuroLynqSpan*>(h.get(args, 0, Kind::Span));
+  return number(shimmer_host_core_neurolynq_span_test_command(span_, args.u32(1), args.u32(2), args.u32(3), args.u64(4), args.u64(5)));
+}
+
+// int32_t shimmer_host_core_neurolynq_span_sync(ShimmerNeuroLynqSpan *span, uint32_t destination, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value neurolynqSpanSync(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqSpanSync", a, n, 4);
+  auto* span_ = static_cast<ShimmerNeuroLynqSpan*>(h.get(args, 0, Kind::Span));
+  return number(shimmer_host_core_neurolynq_span_sync(span_, args.u32(1), args.u64(2), args.u64(3)));
+}
+
+// int32_t shimmer_host_core_neurolynq_span_set_sweep(ShimmerNeuroLynqSpan *span, uint32_t window_ticks, uint32_t highest_address)
+jsi::Value neurolynqSpanSetSweep(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqSpanSetSweep", a, n, 3);
+  auto* span_ = static_cast<ShimmerNeuroLynqSpan*>(h.get(args, 0, Kind::Span));
+  return number(shimmer_host_core_neurolynq_span_set_sweep(span_, args.u32(1), args.u32(2)));
+}
+
+// int32_t shimmer_host_core_neurolynq_span_state(ShimmerNeuroLynqSpan *span)
+jsi::Value neurolynqSpanState(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqSpanState", a, n, 1);
+  auto* span_ = static_cast<ShimmerNeuroLynqSpan*>(h.get(args, 0, Kind::Span));
+  return number(shimmer_host_core_neurolynq_span_state(span_));
+}
+
+// int64_t shimmer_host_core_neurolynq_span_next_deadline(ShimmerNeuroLynqSpan *span)
+jsi::Value neurolynqSpanNextDeadline(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqSpanNextDeadline", a, n, 1);
+  auto* span_ = static_cast<ShimmerNeuroLynqSpan*>(h.get(args, 0, Kind::Span));
+  return number(shimmer_host_core_neurolynq_span_next_deadline(span_));
+}
+
+// int32_t shimmer_host_core_neurolynq_span_version(ShimmerNeuroLynqSpan *span, int32_t item)
+jsi::Value neurolynqSpanVersion(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqSpanVersion", a, n, 2);
+  auto* span_ = static_cast<ShimmerNeuroLynqSpan*>(h.get(args, 0, Kind::Span));
+  return number(shimmer_host_core_neurolynq_span_version(span_, args.i32(1)));
+}
+
+// int32_t shimmer_host_core_neurolynq_span_settings(ShimmerNeuroLynqSpan *span, int32_t item)
+jsi::Value neurolynqSpanSettings(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqSpanSettings", a, n, 2);
+  auto* span_ = static_cast<ShimmerNeuroLynqSpan*>(h.get(args, 0, Kind::Span));
+  return number(shimmer_host_core_neurolynq_span_settings(span_, args.i32(1)));
+}
+
+// const uint8_t *shimmer_host_core_neurolynq_span_next_write(ShimmerNeuroLynqSpan *span, uint32_t *len)
+jsi::Value neurolynqSpanNextWrite(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqSpanNextWrite", a, n, 1);
+  auto* span_ = static_cast<ShimmerNeuroLynqSpan*>(h.get(args, 0, Kind::Span));
+  uint32_t outLen = 0;
+  const uint8_t* out = shimmer_host_core_neurolynq_span_next_write(span_, &outLen);
+  return bytes(rt, out, outLen);
+}
+
+// int32_t shimmer_host_core_neurolynq_span_next_event(ShimmerNeuroLynqSpan *span)
+jsi::Value neurolynqSpanNextEvent(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqSpanNextEvent", a, n, 1);
+  auto* span_ = static_cast<ShimmerNeuroLynqSpan*>(h.get(args, 0, Kind::Span));
+  return number(shimmer_host_core_neurolynq_span_next_event(span_));
+}
+
+// int32_t shimmer_host_core_neurolynq_span_event_state(ShimmerNeuroLynqSpan *span)
+jsi::Value neurolynqSpanEventState(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqSpanEventState", a, n, 1);
+  auto* span_ = static_cast<ShimmerNeuroLynqSpan*>(h.get(args, 0, Kind::Span));
+  return number(shimmer_host_core_neurolynq_span_event_state(span_));
+}
+
+// const char *shimmer_host_core_neurolynq_span_event_text(ShimmerNeuroLynqSpan *span)
+jsi::Value neurolynqSpanEventText(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqSpanEventText", a, n, 1);
+  auto* span_ = static_cast<ShimmerNeuroLynqSpan*>(h.get(args, 0, Kind::Span));
+  return text(rt, shimmer_host_core_neurolynq_span_event_text(span_));
+}
+
+// const double *shimmer_host_core_neurolynq_span_event_values(ShimmerNeuroLynqSpan *span, uint32_t *count)
+jsi::Value neurolynqSpanEventValues(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqSpanEventValues", a, n, 1);
+  auto* span_ = static_cast<ShimmerNeuroLynqSpan*>(h.get(args, 0, Kind::Span));
+  uint32_t outLen = 0;
+  const double* out = shimmer_host_core_neurolynq_span_event_values(span_, &outLen);
+  return doubles(rt, out, outLen);
+}
+
+// const uint8_t *shimmer_host_core_neurolynq_span_event_bytes(ShimmerNeuroLynqSpan *span, uint32_t *len)
+jsi::Value neurolynqSpanEventBytes(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqSpanEventBytes", a, n, 1);
+  auto* span_ = static_cast<ShimmerNeuroLynqSpan*>(h.get(args, 0, Kind::Span));
+  uint32_t outLen = 0;
+  const uint8_t* out = shimmer_host_core_neurolynq_span_event_bytes(span_, &outLen);
+  return bytes(rt, out, outLen);
+}
+
+// ShimmerNeuroLynqNode *shimmer_host_core_neurolynq_node_new(void)
+jsi::Value neurolynqNodeNew(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeNew", a, n, 0);
+  return h.own(Kind::Node, shimmer_host_core_neurolynq_node_new());
+}
+
+// void shimmer_host_core_neurolynq_node_free(ShimmerNeuroLynqNode *node)
+jsi::Value neurolynqNodeFree(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeFree", a, n, 1);
+  auto* node_ = static_cast<ShimmerNeuroLynqNode*>(h.get(args, 0, Kind::Node));
+  shimmer_host_core_neurolynq_node_free(node_);
+  h.remove(args.handle(0));
+  return jsi::Value::undefined();
+}
+
+// int32_t shimmer_host_core_neurolynq_node_connect(ShimmerNeuroLynqNode *node, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value neurolynqNodeConnect(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeConnect", a, n, 3);
+  auto* node_ = static_cast<ShimmerNeuroLynqNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_neurolynq_node_connect(node_, args.u64(1), args.u64(2)));
+}
+
+// int32_t shimmer_host_core_neurolynq_node_receive(ShimmerNeuroLynqNode *node, const uint8_t *data, uint32_t len, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value neurolynqNodeReceive(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeReceive", a, n, 4);
+  auto* node_ = static_cast<ShimmerNeuroLynqNode*>(h.get(args, 0, Kind::Node));
+  Bytes data_(args, 1);
+  return number(shimmer_host_core_neurolynq_node_receive(node_, data_.data(), data_.size(), args.u64(2), args.u64(3)));
+}
+
+// int32_t shimmer_host_core_neurolynq_node_tick(ShimmerNeuroLynqNode *node, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value neurolynqNodeTick(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeTick", a, n, 3);
+  auto* node_ = static_cast<ShimmerNeuroLynqNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_neurolynq_node_tick(node_, args.u64(1), args.u64(2)));
+}
+
+// int32_t shimmer_host_core_neurolynq_node_link_lost(ShimmerNeuroLynqNode *node, const char *reason, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value neurolynqNodeLinkLost(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeLinkLost", a, n, 4);
+  auto* node_ = static_cast<ShimmerNeuroLynqNode*>(h.get(args, 0, Kind::Node));
+  std::string reason_ = args.text(1);
+  return number(shimmer_host_core_neurolynq_node_link_lost(node_, reason_.c_str(), args.u64(2), args.u64(3)));
+}
+
+// int32_t shimmer_host_core_neurolynq_node_read_battery(ShimmerNeuroLynqNode *node, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value neurolynqNodeReadBattery(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeReadBattery", a, n, 3);
+  auto* node_ = static_cast<ShimmerNeuroLynqNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_neurolynq_node_read_battery(node_, args.u64(1), args.u64(2)));
+}
+
+// int32_t shimmer_host_core_neurolynq_node_read_real_time_clock(ShimmerNeuroLynqNode *node, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value neurolynqNodeReadRealTimeClock(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeReadRealTimeClock", a, n, 3);
+  auto* node_ = static_cast<ShimmerNeuroLynqNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_neurolynq_node_read_real_time_clock(node_, args.u64(1), args.u64(2)));
+}
+
+// int32_t shimmer_host_core_neurolynq_node_set_real_time_clock(ShimmerNeuroLynqNode *node, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value neurolynqNodeSetRealTimeClock(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeSetRealTimeClock", a, n, 3);
+  auto* node_ = static_cast<ShimmerNeuroLynqNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_neurolynq_node_set_real_time_clock(node_, args.u64(1), args.u64(2)));
+}
+
+// int32_t shimmer_host_core_neurolynq_node_read_clock_set_time(ShimmerNeuroLynqNode *node, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value neurolynqNodeReadClockSetTime(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeReadClockSetTime", a, n, 3);
+  auto* node_ = static_cast<ShimmerNeuroLynqNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_neurolynq_node_read_clock_set_time(node_, args.u64(1), args.u64(2)));
+}
+
+// int32_t shimmer_host_core_neurolynq_node_read_infomem(ShimmerNeuroLynqNode *node, uint32_t offset, uint32_t len, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value neurolynqNodeReadInfomem(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeReadInfomem", a, n, 5);
+  auto* node_ = static_cast<ShimmerNeuroLynqNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_neurolynq_node_read_infomem(node_, args.u32(1), args.u32(2), args.u64(3), args.u64(4)));
+}
+
+// int32_t shimmer_host_core_neurolynq_node_write_infomem(ShimmerNeuroLynqNode *node, uint32_t offset, const uint8_t *data, uint32_t len, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value neurolynqNodeWriteInfomem(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeWriteInfomem", a, n, 5);
+  auto* node_ = static_cast<ShimmerNeuroLynqNode*>(h.get(args, 0, Kind::Node));
+  Bytes data_(args, 2);
+  return number(shimmer_host_core_neurolynq_node_write_infomem(node_, args.u32(1), data_.data(), data_.size(), args.u64(3), args.u64(4)));
+}
+
+// int32_t shimmer_host_core_neurolynq_node_read_radio_settings(ShimmerNeuroLynqNode *node, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value neurolynqNodeReadRadioSettings(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeReadRadioSettings", a, n, 3);
+  auto* node_ = static_cast<ShimmerNeuroLynqNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_neurolynq_node_read_radio_settings(node_, args.u64(1), args.u64(2)));
+}
+
+// int32_t shimmer_host_core_neurolynq_node_read_live_radio_settings(ShimmerNeuroLynqNode *node, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value neurolynqNodeReadLiveRadioSettings(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeReadLiveRadioSettings", a, n, 3);
+  auto* node_ = static_cast<ShimmerNeuroLynqNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_neurolynq_node_read_live_radio_settings(node_, args.u64(1), args.u64(2)));
+}
+
+// int32_t shimmer_host_core_neurolynq_node_write_radio_settings(ShimmerNeuroLynqNode *node, uint32_t channel, uint32_t group, uint32_t address, uint32_t window_ticks, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value neurolynqNodeWriteRadioSettings(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeWriteRadioSettings", a, n, 7);
+  auto* node_ = static_cast<ShimmerNeuroLynqNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_neurolynq_node_write_radio_settings(node_, args.u32(1), args.u32(2), args.u32(3), args.u32(4), args.u64(5), args.u64(6)));
+}
+
+// int32_t shimmer_host_core_neurolynq_node_set_led(ShimmerNeuroLynqNode *node, uint32_t state, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value neurolynqNodeSetLed(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeSetLed", a, n, 4);
+  auto* node_ = static_cast<ShimmerNeuroLynqNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_neurolynq_node_set_led(node_, args.u32(1), args.u64(2), args.u64(3)));
+}
+
+// int32_t shimmer_host_core_neurolynq_node_enter_bootloader(ShimmerNeuroLynqNode *node, uint32_t seconds, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value neurolynqNodeEnterBootloader(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeEnterBootloader", a, n, 4);
+  auto* node_ = static_cast<ShimmerNeuroLynqNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_neurolynq_node_enter_bootloader(node_, args.u32(1), args.u64(2), args.u64(3)));
+}
+
+// int32_t shimmer_host_core_neurolynq_node_read_storage_info(ShimmerNeuroLynqNode *node, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value neurolynqNodeReadStorageInfo(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeReadStorageInfo", a, n, 3);
+  auto* node_ = static_cast<ShimmerNeuroLynqNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_neurolynq_node_read_storage_info(node_, args.u64(1), args.u64(2)));
+}
+
+// int32_t shimmer_host_core_neurolynq_node_read_storage_session(ShimmerNeuroLynqNode *node, uint32_t index, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value neurolynqNodeReadStorageSession(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeReadStorageSession", a, n, 4);
+  auto* node_ = static_cast<ShimmerNeuroLynqNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_neurolynq_node_read_storage_session(node_, args.u32(1), args.u64(2), args.u64(3)));
+}
+
+// int32_t shimmer_host_core_neurolynq_node_read_storage_files(ShimmerNeuroLynqNode *node, uint32_t handle, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value neurolynqNodeReadStorageFiles(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeReadStorageFiles", a, n, 4);
+  auto* node_ = static_cast<ShimmerNeuroLynqNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_neurolynq_node_read_storage_files(node_, args.u32(1), args.u64(2), args.u64(3)));
+}
+
+// int32_t shimmer_host_core_neurolynq_node_list_storage(ShimmerNeuroLynqNode *node, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value neurolynqNodeListStorage(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeListStorage", a, n, 3);
+  auto* node_ = static_cast<ShimmerNeuroLynqNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_neurolynq_node_list_storage(node_, args.u64(1), args.u64(2)));
+}
+
+// int32_t shimmer_host_core_neurolynq_node_read_storage_window(ShimmerNeuroLynqNode *node, uint32_t handle, uint32_t file, uint32_t offset, uint32_t length, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value neurolynqNodeReadStorageWindow(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeReadStorageWindow", a, n, 7);
+  auto* node_ = static_cast<ShimmerNeuroLynqNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_neurolynq_node_read_storage_window(node_, args.u32(1), args.u32(2), args.u32(3), args.u32(4), args.u64(5), args.u64(6)));
+}
+
+// int32_t shimmer_host_core_neurolynq_node_read_storage_file(ShimmerNeuroLynqNode *node, uint32_t handle, uint32_t file, uint32_t size, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value neurolynqNodeReadStorageFile(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeReadStorageFile", a, n, 6);
+  auto* node_ = static_cast<ShimmerNeuroLynqNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_neurolynq_node_read_storage_file(node_, args.u32(1), args.u32(2), args.u32(3), args.u64(4), args.u64(5)));
+}
+
+// int32_t shimmer_host_core_neurolynq_node_download_storage(ShimmerNeuroLynqNode *node, const char *stamp, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value neurolynqNodeDownloadStorage(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeDownloadStorage", a, n, 4);
+  auto* node_ = static_cast<ShimmerNeuroLynqNode*>(h.get(args, 0, Kind::Node));
+  std::string stamp_ = args.text(1);
+  return number(shimmer_host_core_neurolynq_node_download_storage(node_, stamp_.c_str(), args.u64(2), args.u64(3)));
+}
+
+// int32_t shimmer_host_core_neurolynq_node_erase_storage(ShimmerNeuroLynqNode *node, uint32_t scope, uint32_t handle, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value neurolynqNodeEraseStorage(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeEraseStorage", a, n, 5);
+  auto* node_ = static_cast<ShimmerNeuroLynqNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_neurolynq_node_erase_storage(node_, args.u32(1), args.u32(2), args.u64(3), args.u64(4)));
+}
+
+// int32_t shimmer_host_core_neurolynq_node_format_storage(ShimmerNeuroLynqNode *node, uint32_t mode, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value neurolynqNodeFormatStorage(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeFormatStorage", a, n, 4);
+  auto* node_ = static_cast<ShimmerNeuroLynqNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_neurolynq_node_format_storage(node_, args.u32(1), args.u64(2), args.u64(3)));
+}
+
+// int32_t shimmer_host_core_neurolynq_node_state(ShimmerNeuroLynqNode *node)
+jsi::Value neurolynqNodeState(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeState", a, n, 1);
+  auto* node_ = static_cast<ShimmerNeuroLynqNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_neurolynq_node_state(node_));
+}
+
+// int64_t shimmer_host_core_neurolynq_node_next_deadline(ShimmerNeuroLynqNode *node)
+jsi::Value neurolynqNodeNextDeadline(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeNextDeadline", a, n, 1);
+  auto* node_ = static_cast<ShimmerNeuroLynqNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_neurolynq_node_next_deadline(node_));
+}
+
+// int32_t shimmer_host_core_neurolynq_node_kind(ShimmerNeuroLynqNode *node)
+jsi::Value neurolynqNodeKind(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeKind", a, n, 1);
+  auto* node_ = static_cast<ShimmerNeuroLynqNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_neurolynq_node_kind(node_));
+}
+
+// int32_t shimmer_host_core_neurolynq_node_version(ShimmerNeuroLynqNode *node, int32_t item)
+jsi::Value neurolynqNodeVersion(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeVersion", a, n, 2);
+  auto* node_ = static_cast<ShimmerNeuroLynqNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_neurolynq_node_version(node_, args.i32(1)));
+}
+
+// const char *shimmer_host_core_neurolynq_node_mac(ShimmerNeuroLynqNode *node)
+jsi::Value neurolynqNodeMac(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeMac", a, n, 1);
+  auto* node_ = static_cast<ShimmerNeuroLynqNode*>(h.get(args, 0, Kind::Node));
+  return text(rt, shimmer_host_core_neurolynq_node_mac(node_));
+}
+
+// int32_t shimmer_host_core_neurolynq_node_board(ShimmerNeuroLynqNode *node, int32_t item)
+jsi::Value neurolynqNodeBoard(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeBoard", a, n, 2);
+  auto* node_ = static_cast<ShimmerNeuroLynqNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_neurolynq_node_board(node_, args.i32(1)));
+}
+
+// int32_t shimmer_host_core_neurolynq_node_stored_settings(ShimmerNeuroLynqNode *node, int32_t item)
+jsi::Value neurolynqNodeStoredSettings(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeStoredSettings", a, n, 2);
+  auto* node_ = static_cast<ShimmerNeuroLynqNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_neurolynq_node_stored_settings(node_, args.i32(1)));
+}
+
+// int64_t shimmer_host_core_neurolynq_node_clock_set_time(ShimmerNeuroLynqNode *node)
+jsi::Value neurolynqNodeClockSetTime(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeClockSetTime", a, n, 1);
+  auto* node_ = static_cast<ShimmerNeuroLynqNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_neurolynq_node_clock_set_time(node_));
+}
+
+// const uint8_t *shimmer_host_core_neurolynq_node_next_write(ShimmerNeuroLynqNode *node, uint32_t *len)
+jsi::Value neurolynqNodeNextWrite(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeNextWrite", a, n, 1);
+  auto* node_ = static_cast<ShimmerNeuroLynqNode*>(h.get(args, 0, Kind::Node));
+  uint32_t outLen = 0;
+  const uint8_t* out = shimmer_host_core_neurolynq_node_next_write(node_, &outLen);
+  return bytes(rt, out, outLen);
+}
+
+// int32_t shimmer_host_core_neurolynq_node_next_event(ShimmerNeuroLynqNode *node)
+jsi::Value neurolynqNodeNextEvent(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeNextEvent", a, n, 1);
+  auto* node_ = static_cast<ShimmerNeuroLynqNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_neurolynq_node_next_event(node_));
+}
+
+// int32_t shimmer_host_core_neurolynq_node_event_state(ShimmerNeuroLynqNode *node)
+jsi::Value neurolynqNodeEventState(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeEventState", a, n, 1);
+  auto* node_ = static_cast<ShimmerNeuroLynqNode*>(h.get(args, 0, Kind::Node));
+  return number(shimmer_host_core_neurolynq_node_event_state(node_));
+}
+
+// const char *shimmer_host_core_neurolynq_node_event_text(ShimmerNeuroLynqNode *node)
+jsi::Value neurolynqNodeEventText(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeEventText", a, n, 1);
+  auto* node_ = static_cast<ShimmerNeuroLynqNode*>(h.get(args, 0, Kind::Node));
+  return text(rt, shimmer_host_core_neurolynq_node_event_text(node_));
+}
+
+// const double *shimmer_host_core_neurolynq_node_event_values(ShimmerNeuroLynqNode *node, uint32_t *count)
+jsi::Value neurolynqNodeEventValues(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeEventValues", a, n, 1);
+  auto* node_ = static_cast<ShimmerNeuroLynqNode*>(h.get(args, 0, Kind::Node));
+  uint32_t outLen = 0;
+  const double* out = shimmer_host_core_neurolynq_node_event_values(node_, &outLen);
+  return doubles(rt, out, outLen);
+}
+
+// const uint8_t *shimmer_host_core_neurolynq_node_event_bytes(ShimmerNeuroLynqNode *node, uint32_t *len)
+jsi::Value neurolynqNodeEventBytes(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeEventBytes", a, n, 1);
+  auto* node_ = static_cast<ShimmerNeuroLynqNode*>(h.get(args, 0, Kind::Node));
+  uint32_t outLen = 0;
+  const uint8_t* out = shimmer_host_core_neurolynq_node_event_bytes(node_, &outLen);
+  return bytes(rt, out, outLen);
+}
+
+// ShimmerNeuroLynqGqFile *shimmer_host_core_neurolynq_gq_file_check(const uint8_t *data, uint32_t len, uint32_t record_bytes, const char *mac)
+jsi::Value neurolynqGqFileCheck(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqGqFileCheck", a, n, 3);
+  Bytes data_(args, 0);
+  std::string mac_ = args.text(2);
+  return h.own(Kind::GqFile, shimmer_host_core_neurolynq_gq_file_check(data_.data(), data_.size(), args.u32(1), mac_.c_str()));
+}
+
+// void shimmer_host_core_neurolynq_gq_file_free(ShimmerNeuroLynqGqFile *file)
+jsi::Value neurolynqGqFileFree(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqGqFileFree", a, n, 1);
+  auto* file_ = static_cast<ShimmerNeuroLynqGqFile*>(h.get(args, 0, Kind::GqFile));
+  shimmer_host_core_neurolynq_gq_file_free(file_);
+  h.remove(args.handle(0));
+  return jsi::Value::undefined();
+}
+
+// const char *shimmer_host_core_neurolynq_gq_file_refusal(ShimmerNeuroLynqGqFile *file)
+jsi::Value neurolynqGqFileRefusal(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqGqFileRefusal", a, n, 1);
+  auto* file_ = static_cast<ShimmerNeuroLynqGqFile*>(h.get(args, 0, Kind::GqFile));
+  return text(rt, shimmer_host_core_neurolynq_gq_file_refusal(file_));
+}
+
+// uint32_t shimmer_host_core_neurolynq_gq_file_field_count(ShimmerNeuroLynqGqFile *file)
+jsi::Value neurolynqGqFileFieldCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqGqFileFieldCount", a, n, 1);
+  auto* file_ = static_cast<ShimmerNeuroLynqGqFile*>(h.get(args, 0, Kind::GqFile));
+  return number(shimmer_host_core_neurolynq_gq_file_field_count(file_));
+}
+
+// const char *shimmer_host_core_neurolynq_gq_file_field_key(ShimmerNeuroLynqGqFile *file, uint32_t i)
+jsi::Value neurolynqGqFileFieldKey(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqGqFileFieldKey", a, n, 2);
+  auto* file_ = static_cast<ShimmerNeuroLynqGqFile*>(h.get(args, 0, Kind::GqFile));
+  return text(rt, shimmer_host_core_neurolynq_gq_file_field_key(file_, args.u32(1)));
+}
+
+// double shimmer_host_core_neurolynq_gq_file_field_number(ShimmerNeuroLynqGqFile *file, uint32_t i)
+jsi::Value neurolynqGqFileFieldNumber(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqGqFileFieldNumber", a, n, 2);
+  auto* file_ = static_cast<ShimmerNeuroLynqGqFile*>(h.get(args, 0, Kind::GqFile));
+  return number(shimmer_host_core_neurolynq_gq_file_field_number(file_, args.u32(1)));
+}
+
+// const char *shimmer_host_core_neurolynq_gq_file_field_text(ShimmerNeuroLynqGqFile *file, uint32_t i)
+jsi::Value neurolynqGqFileFieldText(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqGqFileFieldText", a, n, 2);
+  auto* file_ = static_cast<ShimmerNeuroLynqGqFile*>(h.get(args, 0, Kind::GqFile));
+  return text(rt, shimmer_host_core_neurolynq_gq_file_field_text(file_, args.u32(1)));
+}
+
+// uint32_t shimmer_host_core_neurolynq_gq_file_problem_count(ShimmerNeuroLynqGqFile *file)
+jsi::Value neurolynqGqFileProblemCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqGqFileProblemCount", a, n, 1);
+  auto* file_ = static_cast<ShimmerNeuroLynqGqFile*>(h.get(args, 0, Kind::GqFile));
+  return number(shimmer_host_core_neurolynq_gq_file_problem_count(file_));
+}
+
+// const char *shimmer_host_core_neurolynq_gq_file_problem(ShimmerNeuroLynqGqFile *file, uint32_t i)
+jsi::Value neurolynqGqFileProblem(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqGqFileProblem", a, n, 2);
+  auto* file_ = static_cast<ShimmerNeuroLynqGqFile*>(h.get(args, 0, Kind::GqFile));
+  return text(rt, shimmer_host_core_neurolynq_gq_file_problem(file_, args.u32(1)));
+}
+
+// uint32_t shimmer_host_core_neurolynq_gq_file_record_count(ShimmerNeuroLynqGqFile *file)
+jsi::Value neurolynqGqFileRecordCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqGqFileRecordCount", a, n, 1);
+  auto* file_ = static_cast<ShimmerNeuroLynqGqFile*>(h.get(args, 0, Kind::GqFile));
+  return number(shimmer_host_core_neurolynq_gq_file_record_count(file_));
+}
+
+// const double *shimmer_host_core_neurolynq_gq_file_records(ShimmerNeuroLynqGqFile *file, int32_t column, uint32_t *count)
+jsi::Value neurolynqGqFileRecords(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqGqFileRecords", a, n, 2);
+  auto* file_ = static_cast<ShimmerNeuroLynqGqFile*>(h.get(args, 0, Kind::GqFile));
+  uint32_t outLen = 0;
+  const double* out = shimmer_host_core_neurolynq_gq_file_records(file_, args.i32(1), &outLen);
+  return doubles(rt, out, outLen);
+}
+
+// ShimmerNeuroLynqNodeBackupPlan *shimmer_host_core_neurolynq_node_backup_plan_new(void)
+jsi::Value neurolynqNodeBackupPlanNew(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeBackupPlanNew", a, n, 0);
+  return h.own(Kind::NodeBackupPlan, shimmer_host_core_neurolynq_node_backup_plan_new());
+}
+
+// void shimmer_host_core_neurolynq_node_backup_plan_free(ShimmerNeuroLynqNodeBackupPlan *plan)
+jsi::Value neurolynqNodeBackupPlanFree(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeBackupPlanFree", a, n, 1);
+  auto* plan_ = static_cast<ShimmerNeuroLynqNodeBackupPlan*>(h.get(args, 0, Kind::NodeBackupPlan));
+  shimmer_host_core_neurolynq_node_backup_plan_free(plan_);
+  h.remove(args.handle(0));
+  return jsi::Value::undefined();
+}
+
+// int32_t shimmer_host_core_neurolynq_node_backup_plan_add_session(ShimmerNeuroLynqNodeBackupPlan *plan, uint32_t handle, uint32_t db_session, const char *trial_folder, const char *session_folder)
+jsi::Value neurolynqNodeBackupPlanAddSession(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeBackupPlanAddSession", a, n, 5);
+  auto* plan_ = static_cast<ShimmerNeuroLynqNodeBackupPlan*>(h.get(args, 0, Kind::NodeBackupPlan));
+  std::string trial_folder_ = args.text(3);
+  std::string session_folder_ = args.text(4);
+  return number(shimmer_host_core_neurolynq_node_backup_plan_add_session(plan_, args.u32(1), args.u32(2), trial_folder_.c_str(), session_folder_.c_str()));
+}
+
+// int32_t shimmer_host_core_neurolynq_node_backup_plan_add_file(ShimmerNeuroLynqNodeBackupPlan *plan, uint32_t file, uint32_t size)
+jsi::Value neurolynqNodeBackupPlanAddFile(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeBackupPlanAddFile", a, n, 3);
+  auto* plan_ = static_cast<ShimmerNeuroLynqNodeBackupPlan*>(h.get(args, 0, Kind::NodeBackupPlan));
+  return number(shimmer_host_core_neurolynq_node_backup_plan_add_file(plan_, args.u32(1), args.u32(2)));
+}
+
+// int32_t shimmer_host_core_neurolynq_node_backup_plan_make(ShimmerNeuroLynqNodeBackupPlan *plan, const char *mac, const char *stamp)
+jsi::Value neurolynqNodeBackupPlanMake(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeBackupPlanMake", a, n, 3);
+  auto* plan_ = static_cast<ShimmerNeuroLynqNodeBackupPlan*>(h.get(args, 0, Kind::NodeBackupPlan));
+  std::string mac_ = args.text(1);
+  std::string stamp_ = args.text(2);
+  return number(shimmer_host_core_neurolynq_node_backup_plan_make(plan_, mac_.c_str(), stamp_.c_str()));
+}
+
+// const char *shimmer_host_core_neurolynq_node_backup_plan_refusal(ShimmerNeuroLynqNodeBackupPlan *plan)
+jsi::Value neurolynqNodeBackupPlanRefusal(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeBackupPlanRefusal", a, n, 1);
+  auto* plan_ = static_cast<ShimmerNeuroLynqNodeBackupPlan*>(h.get(args, 0, Kind::NodeBackupPlan));
+  return text(rt, shimmer_host_core_neurolynq_node_backup_plan_refusal(plan_));
+}
+
+// const char *shimmer_host_core_neurolynq_node_backup_plan_mac(ShimmerNeuroLynqNodeBackupPlan *plan)
+jsi::Value neurolynqNodeBackupPlanMac(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeBackupPlanMac", a, n, 1);
+  auto* plan_ = static_cast<ShimmerNeuroLynqNodeBackupPlan*>(h.get(args, 0, Kind::NodeBackupPlan));
+  return text(rt, shimmer_host_core_neurolynq_node_backup_plan_mac(plan_));
+}
+
+// const char *shimmer_host_core_neurolynq_node_backup_plan_stamp(ShimmerNeuroLynqNodeBackupPlan *plan)
+jsi::Value neurolynqNodeBackupPlanStamp(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeBackupPlanStamp", a, n, 1);
+  auto* plan_ = static_cast<ShimmerNeuroLynqNodeBackupPlan*>(h.get(args, 0, Kind::NodeBackupPlan));
+  return text(rt, shimmer_host_core_neurolynq_node_backup_plan_stamp(plan_));
+}
+
+// uint64_t shimmer_host_core_neurolynq_node_backup_plan_bytes(ShimmerNeuroLynqNodeBackupPlan *plan)
+jsi::Value neurolynqNodeBackupPlanBytes(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeBackupPlanBytes", a, n, 1);
+  auto* plan_ = static_cast<ShimmerNeuroLynqNodeBackupPlan*>(h.get(args, 0, Kind::NodeBackupPlan));
+  return number(shimmer_host_core_neurolynq_node_backup_plan_bytes(plan_));
+}
+
+// uint32_t shimmer_host_core_neurolynq_node_backup_plan_file_count(ShimmerNeuroLynqNodeBackupPlan *plan)
+jsi::Value neurolynqNodeBackupPlanFileCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeBackupPlanFileCount", a, n, 1);
+  auto* plan_ = static_cast<ShimmerNeuroLynqNodeBackupPlan*>(h.get(args, 0, Kind::NodeBackupPlan));
+  return number(shimmer_host_core_neurolynq_node_backup_plan_file_count(plan_));
+}
+
+// const char *shimmer_host_core_neurolynq_node_backup_plan_file_path(ShimmerNeuroLynqNodeBackupPlan *plan, uint32_t i)
+jsi::Value neurolynqNodeBackupPlanFilePath(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeBackupPlanFilePath", a, n, 2);
+  auto* plan_ = static_cast<ShimmerNeuroLynqNodeBackupPlan*>(h.get(args, 0, Kind::NodeBackupPlan));
+  return text(rt, shimmer_host_core_neurolynq_node_backup_plan_file_path(plan_, args.u32(1)));
+}
+
+// int32_t shimmer_host_core_neurolynq_node_backup_plan_file_session(ShimmerNeuroLynqNodeBackupPlan *plan, uint32_t i)
+jsi::Value neurolynqNodeBackupPlanFileSession(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeBackupPlanFileSession", a, n, 2);
+  auto* plan_ = static_cast<ShimmerNeuroLynqNodeBackupPlan*>(h.get(args, 0, Kind::NodeBackupPlan));
+  return number(shimmer_host_core_neurolynq_node_backup_plan_file_session(plan_, args.u32(1)));
+}
+
+// int32_t shimmer_host_core_neurolynq_node_backup_plan_file_handle(ShimmerNeuroLynqNodeBackupPlan *plan, uint32_t i)
+jsi::Value neurolynqNodeBackupPlanFileHandle(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeBackupPlanFileHandle", a, n, 2);
+  auto* plan_ = static_cast<ShimmerNeuroLynqNodeBackupPlan*>(h.get(args, 0, Kind::NodeBackupPlan));
+  return number(shimmer_host_core_neurolynq_node_backup_plan_file_handle(plan_, args.u32(1)));
+}
+
+// int32_t shimmer_host_core_neurolynq_node_backup_plan_file_number(ShimmerNeuroLynqNodeBackupPlan *plan, uint32_t i)
+jsi::Value neurolynqNodeBackupPlanFileNumber(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeBackupPlanFileNumber", a, n, 2);
+  auto* plan_ = static_cast<ShimmerNeuroLynqNodeBackupPlan*>(h.get(args, 0, Kind::NodeBackupPlan));
+  return number(shimmer_host_core_neurolynq_node_backup_plan_file_number(plan_, args.u32(1)));
+}
+
+// int64_t shimmer_host_core_neurolynq_node_backup_plan_file_size(ShimmerNeuroLynqNodeBackupPlan *plan, uint32_t i)
+jsi::Value neurolynqNodeBackupPlanFileSize(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeBackupPlanFileSize", a, n, 2);
+  auto* plan_ = static_cast<ShimmerNeuroLynqNodeBackupPlan*>(h.get(args, 0, Kind::NodeBackupPlan));
+  return number(shimmer_host_core_neurolynq_node_backup_plan_file_size(plan_, args.u32(1)));
+}
+
+// const char *shimmer_host_core_neurolynq_node_backup_plan_verify(ShimmerNeuroLynqNodeBackupPlan *plan, uint32_t i, const uint8_t *data, uint32_t len, const char *device_mac)
+jsi::Value neurolynqNodeBackupPlanVerify(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeBackupPlanVerify", a, n, 4);
+  auto* plan_ = static_cast<ShimmerNeuroLynqNodeBackupPlan*>(h.get(args, 0, Kind::NodeBackupPlan));
+  Bytes data_(args, 2);
+  std::string device_mac_ = args.text(3);
+  return text(rt, shimmer_host_core_neurolynq_node_backup_plan_verify(plan_, args.u32(1), data_.data(), data_.size(), device_mac_.c_str()));
+}
+
+// const char *shimmer_host_core_neurolynq_node_storage_refusal(uint32_t state, uint32_t flags)
+jsi::Value neurolynqNodeStorageRefusal(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqNodeStorageRefusal", a, n, 2);
+  (void)h;
+  return text(rt, shimmer_host_core_neurolynq_node_storage_refusal(args.u32(0), args.u32(1)));
+}
+
+// int32_t shimmer_host_core_neurolynq_slot_index(uint32_t address)
+jsi::Value neurolynqSlotIndex(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqSlotIndex", a, n, 1);
+  (void)h;
+  return number(shimmer_host_core_neurolynq_slot_index(args.u32(0)));
+}
+
+// int32_t shimmer_host_core_neurolynq_addresses_collide(uint32_t a, uint32_t b)
+jsi::Value neurolynqAddressesCollide(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqAddressesCollide", a, n, 2);
+  (void)h;
+  return number(shimmer_host_core_neurolynq_addresses_collide(args.u32(0), args.u32(1)));
+}
+
+// double shimmer_host_core_neurolynq_window_ms(uint32_t ticks)
+jsi::Value neurolynqWindowMs(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqWindowMs", a, n, 1);
+  (void)h;
+  return number(shimmer_host_core_neurolynq_window_ms(args.u32(0)));
+}
+
+// uint32_t shimmer_host_core_neurolynq_window_ticks(double window_ms)
+jsi::Value neurolynqWindowTicks(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqWindowTicks", a, n, 1);
+  (void)h;
+  return number(shimmer_host_core_neurolynq_window_ticks(args.f64(0)));
+}
+
+// double shimmer_host_core_neurolynq_slot_offset_ms(uint32_t address, double window_ms)
+jsi::Value neurolynqSlotOffsetMs(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqSlotOffsetMs", a, n, 2);
+  (void)h;
+  return number(shimmer_host_core_neurolynq_slot_offset_ms(args.u32(0), args.f64(1)));
+}
+
+// double shimmer_host_core_neurolynq_sweep_duration_ms(const uint8_t *addresses, uint32_t len, double window_ms)
+jsi::Value neurolynqSweepDurationMs(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqSweepDurationMs", a, n, 2);
+  Bytes addresses_(args, 0);
+  (void)h;
+  return number(shimmer_host_core_neurolynq_sweep_duration_ms(addresses_.data(), addresses_.size(), args.f64(1)));
+}
+
+// uint32_t shimmer_host_core_neurolynq_max_nodes_per_span(double sampling_hz, double window_ms)
+jsi::Value neurolynqMaxNodesPerSpan(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqMaxNodesPerSpan", a, n, 2);
+  (void)h;
+  return number(shimmer_host_core_neurolynq_max_nodes_per_span(args.f64(0), args.f64(1)));
+}
+
+// ShimmerNeuroLynqSlotFit *shimmer_host_core_neurolynq_slot_fit_new(void)
+jsi::Value neurolynqSlotFitNew(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqSlotFitNew", a, n, 0);
+  return h.own(Kind::SlotFit, shimmer_host_core_neurolynq_slot_fit_new());
+}
+
+// void shimmer_host_core_neurolynq_slot_fit_free(ShimmerNeuroLynqSlotFit *fit)
+jsi::Value neurolynqSlotFitFree(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqSlotFitFree", a, n, 1);
+  auto* fit_ = static_cast<ShimmerNeuroLynqSlotFit*>(h.get(args, 0, Kind::SlotFit));
+  shimmer_host_core_neurolynq_slot_fit_free(fit_);
+  h.remove(args.handle(0));
+  return jsi::Value::undefined();
+}
+
+// int32_t shimmer_host_core_neurolynq_slot_fit_add(ShimmerNeuroLynqSlotFit *fit, uint32_t address, double offset_ms)
+jsi::Value neurolynqSlotFitAdd(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqSlotFitAdd", a, n, 3);
+  auto* fit_ = static_cast<ShimmerNeuroLynqSlotFit*>(h.get(args, 0, Kind::SlotFit));
+  return number(shimmer_host_core_neurolynq_slot_fit_add(fit_, args.u32(1), args.f64(2)));
+}
+
+// const double *shimmer_host_core_neurolynq_slot_fit_values(ShimmerNeuroLynqSlotFit *fit, uint32_t *count)
+jsi::Value neurolynqSlotFitValues(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqSlotFitValues", a, n, 1);
+  auto* fit_ = static_cast<ShimmerNeuroLynqSlotFit*>(h.get(args, 0, Kind::SlotFit));
+  uint32_t outLen = 0;
+  const double* out = shimmer_host_core_neurolynq_slot_fit_values(fit_, &outLen);
+  return doubles(rt, out, outLen);
+}
+
+// double shimmer_host_core_neurolynq_channel_value(const double *spectrum, uint32_t channel, int32_t item)
+jsi::Value neurolynqChannelValue(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqChannelValue", a, n, 3);
+  Doubles spectrum_(args, 0, 86);
+  (void)h;
+  return number(shimmer_host_core_neurolynq_channel_value(spectrum_.data(), args.u32(1), args.i32(2)));
+}
+
+// int32_t shimmer_host_core_neurolynq_channel_ranked(const double *spectrum, uint32_t allowed, int32_t metric, uint32_t place)
+jsi::Value neurolynqChannelRanked(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqChannelRanked", a, n, 4);
+  Doubles spectrum_(args, 0, 86);
+  (void)h;
+  return number(shimmer_host_core_neurolynq_channel_ranked(spectrum_.data(), args.u32(1), args.i32(2), args.u32(3)));
+}
+
+// int32_t shimmer_host_core_neurolynq_channel_rated(const double *spectrum, int32_t metric)
+jsi::Value neurolynqChannelRated(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqChannelRated", a, n, 2);
+  Doubles spectrum_(args, 0, 86);
+  (void)h;
+  return number(shimmer_host_core_neurolynq_channel_rated(spectrum_.data(), args.i32(1)));
+}
+
+// int32_t shimmer_host_core_neurolynq_channel_assigned(const double *spectrum, uint32_t allowed, int32_t metric, uint32_t span)
+jsi::Value neurolynqChannelAssigned(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqChannelAssigned", a, n, 4);
+  Doubles spectrum_(args, 0, 86);
+  (void)h;
+  return number(shimmer_host_core_neurolynq_channel_assigned(spectrum_.data(), args.u32(1), args.i32(2), args.u32(3)));
+}
+
+// ShimmerNeuroLynqSpectrumSurvey *shimmer_host_core_neurolynq_spectrum_survey_new(uint32_t samples_to_get, double percentile)
+jsi::Value neurolynqSpectrumSurveyNew(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqSpectrumSurveyNew", a, n, 2);
+  return h.own(Kind::SpectrumSurvey, shimmer_host_core_neurolynq_spectrum_survey_new(args.u32(0), args.f64(1)));
+}
+
+// void shimmer_host_core_neurolynq_spectrum_survey_free(ShimmerNeuroLynqSpectrumSurvey *survey)
+jsi::Value neurolynqSpectrumSurveyFree(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqSpectrumSurveyFree", a, n, 1);
+  auto* survey_ = static_cast<ShimmerNeuroLynqSpectrumSurvey*>(h.get(args, 0, Kind::SpectrumSurvey));
+  shimmer_host_core_neurolynq_spectrum_survey_free(survey_);
+  h.remove(args.handle(0));
+  return jsi::Value::undefined();
+}
+
+// int32_t shimmer_host_core_neurolynq_spectrum_survey_add(ShimmerNeuroLynqSpectrumSurvey *survey, const double *spectrum)
+jsi::Value neurolynqSpectrumSurveyAdd(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqSpectrumSurveyAdd", a, n, 2);
+  auto* survey_ = static_cast<ShimmerNeuroLynqSpectrumSurvey*>(h.get(args, 0, Kind::SpectrumSurvey));
+  Doubles spectrum_(args, 1, 86);
+  return number(shimmer_host_core_neurolynq_spectrum_survey_add(survey_, spectrum_.data()));
+}
+
+// uint32_t shimmer_host_core_neurolynq_spectrum_survey_sweeps(ShimmerNeuroLynqSpectrumSurvey *survey)
+jsi::Value neurolynqSpectrumSurveySweeps(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqSpectrumSurveySweeps", a, n, 1);
+  auto* survey_ = static_cast<ShimmerNeuroLynqSpectrumSurvey*>(h.get(args, 0, Kind::SpectrumSurvey));
+  return number(shimmer_host_core_neurolynq_spectrum_survey_sweeps(survey_));
+}
+
+// int32_t shimmer_host_core_neurolynq_spectrum_survey_complete(ShimmerNeuroLynqSpectrumSurvey *survey)
+jsi::Value neurolynqSpectrumSurveyComplete(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqSpectrumSurveyComplete", a, n, 1);
+  auto* survey_ = static_cast<ShimmerNeuroLynqSpectrumSurvey*>(h.get(args, 0, Kind::SpectrumSurvey));
+  return number(shimmer_host_core_neurolynq_spectrum_survey_complete(survey_));
+}
+
+// double shimmer_host_core_neurolynq_spectrum_survey_progress(ShimmerNeuroLynqSpectrumSurvey *survey)
+jsi::Value neurolynqSpectrumSurveyProgress(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqSpectrumSurveyProgress", a, n, 1);
+  auto* survey_ = static_cast<ShimmerNeuroLynqSpectrumSurvey*>(h.get(args, 0, Kind::SpectrumSurvey));
+  return number(shimmer_host_core_neurolynq_spectrum_survey_progress(survey_));
+}
+
+// const double *shimmer_host_core_neurolynq_spectrum_survey_reduce(ShimmerNeuroLynqSpectrumSurvey *survey, uint32_t *count)
+jsi::Value neurolynqSpectrumSurveyReduce(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqSpectrumSurveyReduce", a, n, 1);
+  auto* survey_ = static_cast<ShimmerNeuroLynqSpectrumSurvey*>(h.get(args, 0, Kind::SpectrumSurvey));
+  uint32_t outLen = 0;
+  const double* out = shimmer_host_core_neurolynq_spectrum_survey_reduce(survey_, &outLen);
+  return doubles(rt, out, outLen);
+}
+
+// ShimmerNeuroLynqTrialPlan *shimmer_host_core_neurolynq_trial_plan_new(void)
+jsi::Value neurolynqTrialPlanNew(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqTrialPlanNew", a, n, 0);
+  return h.own(Kind::TrialPlan, shimmer_host_core_neurolynq_trial_plan_new());
+}
+
+// void shimmer_host_core_neurolynq_trial_plan_free(ShimmerNeuroLynqTrialPlan *plan)
+jsi::Value neurolynqTrialPlanFree(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqTrialPlanFree", a, n, 1);
+  auto* plan_ = static_cast<ShimmerNeuroLynqTrialPlan*>(h.get(args, 0, Kind::TrialPlan));
+  shimmer_host_core_neurolynq_trial_plan_free(plan_);
+  h.remove(args.handle(0));
+  return jsi::Value::undefined();
+}
+
+// int32_t shimmer_host_core_neurolynq_trial_plan_set(ShimmerNeuroLynqTrialPlan *plan, int32_t option, double value)
+jsi::Value neurolynqTrialPlanSet(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqTrialPlanSet", a, n, 3);
+  auto* plan_ = static_cast<ShimmerNeuroLynqTrialPlan*>(h.get(args, 0, Kind::TrialPlan));
+  return number(shimmer_host_core_neurolynq_trial_plan_set(plan_, args.i32(1), args.f64(2)));
+}
+
+// int32_t shimmer_host_core_neurolynq_trial_plan_add_id_in_use(ShimmerNeuroLynqTrialPlan *plan, uint32_t channel, uint32_t id)
+jsi::Value neurolynqTrialPlanAddIdInUse(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqTrialPlanAddIdInUse", a, n, 3);
+  auto* plan_ = static_cast<ShimmerNeuroLynqTrialPlan*>(h.get(args, 0, Kind::TrialPlan));
+  return number(shimmer_host_core_neurolynq_trial_plan_add_id_in_use(plan_, args.u32(1), args.u32(2)));
+}
+
+// int32_t shimmer_host_core_neurolynq_trial_plan_pair(ShimmerNeuroLynqTrialPlan *plan, const uint8_t *channels, uint32_t len, uint32_t nodes)
+jsi::Value neurolynqTrialPlanPair(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqTrialPlanPair", a, n, 3);
+  auto* plan_ = static_cast<ShimmerNeuroLynqTrialPlan*>(h.get(args, 0, Kind::TrialPlan));
+  Bytes channels_(args, 1);
+  return number(shimmer_host_core_neurolynq_trial_plan_pair(plan_, channels_.data(), channels_.size(), args.u32(2)));
+}
+
+// int32_t shimmer_host_core_neurolynq_trial_plan_plan(ShimmerNeuroLynqTrialPlan *plan, const double *spectrum, uint32_t allowed, int32_t metric, uint32_t spans, uint32_t nodes)
+jsi::Value neurolynqTrialPlanPlan(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqTrialPlanPlan", a, n, 6);
+  auto* plan_ = static_cast<ShimmerNeuroLynqTrialPlan*>(h.get(args, 0, Kind::TrialPlan));
+  Doubles spectrum_(args, 1, 86);
+  return number(shimmer_host_core_neurolynq_trial_plan_plan(plan_, spectrum_.data(), args.u32(2), args.i32(3), args.u32(4), args.u32(5)));
+}
+
+// double shimmer_host_core_neurolynq_trial_plan_value(ShimmerNeuroLynqTrialPlan *plan, int32_t item)
+jsi::Value neurolynqTrialPlanValue(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqTrialPlanValue", a, n, 2);
+  auto* plan_ = static_cast<ShimmerNeuroLynqTrialPlan*>(h.get(args, 0, Kind::TrialPlan));
+  return number(shimmer_host_core_neurolynq_trial_plan_value(plan_, args.i32(1)));
+}
+
+// int32_t shimmer_host_core_neurolynq_trial_plan_span(ShimmerNeuroLynqTrialPlan *plan, uint32_t span, int32_t item)
+jsi::Value neurolynqTrialPlanSpan(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqTrialPlanSpan", a, n, 3);
+  auto* plan_ = static_cast<ShimmerNeuroLynqTrialPlan*>(h.get(args, 0, Kind::TrialPlan));
+  return number(shimmer_host_core_neurolynq_trial_plan_span(plan_, args.u32(1), args.i32(2)));
+}
+
+// double shimmer_host_core_neurolynq_trial_plan_node(ShimmerNeuroLynqTrialPlan *plan, uint32_t node, int32_t item)
+jsi::Value neurolynqTrialPlanNode(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqTrialPlanNode", a, n, 3);
+  auto* plan_ = static_cast<ShimmerNeuroLynqTrialPlan*>(h.get(args, 0, Kind::TrialPlan));
+  return number(shimmer_host_core_neurolynq_trial_plan_node(plan_, args.u32(1), args.i32(2)));
+}
+
+// const char *shimmer_host_core_neurolynq_trial_plan_node_text(ShimmerNeuroLynqTrialPlan *plan, uint32_t node)
+jsi::Value neurolynqTrialPlanNodeText(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqTrialPlanNodeText", a, n, 2);
+  auto* plan_ = static_cast<ShimmerNeuroLynqTrialPlan*>(h.get(args, 0, Kind::TrialPlan));
+  return text(rt, shimmer_host_core_neurolynq_trial_plan_node_text(plan_, args.u32(1)));
+}
+
+// int32_t shimmer_host_core_neurolynq_usb_port_kind(uint32_t vendor, uint32_t product)
+jsi::Value neurolynqUsbPortKind(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqUsbPortKind", a, n, 2);
+  (void)h;
+  return number(shimmer_host_core_neurolynq_usb_port_kind(args.u32(0), args.u32(1)));
+}
+
+// ShimmerNeuroLynqPortProbe *shimmer_host_core_neurolynq_port_probe_new(uint32_t usb_vendor, uint32_t usb_product, uint32_t timeout_ms, int32_t native_first)
+jsi::Value neurolynqPortProbeNew(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqPortProbeNew", a, n, 4);
+  return h.own(Kind::PortProbe, shimmer_host_core_neurolynq_port_probe_new(args.u32(0), args.u32(1), args.u32(2), args.i32(3)));
+}
+
+// void shimmer_host_core_neurolynq_port_probe_free(ShimmerNeuroLynqPortProbe *probe)
+jsi::Value neurolynqPortProbeFree(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqPortProbeFree", a, n, 1);
+  auto* probe_ = static_cast<ShimmerNeuroLynqPortProbe*>(h.get(args, 0, Kind::PortProbe));
+  shimmer_host_core_neurolynq_port_probe_free(probe_);
+  h.remove(args.handle(0));
+  return jsi::Value::undefined();
+}
+
+// int32_t shimmer_host_core_neurolynq_port_probe_start(ShimmerNeuroLynqPortProbe *probe, uint64_t monotonic_ms)
+jsi::Value neurolynqPortProbeStart(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqPortProbeStart", a, n, 2);
+  auto* probe_ = static_cast<ShimmerNeuroLynqPortProbe*>(h.get(args, 0, Kind::PortProbe));
+  return number(shimmer_host_core_neurolynq_port_probe_start(probe_, args.u64(1)));
+}
+
+// int32_t shimmer_host_core_neurolynq_port_probe_receive(ShimmerNeuroLynqPortProbe *probe, const uint8_t *data, uint32_t len, uint64_t monotonic_ms)
+jsi::Value neurolynqPortProbeReceive(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqPortProbeReceive", a, n, 3);
+  auto* probe_ = static_cast<ShimmerNeuroLynqPortProbe*>(h.get(args, 0, Kind::PortProbe));
+  Bytes data_(args, 1);
+  return number(shimmer_host_core_neurolynq_port_probe_receive(probe_, data_.data(), data_.size(), args.u64(2)));
+}
+
+// int32_t shimmer_host_core_neurolynq_port_probe_tick(ShimmerNeuroLynqPortProbe *probe, uint64_t monotonic_ms)
+jsi::Value neurolynqPortProbeTick(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqPortProbeTick", a, n, 2);
+  auto* probe_ = static_cast<ShimmerNeuroLynqPortProbe*>(h.get(args, 0, Kind::PortProbe));
+  return number(shimmer_host_core_neurolynq_port_probe_tick(probe_, args.u64(1)));
+}
+
+// int64_t shimmer_host_core_neurolynq_port_probe_next_deadline(ShimmerNeuroLynqPortProbe *probe)
+jsi::Value neurolynqPortProbeNextDeadline(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqPortProbeNextDeadline", a, n, 1);
+  auto* probe_ = static_cast<ShimmerNeuroLynqPortProbe*>(h.get(args, 0, Kind::PortProbe));
+  return number(shimmer_host_core_neurolynq_port_probe_next_deadline(probe_));
+}
+
+// const uint8_t *shimmer_host_core_neurolynq_port_probe_next_write(ShimmerNeuroLynqPortProbe *probe, uint32_t *len)
+jsi::Value neurolynqPortProbeNextWrite(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqPortProbeNextWrite", a, n, 1);
+  auto* probe_ = static_cast<ShimmerNeuroLynqPortProbe*>(h.get(args, 0, Kind::PortProbe));
+  uint32_t outLen = 0;
+  const uint8_t* out = shimmer_host_core_neurolynq_port_probe_next_write(probe_, &outLen);
+  return bytes(rt, out, outLen);
+}
+
+// int32_t shimmer_host_core_neurolynq_port_probe_role(ShimmerNeuroLynqPortProbe *probe)
+jsi::Value neurolynqPortProbeRole(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqPortProbeRole", a, n, 1);
+  auto* probe_ = static_cast<ShimmerNeuroLynqPortProbe*>(h.get(args, 0, Kind::PortProbe));
+  return number(shimmer_host_core_neurolynq_port_probe_role(probe_));
+}
+
+// int32_t shimmer_host_core_neurolynq_port_probe_version(ShimmerNeuroLynqPortProbe *probe, int32_t item)
+jsi::Value neurolynqPortProbeVersion(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqPortProbeVersion", a, n, 2);
+  auto* probe_ = static_cast<ShimmerNeuroLynqPortProbe*>(h.get(args, 0, Kind::PortProbe));
+  return number(shimmer_host_core_neurolynq_port_probe_version(probe_, args.i32(1)));
+}
+
+// uint32_t shimmer_host_core_neurolynq_port_probe_step_count(ShimmerNeuroLynqPortProbe *probe)
+jsi::Value neurolynqPortProbeStepCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqPortProbeStepCount", a, n, 1);
+  auto* probe_ = static_cast<ShimmerNeuroLynqPortProbe*>(h.get(args, 0, Kind::PortProbe));
+  return number(shimmer_host_core_neurolynq_port_probe_step_count(probe_));
+}
+
+// const char *shimmer_host_core_neurolynq_port_probe_step_text(ShimmerNeuroLynqPortProbe *probe, uint32_t step, int32_t item)
+jsi::Value neurolynqPortProbeStepText(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "neurolynqPortProbeStepText", a, n, 3);
+  auto* probe_ = static_cast<ShimmerNeuroLynqPortProbe*>(h.get(args, 0, Kind::PortProbe));
+  return text(rt, shimmer_host_core_neurolynq_port_probe_step_text(probe_, args.u32(1), args.i32(2)));
+}
+
 }  // namespace
 
 const CoreFunction kCoreFunctions[] = {
@@ -4513,9 +5545,149 @@ const CoreFunction kCoreFunctions[] = {
     {"recordedActionBytes", 1, recordedActionBytes},
     {"recordedActionText", 1, recordedActionText},
     {"recordedActionStatus", 1, recordedActionStatus},
+    {"neurolynqSpanNew", 0, neurolynqSpanNew},
+    {"neurolynqSpanFree", 1, neurolynqSpanFree},
+    {"neurolynqSpanConnect", 3, neurolynqSpanConnect},
+    {"neurolynqSpanReceive", 4, neurolynqSpanReceive},
+    {"neurolynqSpanTick", 3, neurolynqSpanTick},
+    {"neurolynqSpanLinkLost", 4, neurolynqSpanLinkLost},
+    {"neurolynqSpanReadSettings", 3, neurolynqSpanReadSettings},
+    {"neurolynqSpanWriteSettings", 7, neurolynqSpanWriteSettings},
+    {"neurolynqSpanSpectrumScan", 3, neurolynqSpanSpectrumScan},
+    {"neurolynqSpanSend", 5, neurolynqSpanSend},
+    {"neurolynqSpanRequestData", 4, neurolynqSpanRequestData},
+    {"neurolynqSpanRequestStatus", 4, neurolynqSpanRequestStatus},
+    {"neurolynqSpanStartRecording", 5, neurolynqSpanStartRecording},
+    {"neurolynqSpanStopRecording", 4, neurolynqSpanStopRecording},
+    {"neurolynqSpanStopAll", 4, neurolynqSpanStopAll},
+    {"neurolynqSpanTestCommand", 6, neurolynqSpanTestCommand},
+    {"neurolynqSpanSync", 4, neurolynqSpanSync},
+    {"neurolynqSpanSetSweep", 3, neurolynqSpanSetSweep},
+    {"neurolynqSpanState", 1, neurolynqSpanState},
+    {"neurolynqSpanNextDeadline", 1, neurolynqSpanNextDeadline},
+    {"neurolynqSpanVersion", 2, neurolynqSpanVersion},
+    {"neurolynqSpanSettings", 2, neurolynqSpanSettings},
+    {"neurolynqSpanNextWrite", 1, neurolynqSpanNextWrite},
+    {"neurolynqSpanNextEvent", 1, neurolynqSpanNextEvent},
+    {"neurolynqSpanEventState", 1, neurolynqSpanEventState},
+    {"neurolynqSpanEventText", 1, neurolynqSpanEventText},
+    {"neurolynqSpanEventValues", 1, neurolynqSpanEventValues},
+    {"neurolynqSpanEventBytes", 1, neurolynqSpanEventBytes},
+    {"neurolynqNodeNew", 0, neurolynqNodeNew},
+    {"neurolynqNodeFree", 1, neurolynqNodeFree},
+    {"neurolynqNodeConnect", 3, neurolynqNodeConnect},
+    {"neurolynqNodeReceive", 4, neurolynqNodeReceive},
+    {"neurolynqNodeTick", 3, neurolynqNodeTick},
+    {"neurolynqNodeLinkLost", 4, neurolynqNodeLinkLost},
+    {"neurolynqNodeReadBattery", 3, neurolynqNodeReadBattery},
+    {"neurolynqNodeReadRealTimeClock", 3, neurolynqNodeReadRealTimeClock},
+    {"neurolynqNodeSetRealTimeClock", 3, neurolynqNodeSetRealTimeClock},
+    {"neurolynqNodeReadClockSetTime", 3, neurolynqNodeReadClockSetTime},
+    {"neurolynqNodeReadInfomem", 5, neurolynqNodeReadInfomem},
+    {"neurolynqNodeWriteInfomem", 5, neurolynqNodeWriteInfomem},
+    {"neurolynqNodeReadRadioSettings", 3, neurolynqNodeReadRadioSettings},
+    {"neurolynqNodeReadLiveRadioSettings", 3, neurolynqNodeReadLiveRadioSettings},
+    {"neurolynqNodeWriteRadioSettings", 7, neurolynqNodeWriteRadioSettings},
+    {"neurolynqNodeSetLed", 4, neurolynqNodeSetLed},
+    {"neurolynqNodeEnterBootloader", 4, neurolynqNodeEnterBootloader},
+    {"neurolynqNodeReadStorageInfo", 3, neurolynqNodeReadStorageInfo},
+    {"neurolynqNodeReadStorageSession", 4, neurolynqNodeReadStorageSession},
+    {"neurolynqNodeReadStorageFiles", 4, neurolynqNodeReadStorageFiles},
+    {"neurolynqNodeListStorage", 3, neurolynqNodeListStorage},
+    {"neurolynqNodeReadStorageWindow", 7, neurolynqNodeReadStorageWindow},
+    {"neurolynqNodeReadStorageFile", 6, neurolynqNodeReadStorageFile},
+    {"neurolynqNodeDownloadStorage", 4, neurolynqNodeDownloadStorage},
+    {"neurolynqNodeEraseStorage", 5, neurolynqNodeEraseStorage},
+    {"neurolynqNodeFormatStorage", 4, neurolynqNodeFormatStorage},
+    {"neurolynqNodeState", 1, neurolynqNodeState},
+    {"neurolynqNodeNextDeadline", 1, neurolynqNodeNextDeadline},
+    {"neurolynqNodeKind", 1, neurolynqNodeKind},
+    {"neurolynqNodeVersion", 2, neurolynqNodeVersion},
+    {"neurolynqNodeMac", 1, neurolynqNodeMac},
+    {"neurolynqNodeBoard", 2, neurolynqNodeBoard},
+    {"neurolynqNodeStoredSettings", 2, neurolynqNodeStoredSettings},
+    {"neurolynqNodeClockSetTime", 1, neurolynqNodeClockSetTime},
+    {"neurolynqNodeNextWrite", 1, neurolynqNodeNextWrite},
+    {"neurolynqNodeNextEvent", 1, neurolynqNodeNextEvent},
+    {"neurolynqNodeEventState", 1, neurolynqNodeEventState},
+    {"neurolynqNodeEventText", 1, neurolynqNodeEventText},
+    {"neurolynqNodeEventValues", 1, neurolynqNodeEventValues},
+    {"neurolynqNodeEventBytes", 1, neurolynqNodeEventBytes},
+    {"neurolynqGqFileCheck", 3, neurolynqGqFileCheck},
+    {"neurolynqGqFileFree", 1, neurolynqGqFileFree},
+    {"neurolynqGqFileRefusal", 1, neurolynqGqFileRefusal},
+    {"neurolynqGqFileFieldCount", 1, neurolynqGqFileFieldCount},
+    {"neurolynqGqFileFieldKey", 2, neurolynqGqFileFieldKey},
+    {"neurolynqGqFileFieldNumber", 2, neurolynqGqFileFieldNumber},
+    {"neurolynqGqFileFieldText", 2, neurolynqGqFileFieldText},
+    {"neurolynqGqFileProblemCount", 1, neurolynqGqFileProblemCount},
+    {"neurolynqGqFileProblem", 2, neurolynqGqFileProblem},
+    {"neurolynqGqFileRecordCount", 1, neurolynqGqFileRecordCount},
+    {"neurolynqGqFileRecords", 2, neurolynqGqFileRecords},
+    {"neurolynqNodeBackupPlanNew", 0, neurolynqNodeBackupPlanNew},
+    {"neurolynqNodeBackupPlanFree", 1, neurolynqNodeBackupPlanFree},
+    {"neurolynqNodeBackupPlanAddSession", 5, neurolynqNodeBackupPlanAddSession},
+    {"neurolynqNodeBackupPlanAddFile", 3, neurolynqNodeBackupPlanAddFile},
+    {"neurolynqNodeBackupPlanMake", 3, neurolynqNodeBackupPlanMake},
+    {"neurolynqNodeBackupPlanRefusal", 1, neurolynqNodeBackupPlanRefusal},
+    {"neurolynqNodeBackupPlanMac", 1, neurolynqNodeBackupPlanMac},
+    {"neurolynqNodeBackupPlanStamp", 1, neurolynqNodeBackupPlanStamp},
+    {"neurolynqNodeBackupPlanBytes", 1, neurolynqNodeBackupPlanBytes},
+    {"neurolynqNodeBackupPlanFileCount", 1, neurolynqNodeBackupPlanFileCount},
+    {"neurolynqNodeBackupPlanFilePath", 2, neurolynqNodeBackupPlanFilePath},
+    {"neurolynqNodeBackupPlanFileSession", 2, neurolynqNodeBackupPlanFileSession},
+    {"neurolynqNodeBackupPlanFileHandle", 2, neurolynqNodeBackupPlanFileHandle},
+    {"neurolynqNodeBackupPlanFileNumber", 2, neurolynqNodeBackupPlanFileNumber},
+    {"neurolynqNodeBackupPlanFileSize", 2, neurolynqNodeBackupPlanFileSize},
+    {"neurolynqNodeBackupPlanVerify", 4, neurolynqNodeBackupPlanVerify},
+    {"neurolynqNodeStorageRefusal", 2, neurolynqNodeStorageRefusal},
+    {"neurolynqSlotIndex", 1, neurolynqSlotIndex},
+    {"neurolynqAddressesCollide", 2, neurolynqAddressesCollide},
+    {"neurolynqWindowMs", 1, neurolynqWindowMs},
+    {"neurolynqWindowTicks", 1, neurolynqWindowTicks},
+    {"neurolynqSlotOffsetMs", 2, neurolynqSlotOffsetMs},
+    {"neurolynqSweepDurationMs", 2, neurolynqSweepDurationMs},
+    {"neurolynqMaxNodesPerSpan", 2, neurolynqMaxNodesPerSpan},
+    {"neurolynqSlotFitNew", 0, neurolynqSlotFitNew},
+    {"neurolynqSlotFitFree", 1, neurolynqSlotFitFree},
+    {"neurolynqSlotFitAdd", 3, neurolynqSlotFitAdd},
+    {"neurolynqSlotFitValues", 1, neurolynqSlotFitValues},
+    {"neurolynqChannelValue", 3, neurolynqChannelValue},
+    {"neurolynqChannelRanked", 4, neurolynqChannelRanked},
+    {"neurolynqChannelRated", 2, neurolynqChannelRated},
+    {"neurolynqChannelAssigned", 4, neurolynqChannelAssigned},
+    {"neurolynqSpectrumSurveyNew", 2, neurolynqSpectrumSurveyNew},
+    {"neurolynqSpectrumSurveyFree", 1, neurolynqSpectrumSurveyFree},
+    {"neurolynqSpectrumSurveyAdd", 2, neurolynqSpectrumSurveyAdd},
+    {"neurolynqSpectrumSurveySweeps", 1, neurolynqSpectrumSurveySweeps},
+    {"neurolynqSpectrumSurveyComplete", 1, neurolynqSpectrumSurveyComplete},
+    {"neurolynqSpectrumSurveyProgress", 1, neurolynqSpectrumSurveyProgress},
+    {"neurolynqSpectrumSurveyReduce", 1, neurolynqSpectrumSurveyReduce},
+    {"neurolynqTrialPlanNew", 0, neurolynqTrialPlanNew},
+    {"neurolynqTrialPlanFree", 1, neurolynqTrialPlanFree},
+    {"neurolynqTrialPlanSet", 3, neurolynqTrialPlanSet},
+    {"neurolynqTrialPlanAddIdInUse", 3, neurolynqTrialPlanAddIdInUse},
+    {"neurolynqTrialPlanPair", 3, neurolynqTrialPlanPair},
+    {"neurolynqTrialPlanPlan", 6, neurolynqTrialPlanPlan},
+    {"neurolynqTrialPlanValue", 2, neurolynqTrialPlanValue},
+    {"neurolynqTrialPlanSpan", 3, neurolynqTrialPlanSpan},
+    {"neurolynqTrialPlanNode", 3, neurolynqTrialPlanNode},
+    {"neurolynqTrialPlanNodeText", 2, neurolynqTrialPlanNodeText},
+    {"neurolynqUsbPortKind", 2, neurolynqUsbPortKind},
+    {"neurolynqPortProbeNew", 4, neurolynqPortProbeNew},
+    {"neurolynqPortProbeFree", 1, neurolynqPortProbeFree},
+    {"neurolynqPortProbeStart", 2, neurolynqPortProbeStart},
+    {"neurolynqPortProbeReceive", 3, neurolynqPortProbeReceive},
+    {"neurolynqPortProbeTick", 2, neurolynqPortProbeTick},
+    {"neurolynqPortProbeNextDeadline", 1, neurolynqPortProbeNextDeadline},
+    {"neurolynqPortProbeNextWrite", 1, neurolynqPortProbeNextWrite},
+    {"neurolynqPortProbeRole", 1, neurolynqPortProbeRole},
+    {"neurolynqPortProbeVersion", 2, neurolynqPortProbeVersion},
+    {"neurolynqPortProbeStepCount", 1, neurolynqPortProbeStepCount},
+    {"neurolynqPortProbeStepText", 3, neurolynqPortProbeStepText},
 };
 
-const size_t kCoreFunctionCount = 534;
+const size_t kCoreFunctionCount = 674;
 
 void freeOwned(Kind kind, void* ptr) {
   switch (kind) {
@@ -4580,6 +5752,30 @@ void freeOwned(Kind kind, void* ptr) {
       return;
     case Kind::Reconnector:
       shimmer_host_core_reconnector_free(static_cast<ShimmerReconnector*>(ptr));
+      return;
+    case Kind::Span:
+      shimmer_host_core_neurolynq_span_free(static_cast<ShimmerNeuroLynqSpan*>(ptr));
+      return;
+    case Kind::Node:
+      shimmer_host_core_neurolynq_node_free(static_cast<ShimmerNeuroLynqNode*>(ptr));
+      return;
+    case Kind::GqFile:
+      shimmer_host_core_neurolynq_gq_file_free(static_cast<ShimmerNeuroLynqGqFile*>(ptr));
+      return;
+    case Kind::NodeBackupPlan:
+      shimmer_host_core_neurolynq_node_backup_plan_free(static_cast<ShimmerNeuroLynqNodeBackupPlan*>(ptr));
+      return;
+    case Kind::SlotFit:
+      shimmer_host_core_neurolynq_slot_fit_free(static_cast<ShimmerNeuroLynqSlotFit*>(ptr));
+      return;
+    case Kind::SpectrumSurvey:
+      shimmer_host_core_neurolynq_spectrum_survey_free(static_cast<ShimmerNeuroLynqSpectrumSurvey*>(ptr));
+      return;
+    case Kind::TrialPlan:
+      shimmer_host_core_neurolynq_trial_plan_free(static_cast<ShimmerNeuroLynqTrialPlan*>(ptr));
+      return;
+    case Kind::PortProbe:
+      shimmer_host_core_neurolynq_port_probe_free(static_cast<ShimmerNeuroLynqPortProbe*>(ptr));
       return;
   }
 }

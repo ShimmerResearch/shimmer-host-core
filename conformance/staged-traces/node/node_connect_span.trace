@@ -1,0 +1,15 @@
+shimmer-host-core-node-trace	1
+call	connect	6140001000	1797100000000
+write	2403020103cadc
+event	state	CONNECTING
+deadline	6140001500
+call	receive	6140001060	1797100000060	2402090103070b000200010033fd
+event	error	connect: hardware 7 with firmware id 11 (version 2.1.0) is not a NeuroLynQ node (a Span: connect with a SpanProtocol); a ShimmerGQ answers hardware 57 or 56, a Verisense NeuroLynQ node 61 to 68, each with firmware id 9
+event	state	FAILED
+deadline	none
+call	node	6140001061	1797100000061
+node	none	none	none	none	none	none
+deadline	none
+call	readbattery	6140001062	1797100000062
+event	noderesult	0000000000000000 4020000000000000	battery read: not sent; called in state Failed
+deadline	none
