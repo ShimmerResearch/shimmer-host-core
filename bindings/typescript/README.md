@@ -71,7 +71,7 @@ family shares is the package's root:
 Each subpath is in `exports`, and in `typesVersions` for a project still on `moduleResolution:
 node`, which reads no `exports`.
 
-Before C ABI 43 the package's root held every family's classes, and the library, then
+Before C ABI 44 the package's root held every family's classes, and the library, then
 `LogAndStream`, made each (`lib.protocol()`). Each is now its family's, made by its own constructor:
 
 | Was | Is |
@@ -96,7 +96,7 @@ Before C ABI 43 the package's root held every family's classes, and the library,
 | `BaseVersion` (the root), a base's and a Span's | `SmartDockVersion` (`/smartdock`) for a base, `SpanVersion` (`/neurolynq`) for a Span or a node |
 | `e.status`, `e.dataRate`, `e.sd`, `e.names`, `e.dock`, `e.factoryTest`, `e.eventStream`, `e.record`, `e.eventChannelStatus`, `e.audioSupport`, `e.audioStatus` | `DeviceStatus.of(e)`, `DataRate.of(e)`, `SdResult.of(e)`, `NamesResult.of(e)`, `DockResult.of(e)`, `FactoryTestResult.of(e)`, `EventStreamResult.of(e)`, `EventRecord.of(e)`, `EventChannelStatus.of(e)`, `AudioSupport.of(e)`, `AudioStatus.of(e)` (`/logandstream`) |
 | `e.activeSlot`, `e.base` | `ActiveSlot.of(e)`, `SmartDockResult.of(e)` (`/smartdock`) |
-| `BaseResult`, `BaseRequest`, `BaseOutcome` (`/smartdock`) | `SmartDockResult`, `SmartDockRequest`, `SmartDockOutcome`: the smart dock's names say SmartDock, as `SmartDockProtocol` and C ABI 43's `SHIMMER_EVENT_SMARTDOCK_*` do |
+| `BaseResult`, `BaseRequest`, `BaseOutcome` (`/smartdock`) | `SmartDockResult`, `SmartDockRequest`, `SmartDockOutcome`: the smart dock's names say SmartDock, as `SmartDockProtocol` and C ABI 44's `SHIMMER_EVENT_SMARTDOCK_*` do |
 | `EventType.BASE_RESULT`, `EventType.BASE_RESTARTED` | `EventType.SMARTDOCK_RESULT`, `EventType.SMARTDOCK_RESTARTED` (the C ABI's numbers are unchanged) |
 | `protocol.baseVersion`, `session.baseVersion` | `protocol.smartDockVersion`, `session.smartDockVersion` (`/smartdock`) |
 | `BASE_SERIAL_REQUEST_OPTIONS`, `requestBasePort()` | `SMARTDOCK_SERIAL_REQUEST_OPTIONS`, `requestSmartDockPort()` (`/web`) |
@@ -105,7 +105,7 @@ Before C ABI 43 the package's root held every family's classes, and the library,
 | `IF820_UPDATE_GATT`, `UpdateService` (the root) | the same, from `/if820` |
 | `GattLink`, `whenGattIdle`, `GattDevice`, `GattService`, `GattCharacteristic`, `OpenOptions` (the root) | the same, from `/gatt` |
 
-`Core`'s functions take C ABI 43's names (`logandstreamNew`, `smartdockConnect`), as the C header's
+`Core`'s functions take C ABI 44's names (`logandstreamNew`, `smartdockConnect`), as the C header's
 do: each is named for its family.
 
 ```ts

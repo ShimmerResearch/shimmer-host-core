@@ -30,7 +30,7 @@ export const SmartDockOutcome = {
 
 export type SmartDockOutcome = (typeof SmartDockOutcome)[keyof typeof SmartDockOutcome];
 
-/** How a slot is routed to the Shimmer's UART, by the C ABI's fixed codes (SHIMMER_SLOT_): with its
+/** How a slot is routed to the Shimmer's UART, by the C ABI's fixed codes (SHIMMER_SMARTDOCK_SLOT_): with its
  * SD card, the host sees the card as a USB drive too. */
 export const SlotAccess = {
   WITHOUT_SD_CARD: 0,
