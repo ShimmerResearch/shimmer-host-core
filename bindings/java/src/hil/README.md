@@ -7,7 +7,7 @@ a port. Their offline tests (`src/hilTest`, the `hilTest` task, part of `check`)
 | Task | Link | What it drives |
 |---|---|---|
 | `hilClassic` | Bluetooth Classic, Windows and macOS | `LogAndStreamProtocol`: the items of the Python HIL (`hil/README.md`) |
-| `hilUsb` | USB (a Shimmer3R's USB-C port, or a Shimmer3 dock), macOS | `DockProtocol`: reads, and with `--write` a reversible setting change |
+| `hilUsb` | USB (a Shimmer3R's USB-C port, or a Shimmer3 dock), macOS, Linux and Windows | `DockProtocol`: reads, and with `--write` a reversible setting change |
 
 ## `hilClassic`: the HIL items over Bluetooth Classic
 
