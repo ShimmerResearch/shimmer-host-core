@@ -6,6 +6,8 @@ what has run and what has not without working it out again.
 
 - **The matrix** below says, for each binding or app on each platform, the latest result over each
   kind of link, and links to the run behind it.
+- **The readiness table** above the matrix says, for each binding, what it has passed on the code
+  `main` holds now and what it still owes before it can be tagged for release.
 - **A run** is a file in `test-runs/`, one per sitting: `<date>-<machine>-<what>.md`. It records
   when and at which commit, the machine and its OS, the toolchains, the units with their firmware,
   the commands, and the results with their counts. It also records what was not run, and why.
@@ -27,6 +29,31 @@ part: update its cells in the same change as the run.
   mini (Apple M4), macOS 26.6.2"), never its name, its user's, or a path in a home folder. No
   person's name or email, no customer, no signing team or certificate, no serial number beyond the
   unit's advertised name, and no link to an internal system.
+
+## Ready to release?
+
+What each binding has passed on the code `main` holds now, and what it still owes the gate in
+[docs/RELEASING.md](../docs/RELEASING.md). The gate asks for each link a binding claims, on one
+Shimmer3 and one Shimmer3R, each on the latest LogAndStream release. Results from different
+commits stand together while the binding's code is unchanged between them. Update this table in
+the same change as a run's record, and tag the binding when it owes nothing.
+
+**As of 2026-12-16, `main` at `ac166da2`, C ABI 44.** The library was restructured by product
+family at `e9eb4f6c` that day, which set aside every earlier result. A unit on older firmware does
+not count: Shimmer3-BE92 is on v1.00.012.
+
+| Binding (its tag) | Links it claims | Passed on a Shimmer3R | Passed on a Shimmer3 | Still owed | Last tag |
+|---|---|---|---|---|---|
+| Python (`python`) | BLE, Classic | BLE and Classic (9A3F, Windows) | – | BLE and Classic on a Shimmer3; the multi-slot base | `python-v0.1.0`, C ABI 40 |
+| TypeScript, WebAssembly (`web`) | BLE, Classic, USB | BLE (9A3F, Windows); USB (EB67, macOS) | USB (BE69 in its dock, macOS) | BLE on a Shimmer3; Classic on both | `web-v0.1.0`, C ABI 40 |
+| Java (`java`) | Classic, USB | Classic and USB (9A3F, Windows) | USB (BE69 in its dock, macOS) | Classic on a Shimmer3 | – |
+| C# (`csharp`) | BLE, Classic, USB | BLE, Classic and USB (9A3F, Windows) | USB (BE69 in its dock, macOS) | BLE and Classic on a Shimmer3 | – |
+| Swift (`swift`) | BLE, Classic, USB | BLE and USB (EB67, macOS) | BLE and USB (BE69, macOS) | Classic on both | – |
+| Dart and Flutter (`dart`) | BLE | BLE (EB67, macOS) | BLE (BE69, macOS) | Its first run on a phone | – |
+| React Native (`react-native`) | BLE | – | – | BLE on both, on an Android phone | – |
+| Android, the AAR (`android`) | BLE | – | – | BLE on both, on a phone | – |
+
+No binding is ready to tag yet. Every cell's run is in the matrix below, in that binding's row.
 
 ## The matrix
 

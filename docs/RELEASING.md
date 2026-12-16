@@ -24,26 +24,48 @@ in waves.
 
 ## The gate
 
-A binding is released only from a commit where all of these hold, **at that same commit**:
+A binding is ready to release when all of these hold for it. They are never all run at one commit:
+the runs come from different benches on different days, and `main` moves between them. "Which
+commits count", below, says which results stand together.
 
 1. **The core:** `cargo test --release` passes, and clippy with `-D warnings` is clean.
 2. **The binding:** its own tests pass, trace replays included ([BUILDING.md](BUILDING.md)).
 3. **Its HIL runner:** the runner's quick group passes against real units, over each link the
-   binding claims, as `hil/SPEC.md` defines the items and their pass and fail rules. At least one
-   Shimmer3 and one Shimmer3R, each on the latest LogAndStream release, with the firmware recorded.
-   An item passes once it has passed at the release commit, over each link, on each unit it
-   covers: the whole group need not pass in one run. An item that failed is run again, and the
-   failure and the rerun are recorded as two runs.
+   binding claims, as `hil/SPEC.md` defines the items and their pass and fail rules. Each link is
+   run on at least one Shimmer3 and one Shimmer3R, each on the latest LogAndStream release, with
+   the firmware recorded. It is per link, not per operating system: a link passes once on any
+   platform the binding runs on, and the matrix says which.
+   An item passes once it has passed over each link, on each unit it covers: the whole group
+   need not pass in one run. An item that failed is run again, and the failure and the rerun are
+   recorded as two runs.
    A binding that claims Bluetooth Classic on Android runs it on a phone against a Shimmer3 with an
    RN4678 module, where the streaming keep-alive matters (`bindings/HOST.md`).
-4. **The record:** the run is a file in `bindings/test-runs/` and its cells in `bindings/TESTED.md`,
-   failures included.
-5. **The status:** the HIL result is posted on the commit as the status `hostcore-hil (<binding>)`,
-   success or failure.
+4. **The record:** each run is a file in `bindings/test-runs/` and its cells in
+   `bindings/TESTED.md`, failures included. The run file names the commit it was made at.
 
-**Any merge to `main` moves the release to a commit with no result**, test code and docs included,
-so run the HIL after the last merge. A failure is fixed in its own PR and the HIL run again on the
-new commit.
+**Which commits count.** Results made at different commits stand together when nothing the
+binding is built from changed between them. That is the core (`src/`, `include/`, `Cargo.toml`,
+`Cargo.lock`), the binding's own sources and build files, and its HIL runner.
+`git diff --stat <one commit> <the other> -- <those paths>` shows it. Documents, run records,
+tests and example apps are not a change. Nor is an edit that cannot alter what the binding does,
+such as a licence field or a lock file's checksum; the release notes name any that were judged so.
+
+**A change to what a binding is built from sets its earlier results aside.** The links and units
+they covered are run again on the new code. A change elsewhere, another binding's included, sets
+nothing aside. A failure is fixed in its own PR, and what the fix reaches is run again.
+
+**The tag marks the commit where the gate was completed.** When the last missing run passes, that
+run's commit is tagged `<binding>-v<version>`. The tag is how a completed gate is kept track of:
+
+- it says which commit the binding passed at, whatever `main` has done since;
+- `git diff --stat <binding>-v<version> main -- <the paths above>` says whether the binding has
+  changed since it passed, and so whether the next release needs its hardware runs again.
+
+**Each binding has its own tag and its own commit.** Nothing asks for two bindings to be released
+from the same commit.
+
+**What each binding has passed and still owes** is the table at the top of
+[bindings/TESTED.md](../bindings/TESTED.md), updated with every run's record.
 
 **Keep the HIL short.** The quick group is the gate. The opt-in groups (writes, the long rollover
 stream, the soak) are run when the change since the last release reaches what they cover, and the
@@ -77,18 +99,22 @@ Verisense, so its support stays in the library and the bindings, unreleased, unt
 
 ## Releasing a binding
 
-1. Merge what the release needs. From the next step until the tag is out, nothing but the run's own
-   record merges to `main`.
-2. Run the gate's steps 1 and 2 at `main`'s head, then its HIL runner on the bench.
-3. Record the run (`python hil/record.py --machine <model-and-os> <report.json>`), update
-   `bindings/TESTED.md`, and post the status on the commit.
+1. Merge what the release needs in the binding and the core. After that, only a merge that changes
+   what the binding is built from sets its results aside ("Which commits count").
+2. Go through the gate against the readiness table in `bindings/TESTED.md`, and run what is still
+   owed: steps 1 and 2 at `main`'s head (`gh workflow run CI --ref main`, and clippy by hand),
+   and the missing links and units on the bench.
+3. Record each run (`python hil/record.py --machine <model-and-os> <report.json>`), and update the
+   matrix cells and the readiness table in `bindings/TESTED.md`.
 
-   The record lands through a PR, which moves `main`. Tag the commit the HIL ran on, not the one
-   the record merged as: the record says which commit it covers.
-4. Tag that commit `<binding>-v<version>` and push the tag. The release workflow builds the
-   package, checks the status, and drafts the GitHub Release.
+   A record lands through a PR, which moves `main`. That sets nothing aside: a record is not a
+   change to the binding.
+4. When the table shows nothing owed, tag the commit the last of those runs was made at
+   `<binding>-v<version>`, push the tag, and post the status `hostcore-hil (<binding>)` on that
+   commit. The release workflow builds the package, checks the status, and drafts the GitHub
+   Release.
 5. Write the release notes: the version and C ABI, what changed for this binding since its last
-   release, the units and firmware it was tested against with a link to the run, and any waiver.
+   release, the units and firmware it was tested against with a link to each run, and any waiver.
 6. Bump the version on `main` when the last binding of a wave has released from it.
 
 ## Still to build
@@ -97,8 +123,8 @@ The gate above is the rule now; these make it enforced rather than remembered (w
 
 - **The release workflow:** on a `<binding>-v*` tag, build that binding's package, refuse the tag
   if the commit has no successful `hostcore-hil (<binding>)` status, and draft the GitHub Release.
-- **Posting the status:** `hil/record.py` (or a step after it) posts a runner's `report.json` as the
-  commit status, as it already turns it into a run file.
+- **Posting the status:** a step that posts `hostcore-hil (<binding>)` on the commit being tagged,
+  once the readiness table shows the binding owes nothing.
 - **CI back on**, so that steps 1 and 2 run on every PR rather than by hand. A PR runs what its
   change reaches, and main the whole matrix on weekday nights; for a release, run it by hand at
   `main`'s head (`gh workflow run CI --ref main`). Its clippy (step 1) stays by hand: CI does not
