@@ -244,7 +244,10 @@ use crate::verisense::{FirmwareVersion, HardwareVersion};
 /// earlier writes were on their way, which the recorded sensor holds until those replies have been
 /// reported sent (DEV-1741): a host carries out the actions after recorded_sent as after every
 /// other recorded call. One that does not leaves those writes unanswered.
-pub const ABI_VERSION: u32 = 43;
+/// 44: no new call. Every name says its product family (DEV-1737): `shimmer_host_core_logandstream_*`
+/// and `shimmer_host_core_smartdock_*` for what had no prefix or `smart_dock_`, with their types and
+/// constants. docs/C_ABI_RENAMES.md lists each old name beside its new one; nothing else changed.
+pub const ABI_VERSION: u32 = 44;
 
 pub const SHIMMER_OK: i32 = 0;
 /// A null handle or pointer.

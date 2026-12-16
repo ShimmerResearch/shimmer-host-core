@@ -1314,7 +1314,9 @@ interface NativeLibrary extends Library {
 	// does not carry yet.
 	// The recorded sensor answers writes in the order they were made (ABI 43): recorded_sent gives
 	// the actions it held, and no call is new.
-	int ABI_VERSION = 43;
+	// Every name says its product family (ABI 44): logandstream_ and smartdock_ where there was no
+	// prefix or smart_dock_, and no call is new.
+	int ABI_VERSION = 44;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;

@@ -1,5 +1,5 @@
 /*
- * shimmer_host_core.h: the C interface to shimmer-host-core (ABI version 43).
+ * shimmer_host_core.h: the C interface to shimmer-host-core (ABI version 44).
  *
  * The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R) as an
  * I/O-free state machine, with the device model behind it: configuration, calibration and
@@ -12,7 +12,7 @@
  * (see "A Verisense's data" below). Every language binds this one interface; the core itself is
  * Rust (src/ffi.rs, and src/ffi/ by family).
  *
- * Names, from ABI 43: each name says which product family it is for.
+ * Names, from ABI 44: each name says which product family it is for.
  *   shimmer_host_core_logandstream_*, ShimmerLogAndStream*, SHIMMER_LOGANDSTREAM_* and
  *     SHIMMER_EVENT_LOGANDSTREAM_*: a Shimmer3 or Shimmer3R, over Bluetooth or its dock.
  *   shimmer_host_core_smartdock_*, ShimmerSmartDock, SHIMMER_SMARTDOCK_* and
@@ -22,7 +22,7 @@
  *   Unprefixed: what more than one family shares, the version and buffers, the states,
  *     errors and device fields, the factory test report, file records, the reconnector, the
  *     recorded sensor, and the events every protocol gives.
- * docs/C_ABI_RENAMES.md lists each name ABI 43 changed; nothing else changed with them. Below,
+ * docs/C_ABI_RENAMES.md lists each name ABI 44 changed; nothing else changed with them. Below,
  * a call is named without its shimmer_host_core_ prefix, and a LogAndStream call without its
  * logandstream_ too: dock_connect is shimmer_host_core_logandstream_dock_connect.
  *
@@ -1660,7 +1660,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_HOST_CORE_ABI_VERSION 43
+#define SHIMMER_HOST_CORE_ABI_VERSION 44
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
