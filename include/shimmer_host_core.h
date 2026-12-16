@@ -1572,7 +1572,8 @@
  * recorded_drop. After each call, every action (recorded_next_action and the recorded_action_
  * accessors), which the host carries out in order:
  *   SEND: send recorded_action_bytes to the host's side after recorded_action_after_ms, then call
- *     recorded_sent with recorded_action_id and carry out the actions it gives. That is how a STOP
+ *     recorded_sent with recorded_action_id and carry out the actions it gives (it gives some
+ *     from ABI 43, and gave none before). That is how a STOP
  *     knows where the stream it ends got to, and how a write made while replies to earlier writes
  *     were still on their way is answered: once they have all been sent, each reply at its recorded
  *     time from then, as a device answers in the order it is written to. A START's stream is no
@@ -1646,7 +1647,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_HOST_CORE_ABI_VERSION 42
+#define SHIMMER_HOST_CORE_ABI_VERSION 43
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */

@@ -80,7 +80,7 @@ again because its reply was late, say) is answered once they have all been deliv
 replies at its recorded time from then: its SENDs come from reporting the last of them sent. A
 START's stream is no reply to wait for, only its first SEND, the ACK, so a command made while
 streaming is answered among the packets; a STOP still ends the stream after the packet in flight,
-and cancels what waits with every SEND on its way (DEV-1741).
+and cancels what waits with every SEND on its way (C ABI 43, DEV-1741).
 
 It is one device, which lasts across the links a host opens to it. Each link starts its answers
 afresh, with no link checksum. What a replay cannot give, the device keeps, across links, as a

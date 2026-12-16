@@ -34,8 +34,8 @@ A conformance trace records a run through the library: every call made into it, 
 each call produced. Every binding replays every trace identically, and the nine Verisense vector
 files too ([VERISENSE.md](VERISENSE.md)).
 
-At C ABI 42 there are 412 traces. The C ABI's own replay (`tests/abi.rs`), the WebAssembly
-interpreter and each binding below replay them all, each at C ABI 42.
+At C ABI 43 there are 412 traces. The C ABI's own replay (`tests/abi.rs`), the WebAssembly
+interpreter and each binding below replay them all, each at C ABI 43.
 
 | Traces of | Count |
 |---|---|

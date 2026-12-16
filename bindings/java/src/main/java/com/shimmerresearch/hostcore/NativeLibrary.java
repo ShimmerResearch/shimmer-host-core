@@ -1312,7 +1312,9 @@ interface NativeLibrary extends Library {
 	// on a handle of its own, its seven events, and how each of its requests ended.
 	// A NeuroLynQ node, its files, a trial's plan and the port probe (ABI 42), which this binding
 	// does not carry yet.
-	int ABI_VERSION = 42;
+	// The recorded sensor answers writes in the order they were made (ABI 43): recorded_sent gives
+	// the actions it held, and no call is new.
+	int ABI_VERSION = 43;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;
