@@ -26,8 +26,8 @@
  *
  * It starts the example's server and, if none is running, the bench Chrome, runs the items below in
  * order, prints PASS, FAIL or NOT_COVERED for each, writes hil/out/<time>-web-serial/report.json in
- * the Python HIL's format (hil/README.md; hil/out/<time>-web-serial-mock/ with --mock), and exits
- * non-zero if anything failed. It writes nothing to a unit unless --write is given.
+ * the Python HIL's format (hil/README.md; hil/out/<time>-web-serial-mock/ with --mock), with the
+ * page's own log beside it in page-log.txt, and exits non-zero if anything failed. It writes nothing to a unit unless --write is given.
  *
  * Items, --transport usb (a Shimmer3R's USB-C port, or a Shimmer3 in its dock):
  *   usb.connect        Connect USB: the sensor identified (hardware, firmware, MAC, rate)
@@ -778,6 +778,9 @@ async function main() {
   await mkdir(outDir, { recursive: true });
   const report = buildReport({ transport: TRANSPORT, mock: MOCK, commit: await commit(), library: await library(), browser: browser.Browser, started, now, units, results });
   await writeFile(join(outDir, "report.json"), JSON.stringify(report, null, 2) + "\n");
+  // The page's own log, kept beside the report: a run that fails, or that drops the link, is read from it.
+  const pageLog = await evaluate(`[...document.querySelectorAll('#log .log-line')].map((l) => l.textContent)`).catch(() => []);
+  await writeFile(join(outDir, "page-log.txt"), pageLog.join("\n") + "\n");
   console.log(`${at()} ${report.results.length - results.failed}/${report.results.length} not failed; ${join(outDir, "report.json")}`);
   return finish(results.failed ? 1 : 0);
 }
