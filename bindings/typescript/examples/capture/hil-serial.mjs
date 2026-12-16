@@ -15,9 +15,14 @@
  * Web Serial's port chooser has no DevTools answer. So, as hil.mjs does for Bluetooth Classic, a
  * bench Chrome with a profile of its own (one per transport) holds the ports a person allowed once
  * with --allow, and outlives the run. A script installed before the page's own records, at --allow,
- * which of the allowed ports each pick was; every later run answers the page's requestPort with the
- * same ports, from navigator.serial.getPorts(), with no chooser. The page's own code runs unchanged:
- * the runner clicks its buttons and reads what it shows and its `capture` handle (app.js).
+ * which of the allowed ports each pick was and its USB vendor and product IDs; every later run
+ * answers the page's requestPort with the same ports, from navigator.serial.getPorts(), with no
+ * chooser, and refuses a port whose IDs differ. A USB plan's one pick answers every connect, so
+ * --write's reconnects open the same port. The page's own code runs unchanged: the runner clicks its
+ * buttons and reads what it shows and its `capture` handle (app.js).
+ *
+ * The bench Chrome a run reuses has to be its profile's: the runner records the Chrome it starts in
+ * the profile, and refuses a Chrome on the DevTools port that another profile, or a person, started.
  *
  * It starts the example's server and, if none is running, the bench Chrome, runs the items below in
  * order, prints PASS, FAIL or NOT_COVERED for each, writes hil/out/<time>-web-serial/report.json in
@@ -274,17 +279,31 @@ export const SERIAL_PICKS = `(() => {
   const serial = globalThis.navigator?.serial;
   if (!serial || globalThis.hilSerial) return;
   const chooser = serial.requestPort.bind(serial);
-  const hil = { plan: null, picked: [] };
+  const hil = { plan: null, ids: null, picked: [], info: [] };
+  const idsOf = (port) => {
+    const i = port.getInfo ? port.getInfo() : {};
+    return { usbVendorId: i.usbVendorId ?? null, usbProductId: i.usbProductId ?? null };
+  };
   serial.requestPort = async (options) => {
     if (hil.plan === null) {
       const port = await chooser(options);
       hil.picked.push((await serial.getPorts()).indexOf(port));
+      hil.info.push(idsOf(port));
       return port;
     }
     const ports = await serial.getPorts();
-    const at = hil.plan[hil.picked.length];
+    // One pick (USB) answers every connect, so a reconnect opens the same port; a base's picks
+    // answer in turn.
+    const n = hil.plan.length === 1 ? 0 : hil.picked.length;
+    const at = hil.plan[n];
     if (at === undefined || !ports[at]) {
       throw new Error("pick " + (hil.picked.length + 1) + " is not among the " + ports.length + " ports this profile allows: run with --allow again");
+    }
+    const want = hil.ids?.[n];
+    const got = idsOf(ports[at]);
+    if (!want || want.usbVendorId !== got.usbVendorId || want.usbProductId !== got.usbProductId) {
+      throw new Error("pick " + (hil.picked.length + 1) + " is port " + at + " of " + ports.length + ", USB " + JSON.stringify(got) +
+        ", not the " + (want ? "USB " + JSON.stringify(want) : "port") + " --allow recorded: run with --allow again");
     }
     hil.picked.push(at);
     return ports[at];
@@ -299,6 +318,8 @@ export const SERIAL_PICKS = `(() => {
 const ROOT = new URL("../../../../", import.meta.url);
 const SERVE = fileURLToPath(new URL("./serve.mjs", import.meta.url));
 const PLAN_FILE = "hil-serial-ports.json";
+/** The bench Chrome the runner started with this profile: its DevTools port and browser address. */
+const CHROME_FILE = "hil-serial-chrome.json";
 const CHROME_CANDIDATES = [
   process.env.CHROME,
   "C:/Program Files/Google/Chrome/Application/chrome.exe",
@@ -380,11 +401,23 @@ async function main() {
     `--user-data-dir=${profile}`,
     "about:blank",
   ];
+  const reused = !MOCK && (await chromeUp());
   if (MOCK) start(chromePath, chromeArgs, {}, "ignore");
-  else if (!(await chromeUp())) start(chromePath, chromeArgs, {}, "ignore", true);
+  else if (!reused) start(chromePath, chromeArgs, {}, "ignore", true);
   await waitFor(BASE, 15000);
   await waitFor(`${CDP}/json/version`, 15000);
   const browser = await (await fetch(`${CDP}/json/version`)).json();
+  if (!MOCK) {
+    // A Chrome already on the DevTools port may hold another profile's ports, so a run there would
+    // open another unit: reuse only the Chrome this runner started with this profile.
+    const problem = reused ? benchChromeProblem(await readJson(join(profile, CHROME_FILE)), browser, opts.cdp) : null;
+    if (problem) {
+      stopAll();
+      console.error(problem);
+      process.exit(2);
+    }
+    if (!reused) await writeFile(join(profile, CHROME_FILE), JSON.stringify({ cdp: opts.cdp, browser: browser.webSocketDebuggerUrl }, null, 2) + "\n");
+  }
 
   // --- DevTools ------------------------------------------------------------------------------
   const target = await (await fetch(`${CDP}/json/new?about:blank`, { method: "PUT" })).json();
@@ -480,19 +513,20 @@ async function main() {
     const ready = TRANSPORT === "usb" ? idle("READY") : `capture.base?.docked && ${idle("READY")}`;
     await until(`hilSerial.picked.length >= ${picks} && ${ready}`, 600000, "the ports picked and the unit READY");
     const picked = await evaluate("hilSerial.picked");
+    const ids = await evaluate("hilSerial.info");
     // Awaited inside the expression: in REPL mode, an expression that is a promise comes back as
     // the promise object, which serializes as {}.
     const allowed = await evaluate("(await navigator.serial.getPorts()).length");
     if (TRANSPORT === "usb") await click("btnDisconnect");
     else await click("btnBaseDisconnect");
-    await writeFile(join(profile, PLAN_FILE), JSON.stringify({ transport: TRANSPORT, picks: picked.slice(0, picks), allowed }, null, 2) + "\n");
+    await writeFile(join(profile, PLAN_FILE), JSON.stringify({ transport: TRANSPORT, picks: picked.slice(0, picks), ids: ids.slice(0, picks), allowed }, null, 2) + "\n");
     console.log(
-      `${at()} Allowed ${allowed} port${allowed === 1 ? "" : "s"}; picks ${JSON.stringify(picked.slice(0, picks))} saved to ${join(profile, PLAN_FILE)}. ` +
+      `${at()} Allowed ${allowed} port${allowed === 1 ? "" : "s"}; picks ${JSON.stringify(picked.slice(0, picks))} (USB ${JSON.stringify(ids.slice(0, picks))}) saved to ${join(profile, PLAN_FILE)}. ` +
         `Leave the bench Chrome (DevTools port ${opts.cdp}) open; runs without --allow reuse it.`,
     );
     return finish(0);
   }
-  if (plan) await evaluate(`hilSerial.plan = ${JSON.stringify(plan.picks)}; true`);
+  if (plan) await evaluate(`hilSerial.plan = ${JSON.stringify(plan.picks)}; hilSerial.ids = ${JSON.stringify(plan.ids ?? null)}; true`);
 
   // --- The items -----------------------------------------------------------------------------
   const results = new Results();
@@ -534,7 +568,7 @@ async function main() {
   };
   const disconnectUsb = async () => {
     await click("btnDisconnect");
-    await until(`capture.state === "DISCONNECTED" && !capture.busy`, 10000, "the page to disconnect");
+    await until(`capture.state === "DISCONNECTED" && !capture.busy && document.getElementById("btnDisconnect").disabled`, 10000, "the page to disconnect");
   };
   const setting = (key) =>
     evaluate(`(() => { const s = document.querySelector('#cfgSettings [data-setting="${key}"]'); return s ? Number(s.value) : null; })()`);
@@ -611,16 +645,29 @@ async function main() {
         await click("btnCfgRevert");
         return { problems: [`toggling ${WRITE_SETTING} changes ${changed} bytes, not 1: nothing written`], note: "" };
       }
+      let wrote = false;
       try {
         steps.push(`${WRITE_SETTING} ${original} -> ${1 - original}: ${await writeConfiguration()}`);
-        const back = await setting(WRITE_SETTING);
-        if (back !== 1 - original) readBack(`read back ${back}, not ${1 - original}`);
+        wrote = true;
+        if ((await evaluate("capture.state")) === "READY") {
+          const back = await setting(WRITE_SETTING);
+          if (back !== 1 - original) readBack(`read back ${back}, not ${1 - original}`);
+        }
       } finally {
         // Restored whatever happened, on this link if it is up, else on a fresh one.
         if ((await evaluate("capture.state")) !== "READY") {
-          if ((await evaluate("capture.state")) !== "DISCONNECTED") await disconnectUsb();
+          steps.push(`the link dropped after the write (the page's log: ${await lastLog(4)})`);
+          // After a dropped link the page reconnects by itself, which greys out Connect USB.
+          // Disconnect cancels that, so the restore runs on a link of the runner's own.
+          if ((await evaluate("capture.state")) !== "DISCONNECTED" || (await evaluate(`!document.getElementById("btnDisconnect").disabled`))) await disconnectUsb();
           await sleep(REST_MS);
           await connectUsb();
+          if (wrote) {
+            await evaluate(`document.querySelector('.tabs [data-tab="tabConfig"]')?.click(); true`);
+            const back = await setting(WRITE_SETTING);
+            steps.push(`a new link after ${REST_MS / 1000} s reads ${back}`);
+            if (back !== 1 - original) readBack(`after the dropped link, a new link reads ${back}, not ${1 - original}`);
+          }
         }
         await evaluate(`document.querySelector('.tabs [data-tab="tabConfig"]')?.click(); true`);
         if ((await setting(WRITE_SETTING)) !== original) {
@@ -737,12 +784,29 @@ async function main() {
 
 /** The ports --allow recorded for this transport's profile, or null. */
 async function readPlan(profile, transport) {
+  const plan = await readJson(join(profile, PLAN_FILE));
+  return plan?.transport === transport && Array.isArray(plan.picks) ? plan : null;
+}
+
+async function readJson(path) {
   try {
-    const plan = JSON.parse(await readFile(join(profile, PLAN_FILE), "utf8"));
-    return plan.transport === transport && Array.isArray(plan.picks) ? plan : null;
+    return JSON.parse(await readFile(path, "utf8"));
   } catch {
     return null;
   }
+}
+
+/**
+ * Why the Chrome on the DevTools port is not this profile's bench Chrome, or null if it is: the
+ * runner recorded `recorded` in the profile when it started that Chrome, and `browser` is what the
+ * port answers now (/json/version).
+ */
+export function benchChromeProblem(recorded, browser, cdp) {
+  if (recorded?.browser && recorded.browser === browser?.webSocketDebuggerUrl) return null;
+  return (
+    `The Chrome on DevTools port ${cdp} is not this profile's bench Chrome: another --profile, or a person, started it, ` +
+    `and its allowed ports are not this profile's. Close that Chrome, or pass another --cdp.`
+  );
 }
 
 async function library() {

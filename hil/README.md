@@ -72,7 +72,7 @@ through a multi-slot base's slot, a USB link.
 | Python (`hil/`, pytest) | `python` | Windows, macOS, Linux | built and tested offline here |
 | Base (`hil/base_hil.py`) | `python` | Windows, macOS, Linux | built and tested offline here |
 | Browser (`bindings/typescript/examples/capture/hil.mjs`) | `web` | Chrome on Windows, macOS, Linux | built and tested offline here |
-| Web Serial (`bindings/typescript/examples/capture/hil-serial.mjs`) | `web` | Chrome on Windows, macOS, Linux | built and tested offline here |
+| Web Serial (`bindings/typescript/examples/capture/hil-serial.mjs`) | `web` | Chrome on Windows, macOS, Linux | built and tested offline here; on a Mac at C ABI 44, `usb.config_write` run on a Shimmer3 in its dock and a Shimmer3R, 2026-12-16 (`bindings/test-runs/2026-12-16-macmini-m4-hil-web-serial-write.md`) |
 | Swift BLE (`hil/swift-ble`) | `swift` | macOS | built on a Mac at C ABI 44 and run on a Shimmer3 and a Shimmer3R, 2026-12-16 (`bindings/test-runs/2026-12-16-macmini-m4-hil-swift-dart-after-restructure.md`) |
 | Swift USB (`hil/swift-usb`) | `swift` | macOS | built on a Mac at C ABI 44 and `usb.reads` and `usb.config_write` run on a Shimmer3 in its dock and a Shimmer3R, 2026-12-16 (`bindings/test-runs/2026-12-16-macmini-m4-hil-swift-usb-write.md`) |
 | Swift Classic (`hil/swift-classic`) | `swift` | macOS | built on a Mac at C ABI 39, its offline tests passing, 2026-12-10; not run on a unit then |
