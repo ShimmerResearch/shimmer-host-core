@@ -247,7 +247,12 @@ use crate::verisense::{FirmwareVersion, HardwareVersion};
 /// 44: no new call. Every name says its product family (DEV-1737): `shimmer_host_core_logandstream_*`
 /// and `shimmer_host_core_smartdock_*` for what had no prefix or `smart_dock_`, with their types and
 /// constants. docs/C_ABI_RENAMES.md lists each old name beside its new one; nothing else changed.
-pub const ABI_VERSION: u32 = 44;
+/// 45: the LSL stream a device becomes and the clock that stamps its samples
+/// (logandstream_stream_describe, stream_description_*, stream_clock_*) and its outlet over
+/// liblsl, in a build with the lsl-outlet feature (lsl_outlet_available, _open, _free, _push,
+/// _has_consumers, lsl_local_clock); and the user's LSL clock offset (stream_clock_set_latency,
+/// stream_clock_latency), taken off every stamp.
+pub const ABI_VERSION: u32 = 45;
 
 pub const SHIMMER_OK: i32 = 0;
 /// A null handle or pointer.

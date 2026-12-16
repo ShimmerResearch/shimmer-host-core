@@ -20,6 +20,7 @@ pub mod expansion_board;
 pub mod factory_test;
 pub mod factory_test_report;
 pub mod framing;
+pub mod lsl;
 pub mod model;
 pub mod names;
 pub mod protocol;

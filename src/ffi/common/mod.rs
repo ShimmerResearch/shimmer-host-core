@@ -2,6 +2,8 @@
 
 mod factory_test_report;
 pub use factory_test_report::*;
+pub mod lsl;
+pub use lsl::*;
 pub mod reconnect;
 pub use reconnect::*;
 mod record;

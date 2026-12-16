@@ -1451,7 +1451,7 @@ fn the_handshake_checksum_mode_is_set_and_a_mode_above_2_refused() {
 
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_host_core_abi_version(), 44);
+    assert_eq!(shimmer_host_core_abi_version(), 45);
     assert_eq!(
         text(shimmer_host_core_version()),
         env!("CARGO_PKG_VERSION")
@@ -8890,4 +8890,376 @@ fn the_node_refuses_values_that_do_not_fit() {
     assert_eq!(shimmer_host_core_neurolynq_node_board(n, 0), -1);
     assert_eq!(shimmer_host_core_neurolynq_node_stored_settings(n, 0), -1);
     unsafe { shimmer_host_core_neurolynq_node_free(n) };
+}
+
+/// Every call of a recorded trace, as a host makes them, and nothing checked: a connected device
+/// to ask about.
+fn connected_from(name: &str) -> *mut ShimmerLogAndStream {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(format!("conformance/traces/logandstream/{name}.trace"));
+    let trace = std::fs::read_to_string(path).unwrap();
+    let p = shimmer_host_core_logandstream_new();
+    for line in trace.lines().filter(|l| l.starts_with("call\t")) {
+        let call: Vec<&str> = line.split('\t').collect();
+        assert_eq!(make_call(p, &call), SHIMMER_OK, "{line}");
+        drain(p);
+    }
+    p
+}
+
+/// a host asks the library for the LSL stream of a device it has connected, and for the
+/// clock that stamps it.
+#[test]
+fn a_host_describes_the_lsl_stream_of_a_connected_device() {
+    let fresh = shimmer_host_core_logandstream_new();
+    assert!(unsafe {
+        shimmer_host_core_logandstream_stream_describe(fresh, std::ptr::null(), std::ptr::null())
+    }
+    .is_null());
+    assert!(unsafe {
+        shimmer_host_core_logandstream_stream_describe(std::ptr::null_mut(), std::ptr::null(), std::ptr::null())
+    }
+    .is_null());
+    unsafe { shimmer_host_core_logandstream_free(fresh) };
+
+    let p = connected_from("shimmer3r_session");
+    let d = unsafe { shimmer_host_core_logandstream_stream_describe(p, std::ptr::null(), std::ptr::null()) };
+    assert!(!d.is_null());
+    assert_eq!(
+        text(shimmer_host_core_stream_description_name(d)),
+        "Shimmer_2F31"
+    );
+    assert_eq!(
+        text(shimmer_host_core_stream_description_type(d)),
+        "Sensor_Data"
+    );
+    assert_eq!(
+        text(shimmer_host_core_stream_description_source_id(d)),
+        "E747AA7D2F31"
+    );
+    assert_eq!(shimmer_host_core_stream_description_nominal_rate(d), 51.2);
+    let channels: Vec<(i32, String, String, String)> = (0
+        ..shimmer_host_core_stream_description_channel_count(d))
+        .map(|i| {
+            (
+                shimmer_host_core_stream_description_channel_index(d, i),
+                text(shimmer_host_core_stream_description_channel_label(d, i)),
+                text(shimmer_host_core_stream_description_channel_unit(d, i)),
+                text(shimmer_host_core_stream_description_channel_type(d, i)),
+            )
+        })
+        .collect();
+    let want = [
+        ("Clock 3_LSB", "Ticks", "Timestamp"),
+        ("Accel_LN_X", "m/(s^2)", "Low-Noise Accelerometer"),
+        ("Accel_LN_Y", "m/(s^2)", "Low-Noise Accelerometer"),
+        ("Accel_LN_Z", "m/(s^2)", "Low-Noise Accelerometer"),
+        ("Gyro_X", "deg/s", "Gyroscope"),
+        ("Gyro_Y", "deg/s", "Gyroscope"),
+        ("Gyro_Z", "deg/s", "Gyroscope"),
+        ("Mag_X", "local_flux", "Magnetometer"),
+        ("Mag_Y", "local_flux", "Magnetometer"),
+        ("Mag_Z", "local_flux", "Magnetometer"),
+        ("Battery", "mV", "Battery Voltage"),
+        ("Batt_Percentage", "%", "Battery Voltage"),
+    ];
+    assert_eq!(channels.len(), want.len(), "{channels:?}");
+    for ((index, label, unit, kind), (w_label, w_unit, w_kind)) in channels.iter().zip(want) {
+        assert_eq!(
+            (label.as_str(), unit.as_str(), kind.as_str()),
+            (w_label, w_unit, w_kind)
+        );
+        // The stream's channel is the protocol's calibrated column of that name.
+        assert_eq!(
+            text(shimmer_host_core_logandstream_channel_name(p, *index as u32)),
+            w_label
+        );
+        assert_eq!(shimmer_host_core_logandstream_channel_format(p, *index as u32), 0);
+    }
+    let acquisition: Vec<(String, String)> = (0
+        ..shimmer_host_core_stream_description_acquisition_count(d))
+        .map(|i| {
+            (
+                text(shimmer_host_core_stream_description_acquisition_key(d, i)),
+                text(shimmer_host_core_stream_description_acquisition_value(d, i)),
+            )
+        })
+        .collect();
+    assert_eq!(
+        acquisition,
+        [
+            ("manufacturer".to_string(), "Shimmer".to_string()),
+            ("model".to_string(), "Shimmer3R GSR+ (SR48-8-1)".to_string()),
+            ("serial_number".to_string(), "E747AA7D2F31".to_string()),
+            ("firmware".to_string(), "LogAndStream v1.01.016".to_string()),
+        ]
+    );
+    assert!(shimmer_host_core_stream_description_channel_label(d, 99).is_null());
+    assert_eq!(
+        shimmer_host_core_stream_description_channel_index(d, 99),
+        -1
+    );
+    assert!(shimmer_host_core_stream_description_acquisition_key(d, 99).is_null());
+    unsafe { shimmer_host_core_stream_description_free(d) };
+
+    let (name, kind) = (CString::new("Lab").unwrap(), CString::new("EEG").unwrap());
+    let d = unsafe { shimmer_host_core_logandstream_stream_describe(p, name.as_ptr(), kind.as_ptr()) };
+    assert_eq!(text(shimmer_host_core_stream_description_name(d)), "Lab");
+    assert_eq!(text(shimmer_host_core_stream_description_type(d)), "EEG");
+    assert_eq!(
+        text(shimmer_host_core_stream_description_source_id(d)),
+        "E747AA7D2F31"
+    );
+    unsafe { shimmer_host_core_stream_description_free(d) };
+    unsafe { shimmer_host_core_logandstream_free(p) };
+
+    // A Shimmer3 too.
+    let p = connected_from("shimmer3_session");
+    let d = unsafe { shimmer_host_core_logandstream_stream_describe(p, std::ptr::null(), std::ptr::null()) };
+    assert!(!d.is_null());
+    assert!(
+        text(shimmer_host_core_stream_description_acquisition_value(d, 1)).starts_with("Shimmer3 ")
+    );
+    unsafe { shimmer_host_core_stream_description_free(d) };
+    unsafe { shimmer_host_core_logandstream_free(p) };
+}
+
+/// the outlet's calls exist in every build; they open a stream only in one built with the
+/// `lsl-outlet` feature (`cargo test --release --features lsl-outlet`).
+#[test]
+fn a_host_opens_an_lsl_outlet_for_a_described_stream_where_the_build_has_one() {
+    let p = connected_from("shimmer3r_session");
+    let d = unsafe { shimmer_host_core_logandstream_stream_describe(p, std::ptr::null(), std::ptr::null()) };
+    assert!(!d.is_null());
+    let channels = shimmer_host_core_stream_description_channel_count(d) as usize;
+    let values = vec![1.5f64; channels];
+
+    // None of these needs an outlet.
+    assert!(unsafe { shimmer_host_core_lsl_outlet_open(std::ptr::null_mut()) }.is_null());
+    assert_eq!(
+        shimmer_host_core_lsl_outlet_has_consumers(std::ptr::null_mut()),
+        0
+    );
+    assert_eq!(
+        unsafe {
+            shimmer_host_core_lsl_outlet_push(
+                std::ptr::null_mut(),
+                values.as_ptr(),
+                channels as u32,
+                0.0,
+            )
+        },
+        -1
+    );
+    unsafe { shimmer_host_core_lsl_outlet_free(std::ptr::null_mut()) };
+
+    // A name of its own, so no other run's outlet is mistaken for this one.
+    let name = CString::new(format!("AbiOutlet_{}", std::process::id())).unwrap();
+    let d2 = unsafe { shimmer_host_core_logandstream_stream_describe(p, name.as_ptr(), std::ptr::null()) };
+    let o = unsafe { shimmer_host_core_lsl_outlet_open(d2) };
+    if shimmer_host_core_lsl_outlet_available() == 0 {
+        assert!(o.is_null());
+        assert!(shimmer_host_core_lsl_local_clock().is_nan());
+    } else {
+        assert!(!o.is_null());
+        assert!(shimmer_host_core_lsl_local_clock() > 0.0);
+        assert_eq!(shimmer_host_core_lsl_outlet_has_consumers(o), 0);
+        let now = shimmer_host_core_lsl_local_clock();
+        assert_eq!(
+            unsafe { shimmer_host_core_lsl_outlet_push(o, values.as_ptr(), channels as u32, now) },
+            0
+        );
+        assert_eq!(
+            unsafe {
+                shimmer_host_core_lsl_outlet_push(o, values.as_ptr(), channels as u32 - 1, now)
+            },
+            -2
+        );
+        assert_eq!(
+            unsafe { shimmer_host_core_lsl_outlet_push(o, std::ptr::null(), channels as u32, now) },
+            -1
+        );
+        // A timestamp that is not finite is not a time: refused, and nothing is published.
+        for t in [f64::NAN, f64::INFINITY] {
+            let pushed = unsafe { shimmer_host_core_lsl_outlet_push(o, values.as_ptr(), channels as u32, t) };
+            assert_eq!(pushed, -1);
+        }
+        unsafe { shimmer_host_core_lsl_outlet_free(o) };
+    }
+    // The description is not consumed by opening.
+    assert_eq!(
+        text(shimmer_host_core_stream_description_type(d2)),
+        "Sensor_Data"
+    );
+    unsafe {
+        shimmer_host_core_stream_description_free(d2);
+        shimmer_host_core_stream_description_free(d);
+        shimmer_host_core_logandstream_free(p);
+    }
+}
+
+/// the stream clock trace (`conformance/library-traces/lsl_stream_clock.trace`) replayed
+/// through the C ABI as a binding replays it: every stamp, offset and drift to the last bit.
+#[test]
+fn the_stream_clock_trace_replays_through_the_c_abi() {
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("conformance/library-traces/lsl_stream_clock.trace");
+    let text = std::fs::read_to_string(path).unwrap().replace("\r\n", "\n");
+    let mut lines = text.lines();
+    assert_eq!(lines.next(), Some("shimmer-host-core-stream-clock-trace	1"));
+    let f = |h: &str| f64::from_bits(u64::from_str_radix(h, 16).unwrap());
+    let bits = |v: f64| format!("{:016x}", v.to_bits());
+    let mut clock = std::ptr::null_mut();
+    let mut calls = 0;
+    while let Some(line) = lines.next() {
+        let fields: Vec<&str> = line.split('\t').collect();
+        assert_eq!(fields[0], "call", "{line}");
+        calls += 1;
+        match fields[1] {
+            "new" | "newparams" => {
+                unsafe { shimmer_host_core_stream_clock_free(clock) };
+                clock = if fields[1] == "new" {
+                    shimmer_host_core_stream_clock_new()
+                } else {
+                    let p: Vec<f64> = fields[2..9].iter().map(|h| f(h)).collect();
+                    shimmer_host_core_stream_clock_new_with_params(p[0], p[1], p[2], p[3], p[4], p[5], p[6])
+                };
+                assert!(!clock.is_null());
+            }
+            "stamp" => {
+                let got = shimmer_host_core_stream_clock_stamp(clock, f(fields[2]), f(fields[3]));
+                let want: Vec<&str> = lines.next().unwrap().split('\t').collect();
+                assert_eq!(want[0], "stamp");
+                assert_eq!(bits(got), want[1], "stamp, call {calls}");
+                assert_eq!(bits(shimmer_host_core_stream_clock_offset(clock)), want[2], "offset, call {calls}");
+                assert_eq!(bits(shimmer_host_core_stream_clock_drift_ppm(clock)), want[3], "drift, call {calls}");
+                assert_eq!(shimmer_host_core_stream_clock_warmed_up(clock).to_string(), want[4], "warmed up, call {calls}");
+            }
+            "reset" => {
+                shimmer_host_core_stream_clock_reset(clock);
+                let want: Vec<&str> = lines.next().unwrap().split('\t').collect();
+                assert_eq!(want[0], "reset");
+                assert_eq!(bits(shimmer_host_core_stream_clock_offset(clock)), want[1]);
+                assert_eq!(bits(shimmer_host_core_stream_clock_drift_ppm(clock)), want[2]);
+                assert_eq!(shimmer_host_core_stream_clock_warmed_up(clock).to_string(), want[3]);
+            }
+            other => panic!("unknown call {other}"),
+        }
+    }
+    unsafe { shimmer_host_core_stream_clock_free(clock) };
+    assert!(calls > 1000, "{calls}");
+}
+
+#[test]
+fn a_host_stamps_samples_through_the_c_abi_as_the_core_does() {
+    use shimmer_host_core::common::lsl::StreamClock;
+    let c = shimmer_host_core_stream_clock_new();
+    let mut want = StreamClock::default();
+    assert!(shimmer_host_core_stream_clock_offset(c).is_nan());
+    for k in 0..4000 {
+        // 128 Hz in bursts of 4, 25 ms late and a little jittery.
+        let device = 12.5 + f64::from(k) / 128.0;
+        let arrival =
+            5000.0 + f64::from(k - k % 4) / 128.0 + 0.025 + f64::from((k * 37) % 11) * 0.002;
+        let got = shimmer_host_core_stream_clock_stamp(c, device, arrival);
+        assert_eq!(got.to_bits(), want.stamp(device, arrival).to_bits(), "{k}");
+        assert!(got <= arrival);
+    }
+    assert_eq!(
+        shimmer_host_core_stream_clock_drift_ppm(c).to_bits(),
+        want.drift_ppm().to_bits()
+    );
+    assert_eq!(
+        shimmer_host_core_stream_clock_offset(c).to_bits(),
+        want.offset().unwrap().to_bits()
+    );
+    shimmer_host_core_stream_clock_reset(c);
+    assert!(shimmer_host_core_stream_clock_offset(c).is_nan());
+    assert_eq!(shimmer_host_core_stream_clock_drift_ppm(c), 0.0);
+    // A time that is not a number teaches it nothing.
+    assert!(shimmer_host_core_stream_clock_stamp(c, f64::NAN, 1.0).is_nan());
+    assert!(shimmer_host_core_stream_clock_stamp(c, 1.0, f64::INFINITY).is_nan());
+    assert!(shimmer_host_core_stream_clock_offset(c).is_nan());
+    unsafe { shimmer_host_core_stream_clock_free(c) };
+
+    assert!(
+        shimmer_host_core_stream_clock_new_with_params(0.0, 1.0, 10.0, 30.0, 5e-4, 1e-3, 1.0).is_null()
+    );
+    assert!(
+        shimmer_host_core_stream_clock_new_with_params(60.0, f64::NAN, 10.0, 30.0, 5e-4, 1e-3, 1.0)
+            .is_null()
+    );
+    assert!(
+        shimmer_host_core_stream_clock_new_with_params(60.0, 1.0, 10.0, 30.0, -1.0, 1e-3, 1.0).is_null()
+    );
+    let c = shimmer_host_core_stream_clock_new_with_params(60.0, 1.0, 10.0, 30.0, 0.0, 0.0, 0.0);
+    assert!(!c.is_null());
+    assert_eq!(shimmer_host_core_stream_clock_warmed_up(c), 1); // no warm-up: always
+    assert!(
+        shimmer_host_core_stream_clock_new_with_params(60.0, 1.0, 10.0, 30.0, 0.0, 0.0, -1.0)
+            .is_null()
+    );
+    unsafe { shimmer_host_core_stream_clock_free(c) };
+    // Settings that cannot fit are refused: a span longer than the window, a baseline longer than the
+    // span, a block longer than the window, too many blocks in it, a drift of 1 or more.
+    for p in [
+        [60.0, 1.0, 10.0, 90.0, 5e-4, 1e-3, 1.0],
+        [60.0, 1.0, 40.0, 30.0, 5e-4, 1e-3, 1.0],
+        [60.0, 90.0, 10.0, 30.0, 5e-4, 1e-3, 1.0],
+        [60.0, 1e-6, 10.0, 30.0, 5e-4, 1e-3, 1.0],
+        [60.0, 1.0, 10.0, 30.0, 1.0, 1e-3, 1.0],
+    ] {
+        assert!(
+            shimmer_host_core_stream_clock_new_with_params(p[0], p[1], p[2], p[3], p[4], p[5], p[6])
+                .is_null(),
+            "{p:?}"
+        );
+    }
+
+    // Null handles are refused, not dereferenced.
+    assert!(shimmer_host_core_stream_clock_stamp(std::ptr::null_mut(), 1.0, 2.0).is_nan());
+    assert!(shimmer_host_core_stream_clock_drift_ppm(std::ptr::null_mut()).is_nan());
+    assert_eq!(shimmer_host_core_stream_clock_warmed_up(std::ptr::null_mut()), -1);
+    shimmer_host_core_stream_clock_reset(std::ptr::null_mut());
+    unsafe { shimmer_host_core_stream_clock_free(std::ptr::null_mut()) };
+    assert_eq!(
+        shimmer_host_core_stream_description_channel_count(std::ptr::null_mut()),
+        0
+    );
+}
+
+#[test]
+fn the_clock_offset_is_set_on_the_clock_and_refused_when_wrong() {
+    let c = shimmer_host_core_stream_clock_new();
+    assert_eq!(shimmer_host_core_stream_clock_latency(c), 0.0);
+    assert_eq!(shimmer_host_core_stream_clock_set_latency(c, 0.0169), 0);
+    assert_eq!(shimmer_host_core_stream_clock_latency(c), 0.0169);
+    for bad in [-0.5, f64::NAN, f64::INFINITY, 11.0] {
+        assert_eq!(
+            shimmer_host_core_stream_clock_set_latency(c, bad),
+            -2,
+            "{bad}"
+        );
+    }
+    assert_eq!(
+        shimmer_host_core_stream_clock_latency(c),
+        0.0169,
+        "a refused offset changes nothing"
+    );
+    let stamp = shimmer_host_core_stream_clock_stamp(c, 100.0, 100.04);
+    assert!((stamp - (100.04 - 0.0169)).abs() < 1e-12, "{stamp}");
+    assert!((shimmer_host_core_stream_clock_offset(c) - (0.04 - 0.0169)).abs() < 1e-12);
+    shimmer_host_core_stream_clock_reset(c);
+    assert_eq!(
+        shimmer_host_core_stream_clock_latency(c),
+        0.0169,
+        "a reset keeps it"
+    );
+    unsafe { shimmer_host_core_stream_clock_free(c) };
+
+    assert_eq!(
+        shimmer_host_core_stream_clock_set_latency(std::ptr::null_mut(), 0.001),
+        -1
+    );
+    assert!(shimmer_host_core_stream_clock_latency(std::ptr::null_mut()).is_nan());
 }
