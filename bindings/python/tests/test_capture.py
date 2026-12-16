@@ -13,7 +13,8 @@ from pathlib import Path
 import pytest
 from trace_link import TRACES, TraceLink
 
-from shimmer_host_core import DeviceStatus, EventRecord, SdEntry, State
+from shimmer_host_core import State
+from shimmer_host_core.logandstream import DeviceStatus, EventRecord, SdEntry
 
 CAPTURE = Path(__file__).resolve().parents[1] / "examples" / "capture"
 sys.path.insert(0, str(CAPTURE))
@@ -830,7 +831,7 @@ def test_the_exg_card_of_an_sr47_offers_off_and_its_modes_and_puts_the_test_sign
 
 def test_a_board_without_exg_has_no_card_and_shows_what_is_held_and_each_rate() -> None:
     from configure import exg_card_shown, held_sensors, held_settings, rate_lines, stale_ln_accel_warning
-    from shimmer_host_core.protocol import CalibrationWarning
+    from shimmer_host_core.logandstream import CalibrationWarning
 
     c, _, s = recorded_edit_as(None)
     with c:

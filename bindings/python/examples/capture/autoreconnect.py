@@ -23,10 +23,9 @@ from shimmer_host_core import (
     ReconnectOutcome,
     ReconnectPolicy,
     Reconnector,
-    StreamResumeAction,
     monotonic_ms,
-    plan_stream_resume,
 )
+from shimmer_host_core.logandstream import StreamResumeAction, plan_stream_resume
 
 # The transports, as links.py names them (which imports nothing from here, nor this from it).
 BLE = "BLE"

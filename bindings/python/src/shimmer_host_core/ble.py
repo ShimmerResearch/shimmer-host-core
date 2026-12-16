@@ -1,18 +1,20 @@
-"""A Shimmer3 or Shimmer3R over Bluetooth LE, through bleak (``pip install shimmer-host-core[ble]``):
-the link a host needs to drive the protocol over BLE.
+"""A device over Bluetooth LE, through bleak (``pip install shimmer-host-core[ble]``): the link a
+host needs to drive a protocol over BLE, by the serial services it is given.
 
-    link = BleLink("E8:CB:ED:5A:2F:31")      # the address; on macOS, a CoreBluetooth UUID
+    from shimmer_host_core.logandstream import GATT_PROFILES
+
+    link = BleLink("E8:CB:ED:5A:2F:31", profiles=GATT_PROFILES)  # on macOS, a CoreBluetooth UUID
     await link.open(on_bytes, on_lost)         # on_bytes(chunk) for every notification
     await link.write(out.writes[0])            # one protocol write
     await link.close()
 
-``Session.ble(address)`` runs the whole host on it, for code that is not asyncio.
+``shimmer_host_core.logandstream.Session.ble(address)`` runs a Shimmer3's or Shimmer3R's whole host
+on it, for code that is not asyncio.
 
-Each device's Bluetooth module has its own serial service, found among the services the device
-offers rather than from its name, which a host is not always given: the Shimmer3R's IF820 offers
-Infineon's CYSPP, and the Shimmer3's RN4678 Microchip's transparent UART. Both carry the
-LogAndStream bytes as Bluetooth Classic does. Data arrives as notifications, and goes out as writes
-without response, each no longer than the link carries.
+Each device's Bluetooth module has its own serial service (a ``GattProfile``), found among the
+services the device offers rather than from its name, which a host is not always given: a Shimmer3R's
+and a Shimmer3's are ``shimmer_host_core.logandstream.GATT_PROFILES``. Data arrives as
+notifications, and goes out as writes without response, each no longer than the link carries.
 """
 
 from __future__ import annotations
@@ -20,7 +22,7 @@ from __future__ import annotations
 import asyncio
 import sys
 from dataclasses import dataclass
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Optional, Sequence
 
 ATT_HEADER = 3
 """The opcode and handle in each ATT packet, out of the MTU."""
@@ -45,49 +47,11 @@ class GattProfile:
     """Flow control the host subscribes to, where the module has it."""
 
 
-_CA102 = "65333333-a115-11e2-9e9a-0800200ca102"
-
-SHIMMER3R_GATT = GattProfile(
-    "IF820 CYSPP",
-    "65333333-a115-11e2-9e9a-0800200ca100",
-    notify=_CA102,
-    write=_CA102,
-    flow="65333333-a115-11e2-9e9a-0800200ca103",
-)
-"""Shimmer3R: CYSPP's Unacknowledged Data characteristic (CA102) carries both directions. Its RX flow
-characteristic (CA103) is subscribed to as well: that tells the module the host honours its flow
-control."""
-
-SHIMMER3_GATT = GattProfile(
-    "RN4678 transparent UART",
-    "49535343-fe7d-4ae5-8fa9-9fafd205e455",
-    notify="49535343-1e4d-4bd9-ba61-23c647249616",
-    write="49535343-8841-43f4-a8d4-ecbe34729bb3",
-)
-"""Shimmer3 (RN4678): data comes on the transparent UART's TX characteristic and goes out on its RX
-one."""
-
-PROFILES = (SHIMMER3R_GATT, SHIMMER3_GATT)
-
-# --- Finding a Shimmer over BLE (bindings/HOST.md) ------------------------------------------------
+# --- A device's names over BLE (bindings/HOST.md) ------------------------------------------------
 #
 # A device has two names: the local name in its advertisement, and its device name, which a platform
-# reads and caches. A Shimmer3 advertises its stock BLE name, S3BLE-XXXX, while its device name is its
-# Classic one, Shimmer3-XXXX. bleak gives the first as ``AdvertisementData.local_name`` and the second
-# as ``BLEDevice.name`` (where the platform has one).
-
-SHIMMER_NAME_PREFIXES = ("Shimmer", "S3BLE")
-"""The prefixes a Shimmer's names start with: Shimmer3-XXXX, Shimmer3R-XXXX-BLE, and a Shimmer3's
-stock BLE name, S3BLE-XXXX."""
-
-
-def is_shimmer(advertised: Optional[str], device: Optional[str], services: Any = ()) -> bool:
-    """Whether a device is a Shimmer: either of its names starts with one of
-    ``SHIMMER_NAME_PREFIXES``, or it advertises the Shimmer3R's serial service (which a renamed
-    Shimmer3R still does)."""
-    if any(str(u).lower() == SHIMMER3R_GATT.service for u in services or ()):
-        return True
-    return any(n and n.startswith(SHIMMER_NAME_PREFIXES) for n in (advertised, device))
+# reads and caches. bleak gives the first as ``AdvertisementData.local_name`` and the second as
+# ``BLEDevice.name`` (where the platform has one).
 
 
 def matches_name(name: str, advertised: Optional[str], device: Optional[str]) -> bool:
@@ -123,17 +87,17 @@ _LEASED: set = set()
 """The devices whose module an update holds, by address: one update at a time per device."""
 
 
-def profile_of(services: Any) -> Optional[GattProfile]:
-    """The serial service among a connected device's services (bleak's ``client.services``), or
-    None if it offers neither."""
-    for profile in PROFILES:
+def profile_of(services: Any, profiles: Sequence[GattProfile]) -> Optional[GattProfile]:
+    """The first of ``profiles`` among a connected device's services (bleak's ``client.services``),
+    or None if it offers none of them."""
+    for profile in profiles:
         if services.get_service(profile.service) is not None:
             return profile
     return None
 
 
 class BleLink:
-    """A Shimmer over BLE: its serial service, subscribed to notifications. Its methods run on the
+    """A device over BLE: its serial service, subscribed to notifications. Its methods run on the
     asyncio loop that opened it, and so do the callbacks ``open`` takes."""
 
     keep_alive = False
@@ -149,17 +113,21 @@ class BleLink:
         device: Any,
         log: Optional[Callable[[str], None]] = None,
         *,
+        profiles: Sequence[GattProfile],
         short_interval: bool = True,
         open_s: float = 45.0,
         client_class: Any = None,
     ) -> None:
         """``device`` is the address (on macOS, a CoreBluetooth UUID), or the BLEDevice a scan found,
         which bleak connects to faster. ``log`` hears of retries and of the connection interval.
+        ``profiles``: the serial services the device may offer, the first found used
+        (``shimmer_host_core.logandstream.GATT_PROFILES`` for a Shimmer3 or Shimmer3R).
         ``short_interval``: on Windows 11, ask for a short connection interval (see
         ``_watch_windows_link``). ``open_s``: how long ``open`` keeps trying. ``client_class``: a
         stand-in for bleak's BleakClient, for tests."""
         self._device = device
         self._address = getattr(device, "address", device)
+        self._profiles = tuple(profiles)
         self._log = log or (lambda _message: None)
         self._short_interval = short_interval
         self._open_s = open_s
@@ -202,7 +170,7 @@ class BleLink:
             client = client_class(self._device, lambda _: self._lost(on_lost), timeout=20)
             try:
                 await client.connect()
-                profile = profile_of(client.services)
+                profile = profile_of(client.services, self._profiles)
                 if profile is not None:
                     await client.start_notify(profile.notify, lambda _, data: on_bytes(bytes(data)))
                     if profile.flow is not None:

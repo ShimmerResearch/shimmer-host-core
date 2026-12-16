@@ -13,7 +13,8 @@ from pathlib import Path
 import pytest
 from trace_link import TRACES, trace_text
 
-from shimmer_host_core import RecordedSensor, Session, SessionError, State, TraceSensor, _native
+from shimmer_host_core import RecordedSensor, State, TraceSensor, _native
+from shimmer_host_core.logandstream import DeviceStatus, Session, SessionError
 
 FAST = 0.1
 LIBRARY_TRACES = TRACES.parent / "library-traces"
@@ -276,8 +277,8 @@ def test_what_a_replay_cannot_give_the_device_keeps_across_links() -> None:
     statuses = []
 
     def on_event(e) -> None:
-        if e.status is not None:
-            statuses.append(e.status.red_led_on)
+        if DeviceStatus.of(e) is not None:
+            statuses.append(DeviceStatus.of(e).red_led_on)
 
     with Session(device.link(), on_event=on_event) as s:
         assert s.read_status().red_led_on is False

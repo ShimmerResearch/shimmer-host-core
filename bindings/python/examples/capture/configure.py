@@ -12,7 +12,7 @@ import re
 from dataclasses import dataclass
 from typing import Callable, Optional
 
-from shimmer_host_core import Configuration, audio_mode_records_speech
+from shimmer_host_core.logandstream import Configuration, audio_mode_records_speech
 
 # The sensors' names, as bindings/CAPTURE.md gives them.
 SENSOR_NAMES = {

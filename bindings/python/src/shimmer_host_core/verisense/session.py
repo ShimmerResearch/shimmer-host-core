@@ -10,9 +10,10 @@ import enum
 from dataclasses import dataclass, field
 from typing import Optional, Union
 
-from . import _native
-from .protocol import FactoryTestOutcome, State
-from .protocol import monotonic_ms as _now
+from .. import _native
+from ..clock import monotonic_ms as _now
+from ..events import State
+from ..factory_test_report import FactoryTestOutcome
 
 
 class VerisenseEventType(enum.Enum):

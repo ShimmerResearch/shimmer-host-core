@@ -5,8 +5,8 @@ from __future__ import annotations
 
 import sys
 
-from shimmer_host_core import LogAndStreamProtocol
 from shimmer_host_core.ble import BleLink
+from shimmer_host_core.logandstream import LogAndStreamProtocol
 
 
 def test_a_ble_link_says_so_on_macos_only() -> None:

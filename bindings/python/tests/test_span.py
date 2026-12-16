@@ -9,21 +9,21 @@ from pathlib import Path
 
 import pytest
 
-from shimmer_host_core import (
+from shimmer_host_core import EventType, Output, State
+from shimmer_host_core.neurolynq import (
     SPAN_BROADCAST,
     SPAN_DEFAULT_HIGHEST_ADDRESS,
     SPAN_DEFAULT_WINDOW_TICKS,
-    BaseVersion,
-    EventType,
     NodeData,
     NodeStatus,
-    Output,
+    RadioFrame,
     SpanOutcome,
     SpanProtocol,
     SpanRequest,
+    SpanResult,
     SpanSettings,
     SpanTest,
-    State,
+    SpanVersion,
 )
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -50,7 +50,7 @@ def ready() -> SpanProtocol:
     assert span.connect(1000, T).writes[0].hex(" ") == "24 03 02 01 03 ca dc"
     span.receive(RX_VER, 1005, T + 5)
     out = span.receive(RX_SETTINGS_TRIAL, 1010, T + 10)
-    assert only(out, EventType.SPAN_SETTINGS).span_settings == SpanSettings(19, 0x9BC8, 0, 820)
+    assert SpanSettings.of(only(out, EventType.SPAN_SETTINGS)) == SpanSettings(19, 0x9BC8, 0, 820)
     assert only(out, EventType.INITIALISED).message.startswith("Span, firmware 2.1.0, channel 19")
     assert span.state is State.READY
     return span
@@ -58,7 +58,7 @@ def ready() -> SpanProtocol:
 
 def test_connect_identifies_the_span_and_reads_its_settings() -> None:
     with ready() as span:
-        assert span.span_version == BaseVersion(7, 11, 2, 1, 0)
+        assert span.span_version == SpanVersion(7, 11, 2, 1, 0)
         assert span.settings == SpanSettings(channel=19, group=0x9BC8, address=0, window_ticks=820)
         assert span.next_deadline is None
 
@@ -68,8 +68,8 @@ def test_a_settings_write_ends_with_the_settings_read_back_and_its_result() -> N
         span.write_settings(SpanSettings(20, 0x9BC8, 0, 820), 1100, T + 100)
         span.receive(RX_ACK, 1110, T + 110)
         out = span.receive(RX_SETTINGS_CHANNEL_20, 1120, T + 120)
-        assert only(out, EventType.SPAN_SETTINGS).span_settings.channel == 20
-        result = only(out, EventType.SPAN_RESULT).span
+        assert SpanSettings.of(only(out, EventType.SPAN_SETTINGS)).channel == 20
+        result = SpanResult.of(only(out, EventType.SPAN_RESULT))
         assert result.request is SpanRequest.WRITE_SETTINGS
         assert result.outcome is SpanOutcome.COMPLETE
         assert result.complete
@@ -82,21 +82,21 @@ def test_a_node_s_status_and_reading_arrive_as_typed_events_each_with_its_frame(
         sent = span.request_status(SPAN_BROADCAST, 1100, T + 100)
         assert sent.writes[0].hex(" ") == "24 01 06 09 05 ff ff 9c 00 15 cd"
         status = only(span.receive(RX_STATUS_NODE_1, 1105, T + 105), EventType.NODE_STATUS)
-        assert status.node_status == NodeStatus(status=0, battery_adc=0x09FB, charger=0xC0, used_kib=2240)
-        frame = status.frame
+        assert NodeStatus.of(status) == NodeStatus(status=0, battery_adc=0x09FB, charger=0xC0, used_kib=2240)
+        frame = RadioFrame.of(status)
         assert (frame.source, frame.destination, frame.am) == (1, 0, 0x9D)
         assert (frame.rssi_raw, frame.rssi_dbm) == (-23, -68)
         assert (frame.monotonic_ms, frame.wall_ms) == (1105, T + 105)
         assert frame.payload.hex(" ") == "00 fb 09 c0 c0 08 00 00"
         # The highest node 0x0001: one slot of 131 ticks, a 4 ms sweep.
-        swept = only(span.tick(1104, T + 104), EventType.SPAN_RESULT).span
+        swept = SpanResult.of(only(span.tick(1104, T + 104), EventType.SPAN_RESULT))
         assert swept.request is SpanRequest.REQUEST_STATUS
         assert swept.message == "GET_STATUS: to every node; 1 node(s) answered within the 4 ms sweep"
 
         span.request_data(1, 1200, T + 200)
         out = span.receive(RX_DATA_NODE_1, 1205, T + 205)
-        assert only(out, EventType.NODE_DATA).node_data == NodeData(gsr_range=0, gsr_adc=0x02A8, heart_rate=None)
-        answered = only(out, EventType.SPAN_RESULT).span
+        assert NodeData.of(only(out, EventType.NODE_DATA)) == NodeData(gsr_range=0, gsr_adc=0x02A8, heart_rate=None)
+        answered = SpanResult.of(only(out, EventType.SPAN_RESULT))
         assert answered.request is SpanRequest.REQUEST_DATA
         assert answered.message == "GET_DATA: node 0x0001 answered RSP_DATA"
 
@@ -105,7 +105,7 @@ def test_a_call_the_nodes_do_not_take_ends_at_once_sends_nothing_and_the_session
     with ready() as span:
         out = span.test_command(SPAN_BROADCAST, 6, 0, 1100, T + 100)
         assert out.writes == []
-        result = only(out, EventType.SPAN_RESULT).span
+        result = SpanResult.of(only(out, EventType.SPAN_RESULT))
         assert result.outcome is SpanOutcome.NOT_SENT
         assert not result.complete
         assert span.state is State.READY

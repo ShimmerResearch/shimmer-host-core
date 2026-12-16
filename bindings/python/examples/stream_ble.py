@@ -12,10 +12,11 @@ of streaming.
 The device is found by the start of its advertised name, or given by address (on macOS, its
 CoreBluetooth UUID). On Windows, a device the PC still holds connected (left open by a process
 that ended) does not advertise; it is found among the connected devices instead. The link is the
-package's BleLink, which finds the device's serial service by its UUID; this host leaves Windows'
-connection interval as Windows chose it.
+package's BleLink, which finds the device's serial service (one of ``GATT_PROFILES``) by its UUID;
+this host leaves Windows' connection interval as Windows chose it.
 
-For a host that is not asyncio, ``Session.ble(address)`` does all of this in a few calls.
+For a host that is not asyncio, ``shimmer_host_core.logandstream.Session.ble(address)`` does all of
+this in a few calls.
 """
 
 from __future__ import annotations
@@ -28,7 +29,8 @@ import sys
 from bleak import BleakScanner
 from bleak.backends.device import BLEDevice
 
-from shimmer_host_core import BleLink, EventType, Format, LogAndStreamProtocol, State, monotonic_ms
+from shimmer_host_core import BleLink, EventType, State, monotonic_ms
+from shimmer_host_core.logandstream import GATT_PROFILES, DataRate, Format, LogAndStreamProtocol
 
 
 async def find(target: str) -> BLEDevice | str:
@@ -75,7 +77,7 @@ async def stream(target: str, seconds: float, rate_test: bool = False) -> bool:
     received: asyncio.Queue[bytes] = asyncio.Queue()
     lost = asyncio.Event()
     started = monotonic_ms()
-    link = BleLink(device, lambda message: print(f"  {message}"), short_interval=False)
+    link = BleLink(device, lambda message: print(f"  {message}"), profiles=GATT_PROFILES, short_interval=False)
     try:
         await link.open(received.put_nowait, lambda _why: lost.set())
     except ConnectionError as e:
@@ -94,11 +96,11 @@ async def stream(target: str, seconds: float, rate_test: bool = False) -> bool:
             if e.type is EventType.SAMPLE:
                 samples.append(e.values)
             elif e.type is EventType.DATA_RATE_PROGRESS:
-                r = e.data_rate
+                r = DataRate.of(e)
                 print(f"  so far: {r.bytes} bytes in {r.elapsed_ms} ms, {r.kib_per_s:.2f} KiB/s")
             elif e.type is EventType.DATA_RATE_RESULT:
                 print(f"  result: {e.message}")
-                rate = e.data_rate
+                rate = DataRate.of(e)
             elif e.type is EventType.STATE_CHANGED:
                 print(f"  {e.state.name}")
             else:

@@ -4,7 +4,7 @@ test_traces.py, and these check the calls on a configuration of bytes and before
 
 from __future__ import annotations
 
-from shimmer_host_core import Configuration
+from shimmer_host_core.logandstream import Configuration
 
 
 def test_an_unknown_sensor_is_unavailable_with_its_own_reason() -> None:

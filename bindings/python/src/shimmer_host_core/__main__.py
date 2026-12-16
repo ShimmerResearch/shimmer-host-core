@@ -3,7 +3,8 @@
 
 import platform
 
-from . import LogAndStreamProtocol, _native, library_version
+from . import _native, library_version
+from .logandstream import LogAndStreamProtocol
 
 print(f"platform: {platform.system()} {platform.machine()}, Python {platform.python_version()}")
 print(f"library: shimmer-host-core {library_version()}, ABI {_native.ABI_VERSION}, from {_native.lib().path}")

@@ -17,10 +17,9 @@ from shimmer_host_core import (
     ReconnectOutcome,
     ReconnectPolicy,
     Reconnector,
-    StreamResumeAction,
     _native,
-    plan_stream_resume,
 )
+from shimmer_host_core.logandstream import StreamResumeAction, plan_stream_resume
 
 HEADER = Path(__file__).resolve().parents[3] / "include" / "shimmer_host_core.h"
 

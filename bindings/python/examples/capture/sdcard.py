@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable, Optional
 
-from shimmer_host_core import SdDataFile, SdDataFileError, SdResult, sd_companion_kinds
+from shimmer_host_core.logandstream import SdDataFile, SdDataFileError, SdResult, sd_companion_kinds
 
 from device import DeviceSession
 from events import EVENT_FILE, FINGERPRINT_FILE, WAV, read_path

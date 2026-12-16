@@ -1,11 +1,12 @@
-"""Reconnecting after a lost link (C ABI 33), as the shimmer-host-core library plans it: when to try,
-when to give up, and what to send once the link is back.
+"""Reconnecting after a lost link (C ABI 33), as the shimmer-host-core library plans it: when to try
+and when to give up.
 
 A device out of range or switched off ends the link. A host reconnects by the platform's id for the
 same device (BLE) or by reopening the same serial port (Classic), each try a new link and a new
-``LogAndStreamProtocol``. A ``Reconnector``, made when the link is lost, says when to start each try,
-when one has overrun and must be released, and when to give up; ``plan_stream_resume`` says what to
-send once the link is back. No I/O and no timers of its own, as everywhere in the library.
+protocol. A ``Reconnector``, made when the link is lost, says when to start each try, when one has
+overrun and must be released, and when to give up; for a Shimmer3 or Shimmer3R,
+``shimmer_host_core.logandstream.plan_stream_resume`` says what to send once the link is back. No
+I/O and no timers of its own, as everywhere in the library.
 
     from shimmer_host_core import ReconnectActionKind, Reconnector
 
@@ -26,7 +27,7 @@ from dataclasses import dataclass
 from typing import List, Optional
 
 from . import _native
-from .protocol import monotonic_ms as _now
+from .clock import monotonic_ms as _now
 
 
 class ReconnectActionKind(enum.IntEnum):
@@ -64,14 +65,6 @@ class ReconnectOutcome(enum.IntEnum):
     CANCELLED = _native.RECONNECT_OUTCOME_CANCELLED
     GAVE_UP = _native.RECONNECT_OUTCOME_GAVE_UP
     """The policy's limit on tries or on time ran out."""
-
-
-class StreamResumeAction(enum.IntEnum):
-    """What to send once the link is back (SHIMMER_STREAM_RESUME_*, ``plan_stream_resume``)."""
-
-    NONE = _native.STREAM_RESUME_NONE
-    START_STREAMING = _native.STREAM_RESUME_START_STREAMING
-    START_STREAMING_AND_LOGGING = _native.STREAM_RESUME_START_STREAMING_AND_LOGGING
 
 
 @dataclass(frozen=True)
@@ -245,32 +238,3 @@ def _action(kind: int, attempt: int, detail: float, delay: float) -> ReconnectAc
     if k is ReconnectActionKind.FINISHED:
         return ReconnectAction(k, outcome=ReconnectOutcome(int(detail)))
     return ReconnectAction(k, attempt)
-
-
-def plan_stream_resume(
-    streaming_before: bool,
-    sd_logging_before: bool,
-    streaming_after: Optional[bool] = None,
-    sd_logging_after: Optional[bool] = None,
-) -> StreamResumeAction:
-    """What to send to a Shimmer3 or Shimmer3R once reconnected, to put back what was running when the
-    link was lost. Before: whether it was streaming to this host and logging to its SD card. After:
-    what the status read once the link is back says (``DeviceStatus.streaming`` and
-    ``.sd_logging``), None for what is unknown, both None for no status.
-
-    The firmware stops the stream on a lost link and leaves an SD log running (log-and-stream-common
-    ``Comms/shimmer_bt_uart.c``, ``Sensing/shimmer_sensing.c``), so a stream comes back as a stream,
-    and as stream and log only when the status says the log ended too; with no status it never
-    starts a second log. A log running on its own is left alone. A Verisense has no SD log in this
-    sense: pass ``sd_logging_before=False``."""
-
-    def after(value: Optional[bool]) -> int:
-        return -1 if value is None else int(bool(value))
-
-    code = _native.lib().shimmer_host_core_logandstream_plan_stream_resume(
-        int(bool(streaming_before)), int(bool(sd_logging_before)), after(streaming_after), after(sd_logging_after)
-    )
-    try:
-        return StreamResumeAction(code)
-    except ValueError:
-        raise RuntimeError(f"unknown stream resume action {code} from the shimmer-host-core library") from None

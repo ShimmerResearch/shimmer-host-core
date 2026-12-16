@@ -4,21 +4,104 @@ SmartDockUart and SmartDockUartListener speak it."""
 from __future__ import annotations
 
 import ctypes
-from typing import Optional
+import enum
+from dataclasses import dataclass
+from typing import Optional, Sequence
 
-from . import _native
-from .protocol import (
-    ActiveSlot,
-    BaseResult,
-    BaseVersion,
-    Event,
-    EventType,
-    Output,
-    SlotAccess,
-    State,
-    monotonic_ms,
-    wall_ms,
-)
+from .. import _native
+from ..clock import monotonic_ms, wall_ms
+from ..events import Event, EventType, Output, State
+
+
+class SmartDockRequest(enum.IntEnum):
+    """What a ``SmartDockProtocol`` call asked, by the C ABI's fixed codes (SHIMMER_SMARTDOCK_REQUEST_)."""
+
+    READ_OCCUPANCY = 0
+    READ_ACTIVE_SLOT = 1
+    SELECT_SLOT = 2
+    DISCONNECT_ALL_SLOTS = 3
+
+
+class SmartDockOutcome(enum.IntEnum):
+    """How it ended, by the C ABI's fixed codes (SHIMMER_SMARTDOCK_)."""
+
+    COMPLETE = 0
+    REFUSED = 1
+    """The base answered ``E``."""
+    UNANSWERED = 2
+    """No answer within 1000 ms, or 10000 ms for a slot change."""
+    MALFORMED_REPLY = 3
+    """The answer does not hold what it holds."""
+    OTHER_SLOT = 4
+    """A slot change the base answered with another slot, or none."""
+    UNFINISHED = 5
+    """The link was lost, or the protocol failed, first."""
+
+
+class SlotAccess(enum.IntEnum):
+    """How a slot is routed, by the C ABI's fixed codes (SHIMMER_SMARTDOCK_SLOT_): without its SD card, only
+    the Shimmer's UART; with it, the host sees the card as a USB drive too."""
+
+    WITHOUT_SD_CARD = 0
+    WITH_SD_CARD = 1
+
+
+@dataclass(frozen=True)
+class ActiveSlot:
+    """The slot a base routes to the Shimmer's UART, numbered from 1, and how."""
+
+    slot: int
+    access: SlotAccess
+
+    @classmethod
+    def of(cls, event: Event) -> Optional[ActiveSlot]:
+        """ACTIVE_SLOT's slot, or None for none; None for any other event."""
+        return event._detail(cls)
+
+    @staticmethod
+    def from_values(v: Sequence[float]) -> "Optional[ActiveSlot]":
+        """From ACTIVE_SLOT's two values; None for no slot (0 and -1)."""
+        return None if int(v[0]) == 0 else ActiveSlot(int(v[0]), SlotAccess(int(v[1])))
+
+
+@dataclass(frozen=True)
+class SmartDockVersion:
+    """A base's version, as it answers SDV$: hardware 1 is a Base15, 2 a Base6."""
+
+    hardware: int
+    firmware_identifier: int
+    major: int
+    minor: int
+    internal: int
+
+
+@dataclass(frozen=True)
+class SmartDockResult:
+    """How a ``SmartDockProtocol`` request ended: every call but ``connect`` ends with exactly
+    one, in the order the calls were made."""
+
+    request: SmartDockRequest
+    outcome: SmartDockOutcome
+    message: str
+    """What was done, or why not."""
+
+    @classmethod
+    def of(cls, event: Event) -> Optional[SmartDockResult]:
+        """SMARTDOCK_RESULT's; None for any other event."""
+        return event._detail(cls)
+
+    @property
+    def complete(self) -> bool:
+        return self.outcome is SmartDockOutcome.COMPLETE
+
+    @property
+    def values(self) -> tuple:
+        """The request and the outcome as the C ABI gives them."""
+        return (float(self.request), float(self.outcome))
+
+    @staticmethod
+    def from_values(v: Sequence[float], message: str) -> "SmartDockResult":
+        return SmartDockResult(SmartDockRequest(int(v[0])), SmartDockOutcome(int(v[1])), message)
 
 
 def _text(b: Optional[bytes]) -> Optional[str]:
@@ -38,8 +121,8 @@ class SmartDockProtocol:
 
     Driven as ``DockProtocol`` is: ``connect()`` once the port is open, every chunk read to
     ``receive()``, ``tick()`` when ``next_deadline`` is due, each of ``Output.writes`` written as one
-    write, ``link_lost()`` when the port goes. Every request ends with one BASE_RESULT event
-    (``Event.base``), in the order made. Both clocks default to now.
+    write, ``link_lost()`` when the port goes. Every request ends with one SMARTDOCK_RESULT event
+    (``SmartDockResult.of(event)``), in the order made. Both clocks default to now.
 
     Not thread-safe: one thread at a time. Close it when done (or use it as a context manager)."""
 
@@ -127,11 +210,11 @@ class SmartDockProtocol:
         return None if deadline < 0 else deadline
 
     @property
-    def base_version(self) -> Optional[BaseVersion]:
+    def smartdock_version(self) -> Optional[SmartDockVersion]:
         """The base's version as SDV$ gave it; None before."""
         b = self._base()
         items = [self._lib.shimmer_host_core_smartdock_base(b, _native.DEVICE_HARDWARE_VERSION + i) for i in range(5)]
-        return None if min(items) < 0 else BaseVersion(*items)
+        return None if min(items) < 0 else SmartDockVersion(*items)
 
     @property
     def slot_count(self) -> int:
@@ -202,11 +285,13 @@ class SmartDockProtocol:
         if kind == _native.EVENT_OCCUPANCY:
             return Event(EventType.OCCUPANCY, values=values, occupancy=tuple(v != 0 for v in values))
         if kind == _native.EVENT_ACTIVE_SLOT:
-            return Event(EventType.ACTIVE_SLOT, values=values, active_slot=ActiveSlot.from_values(values))
-        if kind == _native.EVENT_BASE_RESTARTED:
-            return Event(EventType.BASE_RESTARTED)
-        if kind == _native.EVENT_BASE_RESULT:
-            return Event(EventType.BASE_RESULT, message=message, values=values, base=BaseResult.from_values(values, message))
+            slot = ActiveSlot.from_values(values)
+            return Event(EventType.ACTIVE_SLOT, values=values, _details=() if slot is None else (slot,))
+        if kind == _native.EVENT_SMARTDOCK_RESTARTED:
+            return Event(EventType.SMARTDOCK_RESTARTED)
+        if kind == _native.EVENT_SMARTDOCK_RESULT:
+            result = SmartDockResult.from_values(values, message)
+            return Event(EventType.SMARTDOCK_RESULT, message=message, values=values, _details=(result,))
         if kind in (_native.EVENT_INITIALISED, _native.EVENT_ERROR, _native.EVENT_DISCARDED, _native.EVENT_LINK_LOST):
             return Event(EventType(kind), message=message)
         raise RuntimeError(f"unknown base event kind {kind} from the shimmer-host-core library")

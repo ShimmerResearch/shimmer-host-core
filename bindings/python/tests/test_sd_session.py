@@ -8,7 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from shimmer_host_core import EventType, FactoryTestReport, FailedTest, SdSession
+from shimmer_host_core import EventType, FactoryTestReport, FailedTest
+from shimmer_host_core.logandstream import SdSession
 
 TRACES = Path(__file__).resolve().parents[3] / "conformance" / "traces"
 

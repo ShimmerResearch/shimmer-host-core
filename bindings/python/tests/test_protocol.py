@@ -9,19 +9,22 @@ from pathlib import Path
 import pytest
 
 from shimmer_host_core import (
-    DockProtocol,
     EventType,
     FactoryTestOutcome,
     FactoryTestVerdict,
-    LogAndStreamProtocol,
-    SrBoard,
     State,
-    Timeline,
-    TimelineSource,
     library_version,
     monotonic_ms,
-    sr_boards,
     wall_ms,
+)
+from shimmer_host_core.logandstream import (
+    DockProtocol,
+    FactoryTestResult,
+    LogAndStreamProtocol,
+    SrBoard,
+    Timeline,
+    TimelineSource,
+    sr_boards,
 )
 
 MONO = 1000
@@ -98,7 +101,7 @@ def test_a_factory_test_that_fails_gives_the_firmware_s_mask() -> None:
                 # The device's status read first (GET_STATUS); its answer sends SET_FACTORY_TEST.
                 assert out.writes == [bytes([0x72])]
                 assert p.state is State.FACTORY_TESTING
-            results += [e.factory_test for e in out.events if e.type is EventType.FACTORY_TEST_RESULT]
+            results += [FactoryTestResult.of(e) for e in out.events if e.type is EventType.FACTORY_TEST_RESULT]
         assert len(results) == 1
         r = results[0]
         assert r.complete and r.outcome is FactoryTestOutcome.COMPLETE and r.suite == 0
@@ -240,10 +243,11 @@ def test_a_host_reads_the_configuration_and_the_device_it_came_from() -> None:
         assert str(p.device_identity) == "hardware 10, firmware 3 v1.01.016, expansion board SR48-8-1"
 
 
-def test_the_base_codes_are_the_header_s() -> None:
-    # Each SHIMMER_BASE_REQUEST_, SHIMMER_BASE_, SHIMMER_SLOT_ and base event code, as the C header
-    # defines it: a swapped pair would replay the traces unchanged, since it maps both ways.
-    from shimmer_host_core import BaseOutcome, BaseRequest, SlotAccess
+def test_the_smartdock_codes_are_the_header_s() -> None:
+    # Each SHIMMER_SMARTDOCK_REQUEST_, SHIMMER_SMARTDOCK_, SHIMMER_SMARTDOCK_SLOT_ and smart dock
+    # event code, as the C header defines it: a swapped pair would replay the traces unchanged,
+    # since it maps both ways.
+    from shimmer_host_core.smartdock import SlotAccess, SmartDockOutcome, SmartDockRequest
 
     header = (Path(__file__).resolve().parents[3] / "include" / "shimmer_host_core.h").read_text()
     defined = {}
@@ -251,17 +255,17 @@ def test_the_base_codes_are_the_header_s() -> None:
         fields = line.split()
         if len(fields) >= 3 and fields[0] == "#define" and fields[2].lstrip("-").isdigit():
             defined[fields[1]] = int(fields[2])
-    for e in BaseRequest:
+    for e in SmartDockRequest:
         assert defined[f"SHIMMER_SMARTDOCK_REQUEST_{e.name}"] == e.value
-    for e in BaseOutcome:
+    for e in SmartDockOutcome:
         assert defined[f"SHIMMER_SMARTDOCK_{e.name}"] == e.value
     for e in SlotAccess:
         assert defined[f"SHIMMER_SMARTDOCK_SLOT_{e.name}"] == e.value
     for name, c_name in (
         ("OCCUPANCY", "SMARTDOCK_OCCUPANCY"),
         ("ACTIVE_SLOT", "SMARTDOCK_ACTIVE_SLOT"),
-        ("BASE_RESTARTED", "SMARTDOCK_RESTARTED"),
-        ("BASE_RESULT", "SMARTDOCK_RESULT"),
+        ("SMARTDOCK_RESTARTED", "SMARTDOCK_RESTARTED"),
+        ("SMARTDOCK_RESULT", "SMARTDOCK_RESULT"),
     ):
         assert defined[f"SHIMMER_EVENT_{c_name}"] == EventType[name].value
 
@@ -269,7 +273,7 @@ def test_the_base_codes_are_the_header_s() -> None:
 def test_the_dock_request_codes_are_the_header_s() -> None:
     # Each SHIMMER_DOCK_REQUEST_ code as the C header defines it, the bootloader's and the board
     # identity's among them.
-    from shimmer_host_core import DockRequest
+    from shimmer_host_core.logandstream import DockRequest
 
     header = (Path(__file__).resolve().parents[3] / "include" / "shimmer_host_core.h").read_text()
     defined = {}

@@ -11,7 +11,7 @@ from typing import Callable, Optional
 
 import pytest
 
-from shimmer_host_core import (
+from shimmer_host_core.verisense import (
     VerisenseCalibration,
     VerisenseDataBlock,
     VerisenseDataFile,
@@ -20,7 +20,7 @@ from shimmer_host_core import (
     VerisenseOperationalConfig,
     VerisensePayloadKind,
     VerisenseRequest,
-    verisense_utilities,
+    utilities as verisense_utilities,
 )
 
 VECTORS = Path(__file__).resolve().parents[3] / "conformance" / "verisense"

@@ -14,8 +14,8 @@ from dataclasses import dataclass
 from enum import IntEnum
 from typing import Callable, Optional, Sequence, Union
 
-from . import _native
-from .configuration import Setting, SettingOption
+from .. import _native
+from ..setting import Setting, SettingOption
 
 
 class VerisenseRequest(IntEnum):

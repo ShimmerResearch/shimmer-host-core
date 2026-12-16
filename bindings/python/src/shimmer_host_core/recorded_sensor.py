@@ -3,7 +3,8 @@
 core's (C ABI 25, ``recorded_*``, bindings/HOST.md): what it answers, and how, is the library's, the
 same in every binding. This module only keeps time and moves bytes.
 
-    from shimmer_host_core import RecordedSensor, Session
+    from shimmer_host_core import RecordedSensor
+    from shimmer_host_core.logandstream import Session
 
     text = Path("conformance/traces/shimmer3r_session.trace").read_text(encoding="utf-8")
     sensor = RecordedSensor([text])
@@ -36,7 +37,7 @@ import threading
 from typing import Any, Callable, Iterable, List, Optional, Sequence, Union
 
 from . import _native
-from .protocol import monotonic_ms
+from .clock import monotonic_ms
 
 WriteMatch = Union[int, bytes, bytearray, Sequence[int]]
 """Which writes a hook acts on: a byte, the write's first (a LogAndStream opcode, a Verisense

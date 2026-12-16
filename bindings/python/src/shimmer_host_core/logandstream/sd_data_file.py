@@ -5,8 +5,9 @@ from __future__ import annotations
 import ctypes
 from typing import Optional
 
-from . import _native
-from .protocol import CalibrationWarning, Channel, Event, EventType, Format, _calibration_warnings
+from .. import _native
+from ..events import Event, EventType
+from .protocol import CalibrationWarning, Channel, Format, _calibration_warnings
 
 
 class SdDataFileError(OSError):
