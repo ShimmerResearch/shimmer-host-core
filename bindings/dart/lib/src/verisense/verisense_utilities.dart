@@ -7,9 +7,9 @@ import 'dart:ffi';
 
 import 'package:ffi/ffi.dart';
 
-import 'core.dart';
-import 'errors.dart';
-import 'native.dart';
+import '../core.dart';
+import '../errors.dart';
+import '../native.dart';
 
 /// A Verisense's advertised name, `<prefix>-<passkey ID>-<ID>`, in its parts:
 /// [VerisenseUtilities.parseAdvertisedName].

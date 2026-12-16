@@ -11,7 +11,7 @@ import 'package:ffi/ffi.dart';
 
 import 'core.dart';
 import 'errors.dart';
-import 'if820_update.dart';
+import 'if820/if820_update.dart';
 import 'link.dart';
 import 'native.dart';
 

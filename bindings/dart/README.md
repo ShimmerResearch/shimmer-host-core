@@ -71,11 +71,36 @@ dependencies:
 
 ## Using it
 
+The package is a library for each product family, and one for what the families share:
+
+| Product | Family | Library |
+|---|---|---|
+| What every family uses: the library's version, the errors, `Event`, `EventType`, `State` and `Output`, the battery, the link, the reconnector, the recorded sensor, the factory test report, file records, `Field` and `FieldRecord`, `Setting` | common | `package:shimmer_host_core/shimmer_host_core.dart` |
+| Shimmer3, Shimmer3R and their single docks | `logandstream` | `package:shimmer_host_core/logandstream.dart` |
+| Consensys Base6 and Base15 | `smartdock` | `package:shimmer_host_core/smartdock.dart` |
+| Verisense | `verisense` | `package:shimmer_host_core/verisense.dart` |
+| NeuroLynQ (the Span) | `neurolynq` | `package:shimmer_host_core/neurolynq.dart` |
+| A Shimmer3R's Bluetooth module (IF820) update | `if820` | `package:shimmer_host_core/if820.dart` |
+
+A host imports the common library and its products' libraries: a Shimmer3R app imports
+`shimmer_host_core.dart` and `logandstream.dart`, and `if820.dart` too if it updates the Bluetooth
+module. An event's values come with its family's library. `Event.battery` and
+`Event.realTimeClockMs` are common, and each family's library adds its own as an extension on
+`Event`: `LogAndStreamEvent` (`status`, `dataRate`, `sd`, `names`, `dock`, ...), `SmartDockEvent`
+(`occupancy`, `activeSlot`, `smartDock`), `VerisenseEvent` (`verisenseResult`, `verisenseCause`, ...)
+and `NeuroLynqEvent` (`spanSettings`, `nodeData`, `span`, ...). So `e.status` needs
+`logandstream.dart` imported.
+
+The package used to be one library, `shimmer_host_core.dart`. Code written for it adds the
+libraries of the families it uses, and says `Field` and `FieldRecord` where it said
+`VerisenseField` and `VerisenseRecord`: a factory test report and a file's records have them too.
+
 The host owns the transport (a BLE plugin, say) and the clocks. The protocol only turns calls into
 bytes to write and events to deliver:
 
 ```dart
-import 'package:shimmer_host_core/shimmer_host_core.dart';
+import 'package:shimmer_host_core/logandstream.dart';      // LogAndStreamProtocol
+import 'package:shimmer_host_core/shimmer_host_core.dart'; // Event, EventType, Output, monotonicMs
 
 final p = LogAndStreamProtocol();
 var out = p.connect();                     // once the link is open
@@ -125,7 +150,7 @@ whether the PPG needs the algorithm hub (`algo_hub`) on, and `algorithmHubIssues
 configuration leaves the hub sending nothing, or the PPG empty or saturated, each a
 `(key:, message:)` record for the user.
 
-Calls throw a `LogAndStreamException`: `Refused` (a configuration change refused, with the core's
+Calls throw a `ShimmerLibraryException`: `Refused` (a configuration change refused, with the core's
 reason), `InvalidArgument` (an argument it cannot pass on), or `InternalFailure` (the core failing).
 A protocol failure (a timeout, an unsupported device) is not thrown. It is an ERROR event and the
 FAILED state, as in every binding.

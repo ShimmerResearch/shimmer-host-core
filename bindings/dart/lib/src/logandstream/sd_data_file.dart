@@ -2,9 +2,11 @@ import 'dart:ffi';
 
 import 'package:ffi/ffi.dart';
 
-import 'core.dart';
-import 'errors.dart';
-import 'native.dart';
+import '../core.dart';
+import '../errors.dart';
+import '../native.dart';
+import '../types.dart';
+import 'internal.dart';
 import 'types.dart';
 
 final _finalizer = NativeFinalizer(

@@ -2,6 +2,7 @@
 // protocol last read are none before the handshake, and the calibration dump's write is from READY
 // only. The same checks as the library's own tests of its C ABI.
 
+import 'package:shimmer_host_core/logandstream.dart';
 import 'package:shimmer_host_core/shimmer_host_core.dart';
 import 'package:test/test.dart';
 

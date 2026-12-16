@@ -3,9 +3,9 @@ import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 
-import 'core.dart';
-import 'errors.dart';
-import 'native.dart';
+import '../core.dart';
+import '../errors.dart';
+import '../native.dart';
 
 final _finalizer = NativeFinalizer(
   Native.addressOf<NativeFunction<Void Function(Pointer<ShimmerIf820Update>)>>(
@@ -217,3 +217,12 @@ final class If820Update implements Finalizable {
 /// `readBluetoothModuleVersion` text is [banner] (only for an older IF820).
 bool if820UpdateAvailable({required String banner, required String latest}) =>
     using((a) => shimmer_host_core_if820_update_available(stringIn(a, banner), stringIn(a, latest))) == 1;
+
+/// A Shimmer3R's Bluetooth module update services (Infineon's OTA firmware upgrade, and the same
+/// for signed images), with their control point and data characteristic. Neither is advertised.
+abstract final class If820UpdateGatt {
+  static const service = 'ae5d1e47-5c13-43a0-8635-82ad38a1381f';
+  static const secureService = 'c7261110-f425-447a-a1bd-9d7246768bd8';
+  static const controlPoint = 'a3dd50bf-f7a7-4e99-838e-570a086c661b';
+  static const data = 'a2e86c7a-d961-4091-b74f-2409e72efe26';
+}

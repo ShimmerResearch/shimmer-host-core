@@ -1,10 +1,11 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import '../core.dart';
+import '../if820/if820_update.dart';
+import '../link.dart';
+import '../types.dart';
 import 'configuration.dart';
-import 'core.dart';
-import 'if820_update.dart';
-import 'link.dart';
 import 'protocol.dart';
 import 'types.dart';
 

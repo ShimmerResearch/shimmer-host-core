@@ -5,6 +5,7 @@
 // each enabled sensor's rate against the stream's. Every value is the library's, read from and
 // written to the same `Configuration` as the rest of the editor.
 
+import 'package:shimmer_host_core/logandstream.dart';
 import 'package:shimmer_host_core/shimmer_host_core.dart';
 
 import 'configure.dart';

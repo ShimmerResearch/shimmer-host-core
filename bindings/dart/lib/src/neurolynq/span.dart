@@ -6,10 +6,10 @@ import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 
-import 'core.dart';
-import 'errors.dart';
-import 'native.dart';
-import 'types.dart';
+import '../core.dart';
+import '../errors.dart';
+import '../native.dart';
+import '../types.dart';
 
 final _finalizer = NativeFinalizer(
   Native.addressOf<NativeFunction<Void Function(Pointer<ShimmerNeuroLynqSpan>)>>(shimmer_host_core_neurolynq_span_free).cast(),
@@ -626,4 +626,27 @@ final class SpanProtocol implements Finalizable {
       packet: bytes == nullptr ? null : bytesOf(bytes, count.value),
     );
   }
+}
+
+/// A NeuroLynQ Span's event values.
+extension NeuroLynqEvent on Event {
+  /// SPAN_SETTINGS's (C ABI 41).
+  SpanSettings? get spanSettings => type == EventType.spanSettings ? SpanSettings.fromValues(values) : null;
+
+  /// SPECTRUM's: one point a MHz from 2400 MHz, in dBm, null where the Span measured none.
+  List<double?>? get spectrum => type == EventType.spectrum ? [for (final v in values) v.isNaN ? null : v] : null;
+
+  /// The radio frame of a NODE_DATA, NODE_STATUS or RADIO_FRAME, as the Span received it.
+  RadioFrame? get frame => type == EventType.nodeData || type == EventType.nodeStatus || type == EventType.radioFrame
+      ? RadioFrame.fromValues(values, packet)
+      : null;
+
+  /// NODE_DATA's reading.
+  NodeData? get nodeData => type == EventType.nodeData ? NodeData.fromValues(values) : null;
+
+  /// NODE_STATUS's status.
+  NodeStatus? get nodeStatus => type == EventType.nodeStatus ? NodeStatus.fromValues(values) : null;
+
+  /// SPAN_RESULT's; null for codes this binding does not know.
+  SpanResult? get span => type == EventType.spanResult ? SpanResult.fromValues(values, message ?? '') : null;
 }
