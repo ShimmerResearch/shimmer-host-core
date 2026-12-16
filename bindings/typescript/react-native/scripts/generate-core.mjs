@@ -58,7 +58,7 @@ const DOUBLE_ARRAYS = { offset: 3, sensitivity: 3, alignment: 9, spectrum: 86 };
 
 /** `Core`'s name for a C function. */
 export function jsName(cName) {
-  // Core's names are those of C ABI 42: a LogAndStream call's without `logandstream_`, and a
+  // Core's names are those of C ABI 43: a LogAndStream call's without `logandstream_`, and a
   // base's `smartDock*`.
   let n = cName.slice(PREFIX.length);
   if (n.startsWith("logandstream_")) n = n.slice("logandstream_".length);

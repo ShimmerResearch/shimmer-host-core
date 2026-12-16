@@ -1,6 +1,7 @@
 //! The recorded sensor's C ABI (ABI 25), called as a C host would: every action drained after each
-//! call, each SEND reported sent; the codes the header gives are the library's; and every function
-//! the header declares for it is the library's.
+//! call, each SEND reported sent, a write made while a reply was on its way answered by reporting
+//! that reply sent; the codes the header gives are the library's; and every function the header
+//! declares for it is the library's.
 
 use std::ffi::{CStr, CString};
 use std::fs;
@@ -99,6 +100,36 @@ fn a_host_drives_the_recorded_sensor_through_the_abi() {
     assert_eq!(d.kinds, vec![SHIMMER_RECORDED_ACTION_CANCEL, SHIMMER_RECORDED_ACTION_LOST]);
     assert_eq!(d.lost, vec!["out of range".to_string()]);
     assert_eq!(shimmer_host_core_recorded_is_open(r), 0);
+    unsafe { shimmer_host_core_recorded_free(r) };
+}
+
+/// The next action, which must be a SEND: its id, delay and bytes.
+fn next_send(r: *mut ShimmerRecordedSensor) -> (u32, u64, Vec<u8>) {
+    assert_eq!(shimmer_host_core_recorded_next_action(r), SHIMMER_RECORDED_ACTION_SEND);
+    let mut len = 0u32;
+    let p = unsafe { shimmer_host_core_recorded_action_bytes(r, &mut len) };
+    let bytes = unsafe { std::slice::from_raw_parts(p, len as usize) }.to_vec();
+    (shimmer_host_core_recorded_action_id(r), shimmer_host_core_recorded_action_after_ms(r), bytes)
+}
+
+#[test]
+fn a_write_made_while_a_reply_is_on_its_way_is_answered_by_reporting_that_reply_sent() {
+    let r = shimmer_host_core_recorded_new();
+    let session = trace("shimmer3r_session");
+    assert_eq!(unsafe { shimmer_host_core_recorded_add_trace(r, session.as_ptr()) }, SHIMMER_OK);
+    assert_eq!(shimmer_host_core_recorded_open(r, 0), SHIMMER_OK);
+    assert_eq!(unsafe { shimmer_host_core_recorded_write(r, [0x3F].as_ptr(), 1, 1000) }, SHIMMER_OK);
+    let (id, after_ms, bytes) = next_send(r);
+    assert_eq!((after_ms, bytes), (31, vec![0xFF, 0x25, 0x0A]));
+    assert_eq!(shimmer_host_core_recorded_next_action(r), SHIMMER_RECORDED_ACTION_NONE);
+    // GET_FW_VERSION before GET_SHIMMER_VERSION's reply is delivered: nothing yet.
+    assert_eq!(unsafe { shimmer_host_core_recorded_write(r, [0x2E].as_ptr(), 1, 1001) }, SHIMMER_OK);
+    assert_eq!(shimmer_host_core_recorded_next_action(r), SHIMMER_RECORDED_ACTION_NONE);
+    // Its answer comes from reporting that reply sent.
+    assert_eq!(shimmer_host_core_recorded_sent(r, id), SHIMMER_OK);
+    let (_, after_ms, bytes) = next_send(r);
+    assert_eq!((after_ms, bytes[..2].to_vec()), (18, vec![0xFF, 0x2F]));
+    assert_eq!(shimmer_host_core_recorded_next_action(r), SHIMMER_RECORDED_ACTION_NONE);
     unsafe { shimmer_host_core_recorded_free(r) };
 }
 

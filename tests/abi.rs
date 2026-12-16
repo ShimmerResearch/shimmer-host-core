@@ -1453,8 +1453,11 @@ fn the_handshake_checksum_mode_is_set_and_a_mode_above_2_refused() {
 
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_host_core_abi_version(), 43);
-    assert_eq!(text(shimmer_host_core_version()), env!("CARGO_PKG_VERSION"));
+    assert_eq!(shimmer_host_core_abi_version(), 44);
+    assert_eq!(
+        text(shimmer_host_core_version()),
+        env!("CARGO_PKG_VERSION")
+    );
 }
 
 /// A factory test suite is a byte: one that is not is refused as an argument, and nothing happens.

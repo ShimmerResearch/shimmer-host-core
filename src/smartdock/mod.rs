@@ -155,7 +155,7 @@ pub struct ActiveSlot {
 
 /// The base's versions, as it answers SDV$ (SmartDockVerInfoDetails).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct BaseVersion {
+pub struct SmartDockVersion {
     pub hardware: u16,
     pub firmware_identifier: u16,
     pub major: u16,
@@ -163,7 +163,7 @@ pub struct BaseVersion {
     pub internal: u16,
 }
 
-impl BaseVersion {
+impl SmartDockVersion {
     /// A version line, its CR LF taken off: `V,` and five decimal numbers separated by commas, as
     /// SmartDockUart.processMsgFromCallback splits it. None for anything else.
     pub fn parse(line: &str) -> Option<Self> {
@@ -175,7 +175,7 @@ impl BaseVersion {
         let [hardware, firmware_identifier, major, minor, internal] = fields[..] else {
             return None;
         };
-        Some(BaseVersion {
+        Some(SmartDockVersion {
             hardware,
             firmware_identifier,
             major,
@@ -240,28 +240,28 @@ pub fn select_slot_command(wire_slot: u8, access: SlotAccess) -> Vec<u8> {
 
 /// What each call asks the base for; each code is fixed, for the C ABI.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BaseRequest {
+pub enum SmartDockRequest {
     ReadOccupancy = 0,
     ReadActiveSlot = 1,
     SelectSlot = 2,
     DisconnectAllSlots = 3,
 }
 
-impl BaseRequest {
+impl SmartDockRequest {
     /// What a result's text calls it.
     fn what(self) -> &'static str {
         match self {
-            BaseRequest::ReadOccupancy => "occupancy read",
-            BaseRequest::ReadActiveSlot => "active slot read",
-            BaseRequest::SelectSlot => "slot select",
-            BaseRequest::DisconnectAllSlots => "disconnect of every slot",
+            SmartDockRequest::ReadOccupancy => "occupancy read",
+            SmartDockRequest::ReadActiveSlot => "active slot read",
+            SmartDockRequest::SelectSlot => "slot select",
+            SmartDockRequest::DisconnectAllSlots => "disconnect of every slot",
         }
     }
 }
 
 /// How a request ended; each code is fixed, for the C ABI.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BaseOutcome {
+pub enum SmartDockOutcome {
     Complete = 0,
     /// The base answered the last of `TRIES` tries with `E` (SmartDockUart:
     /// ErrorCodesDock.DOCK_RESPONDED_ERROR, which Consensys throws on the first).
@@ -309,8 +309,8 @@ pub enum SmartDockEvent {
     /// How a call ended; every call but `connect` ends with exactly one, in the order they were
     /// made. The text says what was done, or why not.
     RequestResult {
-        request: BaseRequest,
-        outcome: BaseOutcome,
+        request: SmartDockRequest,
+        outcome: SmartDockOutcome,
         text: String,
     },
 }
@@ -402,7 +402,7 @@ impl Exchange {
 enum Job {
     /// Reads the version, then the slots.
     Connect,
-    Request(BaseRequest),
+    Request(SmartDockRequest),
 }
 
 /// A call, from when it is made until its result.
@@ -412,7 +412,7 @@ struct Call {
     /// The slot a select asks for, and how.
     slot: Option<ActiveSlot>,
     /// The first failure, which ends it.
-    failure: Option<(BaseOutcome, String)>,
+    failure: Option<(SmartDockOutcome, String)>,
     /// What a complete call reports.
     text: String,
 }
@@ -430,7 +430,7 @@ impl Call {
 }
 
 pub struct SmartDockProtocol {
-    version: Option<BaseVersion>,
+    version: Option<SmartDockVersion>,
     occupancy: Vec<bool>,
     active_slot: Option<ActiveSlot>,
     state: State,
@@ -473,7 +473,7 @@ impl SmartDockProtocol {
     }
 
     /// The base's versions, once `connect` has read them.
-    pub fn version(&self) -> Option<BaseVersion> {
+    pub fn version(&self) -> Option<SmartDockVersion> {
         self.version
     }
 
@@ -546,7 +546,12 @@ impl SmartDockProtocol {
     /// OCCUPANCY, then its result.
     pub fn read_occupancy(&mut self, now: Time) -> SmartDockOutput {
         let exchange = Exchange::of(GET_CONNECTED_SLOTS, Answer::Slots, RESPONSE_TIMEOUT_MS);
-        self.request("read_occupancy", BaseRequest::ReadOccupancy, exchange, now)
+        self.request(
+            "read_occupancy",
+            SmartDockRequest::ReadOccupancy,
+            exchange,
+            now,
+        )
     }
 
     /// Reads which slot is routed to the Shimmer's UART, as SmartDockUart.getSmartDockActiveSlot:
@@ -556,7 +561,7 @@ impl SmartDockProtocol {
         let exchange = Exchange::of(GET_ACTIVE_SLOT, Answer::ActiveSlot, RESPONSE_TIMEOUT_MS);
         self.request(
             "read_active_slot",
-            BaseRequest::ReadActiveSlot,
+            SmartDockRequest::ReadActiveSlot,
             exchange,
             now,
         )
@@ -590,7 +595,7 @@ impl SmartDockProtocol {
         };
         let command = select_slot_command(wire, access);
         let exchange = Exchange::of(&command, Answer::ActiveSlot, SLOT_CHANGE_TIMEOUT_MS);
-        let mut call = Call::new(Job::Request(BaseRequest::SelectSlot), vec![exchange]);
+        let mut call = Call::new(Job::Request(SmartDockRequest::SelectSlot), vec![exchange]);
         call.slot = Some(ActiveSlot { slot, access });
         self.queue(call, now, out)
     }
@@ -605,7 +610,7 @@ impl SmartDockProtocol {
             Answer::ActiveSlot,
             SLOT_CHANGE_TIMEOUT_MS,
         );
-        let request = BaseRequest::DisconnectAllSlots;
+        let request = SmartDockRequest::DisconnectAllSlots;
         self.request("disconnect_all_slots", request, exchange, now)
     }
 
@@ -659,7 +664,7 @@ impl SmartDockProtocol {
                 ),
                 None => "no answer".to_string(),
             };
-            self.try_failed(BaseOutcome::Unanswered, why, now, &mut out);
+            self.try_failed(SmartDockOutcome::Unanswered, why, now, &mut out);
         }
         if self.retry_at.is_some_and(|d| now.monotonic_ms >= d) {
             self.retry_at = None;
@@ -690,7 +695,7 @@ impl SmartDockProtocol {
     fn request(
         &mut self,
         call: &str,
-        request: BaseRequest,
+        request: SmartDockRequest,
         exchange: Exchange,
         now: Time,
     ) -> SmartDockOutput {
@@ -834,7 +839,7 @@ impl SmartDockProtocol {
                 self.deadline = None;
                 let name = self.calls[0].exchanges[0].name();
                 let why = format!("{}: refused (E)", name);
-                self.try_failed(BaseOutcome::Refused, why, now, out);
+                self.try_failed(SmartDockOutcome::Refused, why, now, out);
                 return;
             }
             Line::Version(text) => (Answer::Version, text),
@@ -860,7 +865,7 @@ impl SmartDockProtocol {
             self.deadline = None;
             let name = self.calls[0].exchanges[0].name();
             let why = format!("the answer to {}: {}", name, why);
-            self.call_failed(BaseOutcome::MalformedReply, why, now, out);
+            self.call_failed(SmartDockOutcome::MalformedReply, why, now, out);
         }
     }
 
@@ -881,7 +886,7 @@ impl SmartDockProtocol {
         let last_try = exchange.tries >= TRIES;
         match answer {
             Answer::Version => {
-                let version = BaseVersion::parse(line)
+                let version = SmartDockVersion::parse(line)
                     .ok_or_else(|| format!("{:?} is not V and five numbers", line))?;
                 self.answered();
                 self.version = Some(version);
@@ -924,9 +929,10 @@ impl SmartDockProtocol {
                 // Only a request asks which slot is routed.
                 let request = match job {
                     Job::Request(request) => request,
-                    Job::Connect => BaseRequest::ReadActiveSlot,
+                    Job::Connect => SmartDockRequest::ReadActiveSlot,
                 };
-                if request != BaseRequest::ReadActiveSlot && reported.map(|a| a.slot) != wanted {
+                if request != SmartDockRequest::ReadActiveSlot && reported.map(|a| a.slot) != wanted
+                {
                     // Not the answer for what was asked: perhaps a late one to an earlier
                     // command. Between tries it is dropped; it fails a try in flight, and only
                     // the last try's is taken as what the base routes.
@@ -947,13 +953,13 @@ impl SmartDockProtocol {
                         self.active_slot = reported;
                         out.events.push(SmartDockEvent::ActiveSlot(reported));
                     }
-                    self.try_failed(BaseOutcome::OtherSlot, why, now, out);
+                    self.try_failed(SmartDockOutcome::OtherSlot, why, now, out);
                     return Ok(());
                 }
                 self.answered();
                 self.active_slot = reported;
                 self.calls[0].text = format!("{} routed{}", said, on_try);
-                if let (BaseRequest::SelectSlot, Some(active)) = (request, reported) {
+                if let (SmartDockRequest::SelectSlot, Some(active)) = (request, reported) {
                     // The result once the slot has settled.
                     let settle = active.access.settle_ms();
                     self.calls[0].text.push_str(&format!(
@@ -978,7 +984,7 @@ impl SmartDockProtocol {
         let Some(call) = self.calls.front_mut() else {
             return;
         };
-        if call.job == Job::Request(BaseRequest::SelectSlot) && call.failure.is_none() {
+        if call.job == Job::Request(SmartDockRequest::SelectSlot) && call.failure.is_none() {
             out.events
                 .push(SmartDockEvent::ActiveSlot(self.active_slot));
         }
@@ -1010,7 +1016,7 @@ impl SmartDockProtocol {
     /// so, or after the last try the call fails with this try's outcome.
     fn try_failed(
         &mut self,
-        outcome: BaseOutcome,
+        outcome: SmartDockOutcome,
         why: String,
         now: Time,
         out: &mut SmartDockOutput,
@@ -1031,7 +1037,7 @@ impl SmartDockProtocol {
     /// The served call failed: a connection fails the protocol; any other call ends with it.
     fn call_failed(
         &mut self,
-        outcome: BaseOutcome,
+        outcome: SmartDockOutcome,
         why: String,
         now: Time,
         out: &mut SmartDockOutput,
@@ -1054,7 +1060,7 @@ impl SmartDockProtocol {
             return;
         };
         let (outcome, text) = match call.failure {
-            None => (BaseOutcome::Complete, call.text),
+            None => (SmartDockOutcome::Complete, call.text),
             Some((outcome, why)) => (outcome, format!("{}: {}", request.what(), why)),
         };
         out.events.push(SmartDockEvent::RequestResult {
@@ -1073,7 +1079,7 @@ impl SmartDockProtocol {
             if let Job::Request(request) = call.job {
                 out.events.push(SmartDockEvent::RequestResult {
                     request,
-                    outcome: BaseOutcome::Unfinished,
+                    outcome: SmartDockOutcome::Unfinished,
                     text: format!("{}: not finished; {}", request.what(), why),
                 });
             }

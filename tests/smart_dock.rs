@@ -25,8 +25,8 @@ use shimmer_host_core::common::frame::{
 use shimmer_host_core::common::state::State;
 use shimmer_host_core::logandstream::dock::{DockEvent, DockOutput, DockProtocol, DockRequest};
 use shimmer_host_core::smartdock::{
-    select_slot_command, ActiveSlot, BaseOutcome, BaseRequest, BaseVersion, SlotAccess,
-    SmartDockEvent, SmartDockOutput, SmartDockProtocol, BASE15, BASE6, DISCONNECT_ALL_SLOTS,
+    select_slot_command, ActiveSlot, SlotAccess, SmartDockEvent, SmartDockOutcome, SmartDockOutput,
+    SmartDockProtocol, SmartDockRequest, SmartDockVersion, BASE15, BASE6, DISCONNECT_ALL_SLOTS,
     GET_ACTIVE_SLOT, GET_CONNECTED_SLOTS, GET_VERSION, RESPONSE_TIMEOUT_MS, RETRY_INTERVAL_MS,
     SETTLE_WITHOUT_SD_CARD_MS, SETTLE_WITH_SD_CARD_MS, SLOT_CHANGE_TIMEOUT_MS, TRIES,
 };
@@ -181,7 +181,7 @@ fn connected(base: &mut Base) -> (SmartDockProtocol, u64) {
     (p, now)
 }
 
-fn results(events: &[SmartDockEvent]) -> Vec<(BaseRequest, BaseOutcome, String)> {
+fn results(events: &[SmartDockEvent]) -> Vec<(SmartDockRequest, SmartDockOutcome, String)> {
     events
         .iter()
         .filter_map(|e| match e {
@@ -195,7 +195,7 @@ fn results(events: &[SmartDockEvent]) -> Vec<(BaseRequest, BaseOutcome, String)>
         .collect()
 }
 
-fn one_result(events: &[SmartDockEvent]) -> (BaseRequest, BaseOutcome, String) {
+fn one_result(events: &[SmartDockEvent]) -> (SmartDockRequest, SmartDockOutcome, String) {
     let all = results(events);
     assert_eq!(all.len(), 1, "{:?}", events);
     all[0].clone()
@@ -316,7 +316,7 @@ fn connecting_reads_the_version_then_the_slots() {
 fn the_hardware_names_the_base_and_its_slot_count() {
     // HwDriverShimmerDeviceDetails.BASE_HARDWARE_IDS: 1 a Base15, 2 a Base6. A base of another
     // hardware is not one the library knows, and the connection fails before SDQ$.
-    let version = |hardware| BaseVersion::parse(&format!("V,{},3,0,5,0", hardware)).unwrap();
+    let version = |hardware| SmartDockVersion::parse(&format!("V,{},3,0,5,0", hardware)).unwrap();
     assert_eq!(
         (version(1).name(), version(1).slots()),
         ("Base15", Some(15))
@@ -341,8 +341,8 @@ fn the_version_is_v_and_five_decimal_numbers() {
     // SmartDockUart.processMsgFromCallback: the line after `V,`, split at each comma, five
     // numbers through Integer.parseInt.
     assert_eq!(
-        BaseVersion::parse("V,1,3,0,5,0"),
-        Some(BaseVersion {
+        SmartDockVersion::parse("V,1,3,0,5,0"),
+        Some(SmartDockVersion {
             hardware: 1,
             firmware_identifier: 3,
             major: 0,
@@ -351,7 +351,7 @@ fn the_version_is_v_and_five_decimal_numbers() {
         })
     );
     assert_eq!(
-        BaseVersion::parse("V,2,12,1,10,7").map(|v| v.firmware_text()),
+        SmartDockVersion::parse("V,2,12,1,10,7").map(|v| v.firmware_text()),
         Some("1.10.7".into())
     );
     for malformed in [
@@ -361,7 +361,7 @@ fn the_version_is_v_and_five_decimal_numbers() {
         "V,1,,0,5,0",
         "Q,001",
     ] {
-        assert_eq!(BaseVersion::parse(malformed), None, "{}", malformed);
+        assert_eq!(SmartDockVersion::parse(malformed), None, "{}", malformed);
     }
     // Malformed, it ends the connection at once: the Java listener ignores the line and waits
     // out its time, which only delays the same failure.
@@ -405,7 +405,7 @@ fn the_slots_are_a_0_or_1_for_each_slot_from_slot_1() {
         let (request, outcome, text) = one_result(&events);
         assert_eq!(
             (request, outcome),
-            (BaseRequest::ReadOccupancy, BaseOutcome::Complete)
+            (SmartDockRequest::ReadOccupancy, SmartDockOutcome::Complete)
         );
         let said: Vec<String> = expected.iter().map(|s| s.to_string()).collect();
         assert_eq!(
@@ -429,7 +429,7 @@ fn slots_of_another_count_or_other_characters_are_malformed_and_the_link_is_kept
         let out = p.read_occupancy(time(now));
         let events = run(&mut p, &mut base, out, &mut now);
         let (_, outcome, text) = one_result(&events);
-        assert_eq!(outcome, BaseOutcome::MalformedReply, "{}", bits);
+        assert_eq!(outcome, SmartDockOutcome::MalformedReply, "{}", bits);
         assert_eq!(
             text,
             format!(
@@ -466,7 +466,7 @@ fn the_active_slot_is_read_with_or_without_its_sd_card_or_none() {
         let (request, outcome, text) = one_result(&events);
         assert_eq!(
             (request, outcome),
-            (BaseRequest::ReadActiveSlot, BaseOutcome::Complete)
+            (SmartDockRequest::ReadActiveSlot, SmartDockOutcome::Complete)
         );
         let said = match expected {
             Some(ActiveSlot {
@@ -497,7 +497,7 @@ fn an_active_slot_that_is_no_slot_of_the_base_is_malformed() {
         let out = p.read_active_slot(time(now));
         let events = run(&mut p, &mut base, out, &mut now);
         let (_, outcome, text) = one_result(&events);
-        assert_eq!(outcome, BaseOutcome::MalformedReply, "{}", answer);
+        assert_eq!(outcome, SmartDockOutcome::MalformedReply, "{}", answer);
         assert_eq!(
             text,
             format!(
@@ -552,7 +552,7 @@ fn a_slot_selected_ends_once_the_base_confirms_it_and_it_has_settled() {
         let (request, outcome, text) = one_result(&settled.events);
         assert_eq!(
             (request, outcome),
-            (BaseRequest::SelectSlot, BaseOutcome::Complete)
+            (SmartDockRequest::SelectSlot, SmartDockOutcome::Complete)
         );
         assert_eq!(
             text,
@@ -618,7 +618,7 @@ fn a_slot_confirmed_other_than_asked_is_not_taken_and_the_command_sent_again() {
         let (request, outcome, text) = one_result(&settled.events);
         assert_eq!(
             (request, outcome),
-            (BaseRequest::SelectSlot, BaseOutcome::Complete)
+            (SmartDockRequest::SelectSlot, SmartDockOutcome::Complete)
         );
         assert_eq!(
             text,
@@ -641,7 +641,7 @@ fn a_slot_confirmed_other_than_asked_is_not_taken_and_the_command_sent_again() {
         let (request, outcome, text) = one_result(&events);
         assert_eq!(
             (request, outcome),
-            (BaseRequest::SelectSlot, BaseOutcome::OtherSlot)
+            (SmartDockRequest::SelectSlot, SmartDockOutcome::OtherSlot)
         );
         assert_eq!(
             text,
@@ -660,7 +660,7 @@ fn a_slot_confirmed_other_than_asked_is_not_taken_and_the_command_sent_again() {
     p.select_slot(4, SlotAccess::WithoutSdCard, time(now));
     p.receive(b"C,04\r\n", time(now));
     let out = p.tick(time(now + SETTLE_WITH_SD_CARD_MS));
-    assert_eq!(one_result(&out.events).1, BaseOutcome::Complete);
+    assert_eq!(one_result(&out.events).1, SmartDockOutcome::Complete);
 }
 
 /// The `Discarded` texts of the tries that failed and were sent again, in order.
@@ -713,7 +713,7 @@ fn a_slot_change_unanswered_is_sent_15_times_10_s_each_and_the_link_is_kept() {
         assert_eq!(t - now, 15 * 10_000 + 14 * 2000, "178 s in all");
         assert_eq!(tries_failed(&events).len(), TRIES as usize - 2);
         let (_, outcome, text) = one_result(&events);
-        assert_eq!(outcome, BaseOutcome::Unanswered);
+        assert_eq!(outcome, SmartDockOutcome::Unanswered);
         assert!(
             text.ends_with(&format!(
                 "no answer to {} within 10000 ms, try 15 of 15",
@@ -726,7 +726,7 @@ fn a_slot_change_unanswered_is_sent_15_times_10_s_each_and_the_link_is_kept() {
         assert_eq!(p.state(), State::Ready);
         let out = p.read_occupancy(time(t));
         let events = run(&mut p, &mut base, out, &mut t);
-        assert_eq!(one_result(&events).1, BaseOutcome::Complete);
+        assert_eq!(one_result(&events).1, SmartDockOutcome::Complete);
     }
     assert_eq!(SLOT_CHANGE_TIMEOUT_MS, 10_000);
 }
@@ -753,8 +753,8 @@ fn a_command_unanswered_is_sent_15_times_1_s_each_and_the_link_is_kept() {
     assert_eq!(
         one_result(&events),
         (
-            BaseRequest::ReadOccupancy,
-            BaseOutcome::Unanswered,
+            SmartDockRequest::ReadOccupancy,
+            SmartDockOutcome::Unanswered,
             "occupancy read: no answer to SDQ$ within 1000 ms, try 15 of 15".to_string()
         )
     );
@@ -767,7 +767,7 @@ fn a_command_unanswered_is_sent_15_times_1_s_each_and_the_link_is_kept() {
     );
     now += 5;
     let events = run(&mut p, &mut base, out, &mut now);
-    assert_eq!(one_result(&events).1, BaseOutcome::Complete);
+    assert_eq!(one_result(&events).1, SmartDockOutcome::Complete);
     // Connecting, the version unanswered on every try fails the connection.
     let mut base = Base::base6();
     base.answers.push((b"SDV$".to_vec(), String::new()));
@@ -806,8 +806,8 @@ fn a_command_unanswered_then_answered_is_complete() {
     assert_eq!(
         one_result(&events),
         (
-            BaseRequest::ReadOccupancy,
-            BaseOutcome::Complete,
+            SmartDockRequest::ReadOccupancy,
+            SmartDockOutcome::Complete,
             "slot(s) 1, 2, 4 hold a Shimmer, read on try 3 of 15".to_string()
         )
     );
@@ -824,8 +824,8 @@ fn a_command_unanswered_then_answered_is_complete() {
     assert_eq!(
         one_result(&events),
         (
-            BaseRequest::SelectSlot,
-            BaseOutcome::Complete,
+            SmartDockRequest::SelectSlot,
+            SmartDockOutcome::Complete,
             "slot 3 without its SD card routed on try 2 of 15, settled 1500 ms; the Shimmer's UART \
              is its Shimmer's"
                 .to_string()
@@ -844,7 +844,7 @@ fn a_command_unanswered_then_answered_is_complete() {
     );
     let settled = p.tick(time(t + 600 + SETTLE_WITH_SD_CARD_MS));
     assert!(settled.writes.is_empty());
-    assert_eq!(one_result(&settled.events).1, BaseOutcome::Complete);
+    assert_eq!(one_result(&settled.events).1, SmartDockOutcome::Complete);
     assert_eq!(p.active_slot(), slot(2, SlotAccess::WithSdCard));
 }
 
@@ -872,8 +872,8 @@ fn a_command_refused_then_taken_is_sent_every_2_s_until_it_is() {
     assert_eq!(
         one_result(&events),
         (
-            BaseRequest::SelectSlot,
-            BaseOutcome::Complete,
+            SmartDockRequest::SelectSlot,
+            SmartDockOutcome::Complete,
             "slot 2 with its SD card routed on try 6 of 15, settled 6000 ms; the Shimmer's UART is \
              its Shimmer's"
                 .to_string()
@@ -885,7 +885,7 @@ fn a_command_refused_then_taken_is_sent_every_2_s_until_it_is() {
     let out = p.select_slot(2, SlotAccess::WithoutSdCard, time(now));
     let events = run(&mut p, &mut base, out, &mut now);
     assert_eq!(text(&base.requests), vec!["SDP,02$"; 2]);
-    assert_eq!(one_result(&events).1, BaseOutcome::Complete);
+    assert_eq!(one_result(&events).1, SmartDockOutcome::Complete);
     assert_eq!(p.active_slot(), slot(2, SlotAccess::WithoutSdCard));
     // A query and the connection's commands are sent again too.
     base.then(b"SDQ$", 1, "E\r\n");
@@ -924,8 +924,8 @@ fn a_command_refused_on_every_try_ends_refused_once_after_the_last() {
     assert_eq!(
         one_result(&events),
         (
-            BaseRequest::ReadOccupancy,
-            BaseOutcome::Refused,
+            SmartDockRequest::ReadOccupancy,
+            SmartDockOutcome::Refused,
             "occupancy read: SDQ$: refused (E), try 15 of 15".to_string()
         )
     );
@@ -939,8 +939,8 @@ fn a_command_refused_on_every_try_ends_refused_once_after_the_last() {
     assert_eq!(
         one_result(&events),
         (
-            BaseRequest::SelectSlot,
-            BaseOutcome::Refused,
+            SmartDockRequest::SelectSlot,
+            SmartDockOutcome::Refused,
             "slot select: SDP,02$: refused (E), try 15 of 15".to_string()
         )
     );
@@ -956,7 +956,7 @@ fn a_command_refused_on_every_try_ends_refused_once_after_the_last() {
     base.answers.clear();
     let out = p.read_occupancy(time(now));
     let events = run(&mut p, &mut base, out, &mut now);
-    assert_eq!(one_result(&events).1, BaseOutcome::Complete);
+    assert_eq!(one_result(&events).1, SmartDockOutcome::Complete);
     // Connecting, a version refused on every try fails the connection.
     let mut base = Base::base6();
     base.answers.push((b"SDV$".to_vec(), "E\r\n".into()));
@@ -983,7 +983,7 @@ fn an_answer_for_another_slot_is_not_taken() {
     base.then(b"SDC,", 1, "");
     let out = p.select_slot(1, SlotAccess::WithSdCard, time(now));
     let events = run(&mut p, &mut base, out, &mut now);
-    assert_eq!(one_result(&events).1, BaseOutcome::Complete);
+    assert_eq!(one_result(&events).1, SmartDockOutcome::Complete);
     base.requests.clear();
     let out = p.select_slot(2, SlotAccess::WithSdCard, time(now));
     assert_eq!(text(&out.writes), vec!["SDC,02$"]);
@@ -1006,8 +1006,8 @@ fn an_answer_for_another_slot_is_not_taken() {
     assert_eq!(
         one_result(&settled.events),
         (
-            BaseRequest::SelectSlot,
-            BaseOutcome::Complete,
+            SmartDockRequest::SelectSlot,
+            SmartDockOutcome::Complete,
             "slot 2 with its SD card routed, settled 6000 ms; the Shimmer's UART is its Shimmer's"
                 .to_string()
         )
@@ -1036,7 +1036,7 @@ fn an_answer_for_another_slot_is_not_taken() {
     assert_eq!(text(&again.writes), vec!["SDP,04$"]);
     let mut t = now + RETRY_INTERVAL_MS;
     let events = run(&mut p, &mut base, again, &mut t);
-    assert_eq!(one_result(&events).1, BaseOutcome::Complete);
+    assert_eq!(one_result(&events).1, SmartDockOutcome::Complete);
     assert_eq!(p.active_slot(), slot(4, SlotAccess::WithoutSdCard));
 }
 
@@ -1055,13 +1055,13 @@ fn a_lost_link_while_a_command_waits_to_be_sent_again_ends_it_and_sends_nothing(
         results(&lost.events),
         vec![
             (
-                BaseRequest::ReadOccupancy,
-                BaseOutcome::Unfinished,
+                SmartDockRequest::ReadOccupancy,
+                SmartDockOutcome::Unfinished,
                 "occupancy read: not finished; the link was lost".to_string()
             ),
             (
-                BaseRequest::ReadActiveSlot,
-                BaseOutcome::Unfinished,
+                SmartDockRequest::ReadActiveSlot,
+                SmartDockOutcome::Unfinished,
                 "active slot read: not finished; the link was lost".to_string()
             ),
         ]
@@ -1091,8 +1091,8 @@ fn disconnecting_every_slot_sends_sdd_and_routes_none() {
         assert_eq!(
             one_result(&events),
             (
-                BaseRequest::DisconnectAllSlots,
-                BaseOutcome::Complete,
+                SmartDockRequest::DisconnectAllSlots,
+                SmartDockOutcome::Complete,
                 "no slot routed".to_string()
             )
         );
@@ -1113,8 +1113,8 @@ fn disconnecting_every_slot_sends_sdd_and_routes_none() {
         assert_eq!(
             one_result(&events),
             (
-                BaseRequest::DisconnectAllSlots,
-                BaseOutcome::Complete,
+                SmartDockRequest::DisconnectAllSlots,
+                SmartDockOutcome::Complete,
                 "no slot routed on try 2 of 15".to_string()
             )
         );
@@ -1130,8 +1130,8 @@ fn disconnecting_every_slot_sends_sdd_and_routes_none() {
     assert_eq!(
         one_result(&events),
         (
-            BaseRequest::DisconnectAllSlots,
-            BaseOutcome::OtherSlot,
+            SmartDockRequest::DisconnectAllSlots,
+            SmartDockOutcome::OtherSlot,
             "disconnect of every slot: SDD$: the base still routes slot 3 without its SD card, \
              try 15 of 15"
                 .to_string()
@@ -1217,8 +1217,8 @@ fn a_line_that_answers_nothing_is_dropped_and_the_answer_after_it_read() {
             SmartDockEvent::Occupancy(vec![false, false, false, false, true, true]),
             SmartDockEvent::Occupancy(vec![true, false, false, false, false, false]),
             SmartDockEvent::RequestResult {
-                request: BaseRequest::ReadOccupancy,
-                outcome: BaseOutcome::Complete,
+                request: SmartDockRequest::ReadOccupancy,
+                outcome: SmartDockOutcome::Complete,
                 text: "slot(s) 1 hold a Shimmer".into()
             },
         ]
@@ -1288,7 +1288,12 @@ fn a_prototype_base15_numbers_its_slots_otherwise() {
         let out = p.select_slot(asked, SlotAccess::WithoutSdCard, time(now));
         assert_eq!(text(&out.writes), vec![wire]);
         let events = run(&mut p, &mut base, out, &mut now);
-        assert_eq!(one_result(&events).1, BaseOutcome::Complete, "{:?}", events);
+        assert_eq!(
+            one_result(&events).1,
+            SmartDockOutcome::Complete,
+            "{:?}",
+            events
+        );
         assert_eq!(p.active_slot(), slot(asked, SlotAccess::WithoutSdCard));
     }
     let out = p.read_active_slot(time(now));
@@ -1296,7 +1301,7 @@ fn a_prototype_base15_numbers_its_slots_otherwise() {
     assert_eq!(p.active_slot(), slot(7, SlotAccess::WithoutSdCard));
     // From v0.0.6, and on other firmware identifiers, the slots are as named.
     for version in ["V,1,1,0,0,6", "V,1,3,0,0,5", "V,2,1,0,0,5"] {
-        assert!(!BaseVersion::parse(version)
+        assert!(!SmartDockVersion::parse(version)
             .unwrap()
             .numbers_slots_as_the_prototype());
     }
@@ -1324,13 +1329,13 @@ fn calls_go_one_at_a_time_in_the_order_made_a_slot_settling_included() {
     let events = run(&mut p, &mut base, out, &mut t);
     assert_eq!(text(&first.writes), vec!["SDP,01$"]);
     assert_eq!(text(&base.requests), vec!["SDQ$", "SDP,04$"]);
-    let order: Vec<BaseRequest> = results(&events).iter().map(|r| r.0).collect();
+    let order: Vec<SmartDockRequest> = results(&events).iter().map(|r| r.0).collect();
     assert_eq!(
         order,
         vec![
-            BaseRequest::SelectSlot,
-            BaseRequest::ReadOccupancy,
-            BaseRequest::SelectSlot
+            SmartDockRequest::SelectSlot,
+            SmartDockRequest::ReadOccupancy,
+            SmartDockRequest::SelectSlot
         ]
     );
     // Lines while a slot settles answer nothing.
@@ -1412,13 +1417,13 @@ fn a_lost_link_ends_every_call_not_yet_ended() {
         out.events,
         vec![
             SmartDockEvent::RequestResult {
-                request: BaseRequest::SelectSlot,
-                outcome: BaseOutcome::Unfinished,
+                request: SmartDockRequest::SelectSlot,
+                outcome: SmartDockOutcome::Unfinished,
                 text: "slot select: not finished; the link was lost".into()
             },
             SmartDockEvent::RequestResult {
-                request: BaseRequest::ReadOccupancy,
-                outcome: BaseOutcome::Unfinished,
+                request: SmartDockRequest::ReadOccupancy,
+                outcome: SmartDockOutcome::Unfinished,
                 text: "occupancy read: not finished; the link was lost".into()
             },
             SmartDockEvent::LinkLost("unplugged".into()),
@@ -1598,7 +1603,12 @@ fn select_and_connect(
 ) -> DockProtocol {
     let out = base.select_slot(slot, SlotAccess::WithoutSdCard, time(*now));
     let events = run(base, &mut bench.base, out, now);
-    assert_eq!(one_result(&events).1, BaseOutcome::Complete, "{:?}", events);
+    assert_eq!(
+        one_result(&events).1,
+        SmartDockOutcome::Complete,
+        "{:?}",
+        events
+    );
     let mut dock = DockProtocol::new();
     let out = dock.connect(time(*now));
     let events = run_dock(&mut dock, bench, out, now);
@@ -1684,7 +1694,7 @@ fn the_shimmer_s_uart_is_spoken_to_only_once_its_slot_has_settled() {
     assert_eq!(dock.state(), State::Failed);
     // Once the select has ended, a new one finds it.
     let out = base.tick(time(now + SETTLE_WITHOUT_SD_CARD_MS));
-    assert_eq!(one_result(&out.events).1, BaseOutcome::Complete);
+    assert_eq!(one_result(&out.events).1, SmartDockOutcome::Complete);
     let mut t = now + SETTLE_WITHOUT_SD_CARD_MS;
     let mut dock = DockProtocol::new();
     let out = dock.connect(time(t));
@@ -1813,7 +1823,7 @@ fn traced_call(
     base: &mut Base,
     now: &mut u64,
     call: impl FnOnce(&mut TracedSmartDock, u64) -> SmartDockOutput,
-) -> (BaseRequest, BaseOutcome, String) {
+) -> (SmartDockRequest, SmartDockOutcome, String) {
     let out = call(p, *now);
     let events = run_traced(p, base, out, now);
     one_result(&events)
@@ -1839,7 +1849,9 @@ fn trace_each_base_connected() {
 fn trace_each_call_and_the_settle_times() {
     let mut base = Base::base15();
     let (mut p, mut now) = traced_connected("smart_dock_each_call", &mut base);
-    let complete = |r: (BaseRequest, BaseOutcome, String)| assert_eq!(r.1, BaseOutcome::Complete);
+    let complete = |r: (SmartDockRequest, SmartDockOutcome, String)| {
+        assert_eq!(r.1, SmartDockOutcome::Complete)
+    };
     complete(traced_call(&mut p, &mut base, &mut now, |p, t| {
         p.read_occupancy(t)
     }));
@@ -1878,11 +1890,11 @@ fn trace_a_refusal() {
     });
     assert_eq!(
         (read.1, select.1),
-        (BaseOutcome::Refused, BaseOutcome::Refused)
+        (SmartDockOutcome::Refused, SmartDockOutcome::Refused)
     );
     base.answers.clear();
     let read = traced_call(&mut p, &mut base, &mut now, |p, t| p.read_occupancy(t));
-    assert_eq!(read.1, BaseOutcome::Complete);
+    assert_eq!(read.1, SmartDockOutcome::Complete);
 }
 
 #[test]
@@ -1892,25 +1904,25 @@ fn trace_a_timeout() {
     base.answers.push((b"SDQ$".to_vec(), String::new()));
     base.answers.push((b"SDC,".to_vec(), String::new()));
     let read = traced_call(&mut p, &mut base, &mut now, |p, t| p.read_occupancy(t));
-    assert_eq!(read.1, BaseOutcome::Unanswered);
+    assert_eq!(read.1, SmartDockOutcome::Unanswered);
     // The late answer is not the next command's.
     let out = p.read_active_slot(now);
     p.receive(b"Q,110100\r\n", now + 5);
     now += 5;
     let events = run_traced(&mut p, &mut base, out, &mut now);
-    assert_eq!(one_result(&events).1, BaseOutcome::Complete);
+    assert_eq!(one_result(&events).1, SmartDockOutcome::Complete);
     let from = now;
     let select = traced_call(&mut p, &mut base, &mut now, |p, t| {
         p.select_slot(2, SlotAccess::WithSdCard, t)
     });
-    assert_eq!(select.1, BaseOutcome::Unanswered);
+    assert_eq!(select.1, SmartDockOutcome::Unanswered);
     assert_eq!(
         now - from,
         TRIES as u64 * SLOT_CHANGE_TIMEOUT_MS + (TRIES as u64 - 1) * RETRY_INTERVAL_MS
     );
     base.answers.clear();
     let read = traced_call(&mut p, &mut base, &mut now, |p, t| p.read_occupancy(t));
-    assert_eq!(read.1, BaseOutcome::Complete);
+    assert_eq!(read.1, SmartDockOutcome::Complete);
 }
 
 #[test]
@@ -1928,8 +1940,8 @@ fn trace_commands_sent_again_until_taken() {
     assert_eq!(
         select,
         (
-            BaseRequest::SelectSlot,
-            BaseOutcome::Complete,
+            SmartDockRequest::SelectSlot,
+            SmartDockOutcome::Complete,
             "slot 2 with its SD card routed on try 6 of 15, settled 6000 ms; the Shimmer's UART is \
              its Shimmer's"
                 .to_string()
@@ -1939,7 +1951,7 @@ fn trace_commands_sent_again_until_taken() {
     let back = traced_call(&mut p, &mut base, &mut now, |p, t| {
         p.select_slot(2, SlotAccess::WithoutSdCard, t)
     });
-    assert_eq!(back.1, BaseOutcome::Complete);
+    assert_eq!(back.1, SmartDockOutcome::Complete);
     base.then(b"SDQ$", 1, "");
     let read = traced_call(&mut p, &mut base, &mut now, |p, t| p.read_occupancy(t));
     assert_eq!(
@@ -1960,7 +1972,7 @@ fn trace_commands_sent_again_until_taken() {
         SmartDockOutput::default(),
         &mut now,
     ));
-    assert_eq!(one_result(&events).1, BaseOutcome::Complete);
+    assert_eq!(one_result(&events).1, SmartDockOutcome::Complete);
     base.then(b"SDD$", 1, "E\r\n");
     let release = traced_call(&mut p, &mut base, &mut now, |p, t| {
         p.disconnect_all_slots(t)
@@ -2003,11 +2015,14 @@ fn trace_malformed_replies() {
     let active = traced_call(&mut p, &mut base, &mut now, |p, t| p.read_active_slot(t));
     assert_eq!(
         (read.1, active.1),
-        (BaseOutcome::MalformedReply, BaseOutcome::MalformedReply)
+        (
+            SmartDockOutcome::MalformedReply,
+            SmartDockOutcome::MalformedReply
+        )
     );
     base.slots = "000001".into();
     let read = traced_call(&mut p, &mut base, &mut now, |p, t| p.read_occupancy(t));
-    assert_eq!(read.1, BaseOutcome::Complete);
+    assert_eq!(read.1, SmartDockOutcome::Complete);
 }
 
 #[test]
@@ -2019,13 +2034,13 @@ fn trace_another_slot_routed() {
         let select = traced_call(&mut p, &mut base, &mut now, |p, t| {
             p.select_slot(4, SlotAccess::WithoutSdCard, t)
         });
-        assert_eq!(select.1, BaseOutcome::OtherSlot);
+        assert_eq!(select.1, SmartDockOutcome::OtherSlot);
     }
     base.answers = vec![(b"SDD$".to_vec(), "P,03\r\n".into())];
     let disconnect = traced_call(&mut p, &mut base, &mut now, |p, t| {
         p.disconnect_all_slots(t)
     });
-    assert_eq!(disconnect.1, BaseOutcome::OtherSlot);
+    assert_eq!(disconnect.1, SmartDockOutcome::OtherSlot);
 }
 
 #[test]
@@ -2040,10 +2055,10 @@ fn trace_the_prototype_base15() {
         let select = traced_call(&mut p, &mut base, &mut now, |p, t| {
             p.select_slot(asked, SlotAccess::WithoutSdCard, t)
         });
-        assert_eq!(select.1, BaseOutcome::Complete);
+        assert_eq!(select.1, SmartDockOutcome::Complete);
     }
     let active = traced_call(&mut p, &mut base, &mut now, |p, t| p.read_active_slot(t));
-    assert_eq!(active.1, BaseOutcome::Complete);
+    assert_eq!(active.1, SmartDockOutcome::Complete);
     assert_eq!(p.active_slot(), slot(7, SlotAccess::WithoutSdCard));
     assert_eq!(
         text(&base.requests[2..6]),
@@ -2062,7 +2077,7 @@ fn trace_lines_the_base_sends_unasked() {
     let select = traced_call(&mut p, &mut base, &mut now, |p, t| {
         p.select_slot(2, SlotAccess::WithoutSdCard, t)
     });
-    assert_eq!(select.1, BaseOutcome::Complete);
+    assert_eq!(select.1, SmartDockOutcome::Complete);
     let out = p.receive(b"Shimmer SmartDock Initialised\r\n", now + 10);
     assert_eq!(out.events, vec![SmartDockEvent::Restarted]);
     assert_eq!(p.active_slot(), None);
@@ -2113,12 +2128,12 @@ fn trace_lines_cut_anywhere() {
     let select = traced_call(&mut p, &mut base, &mut now, |p, t| {
         p.select_slot(4, SlotAccess::WithSdCard, t)
     });
-    assert_eq!(select.1, BaseOutcome::Complete);
+    assert_eq!(select.1, SmartDockOutcome::Complete);
     base.cut = 0;
     p.receive(b"\r\n\r\n", now);
     p.receive(&[b'x'; 65], now + 1);
     let read = traced_call(&mut p, &mut base, &mut now, |p, t| p.read_occupancy(t));
-    assert_eq!(read.1, BaseOutcome::Complete);
+    assert_eq!(read.1, SmartDockOutcome::Complete);
 }
 
 #[test]
@@ -2129,13 +2144,13 @@ fn trace_calls_waiting_their_turn() {
     p.read_occupancy(now);
     p.select_slot(4, SlotAccess::WithoutSdCard, now);
     let events = run_traced(&mut p, &mut base, first, &mut now);
-    let order: Vec<BaseRequest> = results(&events).iter().map(|r| r.0).collect();
+    let order: Vec<SmartDockRequest> = results(&events).iter().map(|r| r.0).collect();
     assert_eq!(
         order,
         vec![
-            BaseRequest::SelectSlot,
-            BaseRequest::ReadOccupancy,
-            BaseRequest::SelectSlot
+            SmartDockRequest::SelectSlot,
+            SmartDockRequest::ReadOccupancy,
+            SmartDockRequest::SelectSlot
         ]
     );
 }
@@ -2150,7 +2165,7 @@ fn trace_a_slot_handed_over_to_the_shimmer_s_uart() {
         let select = traced_call(&mut p, &mut bench.base, &mut now, |p, t| {
             p.select_slot(slot, SlotAccess::WithoutSdCard, t)
         });
-        assert_eq!(select.1, BaseOutcome::Complete);
+        assert_eq!(select.1, SmartDockOutcome::Complete);
         let out = p.uart_connect(now);
         run_uart_traced(&mut p, &mut bench, out, &mut now);
         let uart = p.uart().unwrap();
@@ -2173,13 +2188,13 @@ fn trace_what_the_capture_apps_do_with_a_base() {
     let (mut p, mut now) = traced_connected("smart_dock_capture_view", base);
     // What a base routes when the app connects to it: none.
     let active = traced_call(&mut p, base, &mut now, |p, t| p.read_active_slot(t));
-    assert_eq!(active.1, BaseOutcome::Complete);
+    assert_eq!(active.1, SmartDockOutcome::Complete);
     for slot in [1, 2, 4] {
         for access in [SlotAccess::WithoutSdCard, SlotAccess::WithSdCard] {
             let select = traced_call(&mut p, base, &mut now, |p, t| {
                 p.select_slot(slot, access, t)
             });
-            assert_eq!(select.1, BaseOutcome::Complete);
+            assert_eq!(select.1, SmartDockOutcome::Complete);
             now += 100;
         }
     }
@@ -2188,6 +2203,6 @@ fn trace_what_the_capture_apps_do_with_a_base() {
             true => p.disconnect_all_slots(t),
             false => p.read_occupancy(t),
         });
-        assert_eq!(result.1, BaseOutcome::Complete);
+        assert_eq!(result.1, SmartDockOutcome::Complete);
     }
 }
