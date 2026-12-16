@@ -16,7 +16,7 @@
     <PackageId>ShimmerResearch.HostCore</PackageId>
     <Version>0.1.0</Version>
     <Authors>Shimmer Research</Authors>
-    <PackageLicenseExpression>BSD-3-Clause</PackageLicenseExpression>
+    <PackageLicenseFile>LICENSE</PackageLicenseFile>
     <Description>The Shimmer LogAndStream protocol and device model (Shimmer3, Shimmer3R), SD data files and the Bluetooth module update, from the shimmer-host-core core through its C ABI.</Description>
   </PropertyGroup>
 
@@ -25,9 +25,19 @@
     <PackageReference Include="System.IO.Ports" Version="8.0.0" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The session's update clock (ShimmerSession.UpdateClock), which a test stops. -->
+    <InternalsVisibleTo Include="ShimmerResearch.HostCore.Tests" />
+  </ItemGroup>
+
   <!-- The async session on netstandard2.0. -->
   <ItemGroup Condition="'$(TargetFramework)' == 'netstandard2.0'">
     <PackageReference Include="Microsoft.Bcl.AsyncInterfaces" Version="8.0.0" />
+  </ItemGroup>
+
+  <!-- The Shimmer Hardware Licence, packed at the package's root for PackageLicenseFile. -->
+  <ItemGroup>
+    <None Include="$(MSBuildThisFileDirectory)../../../../LICENSE" Pack="true" PackagePath="" Visible="false" />
   </ItemGroup>
 
 </Project>

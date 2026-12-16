@@ -10,7 +10,7 @@
 use shimmer_host_core::common::frame::{request_frame, DATA_RESPONSE};
 use shimmer_host_core::neurolynq::probe::{
     hex_text, ver_request, PortProbe, ProbeOptions, ProbeRole, UsbHint, UsbPortKind,
-    PROBE_TIMEOUT_MS, USB_FTDI_FT2232H, USB_FTDI_FT4232H, USB_SPAN_NRF52840,
+    FRAME_ARRIVAL_MS, PROBE_TIMEOUT_MS, USB_FTDI_FT2232H, USB_FTDI_FT4232H, USB_SPAN_NRF52840,
 };
 use shimmer_host_core::neurolynq::radio::PROPERTY_POR;
 use shimmer_host_core::verisense::dfu::{USB_APPLICATION_PORT, USB_DFU_PORT};
@@ -526,4 +526,89 @@ fn a_nordic_port_whose_product_is_unknown_is_never_sent_dollar() {
     let written = run(&mut probe, |_| Vec::new(), 64);
     assert!(!all_bytes(&written).contains(&b'$'), "{written:?}");
     assert_eq!(probe.role(), Some(ProbeRole::Silent));
+}
+
+/// A Span relaying a node's samples: an RX_DATA whose payload holds bytes that would each read as
+/// a Verisense reply's header (0x30 to 0x7F), as samples do.
+fn rx_data_of_samples() -> Vec<u8> {
+    request_frame(
+        DATA_RESPONSE,
+        0x09,
+        0x06,
+        &[
+            0x00, 0x00, 0x00, 0x01, 0x9D, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0xC0,
+        ],
+    )
+}
+
+fn nrf52840_span() -> PortProbe {
+    PortProbe::new(options(hint(USB_SPAN_NRF52840)))
+}
+
+#[test]
+fn rx_data_split_across_reads_while_read_status_waits_is_no_native_reply() {
+    let mut probe = nrf52840_span();
+    assert_eq!(probe.start(1000), vec![read_status()]);
+    let frame = rx_data_of_samples();
+    let (head, tail) = frame.split_at(14);
+    assert!(probe.receive(head, 1010).is_empty());
+    assert_eq!(probe.role(), None);
+    assert!(probe.receive(tail, 1012).is_empty());
+    assert_eq!(probe.role(), None);
+    let deadline = probe.next_deadline().unwrap();
+    assert_eq!(deadline, 1000 + PROBE_TIMEOUT_MS);
+    assert_eq!(probe.tick(deadline), vec![ver_request()]);
+    probe.receive(&ver_reply_version(7, 11, 3), deadline + 5);
+    assert_eq!(probe.role(), Some(ProbeRole::Span));
+}
+
+#[test]
+fn a_frame_still_arriving_at_the_deadline_is_given_time_to_finish() {
+    let mut probe = nrf52840_span();
+    probe.start(1000);
+    let deadline = probe.next_deadline().unwrap();
+    let frame = rx_data_of_samples();
+    let (head, tail) = frame.split_at(14);
+    assert!(probe.receive(head, deadline - 1).is_empty());
+    assert!(probe.tick(deadline).is_empty());
+    assert_eq!(probe.role(), None);
+    assert_eq!(probe.next_deadline(), Some(deadline + FRAME_ARRIVAL_MS));
+    assert!(probe.receive(tail, deadline + 3).is_empty());
+    assert_eq!(probe.tick(deadline + FRAME_ARRIVAL_MS), vec![ver_request()]);
+    probe.receive(
+        &ver_reply_version(7, 11, 3),
+        deadline + FRAME_ARRIVAL_MS + 5,
+    );
+    assert_eq!(probe.role(), Some(ProbeRole::Span));
+}
+
+#[test]
+fn a_span_relaying_frame_after_frame_is_still_asked_ver() {
+    // Another frame has begun each time the probe looks: after whole frames, it is one more.
+    let mut probe = nrf52840_span();
+    probe.start(1000);
+    let deadline = probe.next_deadline().unwrap();
+    let frame = rx_data_of_samples();
+    let stream = [frame.clone(), frame[..14].to_vec()].concat();
+    assert!(probe.receive(&stream, deadline - 1).is_empty());
+    assert!(probe.tick(deadline).is_empty());
+    let stream = [frame[14..].to_vec(), frame[..14].to_vec()].concat();
+    assert!(probe.receive(&stream, deadline + 3).is_empty());
+    assert_eq!(probe.tick(deadline + FRAME_ARRIVAL_MS), vec![ver_request()]);
+}
+
+#[test]
+fn bytes_that_look_like_a_frame_begun_do_not_hide_a_native_reply() {
+    // `24 02 20` reads as a frame of 0x20 bytes that never comes. Given its time, it is no frame,
+    // and the Verisense reply after it keeps `$` from the port.
+    let mut probe = PortProbe::new(options(hint(USB_APPLICATION_PORT)));
+    assert_eq!(probe.start(1000), vec![read_status()]);
+    let bytes = [vec![0x24, 0x02, 0x20], status_reply()].concat();
+    assert!(probe.receive(&bytes, 1010).is_empty());
+    let deadline = probe.next_deadline().unwrap();
+    assert!(probe.tick(deadline).is_empty());
+    assert_eq!(probe.role(), None);
+    assert!(probe.tick(deadline + FRAME_ARRIVAL_MS).is_empty());
+    assert_eq!(probe.role(), Some(ProbeRole::VerisenseNative));
+    assert_eq!(probe.next_deadline(), None);
 }

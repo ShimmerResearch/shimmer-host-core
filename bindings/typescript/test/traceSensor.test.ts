@@ -261,6 +261,23 @@ test("the hooks act on the recorded Shimmer3R as well: a held battery read, and 
   }
 });
 
+test("writes are answered in the order they were made, each in turn as the reply before it is reported sent", async () => {
+  // GET_SHIMMER_VERSION twice, then GET_FW_VERSION, all made before a reply has come: answered in
+  // that order, as a device answers, though GET_FW_VERSION's reply was recorded sooner after its
+  // write (DEV-1741). The later two come from reporting the sends before them.
+  const link = new RecordedSensor(lib, [await trace("shimmer3r_session")]).link();
+  const { received } = await opened(link);
+  try {
+    for (const w of ["3f", "3f", "2e"]) await link.write(bytes(w));
+    const expected = "ff250a" + "ff250a" + "ff2f030001000110";
+    const joined = () => received.map(hexOf).join("");
+    for (let waited = 0; joined().length < expected.length && waited < 5000; waited += 10) await sleep(10);
+    assert.equal(joined(), expected);
+  } finally {
+    await link.close();
+  }
+});
+
 test("what a replay cannot give, the device keeps: its red LED, a status it pushes, and a configuration read back as written, across links", async () => {
   const device = new RecordedSensor(lib, [
     await trace("shimmer3r_session"),
