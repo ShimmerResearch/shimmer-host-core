@@ -18,10 +18,18 @@ let package = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deleti
     .deletingLastPathComponent()
 let repository = package.appendingPathComponent("../../../..").standardized
 
+/// A conformance trace's file by its name, from whichever family's folder of conformance/traces holds it.
+func conformanceTrace(_ name: String) -> URL {
+    let traces = repository.appendingPathComponent("conformance/traces")
+    let families = (try? FileManager.default.contentsOfDirectory(atPath: traces.path)) ?? []
+    return families.map { traces.appendingPathComponent("\($0)/\(name).trace") }
+        .first { FileManager.default.fileExists(atPath: $0.path) } ?? traces.appendingPathComponent("\(name).trace")
+}
+
 /// The bytes of the `n`th file (from 0) a file records trace reads, decoded from its hex as the
 /// binding's replay decodes them: real files the firmware writes beside a data file.
 func fileRecordsBytes(_ trace: String, _ n: Int) throws -> Data {
-    let text = try String(contentsOf: repository.appendingPathComponent("conformance/traces/\(trace).trace"), encoding: .utf8)
+    let text = try String(contentsOf: conformanceTrace(trace), encoding: .utf8)
     let calls = text.split(separator: "\n").map { $0.split(separator: "\t", omittingEmptySubsequences: false) }
         .filter { $0.first == "call" }
     // A WAV's call gives the file's length before its bytes.
@@ -418,7 +426,7 @@ func sdPaths(_ writes: [Data], opcode: UInt8) -> [String] {
         // which the unit's own recording does not hold.
         let old = DeviceSession(target: .recorded)
         let texts: [String] = try ["shimmer3r_session", "events_and_audio_view"].map { name -> String in
-            try String(contentsOf: repository.appendingPathComponent("conformance/traces/\(name).trace"), encoding: .utf8)
+            try String(contentsOf: conformanceTrace(name), encoding: .utf8)
         }
         old.testLink = RecordedSensor(traces: texts)
         try await old.connect()
@@ -834,7 +842,7 @@ final class Received: @unchecked Sendable {
     @Test func theRecordedSensorsTracesAreTheConformanceTraces() throws {
         for name in RecordedSensor.traces {
             let bundled = try Data(contentsOf: package.appendingPathComponent("Sources/CaptureKit/Traces/\(name).trace"))
-            let original = try Data(contentsOf: repository.appendingPathComponent("conformance/traces/\(name).trace"))
+            let original = try Data(contentsOf: conformanceTrace(name))
             #expect(bundled == original, "\(name).trace differs from conformance/traces: copy it again")
         }
     }

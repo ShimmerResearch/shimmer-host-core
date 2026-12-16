@@ -42,8 +42,7 @@ public class RecordedDeviceTest {
 	}
 
 	private static String trace(String name) throws IOException {
-		File dir = new File(System.getProperty("shimmer.traces", "../../conformance/traces"));
-		return new String(Files.readAllBytes(new File(dir, name + ".trace").toPath()), StandardCharsets.UTF_8);
+		return new String(Files.readAllBytes(TraceReplayTest.trace(name).toPath()), StandardCharsets.UTF_8);
 	}
 
 	private RecordedDevice device(String... names) throws IOException {

@@ -1,19 +1,16 @@
 // The calls of C ABI 34 through the Dart binding, beyond what the traces replay: the host views of a configuration, on the recorded Shimmer3R (GSR+, LogAndStream
 // v1.01.016) the config_host_views_gsr trace's handshake leaves.
 
-import 'dart:io';
-
 import 'package:shimmer_host_core/logandstream.dart';
 import 'package:shimmer_host_core/shimmer_host_core.dart';
 import 'package:test/test.dart';
 
 import 'trace_format.dart';
 
-const traces = '../../conformance/traces';
 
 void main() {
   test('the host views answer for the GSR+ board', () {
-    final bytesHex = File('$traces/config_host_views_gsr.trace')
+    final bytesHex = traceFile('config_host_views_gsr')
         .readAsLinesSync()
         .firstWhere((l) => l.startsWith('exgmodes\t'))
         .split('\t')[3];

@@ -8,6 +8,7 @@ import { test } from "node:test";
 import { ABI_VERSION } from "../src/index.ts";
 import { loadWasm } from "../src/wasm.ts";
 import { apiTests } from "./conformance/api.ts";
+import { traceUrl } from "./traceFiles.ts";
 
 const path =
   process.env.SHIMMER_HOST_CORE_WASM ??
@@ -205,7 +206,7 @@ const traces = Object.fromEntries(
       "sd_calibration_warning_stale_ln_accel_default.trace",
     ].map(async (name) => [
       name,
-      await readFile(new URL(`../../../conformance/traces/${name}`, import.meta.url), "utf8"),
+      await readFile(traceUrl(name), "utf8"),
     ]),
   ),
 );

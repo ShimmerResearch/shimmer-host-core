@@ -33,7 +33,7 @@ public class FileRecordsTest {
 	private static List<byte[]> wavHeaders() throws IOException {
 		File dir = new File(System.getProperty("shimmer.traces", "../../conformance/traces"));
 		List<byte[]> headers = new ArrayList<byte[]>();
-		for (String line : Files.readAllLines(new File(dir, "file_records_audio_wav_headers.trace").toPath(),
+		for (String line : Files.readAllLines(new File(dir, "logandstream/file_records_audio_wav_headers.trace").toPath(),
 				StandardCharsets.UTF_8)) {
 			String[] call = line.split("\t", -1);
 			if (call[0].equals("call") && call[1].equals("audiowav")) {

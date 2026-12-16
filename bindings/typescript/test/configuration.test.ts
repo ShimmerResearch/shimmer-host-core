@@ -9,6 +9,7 @@ import { test } from "node:test";
 
 import { loadWasm } from "../src/wasm.ts";
 import { configurationTests } from "./conformance/configuration.ts";
+import { traceUrl } from "./traceFiles.ts";
 
 const root = new URL("../../../", import.meta.url);
 const wasm =
@@ -16,6 +17,6 @@ const wasm =
   new URL("target/wasm32-unknown-unknown/release/shimmer_host_core.wasm", root);
 const lib = await loadWasm(await readFile(wasm));
 const name = "config_bytes_unchanged.trace";
-const traces = { [name]: await readFile(new URL(`conformance/traces/${name}`, root), "utf8") };
+const traces = { [name]: await readFile(traceUrl(name), "utf8") };
 
 for (const [testName, run] of configurationTests(lib, traces, assert)) test(testName, run);

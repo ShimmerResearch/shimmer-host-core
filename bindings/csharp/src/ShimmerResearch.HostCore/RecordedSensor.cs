@@ -498,9 +498,15 @@ namespace ShimmerResearch.HostCore
             "sd_card_browsed", "sd_card_companions", "names_view",
         };
 
-        /// <summary>The recorded sensor Shimmer Capture offers, from the traces in <paramref name="tracesDirectory"/>.</summary>
+        /// <summary>The recorded sensor Shimmer Capture offers, from the traces in <paramref name="tracesDirectory"/>
+        /// (conformance/traces, each in its family's folder, or a folder of them all).</summary>
         public static RecordedSensor ForCapture(string tracesDirectory, string name = "Shimmer3R-2F31 (recorded)") =>
-            new RecordedSensor(CaptureTraces.Select(t => File.ReadAllText(Path.Combine(tracesDirectory, t + ".trace"))), name);
+            new RecordedSensor(CaptureTraces.Select(t => File.ReadAllText(FindTrace(tracesDirectory, t))), name);
+
+        /// <summary>A trace's file by its name, in <paramref name="directory"/> or a folder under it.</summary>
+        private static string FindTrace(string directory, string name) =>
+            Directory.EnumerateFiles(directory, name + ".trace", SearchOption.AllDirectories).FirstOrDefault()
+                ?? throw new FileNotFoundException($"no trace {name} in {directory}");
 
         private readonly bool _ownsDevice;
         private readonly List<byte[]> _writes = new List<byte[]>();

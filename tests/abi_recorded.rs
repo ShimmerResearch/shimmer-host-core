@@ -9,12 +9,20 @@ use std::fs;
 use shimmer_host_core::ffi::*;
 
 fn header() -> String {
-    fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("include/shimmer_host_core.h"))
-        .unwrap()
+    fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("include/shimmer_host_core.h"),
+    )
+    .unwrap()
 }
 
+/// A trace by its name, from whichever family's folder of `conformance/traces` holds it.
 fn trace(name: &str) -> CString {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("conformance/traces/{name}.trace"));
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("conformance/traces");
+    let path = fs::read_dir(&root)
+        .unwrap()
+        .map(|family| family.unwrap().path().join(format!("{name}.trace")))
+        .find(|p| p.exists())
+        .unwrap_or_else(|| panic!("no trace {name} in conformance/traces"));
     CString::new(fs::read_to_string(path).unwrap()).unwrap()
 }
 

@@ -98,7 +98,7 @@ class ScriptedSpan implements Link {
 /** The Span as captured: its version and settings, a spectrum, node 1's status to a broadcast, and
  * its reading to a GET_DATA addressed to it. */
 async function capturedSpan(): Promise<ScriptedSpan> {
-  const trace = await readFile(new URL("conformance/traces/span_spectrum_scan.trace", root), "utf8");
+  const trace = await readFile(new URL("conformance/traces/neurolynq/span_spectrum_scan.trace", root), "utf8");
   const spectrum = trace.split("\n").find((l) => l.startsWith("call\treceive\t1500\t"))!.split("\t")[4]!;
   const rxSpectrum = spectrum.match(/../g)!.join(" ");
   return new ScriptedSpan((w) => {

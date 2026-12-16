@@ -135,7 +135,7 @@ public class MarkersTest {
 
 	/** The one configuration write of the recorded view, as its trace holds it. */
 	private static String recordedWrite() throws Exception {
-		for (String line : Files.readAllLines(new File(RecordingTest.TRACES, "events_and_audio_view.trace").toPath(),
+		for (String line : Files.readAllLines(new File(RecordingTest.TRACES, "logandstream/events_and_audio_view.trace").toPath(),
 				StandardCharsets.UTF_8)) {
 			if (line.startsWith("write\t8c")) {
 				return line.substring("write\t".length());
@@ -431,7 +431,7 @@ public class MarkersTest {
 	/** The bytes of each call of one of the library's file-records traces, in order. */
 	private static List<byte[]> traceFiles(String trace) throws Exception {
 		List<byte[]> files = new ArrayList<byte[]>();
-		for (String line : Files.readAllLines(new File(RecordingTest.TRACES, trace + ".trace").toPath(),
+		for (String line : Files.readAllLines(RecordedSensor.find(RecordingTest.TRACES, trace).toPath(),
 				StandardCharsets.UTF_8)) {
 			String[] call = line.split("\t", -1);
 			if (call[0].equals("call")) {

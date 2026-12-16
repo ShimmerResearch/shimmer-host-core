@@ -39,7 +39,7 @@ const card = await import("../example/src/capture/exgCard.ts");
 const wasm =
   process.env.SHIMMER_HOST_CORE_WASM ?? new URL("target/wasm32-unknown-unknown/release/shimmer_host_core.wasm", root);
 const lib = await loadWasm(await readFile(wasm));
-const trace = await readFile(new URL("conformance/traces/config_bytes_unchanged.trace", root), "utf8");
+const trace = await readFile(new URL("conformance/traces/logandstream/config_bytes_unchanged.trace", root), "utf8");
 
 /** The trace's configuration and identity, and the same bytes taken as an SR47-8-1 board's. */
 function boards(): { own: Configuration; exg: Configuration; sr47: DeviceIdentity } {

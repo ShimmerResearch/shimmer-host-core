@@ -11,11 +11,18 @@ use shimmer_host_core::if820::crc32;
 use shimmer_host_core::logandstream::protocol::{Event, LogAndStreamProtocol, Output};
 use shimmer_host_core::recorded::{Action, Answers, RecordedSensor, Setting};
 
+/// A trace's text, by its folder of `conformance` and its name: `traces/<name>` from whichever
+/// family's folder holds it, or `library-traces/<name>`.
 fn trace(name: &str) -> String {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("conformance")
-        .join(name)
-        .with_extension("trace");
+    let conformance = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("conformance");
+    let path = match name.strip_prefix("traces/") {
+        Some(bare) => std::fs::read_dir(conformance.join("traces"))
+            .unwrap()
+            .map(|e| e.unwrap().path().join(bare).with_extension("trace"))
+            .find(|p| p.exists())
+            .unwrap_or_else(|| panic!("no trace {bare} in conformance/traces")),
+        None => conformance.join(name).with_extension("trace"),
+    };
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 

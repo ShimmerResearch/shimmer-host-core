@@ -310,7 +310,7 @@ A port given as the command port that is not one fails `base.connect` within 43 
 `SDV$` as a base does.
 
 **Offline.** `hil/test_base_offline.py` runs every item against a scripted base and the dock traces'
-Shimmer (`conformance/traces/dock_capture_view.trace`), and `base.connect` against the recorded
+Shimmer (`conformance/traces/logandstream/dock_capture_view.trace`), and `base.connect` against the recorded
 Base6 and Base15, opening no port: `python -m pytest hil/test_base_offline.py`.
 
 **Later:**

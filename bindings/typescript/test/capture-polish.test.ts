@@ -18,13 +18,14 @@ import {
 import { State, TraceSensor } from "../src/index.ts";
 import { loadWasm } from "../src/wasm.ts";
 import { DockSession, ShimmerSession } from "../src/logandstream.ts";
+import { traceUrl } from "./traceFiles.ts";
 
 const root = new URL("../../../", import.meta.url);
 const wasm =
   process.env.SHIMMER_HOST_CORE_WASM ??
   new URL("target/wasm32-unknown-unknown/release/shimmer_host_core.wasm", root);
 const lib = await loadWasm(await readFile(wasm));
-const trace = (name: string) => readFile(new URL(`conformance/traces/${name}.trace`, root), "utf8");
+const trace = (name: string) => readFile(traceUrl(name), "utf8");
 
 async function usb() {
   const s = new DockSession(lib, new TraceSensor(lib, [await trace("dock_capture_view")]));

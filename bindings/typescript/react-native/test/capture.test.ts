@@ -9,13 +9,14 @@
  */
 
 import assert from "node:assert/strict";
-import { readFile, readdir } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { registerHooks } from "node:module";
 import { test } from "node:test";
 
 import { EventType } from "@shimmerresearch/host-core";
 import { loadWasm } from "@shimmerresearch/host-core/wasm";
 import { Configuration } from "@shimmerresearch/host-core/logandstream";
+import { traceFiles, traceUrl } from "../../test/traceFiles.ts";
 
 const root = new URL("../../../../", import.meta.url);
 const example = new URL("../example/src/", import.meta.url).href;
@@ -28,11 +29,8 @@ const modules: Record<string, URL> = {
 /** The conformance bundle the app's check imports (scripts/bundle-conformance.mjs writes it for the
  * app): every trace, by its file name. */
 const BUNDLE = "conformance:bundle";
-const traceFolder = new URL("conformance/traces/", root);
 const allTraces: Record<string, string> = {};
-for (const name of (await readdir(traceFolder)).filter((n) => n.endsWith(".trace")).sort()) {
-  allTraces[name] = await readFile(new URL(name, traceFolder), "utf8");
-}
+for (const [name, url] of traceFiles) allTraces[name] = await readFile(url, "utf8");
 // The app's own imports, as Metro resolves them: its modules by name without their extension, the
 // platform's modules by the stubs, and the conformance bundle from the traces.
 registerHooks({
@@ -60,7 +58,7 @@ const fs = await import("./stubs/react-native-fs.ts");
 const wasm =
   process.env.SHIMMER_HOST_CORE_WASM ?? new URL("target/wasm32-unknown-unknown/release/shimmer_host_core.wasm", root);
 const lib = await loadWasm(await readFile(wasm));
-const trace = (name: string) => readFile(new URL(`conformance/traces/${name}.trace`, root), "utf8");
+const trace = (name: string) => readFile(traceUrl(name), "utf8");
 const FOLDER = "/documents/Shimmer Capture/check";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 

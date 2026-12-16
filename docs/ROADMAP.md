@@ -42,5 +42,5 @@ DEV-1134 (DEV-1381 for Verisense). What has already run, binding by binding, is 
     sessions, as TypeScript's `ReconnectingSession` has it, and the setting in each Capture app.
 11. **NeuroLynQ (DEV-1726):** a node over its own link, its storage and the Backup tree, a trial's
     plan and the port probe in Java and Android, Python, C#, Swift and Dart, as TypeScript has
-    them. The node's staged traces then move to `conformance/traces/`. A ShimmerGQ's sessions are
+    them. The node's staged traces then move to `conformance/traces/neurolynq/`. A ShimmerGQ's sessions are
     imported from its card, so a GQ's storage over its dock is not planned.

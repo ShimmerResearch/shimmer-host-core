@@ -48,8 +48,24 @@ which also check the core
 against the Java driver's own output (see `tests/data/README.md`). They are regenerated, when the core's behaviour changes on purpose, with
 `SHIMMER_UPDATE_TRACES=1 cargo test`; otherwise those tests fail if a trace differs.
 
+`traces/` has a folder for each product family, as the library's modules do
+(`docs/ARCHITECTURE.md`). A trace's kind, its first line, decides which:
+
+| Folder | Traces |
+|---|---|
+| `logandstream/` | A Shimmer3's and Shimmer3R's, and their single docks': protocol, SD, SD session, file records, button mode, dock and factory report traces |
+| `verisense/` | A Verisense's session and DFU traces, and its factory reports (`factory_report_verisense_*`) |
+| `smartdock/` | The Consensys Base6's and Base15's: smart dock traces |
+| `if820/` | A Shimmer3R's Bluetooth module update |
+| `neurolynq/` | The NeuroLynQ Span's |
+| `common/` | The reconnector's, which every family's links use |
+
+A trace's file name is unique across the folders, so a test can find a trace by its name alone.
+Each binding replays every folder's traces. `tests/trace_folders.rs` fails on a trace in the wrong
+folder, on a file outside the family folders, and on two traces with one name.
+
 `library-traces/` holds the traces of calls the library has and the C ABI does not carry yet, in
-the same formats. No binding replays them. They move to `traces/` with the C ABI that carries their
+the same formats. No binding replays them. They move to `traces/<family>/` with the C ABI that carries their
 calls. The recorded sensor (`bindings/HOST.md`) answers from them as from any trace. Today they are
 the Verisense session's queries (`tests/verisense_session_queries.rs`):
 
@@ -138,7 +154,7 @@ answer from them:
 | `span_calls_before_ready` | Calls before connect, and one while connecting, each ended NOT_SENT |
 
 `staged-traces/` holds the traces of calls the C ABI carries and not every binding does yet, in
-the formats below. They move to `traces/` once every binding carries their calls, as the Span's
+the formats below. They move to `traces/<family>/` once every binding carries their calls, as the Span's
 did, and the recorded sensor does not answer from them. Today they are a NeuroLynQ node's over its
 own link, in `staged-traces/node/` (C ABI 42, `tests/neurolynq_node.rs` and
 `tests/neurolynq_node_storage.rs`): the C ABI's own replay (`tests/abi.rs`), the WebAssembly's
@@ -540,7 +556,7 @@ The same, for the NeuroLynQ Span (ABI 41): the 802.15.4 dongle that polls NeuroL
 its USB port. The first line is `shimmer-host-core-span-trace<TAB>1`, and the file name starts with
 `span_`. One Span handle (`shimmer_host_core_neurolynq_span_new`) serves the whole trace. They are written
 by `tests/neurolynq_span.rs`, from bytes captured from a Span and its nodes, and are in
-`traces/` (above).
+`traces/neurolynq/` (above).
 
 **Calls,** `call  <op>  <monotonic_ms>  <wall_ms>  [arguments]`, as a protocol trace's, the
 arguments decimal unless said otherwise:

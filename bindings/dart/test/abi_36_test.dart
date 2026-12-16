@@ -2,20 +2,17 @@
 // device's calibrations, their warnings and the bytes its firmware rewrites, after the
 // dock_calibrations_shimmer3r and dock_calibration_warning_stale_ln_accel_default traces' connections.
 
-import 'dart:io';
-
 import 'package:shimmer_host_core/logandstream.dart';
 import 'package:shimmer_host_core/shimmer_host_core.dart';
 import 'package:test/test.dart';
 
 import 'trace_format.dart';
 
-const traces = '../../conformance/traces';
 
 /// A dock connected to the device a dock trace records: its connect, then each reply it read.
 DockProtocol docked(String name) {
   final d = DockProtocol();
-  for (final line in File('$traces/$name.trace').readAsLinesSync()) {
+  for (final line in traceFile(name).readAsLinesSync()) {
     final f = line.split('\t');
     if (f[0] != 'call') continue;
     final m = int.parse(f[2]), w = int.parse(f[3]);

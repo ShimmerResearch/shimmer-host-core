@@ -24,7 +24,7 @@ const wasm =
   process.env.SHIMMER_HOST_CORE_WASM ??
   new URL("target/wasm32-unknown-unknown/release/shimmer_host_core.wasm", root);
 const lib = await loadWasm(await readFile(wasm));
-const recorded = await readFile(new URL("conformance/traces/if820_shimmer3r_v1_01_022.trace", root), "utf8");
+const recorded = await readFile(new URL("conformance/traces/logandstream/if820_shimmer3r_v1_01_022.trace", root), "utf8");
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 const PREPARE = 1;

@@ -16,6 +16,8 @@ import 'package:shimmer_capture/kit/recorded.dart';
 import 'package:shimmer_host_core/logandstream.dart';
 import 'package:shimmer_host_core/shimmer_host_core.dart';
 
+import 'conformance_traces.dart';
+
 Future<String> loadTrace(String name) => File('assets/traces/$name.trace').readAsString();
 
 String hex(Uint8List bytes) => bytes.map((int b) => b.toRadixString(16).padLeft(2, '0')).join();
@@ -27,8 +29,8 @@ List<String> configurationWrites(TraceSensor sensor) =>
 /// The bytes of the [n]th file (from 0) a file records trace reads, decoded from its hex as the
 /// binding's replay decodes them: real files the firmware writes beside a data file.
 List<int> fileRecordsBytes(String trace, int n) {
-  final List<String> calls = File(
-    '../../../conformance/traces/$trace.trace',
+  final List<String> calls = conformanceTrace(
+    trace,
   ).readAsLinesSync().where((String l) => l.startsWith('call\t')).toList();
   // A WAV's call gives the file's length before its bytes.
   final String digits = calls[n].split('\t').last.trim();

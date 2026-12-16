@@ -22,13 +22,14 @@ import {
 import { TraceSensor } from "../src/index.ts";
 import { loadWasm } from "../src/wasm.ts";
 import { Configuration, ShimmerSession } from "../src/logandstream.ts";
+import { traceUrl } from "./traceFiles.ts";
 
 const root = new URL("../../../", import.meta.url);
 const wasm =
   process.env.SHIMMER_HOST_CORE_WASM ??
   new URL("target/wasm32-unknown-unknown/release/shimmer_host_core.wasm", root);
 const lib = await loadWasm(await readFile(wasm));
-const trace = (name: string) => readFile(new URL(`conformance/traces/${name}.trace`, root), "utf8");
+const trace = (name: string) => readFile(traceUrl(name), "utf8");
 
 /** The recorded Shimmer3R's configuration on an SR47-8-1 (ExG), and that identity. */
 async function exgBoard() {

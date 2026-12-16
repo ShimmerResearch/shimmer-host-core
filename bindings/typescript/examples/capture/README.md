@@ -165,7 +165,7 @@ clock, reads back), so a check that writes to it puts it back for the checks aft
 - `vendor/host-core/`: this checkout's own build, the binding's `dist/` (a folder per product family
   among its files: the page imports `index.js`, `logandstream.js`, `smartdock.js`, `capture.js`,
   `wasm.js` and `web.js`) and the core's `.wasm`;
-- `traces/`: `conformance/traces`.
+- `traces/`: each trace by its file name, from `conformance/traces`'s family folders.
 
 ## What is where
 

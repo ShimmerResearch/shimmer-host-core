@@ -52,7 +52,7 @@ def ready_session() -> VerisenseSession:
     v2.1.8, a board with a MAX86xxx): close it when done."""
     received = [
         line.split("\t")
-        for line in (TRACES / "verisense_session_debug_commands.trace").read_text(encoding="utf-8").splitlines()
+        for line in (TRACES / "verisense/verisense_session_debug_commands.trace").read_text(encoding="utf-8").splitlines()
         if line.startswith("call\treceive\t")
     ][:2]
     s = VerisenseSession()

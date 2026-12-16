@@ -16,9 +16,9 @@ import { If820Update } from "../src/if820.ts";
 import { loadWasm } from "../src/wasm.ts";
 import type { Equal } from "./conformance/common.ts";
 import { replayTrace } from "./conformance/traces.ts";
+import { traceFiles } from "./traceFiles.ts";
 
 const root = new URL("../../../", import.meta.url);
-const TRACES = new URL("conformance/traces/", root);
 
 export async function loadLibrary(): Promise<HostCore> {
   const path =
@@ -30,7 +30,7 @@ export async function loadLibrary(): Promise<HostCore> {
 const equal: Equal = (got, expected, where) => assert.deepEqual(got, expected, where);
 
 const lib = await loadLibrary();
-const names = (await readdir(TRACES)).filter((n) => n.endsWith(".trace")).sort();
+const names = [...traceFiles.keys()];
 
 test("there are traces", () => {
   assert.ok(names.length >= 20);
@@ -62,7 +62,7 @@ test("a chunk size that is not a whole positive number is refused before anythin
 
 for (const name of names) {
   test(name.replace(/\.trace$/, ""), async () => {
-    replayTrace(lib, await readFile(new URL(name, TRACES), "utf8"), equal);
+    replayTrace(lib, await readFile(traceFiles.get(name)!, "utf8"), equal);
   });
 }
 

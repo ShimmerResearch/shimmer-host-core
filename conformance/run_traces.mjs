@@ -2418,12 +2418,19 @@ function nodeReplay(name, trace) {
   }
 }
 
+// A folder for each product family (README.md): each trace by its file name, in name order.
 const dir = new URL("traces/", here);
-const names = (await readdir(dir)).filter((n) => n.endsWith(".trace")).sort();
+const files = new Map();
+for (const family of (await readdir(dir, { withFileTypes: true })).filter((d) => d.isDirectory())) {
+  for (const n of await readdir(new URL(`${family.name}/`, dir))) {
+    if (n.endsWith(".trace")) files.set(n, new URL(`${family.name}/${n}`, dir));
+  }
+}
+const names = [...files.keys()].sort();
 let failed = 0;
 for (const name of names) {
   try {
-    const trace = await readFile(new URL(name, dir), "utf8");
+    const trace = await readFile(files.get(name), "utf8");
     const replayer = trace.startsWith(SD_HEADER)
       ? sdReplay
       : trace.startsWith(IF820_HEADER)

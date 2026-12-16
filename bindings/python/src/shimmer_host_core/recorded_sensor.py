@@ -6,7 +6,7 @@ same in every binding. This module only keeps time and moves bytes.
     from shimmer_host_core import RecordedSensor
     from shimmer_host_core.logandstream import Session
 
-    text = Path("conformance/traces/shimmer3r_session.trace").read_text(encoding="utf-8")
+    text = Path("conformance/traces/logandstream/shimmer3r_session.trace").read_text(encoding="utf-8")
     sensor = RecordedSensor([text])
     with Session(sensor.link()) as s:    # opens at once: it has nothing to connect to
         print(s.identity)

@@ -139,7 +139,7 @@ public class RecordingTest {
 	}
 
 	static List<String> lines(String trace) throws IOException {
-		return Files.readAllLines(new File(TRACES, trace + ".trace").toPath(), StandardCharsets.UTF_8);
+		return Files.readAllLines(RecordedSensor.find(TRACES, trace).toPath(), StandardCharsets.UTF_8);
 	}
 
 	private static int indexOf(List<Channel> channels, String name, Channel.Format format) {

@@ -35,7 +35,7 @@ public class LogAndStreamSessionTest {
 
 	private static final long WAIT_MS = 10000;
 	private static final File TRACE = new File(System.getProperty("shimmer.traces", "../../conformance/traces"),
-			"shimmer3r_session.trace");
+			"logandstream/shimmer3r_session.trace");
 
 	/** The trace's writes (TX) and the bytes the device sent (RX), in order. */
 	private static final class Entry {
@@ -345,7 +345,7 @@ public class LogAndStreamSessionTest {
 
 	/** A session over the recorded device of another conformance trace, connected and READY. */
 	private Recorder startOn(String trace) throws Exception {
-		File file = new File(TRACE.getParentFile(), trace + ".trace");
+		File file = TraceReplayTest.trace(trace);
 		mDevice = new RecordedDevice(Files.readAllLines(file.toPath(), StandardCharsets.UTF_8));
 		Recorder recorder = new Recorder();
 		mHost = new LogAndStreamSession(mDevice, recorder);

@@ -404,7 +404,7 @@ def config_view_line(p: LogAndStreamProtocol, op: str, edits: str, key: str) -> 
         return f"{op}\t{rows}\t{'|'.join(c.problems) or 'none'}"
 
 
-@pytest.mark.parametrize("trace", sorted(TRACES.glob("*.trace")), ids=lambda t: t.stem)
+@pytest.mark.parametrize("trace", sorted(TRACES.glob("*/*.trace"), key=lambda t: t.name), ids=lambda t: t.stem)
 def test_replays_identically(trace: Path) -> None:
     lines = trace.read_text(encoding="utf-8").splitlines()
     if lines[0] == SD_HEADER:
@@ -1054,7 +1054,7 @@ def replay_reconnect(lines: list[str]) -> None:
 
 
 def test_there_are_traces() -> None:
-    traces = list(TRACES.glob("*.trace"))
+    traces = list(TRACES.glob("*/*.trace"))  # in the family folders
     assert len(traces) >= 381
     assert len([t for t in traces if t.name.startswith("sd_")]) >= 7
     assert len([t for t in traces if t.name.startswith("if820_")]) >= 10
