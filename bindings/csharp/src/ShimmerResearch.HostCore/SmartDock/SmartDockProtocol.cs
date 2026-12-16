@@ -5,7 +5,7 @@ using ShimmerResearch.HostCore.Interop;
 
 namespace ShimmerResearch.HostCore.SmartDock
 {
-    /// <summary>What a <see cref="SmartDockProtocol"/> request asked, as the C ABI numbers them (SHIMMER_BASE_REQUEST_).</summary>
+    /// <summary>What a <see cref="SmartDockProtocol"/> request asked, as the C ABI numbers them (SHIMMER_SMARTDOCK_REQUEST_).</summary>
     public enum SmartDockRequest
     {
         ReadOccupancy = Abi.SmartDockRequestReadOccupancy,
@@ -14,7 +14,7 @@ namespace ShimmerResearch.HostCore.SmartDock
         DisconnectAllSlots = Abi.SmartDockRequestDisconnectAllSlots,
     }
 
-    /// <summary>How a <see cref="SmartDockProtocol"/> request ended, as the C ABI numbers them (SHIMMER_BASE_).</summary>
+    /// <summary>How a <see cref="SmartDockProtocol"/> request ended, as the C ABI numbers them (SHIMMER_SMARTDOCK_).</summary>
     public enum SmartDockOutcome
     {
         Complete = Abi.SmartDockComplete,
@@ -30,7 +30,7 @@ namespace ShimmerResearch.HostCore.SmartDock
         Unfinished = Abi.SmartDockUnfinished,
     }
 
-    /// <summary>How a base routes a slot to the Shimmer's UART, as the C ABI numbers them (SHIMMER_SLOT_).</summary>
+    /// <summary>How a base routes a slot to the Shimmer's UART, as the C ABI numbers them (SHIMMER_SMARTDOCK_SLOT_).</summary>
     public enum SlotAccess
     {
         /// <summary>The Shimmer's UART only; the slot settles for 1500 ms.</summary>
