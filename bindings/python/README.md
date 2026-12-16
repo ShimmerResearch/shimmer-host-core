@@ -877,10 +877,35 @@ by name; `tests/test_recorded_sensor.py` holds this binding's side of the record
 the state it keeps across links, its module update channel), and `BleLink`'s tests run it against a
 stand-in for bleak's client. None needs a device.
 
-A wheel is one platform's: copy that platform's library into `src/shimmer_host_core/lib/`, then
-`python -m pip wheel . -w dist --no-deps` (tagged `py3-none-<platform>`). CI builds one per OS and
-loads each from a clean environment (`python -m shimmer_host_core` prints which library it
-loaded).
+**A wheel** carries one platform's library, so it is tagged for that platform
+(`py3-none-<platform>`) and serves every Python 3 from 3.9. `build_wheel.py` builds one and checks
+it:
+
+```
+python build_wheel.py                                    # this machine's, from target/release
+python build_wheel.py --target x86_64-unknown-linux-gnu  # builds the library first, then the wheel
+```
+
+- **Without `--target`** it takes the library in `target/release` (or `--library`) and this
+  machine's tag, as CI's wheel does. PyPI refuses that tag on Linux (`linux_*`).
+- **With `--target`** it builds the library for that Rust target, and gives the wheel the tag PyPI
+  takes:
+  - Windows: `win_amd64` or `win_arm64`.
+  - macOS, on a Mac: `macosx_11_0_arm64` or `macosx_10_12_x86_64`, the library built for that
+    macOS.
+  - Linux, from any OS: `manylinux_2_17_x86_64` or `manylinux_2_17_aarch64`, the library built
+    against glibc 2.17 with cargo-zigbuild.
+- **The checks:** the tag; one library, the right one; the licence; and `twine check --strict`,
+  which also checks that PyPI can show the package's page. A Linux library must need no glibc newer
+  than its tag's.
+
+The script needs twine. A Linux target also needs ziglang and cargo-zigbuild
+(`pip install twine ziglang cargo-zigbuild`), and the target's standard library
+(`rustup target add <target>`). It gives `setup.py` the tag in `SHIMMER_WHEEL_PLATFORM`.
+
+The package's page on PyPI is `PYPI.md`. Its licence is `LICENSE`, a copy of the repository's,
+which `tests/test_package.py` keeps the same. CI builds a wheel on each OS and loads it from a clean
+environment (`python -m shimmer_host_core` prints which library it loaded).
 
 **The streaming keep-alive** (C ABI 39): `set_stream_keep_alive(True)` has the library write to the device every 2 s while streaming (DUMMY_COMMAND where the firmware takes it unanswered, otherwise a status read), and `stream_keep_alive` says whether it does; off by default. A host turns it on for an Android Bluetooth Classic link, which Android puts into sniff mode once the phone has written nothing for 5 s; a PC does not sniff a streaming link, and BLE has no sniff mode.
 
