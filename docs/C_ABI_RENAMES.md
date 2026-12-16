@@ -1,9 +1,9 @@
-# The C ABI's names by family (C ABI 43)
+# The C ABI's names by family (C ABI 44)
 
-C ABI 43 gave every name in `include/shimmer_host_core.h` its product family's prefix, so
+C ABI 44 gave every name in `include/shimmer_host_core.h` its product family's prefix, so
 that a name says which device it is for (DEV-1737). Nothing else changed: each function takes
 and returns what it did, and each constant keeps its value. A binding or host written against
-C ABI 42 needs only these names changed.
+C ABI 43 needs only these names changed.
 
 - **LogAndStream** (a Shimmer3 or Shimmer3R, over Bluetooth or its dock):
   `shimmer_host_core_logandstream_*`, `ShimmerLogAndStream*`, `SHIMMER_LOGANDSTREAM_*` and
@@ -21,7 +21,7 @@ C ABI 42 needs only these names changed.
 
 ## Functions
 
-| Before | From C ABI 43 |
+| Before | From C ABI 44 |
 |---|---|
 | `shimmer_host_core_audio` | `shimmer_host_core_logandstream_audio` |
 | `shimmer_host_core_audio_fingerprint_file_parse` | `shimmer_host_core_logandstream_audio_fingerprint_file_parse` |
@@ -324,7 +324,7 @@ C ABI 42 needs only these names changed.
 
 ## Types
 
-| Before | From C ABI 43 |
+| Before | From C ABI 44 |
 |---|---|
 | `ShimmerHostCore` | `ShimmerLogAndStream` |
 | `ShimmerDock` | `ShimmerLogAndStreamDock` |
@@ -334,7 +334,7 @@ C ABI 42 needs only these names changed.
 
 ## Constants
 
-| Before | From C ABI 43 |
+| Before | From C ABI 44 |
 |---|---|
 | `SHIMMER_BASE_COMPLETE` | `SHIMMER_SMARTDOCK_COMPLETE` |
 | `SHIMMER_BASE_MALFORMED_REPLY` | `SHIMMER_SMARTDOCK_MALFORMED_REPLY` |

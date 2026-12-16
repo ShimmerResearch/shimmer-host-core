@@ -15,7 +15,9 @@
 //! known, the harmless READ STATUS (`11 00 00`, `verisense::message::read_status`) goes first,
 //! and `$` only once that has gone unanswered; a Nordic vendor ID always takes that order,
 //! whatever the host asks. READ STATUS is given `PROBE_TIMEOUT_MS` at least, whatever wait the host
-//! asks for, and `$` never follows a Verisense reply that has begun but not finished. Behind the
+//! asks for, and `$` never follows a Verisense reply that has begun but not finished. A reply is
+//! looked for outside `$` frames only: one still arriving is not read as one (its payload is any
+//! bytes at all), and at the deadline it is given `FRAME_ARRIVAL_MS` to finish. Behind the
 //! FTDI bridges, which carry no Verisense, `$` goes first. A bootloader (1915:521F) is sent nothing
 //! at all, and a Nordic port whose product ID the host does not know, which may be one, is never
 //! sent `$`.
@@ -68,6 +70,11 @@ pub const NORDIC_VENDOR_ID: u16 = USB_APPLICATION_PORT.vendor;
 /// How long each step waits for its answer, by default; and the least READ STATUS is given before
 /// `$`, whatever the host asks.
 pub const PROBE_TIMEOUT_MS: u64 = 600;
+
+/// How long past READ STATUS's deadline a `$` frame that has begun is given to finish, once: the
+/// longest frame takes 12 ms at 115200 baud. A Span relaying RX_DATA may be part-way through one
+/// at any moment, and a frame's payload must not be read as a Verisense reply.
+pub const FRAME_ARRIVAL_MS: u64 = 100;
 
 /// A port's USB IDs, as far as the host knows them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -216,8 +223,14 @@ impl Default for ProbeOptions {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Stage {
     Idle,
-    Native { deadline: u64 },
-    Dollar { deadline: u64 },
+    /// `extended`: a `$` frame still arriving at the deadline has been given its time.
+    Native {
+        deadline: u64,
+        extended: bool,
+    },
+    Dollar {
+        deadline: u64,
+    },
     Done,
 }
 
@@ -292,7 +305,7 @@ impl PortProbe {
         match self.stage {
             Stage::Native { .. } => {
                 self.rx.extend_from_slice(bytes);
-                if native_reply(&self.rx) == NativeReply::Whole {
+                if native_scan(&self.rx, false).reply == NativeReply::Whole {
                     self.steps.push(ProbeStep {
                         sent: read_status(),
                         received: self.rx.clone(),
@@ -317,8 +330,24 @@ impl PortProbe {
     /// Call at `next_deadline`: a step's answer has not come.
     pub fn tick(&mut self, now_ms: u64) -> Vec<Vec<u8>> {
         match self.stage {
-            Stage::Native { deadline } if now_ms >= deadline => {
-                if native_reply(&self.rx) != NativeReply::None {
+            Stage::Native { deadline, extended } if now_ms >= deadline => {
+                let mut scan = native_scan(&self.rx, false);
+                if scan.arriving {
+                    if !extended {
+                        self.stage = Stage::Native {
+                            deadline: now_ms.saturating_add(FRAME_ARRIVAL_MS),
+                            extended: true,
+                        };
+                        return Vec::new();
+                    }
+                    // Still unfinished. After whole `$` frames it is one more of a port that
+                    // speaks `$`. With none before it, it may be no frame at all, and whatever
+                    // follows its `$` is looked at, so that it cannot hide a reply.
+                    if scan.frames == 0 {
+                        scan = native_scan(&self.rx, true);
+                    }
+                }
+                if scan.reply != NativeReply::None {
                     // A reply has begun: whatever is still to come, the port speaks the Verisense
                     // protocol, and `$` is not sent.
                     self.steps.push(ProbeStep {
@@ -362,7 +391,7 @@ impl PortProbe {
     /// before `start` and once it has a role.
     pub fn next_deadline(&self) -> Option<u64> {
         match self.stage {
-            Stage::Native { deadline } | Stage::Dollar { deadline } => Some(deadline),
+            Stage::Native { deadline, .. } | Stage::Dollar { deadline } => Some(deadline),
             Stage::Idle | Stage::Done => None,
         }
     }
@@ -393,7 +422,10 @@ impl PortProbe {
         if native {
             let wait = self.options.timeout_ms.max(PROBE_TIMEOUT_MS);
             let deadline = now_ms.saturating_add(wait);
-            self.stage = Stage::Native { deadline };
+            self.stage = Stage::Native {
+                deadline,
+                extended: false,
+            };
             vec![read_status()]
         } else {
             let deadline = now_ms.saturating_add(self.options.timeout_ms);
@@ -479,18 +511,43 @@ enum NativeReply {
     Whole,
 }
 
-/// Whether the bytes hold a Verisense reply: a header whose command is a response, an ACK or a
-/// NACK, and three bytes from it on for a whole one. Whole `$` frames are passed over (a node's
-/// power-on reset, a Span's RX_DATA), and so is any byte that is no reply's header, so that a
-/// reply after either is still found. Loose on purpose: the question is whether something
-/// speaking that protocol is there, not what it said.
-fn native_reply(rx: &[u8]) -> NativeReply {
+/// What `native_scan` found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct NativeScan {
+    reply: NativeReply,
+    /// Whole `$` frames passed over before the scan ended.
+    frames: usize,
+    /// The scan ended at a `$` frame that has begun and not finished.
+    arriving: bool,
+}
+
+/// Looks for a Verisense reply: a header whose command is a response, an ACK or a NACK, and three
+/// bytes from it on for a whole one. Whole `$` frames are passed over (a node's power-on reset, a
+/// Span's RX_DATA), and so is any byte that is no reply's header, so that a reply after either is
+/// still found. A `$` frame that has begun and not finished ends the scan, `arriving`: its payload
+/// is any bytes at all, and half of them would read as a reply's header. `into_unfinished` looks
+/// at the bytes after such a `$` instead, for the caller that has given it its time to finish.
+/// Loose on purpose: the question is whether something speaking that protocol is there, not what
+/// it said.
+fn native_scan(rx: &[u8], into_unfinished: bool) -> NativeScan {
     let mut rest = rx;
+    let mut frames = 0;
     while let Some(&first) = rest.first() {
         if first == b'$' {
-            if let Front::Frame(_, size) = front(rest) {
-                rest = &rest[size..];
-                continue;
+            match front(rest) {
+                Front::Frame(_, size) => {
+                    frames += 1;
+                    rest = &rest[size..];
+                    continue;
+                }
+                Front::Partial if !into_unfinished => {
+                    return NativeScan {
+                        reply: NativeReply::None,
+                        frames,
+                        arriving: true,
+                    };
+                }
+                Front::Partial | Front::Junk | Front::Damaged => {}
             }
         }
         let reply = matches!(
@@ -504,15 +561,24 @@ fn native_reply(rx: &[u8]) -> NativeReply {
             )
         );
         if reply {
-            return if rest.len() >= 3 {
+            let reply = if rest.len() >= 3 {
                 NativeReply::Whole
             } else {
                 NativeReply::Begun
             };
+            return NativeScan {
+                reply,
+                frames,
+                arriving: false,
+            };
         }
         rest = &rest[1..];
     }
-    NativeReply::None
+    NativeScan {
+        reply: NativeReply::None,
+        frames,
+        arriving: false,
+    }
 }
 
 /// The first whole `$` frame whose CRC holds and that is neither a power-on reset nor RX_DATA,

@@ -35,10 +35,11 @@ permissions:
   contents: read
 
 jobs:
-  # Which of the jobs below a run needs. A PR's files decide it: a change to the core (or to the
-  # conformance traces) reaches every binding, and a change to one binding reaches that binding.
-  # The night's run and a run by hand take everything. Every other job needs this one, so a draft
-  # PR, which skips it, runs nothing.
+  # Which of the jobs below a run needs. On a PR, what has changed since its last run that passed
+  # decides it, since what that run tested still stands, or the PR's own files when it has no such
+  # run: a change to the core (or to the conformance traces) reaches every binding, and a change
+  # to one binding reaches that binding. The night's run and a run by hand take everything. Every
+  # other job needs this one, so a draft PR, which skips it, runs nothing.
   changes:
     name: What the change reaches
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
@@ -61,11 +62,13 @@ jobs:
       core_os: ${{ steps.reach.outputs.core_os }}
       dart_os: ${{ steps.reach.outputs.dart_os }}
     steps:
-      - name: Decide from the PR's files, or take everything
+      - name: Decide from what the PR changed since it last passed, or take everything
         id: reach
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
           put() { echo "$1=$2" >> "$GITHUB_OUTPUT"; echo "$1=$2"; }
@@ -73,9 +76,42 @@ jobs:
           files=
           case "$GITHUB_EVENT_NAME" in
             pull_request)
-              # The PR's files, less those no job reads.
-              files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate --jq '.[].filename' \
-                | grep -v -E '\.md$|^bindings/test-runs/' || true)
+              # What changed since the PR's last run that passed: what that run tested still
+              # stands, so a push of Markdown or run records alone runs nothing past this job.
+              # That run must have decided what to run (a draft's run decides nothing), and its
+              # commit must be in this one's history. A run by hand on the branch took everything,
+              # so it counts too. Without one (the PR's first run, or after a rebase), or past the
+              # 300 files a comparison lists, the PR's own files. Renamed files count by both names.
+              based=false
+              changed=
+              for run in $(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
+                  -f branch="$HEAD_REF" -f status=success -F per_page=20 \
+                  --jq ".workflow_runs[] | select(.event == \"workflow_dispatch\" or any(.pull_requests[]; .number == $PR)) | \"\(.id),\(.head_sha)\""); do
+                decided=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/${run%,*}/jobs" \
+                  --jq '.jobs[] | select(.name == "What the change reaches") | .conclusion' || true)
+                [ "$decided" = success ] || continue
+                since=${run#*,}
+                compared=$(gh api "repos/$GITHUB_REPOSITORY/compare/$since...$HEAD_SHA" \
+                  --jq '.status, (.files | length), (.files[] | .filename, (.previous_filename // empty))' \
+                  || echo unknown)
+                status=$(head -n 1 <<< "$compared")
+                count=$(sed -n 2p <<< "$compared")
+                if { [ "$status" = ahead ] || [ "$status" = identical ]; } && [ "${count:-300}" -lt 300 ]; then
+                  echo "Since run ${run%,*}, which passed at $since: $count files changed"
+                  changed=$(tail -n +3 <<< "$compared")
+                  based=true
+                else
+                  echo "The last run that passed, ${run%,*} at $since, is not in this commit's history, or too far behind it (compared: $status, ${count:-?} files)"
+                fi
+                break
+              done
+              if [ "$based" = false ]; then
+                echo "The PR's own files"
+                changed=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate \
+                  --jq '.[] | .filename, (.previous_filename // empty)')
+              fi
+              # Less those no job reads.
+              files=$(grep -v -E '\.md$|^bindings/test-runs/' <<< "$changed" || true)
               printf 'Files the jobs read:\n%s\n' "$files"
               # A change to the workflow runs all of it, so that it is checked whole.
               if grep -q -E '^\.github/workflows/' <<< "$files"; then full=true; fi

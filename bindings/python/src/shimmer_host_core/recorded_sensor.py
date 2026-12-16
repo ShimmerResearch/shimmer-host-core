@@ -353,6 +353,9 @@ class RecordedSensor:
             with self._lock:
                 if self._h:
                     self._lib.shimmer_host_core_recorded_sent(self._h, sid)
+            # Reporting it sent hands over the answers to writes made while it was on its way: a
+            # device answers in the order it is written to.
+            self._carry_out()
             return data
 
         return send
