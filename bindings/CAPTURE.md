@@ -777,7 +777,7 @@ were not touched.
 |---|---|---|
 | 1 | Auto-reconnect after a BLE or Classic drop, with a banner, Cancel, and the stream, log or recording resumed. A drop mid-recording ends the recording here | **Closed** in the TypeScript, React Native, Python, C#, Java and Android apps (DEV-1542): the policy is the library's (`reconnector_*`, C ABI 33; **Reconnecting automatically**, above), and a try given up on has its pending connect ended. No app but the TypeScript one has reconnected a real unit yet. The Swift and Flutter apps do not reconnect yet |
 | 13 | The clock set while the sensor logs to its SD card (the streaming gate alone did not hold it) | **Closed**: held while it streams, logs or finishes a stop |
-| 41 | Distribution: the page needs `vendor/host-core/` (the WebAssembly and its glue), built from a private repository; deploying it to shimmer-capture-web's URL publishes both | **Open**: a decision, not code |
+| 41 | Distribution: the page needs `vendor/host-core/` (the WebAssembly and its glue), built from this repository; deploying it to shimmer-capture-web's URL publishes both | **Closed**: this repository is public, so the page publishes nothing its source does not, under the same licence (`LICENSE`) |
 
 **Should close before the swap**
 
