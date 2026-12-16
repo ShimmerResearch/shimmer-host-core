@@ -27,7 +27,7 @@ public enum SmartDockOutcome: Int32, CaseIterable, Sendable {
     case unfinished = 5
 }
 
-/// How a slot is routed, by the C ABI's fixed codes (SHIMMER_SLOT_): without its SD card, only the
+/// How a slot is routed, by the C ABI's fixed codes (SHIMMER_SMARTDOCK_SLOT_): without its SD card, only the
 /// Shimmer's UART; with it, the host sees the card as a USB drive too.
 public enum SlotAccess: Int32, CaseIterable, Sendable {
     case withoutSdCard = 0

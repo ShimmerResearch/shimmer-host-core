@@ -201,7 +201,7 @@ private func snake(_ name: String) -> String {
         let inHeader = matches("\\b(shimmer_host_core_neurolynq_span_\\w+)\\(", in: cHeader)
         #expect(inHeader.count == 28)
         let source = try String(
-            contentsOf: repository.appendingPathComponent("bindings/swift/Sources/ShimmerHostCore/Span.swift"),
+            contentsOf: repository.appendingPathComponent("bindings/swift/Sources/ShimmerNeuroLynq/Span.swift"),
             encoding: .utf8)
         #expect(matches("\\b(shimmer_host_core_neurolynq_span_\\w+)\\b", in: source) == inHeader)
     }

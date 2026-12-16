@@ -45,7 +45,7 @@ sensor is common, and its Bluetooth module update channel (`moduleUpdate()`, a
 `RecordedUpdateChannel`) comes with `ShimmerIf820`. `ShimmerHostCoreBLE`, the CoreBluetooth link,
 depends on none of them.
 
-Before C ABI 43 everything was in `ShimmerHostCore`: code written then keeps that import and adds
+Before C ABI 44 everything was in `ShimmerHostCore`: code written then keeps that import and adds
 its families'. These names changed with the split:
 - `VerisenseRecord`, `VerisenseField` and `VerisenseValue` are `FieldRecord`, `Field` and
   `FieldValue`, the records that Verisense payloads, factory test reports and file records all read
