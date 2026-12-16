@@ -1,4 +1,4 @@
-namespace ShimmerResearch.HostCore
+namespace ShimmerResearch.HostCore.LogAndStream
 {
     /// <summary>
     /// A run of configuration bytes the firmware rewrites itself on a write (C ABI 34): from byte

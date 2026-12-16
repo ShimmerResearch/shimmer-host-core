@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using ShimmerResearch.HostCore.Interop;
 
-namespace ShimmerResearch.HostCore
+namespace ShimmerResearch.HostCore.Verisense
 {
     /// <summary>A write to make to a Verisense: with response (acknowledged at the ATT layer) for a stream's stop, else without.</summary>
     public sealed record VerisenseWrite(byte[] Data, bool WithResponse);

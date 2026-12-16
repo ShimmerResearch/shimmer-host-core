@@ -1,4 +1,4 @@
-namespace ShimmerResearch.HostCore
+namespace ShimmerResearch.HostCore.LogAndStream
 {
     /// <summary>One ExG mode a device has (C ABI 34): the picker's label and the sensor key that turns it on.</summary>
     public sealed record ExgMode(string Label, string Sensor);

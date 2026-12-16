@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using ShimmerResearch.HostCore.If820;
 using ShimmerResearch.HostCore.Interop;
 
 namespace ShimmerResearch.HostCore

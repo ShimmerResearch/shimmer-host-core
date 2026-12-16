@@ -9,6 +9,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using ShimmerResearch.HostCore;
 using ShimmerResearch.HostCore.Ble;
+using ShimmerResearch.HostCore.LogAndStream;
 using static System.FormattableString;
 
 namespace ShimmerHil

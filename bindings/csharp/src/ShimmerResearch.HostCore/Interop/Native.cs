@@ -45,8 +45,8 @@ namespace ShimmerResearch.HostCore.Interop
         public const int EventDockResult = 20;
         public const int EventOccupancy = 21;
         public const int EventActiveSlot = 22;
-        public const int EventBaseRestarted = 23;
-        public const int EventBaseResult = 24;
+        public const int EventSmartDockRestarted = 23;
+        public const int EventSmartDockResult = 24;
         public const int EventEventStreamResult = 30;
         public const int EventEventRecord = 31;
         public const int EventEventChannelStatus = 32;
@@ -80,17 +80,17 @@ namespace ShimmerResearch.HostCore.Interop
         public const int NameRecordOffset = 1936;
         public const int NameRecordSize = 80;
 
-        public const int BaseRequestReadOccupancy = 0;
-        public const int BaseRequestReadActiveSlot = 1;
-        public const int BaseRequestSelectSlot = 2;
-        public const int BaseRequestDisconnectAllSlots = 3;
+        public const int SmartDockRequestReadOccupancy = 0;
+        public const int SmartDockRequestReadActiveSlot = 1;
+        public const int SmartDockRequestSelectSlot = 2;
+        public const int SmartDockRequestDisconnectAllSlots = 3;
 
-        public const int BaseComplete = 0;
-        public const int BaseRefused = 1;
-        public const int BaseUnanswered = 2;
-        public const int BaseMalformedReply = 3;
-        public const int BaseOtherSlot = 4;
-        public const int BaseUnfinished = 5;
+        public const int SmartDockComplete = 0;
+        public const int SmartDockRefused = 1;
+        public const int SmartDockUnanswered = 2;
+        public const int SmartDockMalformedReply = 3;
+        public const int SmartDockOtherSlot = 4;
+        public const int SmartDockUnfinished = 5;
 
         public const int SlotWithoutSdCard = 0;
         public const int SlotWithSdCard = 1;

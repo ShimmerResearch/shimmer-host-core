@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using ShimmerResearch.HostCore.Interop;
 
-namespace ShimmerResearch.HostCore
+namespace ShimmerResearch.HostCore.LogAndStream
 {
     /// <summary>What a <see cref="DockProtocol"/> request asked, as the C ABI numbers them (SHIMMER_DOCK_REQUEST_).</summary>
     public enum DockRequest
@@ -48,6 +48,9 @@ namespace ShimmerResearch.HostCore
     /// <param name="Message">What was done, or why not; for a complete ReadBluetoothModuleVersion, the module's own text (empty if the firmware has none).</param>
     public sealed record DockResult(DockRequest Request, DockOutcome Outcome, string Message)
     {
+        /// <summary>How a dock's request ended, as a <see cref="EventType.DockResult"/> event says; null for any other event.</summary>
+        public static DockResult? Of(Event e) => e.Carried<DockResult>();
+
         public bool Complete => Outcome == DockOutcome.Complete;
 
         /// <summary>The request and the outcome, as the C ABI gives them.</summary>
@@ -69,7 +72,7 @@ namespace ShimmerResearch.HostCore
     /// (bindings/HOST.md says how), calls <see cref="Connect"/>, passes every chunk it reads to
     /// <see cref="Receive"/>, calls <see cref="Tick"/> when <see cref="NextDeadline"/> is due, writes
     /// each of an <see cref="Output"/>'s writes as one write, and calls <see cref="LinkLost"/> when the
-    /// port goes. Every request ends with one DockResult event (<see cref="Event.Dock"/>), in the order
+    /// port goes. Every request ends with one DockResult event (<see cref="DockResult.Of(Event)"/>), in the order
     /// made; calls made while one is under way wait their turn. Both clocks default to now.</para>
     /// <para>Not thread-safe: one thread at a time. One object serves one port; dispose of it when done.</para>
     /// </remarks>
@@ -504,7 +507,7 @@ namespace ShimmerResearch.HostCore
                 {
                     var v = Values();
                     var report = Text();
-                    return new Event(EventType.FactoryTestResult) { Values = v, Message = report, FactoryTest = FactoryTestResult.FromValues(v, report) };
+                    return new Event(EventType.FactoryTestResult) { Values = v, Message = report }.With(FactoryTestResult.FromValues(v, report));
                 }
                 case Abi.EventExpansionBoardMemory:
                 {
@@ -516,7 +519,7 @@ namespace ShimmerResearch.HostCore
                 {
                     var v = Values();
                     var message = Text();
-                    return new Event(EventType.DockResult) { Values = v, Message = message, Dock = DockResult.FromValues(v, message) };
+                    return new Event(EventType.DockResult) { Values = v, Message = message }.With(DockResult.FromValues(v, message));
                 }
                 case Abi.EventInitialised:
                 case Abi.EventError:

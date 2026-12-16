@@ -9,6 +9,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using ShimmerCapture;
 using ShimmerResearch.HostCore;
+using ShimmerResearch.HostCore.LogAndStream;
 using Xunit;
 
 namespace ShimmerCapture.Tests
@@ -109,7 +110,7 @@ namespace ShimmerCapture.Tests
             var logging = both with { Streaming = false };
             var idle = streaming with { Streaming = false };
             StreamResumeAction Plan(DropInfo before, bool? streamingNow, bool? loggingNow) =>
-                Reconnector.PlanStreamResume(before.Streaming, before.SdLogging, streamingNow, loggingNow);
+                StreamResume.Plan(before.Streaming, before.SdLogging, streamingNow, loggingNow);
 
             // The firmware stops the stream on a lost link: it is started again.
             Assert.Equal(StreamResumeAction.StartStreaming, Plan(streaming, false, false));

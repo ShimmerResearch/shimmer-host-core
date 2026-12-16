@@ -3,8 +3,9 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using ShimmerResearch.HostCore.If820;
 
-namespace ShimmerResearch.HostCore
+namespace ShimmerResearch.HostCore.LogAndStream
 {
     /// <summary>A session command that could not finish: the link was lost, the protocol failed, it took too long, or the session is closed.</summary>
     public class ShimmerSessionException : Exception
@@ -27,19 +28,6 @@ namespace ShimmerResearch.HostCore
 
     /// <summary>How a data-rate test ended: its figures and its message.</summary>
     public sealed record DataRateResult(DataRate Figures, string Message);
-
-    /// <summary>What <see cref="ShimmerSession.UpdateModuleAsync"/> reports as it goes.</summary>
-    public sealed class ModuleUpdateOptions
-    {
-        /// <summary>The first write's size (512 if 0; 20 at the least).</summary>
-        public int FirstChunk { get; set; }
-
-        /// <summary>Bytes of the image the module has taken, of the whole.</summary>
-        public Action<long, long>? OnProgress { get; set; }
-
-        /// <summary>What the update is doing, to show.</summary>
-        public Action<string>? OnStatus { get; set; }
-    }
 
     /// <summary>
     /// One device on one link, through the protocol (bindings/HOST.md's session): the handshake,
@@ -367,7 +355,7 @@ namespace ShimmerResearch.HostCore
             return Step(() => Wait<FactoryTestResult>(FactoryTestMs, "the factory test", (e, resolve) =>
             {
                 if (e?.Type == EventType.FactoryTestReportText) onText?.Invoke(e.Message ?? "");
-                if (e?.Type == EventType.FactoryTestResult) result = e.FactoryTest;
+                if (e?.Type == EventType.FactoryTestResult) result = FactoryTestResult.Of(e);
                 if (result == null || _protocol.State == State.FactoryTesting) return false;
                 resolve(result);
                 return true;
@@ -427,7 +415,7 @@ namespace ShimmerResearch.HostCore
             return Step(() => Wait<SdResult>(null, $"the SD download of {path}", (e, resolve) =>
             {
                 if (e?.Type == EventType.SdData) onData?.Invoke(e.SdOffset!.Value, e.Packet!);
-                if (e?.Type == EventType.SdResult) result = e.Sd;
+                if (e?.Type == EventType.SdResult) result = SdResult.Of(e);
                 if (result == null || _protocol.State == State.Transferring) return false;
                 resolve(result);
                 return true;
@@ -445,15 +433,15 @@ namespace ShimmerResearch.HostCore
 
         /// <summary>Reads the device's name record; completes with its result, the record then <see cref="NameRecord"/>.</summary>
         public Task<NamesResult> ReadNamesAsync() =>
-            Step(() => WaitForEvent(EventType.NamesResult, StepMs, "the names read", e => e.Names!), () => _protocol.ReadNames());
+            Step(() => WaitForEvent(EventType.NamesResult, StepMs, "the names read", e => NamesResult.Of(e)!), () => _protocol.ReadNames());
 
         /// <summary>Writes the device's names and reads them back.</summary>
         public Task<NamesResult> WriteNamesAsync(Names names) =>
-            Step(() => WaitForEvent(EventType.NamesResult, StepMs, "the names write", e => e.Names!), () => _protocol.WriteNames(names));
+            Step(() => WaitForEvent(EventType.NamesResult, StepMs, "the names write", e => NamesResult.Of(e)!), () => _protocol.WriteNames(names));
 
         /// <summary>Writes this hardware's stock names, and reads them back.</summary>
         public Task<NamesResult> RestoreStockNamesAsync() =>
-            Step(() => WaitForEvent(EventType.NamesResult, StepMs, "the names write", e => e.Names!), () => _protocol.RestoreStockNames());
+            Step(() => WaitForEvent(EventType.NamesResult, StepMs, "the names write", e => NamesResult.Of(e)!), () => _protocol.RestoreStockNames());
 
         /// <summary>Arms or disarms the reboot on disconnect.</summary>
         public Task<CommandResult> SetRebootOnDisconnectAsync(bool arm) =>
@@ -462,7 +450,7 @@ namespace ShimmerResearch.HostCore
         /// <summary>The firmware's data-rate test for <paramref name="durationMs"/>; completes with its result.</summary>
         public Task<DataRateResult> DataRateTestAsync(uint durationMs) =>
             Step(() => WaitForEvent(EventType.DataRateResult, (int)durationMs + StepMs, "the data-rate test",
-                e => new DataRateResult(e.DataRate!, e.Message ?? "")), () => _protocol.StartDataRateTest(durationMs));
+                e => new DataRateResult(DataRate.Of(e)!, e.Message ?? "")), () => _protocol.StartDataRateTest(durationMs));
 
         /// <summary>Reads the battery now, also while streaming.</summary>
         public Task<Battery> ReadBatteryAsync() =>
@@ -470,7 +458,7 @@ namespace ShimmerResearch.HostCore
 
         /// <summary>Reads the device's status now, also while streaming.</summary>
         public Task<DeviceStatus> ReadStatusAsync() =>
-            Step(() => WaitForEvent(EventType.Status, StepMs, "the status", e => e.Status!), () => _protocol.ReadStatus());
+            Step(() => WaitForEvent(EventType.Status, StepMs, "the status", e => DeviceStatus.Of(e)!), () => _protocol.ReadStatus());
 
         /// <summary>
         /// Asks whether the firmware has the event channel, changing nothing; completes with its result,
@@ -478,7 +466,7 @@ namespace ShimmerResearch.HostCore
         /// afterwards (<see cref="EditConfiguration"/>) has its settings.
         /// </summary>
         public Task<EventStreamResult> ProbeEventChannelAsync() =>
-            Step(() => WaitForEvent(EventType.EventStreamResult, StepMs, "the event channel probe", e => e.EventStream!),
+            Step(() => WaitForEvent(EventType.EventStreamResult, StepMs, "the event channel probe", e => EventStreamResult.Of(e)!),
                 () => _protocol.ProbeEventChannel());
 
         /// <summary>
@@ -488,7 +476,7 @@ namespace ShimmerResearch.HostCore
         /// or the link drops.
         /// </summary>
         public Task<EventStreamResult> SetEventStreamAsync(bool enabled) =>
-            Step(() => WaitForEvent(EventType.EventStreamResult, StepMs, "the event stream", e => e.EventStream!),
+            Step(() => WaitForEvent(EventType.EventStreamResult, StepMs, "the event stream", e => EventStreamResult.Of(e)!),
                 () => _protocol.SetEventStream(enabled));
 
         /// <summary>
@@ -497,7 +485,7 @@ namespace ShimmerResearch.HostCore
         /// then not sent.
         /// </summary>
         public Task<EventChannelStatus> ReadEventChannelStatusAsync() =>
-            Step(() => WaitForEvent(EventType.EventChannelStatus, StepMs, "the event channel's status", e => e.EventChannelStatus!),
+            Step(() => WaitForEvent(EventType.EventChannelStatus, StepMs, "the event channel's status", e => EventChannelStatus.Of(e)!),
                 () => _protocol.ReadEventChannelStatus());
 
         /// <summary>
@@ -506,14 +494,14 @@ namespace ShimmerResearch.HostCore
         /// <see cref="Audio"/> then answers, and a configuration taken afterwards has its settings.
         /// </summary>
         public Task<AudioSupport> ProbeAudioAsync() =>
-            Step(() => WaitForEvent(EventType.AudioSupport, StepMs, "the audio probe", e => e.AudioSupport!), () => _protocol.ProbeAudio());
+            Step(() => WaitForEvent(EventType.AudioSupport, StepMs, "the audio probe", e => AudioSupport.Of(e)!), () => _protocol.ProbeAudio());
 
         /// <summary>
         /// Reads the audio recorder's status; completes with it. Fails, with the library's reason, where
         /// the device has not said it records audio (<see cref="ProbeAudioAsync"/>): it is then not sent.
         /// </summary>
         public Task<AudioStatus> ReadAudioStatusAsync() =>
-            Step(() => WaitForEvent(EventType.AudioStatus, StepMs, "the audio recorder's status", e => e.AudioStatus!),
+            Step(() => WaitForEvent(EventType.AudioStatus, StepMs, "the audio recorder's status", e => AudioStatus.Of(e)!),
                 () => _protocol.ReadAudioStatus());
 
         /// <summary>
@@ -785,7 +773,7 @@ namespace ShimmerResearch.HostCore
             Step(() => WaitForEvent(EventType.CommandResult, StepMs, what, e => new CommandResult(e.Values![0] != 0, e.Message ?? "")), call);
 
         private Task<SdResult> SdCall(Func<Output> call, int ms, string what) =>
-            Step(() => WaitForEvent(EventType.SdResult, ms, what, e => e.Sd!), call);
+            Step(() => WaitForEvent(EventType.SdResult, ms, what, e => SdResult.Of(e)!), call);
 
         private Task<LoggingResult> LoggingCall(Func<Output> call) =>
             Step(() => WaitForEvent(EventType.LoggingResult, StepMs, "SD logging", e => new LoggingResult(e.Values![0] != 0, e.Message ?? "")), call);
@@ -860,10 +848,10 @@ namespace ShimmerResearch.HostCore
                     Battery = e.Battery;
                     break;
                 case EventType.Status:
-                    Status = e.Status;
+                    Status = DeviceStatus.Of(e);
                     break;
                 case EventType.EventRecord:
-                    EventRecordReceived?.Invoke(e.EventRecord!);
+                    EventRecordReceived?.Invoke(EventRecord.Of(e)!);
                     break;
                 case EventType.Error:
                 case EventType.LinkLost:

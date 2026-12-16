@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using ShimmerResearch.HostCore.Interop;
 
-namespace ShimmerResearch.HostCore
+namespace ShimmerResearch.HostCore.Verisense
 {
     /// <summary>A block of a Verisense calibration blob: a calibration sensor at one range.</summary>
     /// <param name="SensorId">The calibration sensor (<see cref="VerisenseCalibration.Lsm6dsvAccel"/> and the others).</param>

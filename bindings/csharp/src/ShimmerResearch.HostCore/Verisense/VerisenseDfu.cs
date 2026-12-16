@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using ShimmerResearch.HostCore.Interop;
 
-namespace ShimmerResearch.HostCore
+namespace ShimmerResearch.HostCore.Verisense
 {
     /// <summary>Where a Verisense firmware update's write goes.</summary>
     public enum VerisenseDfuChannel

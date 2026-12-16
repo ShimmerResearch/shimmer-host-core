@@ -13,6 +13,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using ShimmerResearch.HostCore;
 using ShimmerResearch.HostCore.Ble;
+using ShimmerResearch.HostCore.If820;
+using ShimmerResearch.HostCore.LogAndStream;
 
 namespace ShimmerCapture
 {
@@ -935,7 +937,7 @@ namespace ShimmerCapture
                     case EventType.DataRateProgress:
                     case EventType.DataRateResult:
                     {
-                        var r = e.DataRate!;
+                        var r = DataRate.Of(e)!;
                         if (_steadyFrom == null && r.ElapsedMs >= 1000) _steadyFrom = (r.Bytes, r.ElapsedMs);
                         var figures = Text.Number(r.KibPerS, 2) + " KiB/s";
                         if (r.MissingPackets > 0 || r.DroppedBytes > 0) figures += $", {r.MissingPackets} missing, {r.DroppedBytes} B dropped";
@@ -970,13 +972,13 @@ namespace ShimmerCapture
                         logs.Add((LogLevel.Info, $"battery: {e.Message}"));
                         break;
                     case EventType.Status:
-                        _f.Status = e.Status;
+                        _f.Status = DeviceStatus.Of(e);
                         _f.StatusText = e.Message;
                         logs.Add((LogLevel.Info, $"status: {e.Message}"));
                         break;
                     case EventType.FactoryTestResult:
                     {
-                        var r = e.FactoryTest!;
+                        var r = FactoryTestResult.Of(e)!;
                         _f.FactoryTest = r;
                         _f.FactoryTestAt = DateTimeOffset.Now;
                         var passed = r.Outcome == FactoryTestOutcome.Complete && r.Verdict != FactoryTestVerdict.Fail;
@@ -1005,17 +1007,17 @@ namespace ShimmerCapture
                         break;
                     case EventType.SdResult:
                     {
-                        var r = e.Sd!;
+                        var r = SdResult.Of(e)!;
                         // A listing says itself in the view; each other result is logged.
                         if (r.Command != (int)SdCommand.ListDirectory || !r.Complete) logs.Add((r.Complete ? LogLevel.Info : LogLevel.Warning, r.Message));
                         break;
                     }
                     case EventType.NamesResult:
-                        logs.Add((e.Names!.Complete ? LogLevel.Info : LogLevel.Warning, e.Message ?? "names"));
+                        logs.Add((NamesResult.Of(e)!.Complete ? LogLevel.Info : LogLevel.Warning, e.Message ?? "names"));
                         break;
                     case EventType.AudioSupport:
                     {
-                        var supported = e.AudioSupport!.Supported;
+                        var supported = AudioSupport.Of(e)!.Supported;
                         // What the device has decides its settings: a window takes the configuration afresh.
                         if (supported != _f.Audio) _f.Probes++;
                         _f.Audio = supported;
@@ -1024,7 +1026,7 @@ namespace ShimmerCapture
                     }
                     case EventType.EventStreamResult:
                     {
-                        var r = e.EventStream!;
+                        var r = EventStreamResult.Of(e)!;
                         var has = s?.EventChannel;
                         if (has != _f.EventChannel) _f.Probes++;
                         _f.EventChannel = has;
@@ -1041,7 +1043,7 @@ namespace ShimmerCapture
                     case EventType.EventRecord:
                     {
                         // Listed in the view, not logged: a TTL input can send many.
-                        var r = e.EventRecord!;
+                        var r = EventRecord.Of(e)!;
                         _markers.Add(r);
                         // On the plot, an edge or a loss of edges while streaming, placed by its distance
                         // from the latest sample; none before the stream's first sample.
@@ -1056,13 +1058,19 @@ namespace ShimmerCapture
                         break;
                     }
                     case EventType.EventChannelStatus:
-                        _f.EventStatus = e.EventChannelStatus!.Summary;
-                        logs.Add((LogLevel.Info, $"event status: {e.EventChannelStatus.Summary}"));
+                    {
+                        var channels = EventChannelStatus.Of(e)!;
+                        _f.EventStatus = channels.Summary;
+                        logs.Add((LogLevel.Info, $"event status: {channels.Summary}"));
                         break;
+                    }
                     case EventType.AudioStatus:
-                        _f.AudioStatus = e.AudioStatus!.Summary;
-                        logs.Add((LogLevel.Info, $"audio status: {e.AudioStatus.Summary}"));
+                    {
+                        var audio = AudioStatus.Of(e)!;
+                        _f.AudioStatus = audio.Summary;
+                        logs.Add((LogLevel.Info, $"audio status: {audio.Summary}"));
                         break;
+                    }
                 }
             }
             foreach (var (level, text) in logs) Say(level, text);

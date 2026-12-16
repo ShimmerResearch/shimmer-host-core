@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using ShimmerResearch.HostCore.Interop;
 
-namespace ShimmerResearch.HostCore
+namespace ShimmerResearch.HostCore.If820
 {
     /// <summary>The OTA service a module update found: plain, or the one for signed images.</summary>
     public enum If820Service
@@ -66,7 +66,7 @@ namespace ShimmerResearch.HostCore
     /// <remarks>
     /// Fed what the link's update channel reports, it returns the steps the link is to take, in order.
     /// No I/O and no timers of its own: the host calls <see cref="Tick"/> at <see cref="NextDeadline"/>.
-    /// <see cref="LogAndStreamProtocol.If820Unsupported"/> says whether a device's module may be
+    /// <see cref="LogAndStream.LogAndStreamProtocol.If820Unsupported"/> says whether a device's module may be
     /// updated. Not thread-safe; dispose of it when done.
     /// </remarks>
     public sealed class If820Update : IDisposable
@@ -190,5 +190,18 @@ namespace ShimmerResearch.HostCore
                 }
             }
         }
+    }
+
+    /// <summary>What <see cref="LogAndStream.ShimmerSession.UpdateModuleAsync"/> reports as it goes.</summary>
+    public sealed class ModuleUpdateOptions
+    {
+        /// <summary>The first write's size (512 if 0; 20 at the least).</summary>
+        public int FirstChunk { get; set; }
+
+        /// <summary>Bytes of the image the module has taken, of the whole.</summary>
+        public Action<long, long>? OnProgress { get; set; }
+
+        /// <summary>What the update is doing, to show.</summary>
+        public Action<string>? OnStatus { get; set; }
     }
 }

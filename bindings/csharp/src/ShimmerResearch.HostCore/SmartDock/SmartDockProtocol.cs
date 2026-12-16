@@ -3,34 +3,34 @@ using System.Collections.Generic;
 using System.Linq;
 using ShimmerResearch.HostCore.Interop;
 
-namespace ShimmerResearch.HostCore
+namespace ShimmerResearch.HostCore.SmartDock
 {
-    /// <summary>What a <see cref="SmartDockProtocol"/> request asked, as the C ABI numbers them (SHIMMER_BASE_REQUEST_).</summary>
-    public enum BaseRequest
+    /// <summary>What a <see cref="SmartDockProtocol"/> request asked, as the C ABI numbers them (SHIMMER_SMARTDOCK_REQUEST_).</summary>
+    public enum SmartDockRequest
     {
-        ReadOccupancy = Abi.BaseRequestReadOccupancy,
-        ReadActiveSlot = Abi.BaseRequestReadActiveSlot,
-        SelectSlot = Abi.BaseRequestSelectSlot,
-        DisconnectAllSlots = Abi.BaseRequestDisconnectAllSlots,
+        ReadOccupancy = Abi.SmartDockRequestReadOccupancy,
+        ReadActiveSlot = Abi.SmartDockRequestReadActiveSlot,
+        SelectSlot = Abi.SmartDockRequestSelectSlot,
+        DisconnectAllSlots = Abi.SmartDockRequestDisconnectAllSlots,
     }
 
-    /// <summary>How a <see cref="SmartDockProtocol"/> request ended, as the C ABI numbers them (SHIMMER_BASE_).</summary>
-    public enum BaseOutcome
+    /// <summary>How a <see cref="SmartDockProtocol"/> request ended, as the C ABI numbers them (SHIMMER_SMARTDOCK_).</summary>
+    public enum SmartDockOutcome
     {
-        Complete = Abi.BaseComplete,
+        Complete = Abi.SmartDockComplete,
         /// <summary>The base answered E.</summary>
-        Refused = Abi.BaseRefused,
+        Refused = Abi.SmartDockRefused,
         /// <summary>No answer within 1000 ms, or 10000 ms for a slot change.</summary>
-        Unanswered = Abi.BaseUnanswered,
+        Unanswered = Abi.SmartDockUnanswered,
         /// <summary>The answer does not hold what it holds.</summary>
-        MalformedReply = Abi.BaseMalformedReply,
+        MalformedReply = Abi.SmartDockMalformedReply,
         /// <summary>A slot change the base answered with another slot, or none.</summary>
-        OtherSlot = Abi.BaseOtherSlot,
+        OtherSlot = Abi.SmartDockOtherSlot,
         /// <summary>The link was lost, or the protocol failed, first.</summary>
-        Unfinished = Abi.BaseUnfinished,
+        Unfinished = Abi.SmartDockUnfinished,
     }
 
-    /// <summary>How a base routes a slot to the Shimmer's UART, as the C ABI numbers them (SHIMMER_SLOT_).</summary>
+    /// <summary>How a base routes a slot to the Shimmer's UART, as the C ABI numbers them (SHIMMER_SMARTDOCK_SLOT_).</summary>
     public enum SlotAccess
     {
         /// <summary>The Shimmer's UART only; the slot settles for 1500 ms.</summary>
@@ -42,6 +42,9 @@ namespace ShimmerResearch.HostCore
     /// <summary>The slot a base routes to the Shimmer's UART, numbered from 1.</summary>
     public sealed record ActiveSlot(int Slot, SlotAccess Access)
     {
+        /// <summary>The slot an <see cref="EventType.ActiveSlot"/> event says is routed; null for none, and for any other event.</summary>
+        public static ActiveSlot? Of(Event e) => e.Carried<ActiveSlot>();
+
         /// <summary>From ActiveSlot's two values; null for none (0 and -1).</summary>
         internal static ActiveSlot? FromValues(double[] v) =>
             (int)v[0] == 0 ? null : new ActiveSlot((int)v[0], (SlotAccess)(int)v[1]);
@@ -55,19 +58,22 @@ namespace ShimmerResearch.HostCore
     /// How a <see cref="SmartDockProtocol"/> request ended: every call but Connect ends with exactly
     /// one, in the order the calls were made. One not complete is a result, not a failure.
     /// </summary>
-    public sealed record BaseResult(BaseRequest Request, BaseOutcome Outcome, string Message)
+    public sealed record SmartDockResult(SmartDockRequest Request, SmartDockOutcome Outcome, string Message)
     {
-        public bool Complete => Outcome == BaseOutcome.Complete;
+        /// <summary>How a base's request ended, as a <see cref="EventType.SmartDockResult"/> event says; null for any other event.</summary>
+        public static SmartDockResult? Of(Event e) => e.Carried<SmartDockResult>();
+
+        public bool Complete => Outcome == SmartDockOutcome.Complete;
 
         /// <summary>The request and the outcome, as the C ABI gives them.</summary>
         public double[] Values => new[] { (double)(int)Request, (int)Outcome };
 
-        internal static BaseResult FromValues(double[] v, string message) =>
-            new BaseResult((BaseRequest)(int)v[0], (BaseOutcome)(int)v[1], message);
+        internal static SmartDockResult FromValues(double[] v, string message) =>
+            new SmartDockResult((SmartDockRequest)(int)v[0], (SmartDockOutcome)(int)v[1], message);
     }
 
     /// <summary>A base's versions, as it answers SDV$: Hardware 1 is a Base15, 2 a Base6.</summary>
-    public sealed record BaseVersion(int Hardware, int FirmwareIdentifier, int Major, int Minor, int Internal)
+    public sealed record SmartDockVersion(int Hardware, int FirmwareIdentifier, int Major, int Minor, int Internal)
     {
         public const int Base15 = 1;
         public const int Base6 = 2;
@@ -86,14 +92,14 @@ namespace ShimmerResearch.HostCore
     /// routing a slot, with or without its SD card, or none.
     /// </summary>
     /// <remarks>
-    /// <para>Driven as <see cref="DockProtocol"/> is: the host opens the command port (bindings/HOST.md
+    /// <para>Driven as <see cref="LogAndStream.DockProtocol"/> is: the host opens the command port (bindings/HOST.md
     /// says how), calls <see cref="Connect"/>, passes every chunk it reads to <see cref="Receive"/>,
     /// calls <see cref="Tick"/> when <see cref="NextDeadline"/> is due, writes each of an
     /// <see cref="Output"/>'s writes as one write, and calls <see cref="LinkLost"/> when the port goes.
-    /// Every request ends with one BaseResult event (<see cref="Event.Base"/>), in the order made; calls
+    /// Every request ends with one SmartDockResult event (<see cref="SmartDockResult.Of(Event)"/>), in the order made; calls
     /// made while one is under way wait their turn. Both clocks default to now.</para>
     /// <para>The hand-over: once <see cref="SelectSlot"/> has ended complete, the base's other port, the
-    /// Shimmer's UART, is that slot's Shimmer's. The host connects a new <see cref="DockProtocol"/> on
+    /// Shimmer's UART, is that slot's Shimmer's. The host connects a new <see cref="LogAndStream.DockProtocol"/> on
     /// it, and ends that one with its LinkLost before it makes the next slot change.</para>
     /// <para>Not thread-safe: one thread at a time. One object serves one base; dispose of it when done.</para>
     /// </remarks>
@@ -175,13 +181,13 @@ namespace ShimmerResearch.HostCore
         }
 
         /// <summary>The base's versions, as SDV$ gave them; null before.</summary>
-        public BaseVersion? BaseVersion
+        public SmartDockVersion? SmartDockVersion
         {
             get
             {
                 var items = Enumerable.Range(0, 5).Select(i => Native.shimmer_host_core_smartdock_base(Handle, Abi.DeviceHardwareVersion + i)).ToArray();
                 if (items.Min() < 0) return null;
-                return new BaseVersion(items[0], items[1], items[2], items[3], items[4]);
+                return new SmartDockVersion(items[0], items[1], items[2], items[3], items[4]);
             }
         }
 
@@ -255,15 +261,15 @@ namespace ShimmerResearch.HostCore
                 case Abi.EventActiveSlot:
                 {
                     var v = Values();
-                    return new Event(EventType.ActiveSlot) { Values = v, ActiveSlot = ActiveSlot.FromValues(v) };
+                    return new Event(EventType.ActiveSlot) { Values = v }.With(ActiveSlot.FromValues(v));
                 }
-                case Abi.EventBaseRestarted:
-                    return new Event(EventType.BaseRestarted);
-                case Abi.EventBaseResult:
+                case Abi.EventSmartDockRestarted:
+                    return new Event(EventType.SmartDockRestarted);
+                case Abi.EventSmartDockResult:
                 {
                     var v = Values();
                     var message = Text();
-                    return new Event(EventType.BaseResult) { Values = v, Message = message, Base = BaseResult.FromValues(v, message) };
+                    return new Event(EventType.SmartDockResult) { Values = v, Message = message }.With(SmartDockResult.FromValues(v, message));
                 }
                 case Abi.EventInitialised:
                 case Abi.EventError:

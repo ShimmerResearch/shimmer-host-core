@@ -11,6 +11,8 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using ShimmerResearch.HostCore;
+using ShimmerResearch.HostCore.If820;
+using ShimmerResearch.HostCore.LogAndStream;
 using Xunit;
 
 namespace ShimmerResearch.HostCore.Tests

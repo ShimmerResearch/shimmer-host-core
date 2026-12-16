@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using ShimmerResearch.HostCore.Interop;
 
-namespace ShimmerResearch.HostCore
+namespace ShimmerResearch.HostCore.Verisense
 {
     /// <summary>A Verisense's advertised name, &lt;prefix&gt;-&lt;passkey ID&gt;-&lt;ID&gt;, in its parts; the prefix keeps its dashes.</summary>
     public sealed record VerisenseAdvertisedName(string Prefix, string PasskeyId, string UniqueId);
