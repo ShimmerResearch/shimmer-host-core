@@ -60,7 +60,7 @@ with SdDataFile() as f, open("000", "rb") as file:
     f.finish()
 ```
 
-A file logged with SD sync is refused with `SdDataFileError`. Consensys imports those.
+A file logged with SD sync is refused with `SdDataFileError`. Consensys PRO imports those.
 
 ## Devices
 
