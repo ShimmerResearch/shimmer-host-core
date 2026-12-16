@@ -57,6 +57,7 @@ itself. Every other language uses the C ABI's handle, which its binding wraps.
 | `VerisenseSession` | A Verisense | BLE | `src/verisense/session.rs` | `ShimmerVerisenseSession` |
 | `SecureDfu` | A Verisense's bootloader, updating its firmware | BLE, USB | `src/verisense/dfu.rs` | `ShimmerVerisenseDfu` |
 | `Reconnector` | Nothing: when to try again after a lost link | The host's clock | `src/common/reconnect.rs` | `ShimmerReconnector` |
+| `StreamDescription`, `StreamClock` | Nothing: a connected device's LSL stream, and the stamps of its samples ([LSL.md](LSL.md)) | The host's clock | `src/common/lsl.rs`, `src/logandstream/lsl.rs` | `ShimmerStreamDescription`, `ShimmerStreamClock`, and `ShimmerLslOutlet` in a build with the outlet |
 | `SdDataFile`, `SdSession` | The files a Shimmer logs to its SD card | Bytes the host passes in | `src/logandstream/sd_data_file.rs`, `src/logandstream/sd_session.rs` | `ShimmerLogAndStreamSdDataFile`, `ShimmerLogAndStreamSdSession` |
 | `Configuration` | A Shimmer's configuration bytes, under edit | Nothing | `src/logandstream/configure.rs` | `ShimmerLogAndStreamConfiguration` |
 | `RecordedSensor` | A host, an app or a page, answering from the traces with no hardware | Any | `src/recorded/mod.rs` | `ShimmerRecordedSensor` |
@@ -199,6 +200,7 @@ families. `tests/library/family_dependencies.rs` fails on an import that breaks 
 | `src/logandstream/sd_session.rs` | A logging session's files (`000`, `001`, ...) read as one recording (C ABI 19). |
 | `src/logandstream/event_channel.rs` | The Shimmer3's and Shimmer3R's event channel: configuration byte 232's rules, the records of the button and the TTL input, the event file and the Bluetooth frame (DEV-971; C ABI 22). |
 | `src/logandstream/audio.rs` | A Shimmer3R's audio recording: configuration byte 233's rule, the recorder's status, and the WAV and fingerprint files it writes under `audio/` (DEV-99; C ABI 22). Also the sound-level channel 0x38, which bit 4 of byte 233 turns on (DEV-1413). |
+| `src/common/lsl.rs`, `src/logandstream/lsl.rs` | The LSL stream: the clock that stamps a stream's samples and the description a stream carries (`common`), and the stream a Shimmer3 or Shimmer3R becomes (`logandstream`) (C ABI 45). |
 | `src/common/reconnect.rs`, `src/logandstream/stream_resume.rs` | Reconnecting after a lost link: when to try and when to give up, the tries as a state machine on the host's clock, and what to send once a Shimmer3's or Shimmer3R's link is back (DEV-1484; in the C ABI from 33). |
 | `src/logandstream/framing.rs`, `src/common/crc.rs` | The streams: data packets, the data-rate test's packets, checksums, and resynchronising after corruption. |
 | `src/neurolynq/` | NeuroLynQ ([NEUROLYNQ.md](NEUROLYNQ.md)). `radio.rs`, the Span's radio commands and the nodes' replies, as bytes; `span.rs`, the Span (C ABI 41); `node.rs`, a node over its own link, and `node/storage_job.rs` its storage calls (C ABI 42); `storage.rs`, `gq_file.rs` and `backup.rs`, a node's storage, its files and the Backup tree; `channels.rs`, `pairing.rs` and `slots.rs`, a trial's plan; `probe.rs`, the port probe (C ABI 42). |
@@ -211,6 +213,7 @@ families. `tests/library/family_dependencies.rs` fails on an import that breaks 
 | `src/if820/mod.rs` | Updating a Shimmer3R's Bluetooth module (IF820) over BLE. |
 | `src/recorded/mod.rs` | The recorded sensor: a Shimmer, dock, base or Verisense that answers from the traces, for trying a host with no hardware. |
 | `src/ffi.rs`, `src/ffi/`, `include/shimmer_host_core.h` | The C ABI: `ffi.rs` the handles, the strings and the library's own calls, and `ffi/` each family's calls, by family. |
+| `lsl-outlet/` | The optional LSL outlet: a crate of its own over liblsl, a pinned submodule that CMake builds. Linked only with `--features lsl-outlet`. |
 | `tests/` | Tests against the Java driver's output (`tests/data/`), and the tests that write the traces. One test binary per family, `tests/<family>/main.rs` with a module per file; `tests/library/` for the library as a whole and the `common` family's checksum; `tests/common/` the helpers they share. |
 | `conformance/` | The traces and the Verisense vectors, their format, and the WebAssembly interpreter that replays them (`run_traces.mjs`). |
 | `bindings/java/` | The Java binding (JNA), as Java 8 bytecode with the native libraries in its jar. Java Shimmer Capture, a Swing app over it (`examples/capture/`). |
