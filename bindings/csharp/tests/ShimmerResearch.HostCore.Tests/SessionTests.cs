@@ -756,13 +756,15 @@ namespace ShimmerResearch.HostCore.Tests
             var ending = new SensorStream(null);
             var link = new SerialLink(_ => Task.FromResult<Stream>(ending), "x", "Classic, x");
             var lost = new List<string>();
+            var lostOnce = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             var received = new List<byte>();
-            await link.OpenAsync(b => { lock (received) received.AddRange(b); }, why => { lock (lost) lost.Add(why); });
+            await link.OpenAsync(b => { lock (received) received.AddRange(b); }, why => { lock (lost) lost.Add(why); lostOnce.TrySetResult(true); });
             ending.Deliver(new byte[] { 1, 2, 3 });
             await link.WriteAsync(new byte[] { 9 });
             Assert.Equal(new byte[] { 9 }, ending.Written.Single());
             ending.End();
-            await Task.Delay(100);
+            // The read loop reports the loss on its own thread, after it has passed on every byte before the end.
+            await Within(lostOnce.Task);
             lock (received) Assert.Equal(new byte[] { 1, 2, 3 }, received);
             lock (lost) Assert.Equal(new[] { "the serial port closed" }, lost);
             await Assert.ThrowsAsync<IOException>(() => link.WriteAsync(new byte[] { 1 }));
@@ -775,6 +777,9 @@ namespace ShimmerResearch.HostCore.Tests
             await closed.OpenAsync(_ => { }, _ => Interlocked.Increment(ref lostAfterClose));
             await closed.CloseAsync();
             await closed.CloseAsync();
+            // A loss that must never be reported has nothing to await: wait until the read loop has read
+            // the closed port's end, then give it the time it would take to report one.
+            await Within(closing.EndReturned);
             await Task.Delay(100);
             Assert.Equal(0, lostAfterClose);
             Assert.True(closing.Disposed);
@@ -873,6 +878,7 @@ namespace ShimmerResearch.HostCore.Tests
             private readonly RecordedSensor? _sensor;
             private byte[]? _pending;
             private int _pendingAt;
+            private readonly TaskCompletionSource<bool> _endReturned = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 
             public SensorStream(RecordedSensor? sensor)
             {
@@ -883,6 +889,9 @@ namespace ShimmerResearch.HostCore.Tests
             public List<byte[]> Written { get; } = new List<byte[]>();
             public bool Disposed { get; private set; }
 
+            /// <summary>Completes once a read has returned the stream's end (0).</summary>
+            public Task EndReturned => _endReturned.Task;
+
             public void Deliver(byte[] bytes) => _incoming.Writer.TryWrite(bytes);
             public void End() => _incoming.Writer.TryComplete();
 
@@ -890,8 +899,11 @@ namespace ShimmerResearch.HostCore.Tests
             {
                 if (_pending == null)
                 {
-                    if (!await _incoming.Reader.WaitToReadAsync(cancellationToken)) return 0;
-                    if (!_incoming.Reader.TryRead(out _pending)) return 0;
+                    if (!await _incoming.Reader.WaitToReadAsync(cancellationToken) || !_incoming.Reader.TryRead(out _pending))
+                    {
+                        _endReturned.TrySetResult(true);
+                        return 0;
+                    }
                     _pendingAt = 0;
                 }
                 var n = Math.Min(count, _pending.Length - _pendingAt);

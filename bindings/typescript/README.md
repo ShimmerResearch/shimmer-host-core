@@ -788,6 +788,11 @@ reproduce it exactly, as every binding does. The replays and the tests that do n
 `test/conformance`, written for any engine and with no Node in them: the React Native example app
 runs the same ones on the native core.
 
+Each test has two minutes, here and in the React Native package's Node tests. The slowest takes
+under 40 s. A test that waits for something that never comes fails at the limit: `--test-force-exit`
+ends its file even when a timer the test left running would keep Node alive, so the run ends
+instead of hanging until CI stops the job.
+
 ## The example: streaming over Web Bluetooth
 
 `examples/shimmer-ble.ts` runs one session on the host above: connect, stream for a time or run
