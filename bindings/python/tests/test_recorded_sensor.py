@@ -223,6 +223,27 @@ def test_a_link_reopened_is_answered_from_each_write_s_first_recording_again() -
     asyncio.run(go())
 
 
+def test_writes_are_answered_in_the_order_they_were_made() -> None:
+    """GET_SHIMMER_VERSION twice, then GET_FW_VERSION, all made before a reply has come, are answered in
+    that order, as a device answers, though GET_FW_VERSION's reply was recorded sooner after its write
+    (DEV-1741). The later two are answered as the replies before them are reported sent, so this
+    binding carries out what reporting a send gives."""
+
+    async def go():
+        link = RecordedSensor([trace_text("shimmer3r_session")]).link()
+        received, _ = await opened(link)
+        for write in ("3f", "3f", "2e"):
+            await link.write(bytes.fromhex(write))
+        expected = "ff250a" + "ff250a" + "ff2f030001000110"
+        deadline = time.monotonic() + 5
+        while len(b"".join(received)) < len(expected) // 2 and time.monotonic() < deadline:
+            await asyncio.sleep(0.01)
+        assert b"".join(received).hex() == expected
+        await link.close()
+
+    asyncio.run(go())
+
+
 def test_the_hooks_act_on_the_recorded_shimmer3r_from_another_thread_a_held_read_and_a_drop() -> None:
     device = RecordedSensor([trace_text("shimmer3r_session"), trace_text("status_read_on_demand_while_ready")],
                             pace=FAST)

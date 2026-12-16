@@ -117,6 +117,29 @@ namespace ShimmerResearch.HostCore.Tests
         }
 
         [Fact]
+        public async Task TheRecordedSensorAnswersWritesInTheOrderTheyWereMade()
+        {
+            // GET_SHIMMER_VERSION twice, then GET_FW_VERSION, all made before a reply has come: answered in
+            // that order, as a device answers, though GET_FW_VERSION's reply was recorded sooner after its
+            // write (DEV-1741). The later two come from reporting the sends before them.
+            using var sensor = new RecordedSensor(new[] { Trace("shimmer3r_session") });
+            var received = new List<byte>();
+            var all = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            const string expected = "ff250a" + "ff250a" + "ff2f030001000110";
+            await sensor.OpenAsync(b =>
+            {
+                lock (received)
+                {
+                    received.AddRange(b);
+                    if (received.Count >= expected.Length / 2) all.TrySetResult(true);
+                }
+            }, _ => { });
+            foreach (var write in new byte[] { 0x3F, 0x3F, 0x2E }) await sensor.WriteAsync(new[] { write });
+            await Task.WhenAny(all.Task, Task.Delay(5000));
+            lock (received) Assert.Equal(expected, Convert.ToHexString(received.ToArray()).ToLowerInvariant());
+        }
+
+        [Fact]
         public async Task RunsTheFactoryTestCompletesWithItsReportAndIsReadyAgain()
         {
             // The chips suite, its report in 20-byte reads, then a status the device pushed.

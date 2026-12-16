@@ -196,13 +196,11 @@ pub unsafe extern "C" fn shimmer_host_core_recorded_write(
     })
 }
 
-/// The host delivered the SEND with this id.
+/// The host delivered the SEND with this id: the answers to writes that waited for it, if this
+/// was the last reply on its way, as actions.
 #[no_mangle]
 pub extern "C" fn shimmer_host_core_recorded_sent(r: *mut ShimmerRecordedSensor, id: u32) -> i32 {
-    input(r, |s| {
-        s.sent(id);
-        Vec::new()
-    })
+    input(r, |s| s.sent(id))
 }
 
 /// The host closed the link: a CANCEL.
