@@ -240,6 +240,10 @@ use crate::verisense::{FirmwareVersion, HardwareVersion};
 /// downloaded (neurolynq_node_storage_refusal); and a trial's plan (the slot arithmetic,
 /// neurolynq_slot_fit_*, neurolynq_spectrum_survey_*, neurolynq_trial_plan_*) and the port probe
 /// (neurolynq_usb_port_kind, neurolynq_port_probe_*).
+/// 43: no new call. recorded_sent now gives actions, the answers to writes made while replies to
+/// earlier writes were on their way, which the recorded sensor holds until those replies have been
+/// reported sent (DEV-1741): a host carries out the actions after recorded_sent as after every
+/// other recorded call. One that does not leaves those writes unanswered.
 pub const ABI_VERSION: u32 = 43;
 
 pub const SHIMMER_OK: i32 = 0;
