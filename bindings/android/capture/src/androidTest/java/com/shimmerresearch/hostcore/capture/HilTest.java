@@ -419,7 +419,7 @@ public class HilTest {
 
 	/**
 	 * The binding's C ABI version: the library loaded, so it is the one the binding was built for.
-	 * NativeLibrary is the binding's own, not public, so it is read by reflection; null if it cannot be.
+	 * NativeLibrary is the binding's own, not its API, so it is read by reflection; null if it cannot be.
 	 */
 	private static Integer abi() {
 		try {
