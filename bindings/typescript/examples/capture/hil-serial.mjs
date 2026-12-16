@@ -18,7 +18,8 @@
  * which of the allowed ports each pick was and its USB vendor and product IDs; every later run
  * answers the page's requestPort with the same ports, from navigator.serial.getPorts(), with no
  * chooser, and refuses a port whose IDs differ. A USB plan's one pick answers every connect, so
- * --write's reconnects open the same port. The page's own code runs unchanged: the runner clicks its
+ * --write's reconnects open the same port. A pick that shares its IDs with another allowed port (a
+ * dock's two ports) is replayed only in the bench Chrome --allow made it in (dockPickProblem). The page's own code runs unchanged: the runner clicks its
  * buttons and reads what it shows and its `capture` handle (app.js).
  *
  * The bench Chrome a run reuses has to be its profile's: the runner records the Chrome it starts in
@@ -519,14 +520,27 @@ async function main() {
     const allowed = await evaluate("(await navigator.serial.getPorts()).length");
     if (TRANSPORT === "usb") await click("btnDisconnect");
     else await click("btnBaseDisconnect");
-    await writeFile(join(profile, PLAN_FILE), JSON.stringify({ transport: TRANSPORT, picks: picked.slice(0, picks), ids: ids.slice(0, picks), allowed }, null, 2) + "\n");
+    // The bench Chrome the picks were made in: a pick that shares its USB IDs with another allowed
+    // port (a dock's two ports) holds only in this Chrome (dockPickProblem).
+    const planned = { transport: TRANSPORT, picks: picked.slice(0, picks), ids: ids.slice(0, picks), allowed, chrome: browser.webSocketDebuggerUrl };
+    await writeFile(join(profile, PLAN_FILE), JSON.stringify(planned, null, 2) + "\n");
     console.log(
       `${at()} Allowed ${allowed} port${allowed === 1 ? "" : "s"}; picks ${JSON.stringify(picked.slice(0, picks))} (USB ${JSON.stringify(ids.slice(0, picks))}) saved to ${join(profile, PLAN_FILE)}. ` +
         `Leave the bench Chrome (DevTools port ${opts.cdp}) open; runs without --allow reuse it.`,
     );
     return finish(0);
   }
-  if (plan) await evaluate(`hilSerial.plan = ${JSON.stringify(plan.picks)}; hilSerial.ids = ${JSON.stringify(plan.ids ?? null)}; true`);
+  if (plan) {
+    // Before any port is opened: a pick Chrome cannot tell from another allowed port is refused in
+    // a bench Chrome other than the one --allow picked it in.
+    const infos = await evaluate(`(await navigator.serial.getPorts()).map((p) => { const i = p.getInfo(); return { usbVendorId: i.usbVendorId ?? null, usbProductId: i.usbProductId ?? null }; })`);
+    const problem = dockPickProblem(plan, infos, browser.webSocketDebuggerUrl);
+    if (problem) {
+      console.error(problem);
+      return finish(2);
+    }
+    await evaluate(`hilSerial.plan = ${JSON.stringify(plan.picks)}; hilSerial.ids = ${JSON.stringify(plan.ids ?? null)}; true`);
+  }
 
   // --- The items -----------------------------------------------------------------------------
   const results = new Results();
@@ -797,6 +811,25 @@ async function readJson(path) {
   } catch {
     return null;
   }
+}
+
+/**
+ * Why a plan's picks cannot be replayed safely in this bench Chrome, or null. Web Serial reports a
+ * port's USB vendor and product IDs and nothing else, so two allowed ports with the same IDs (a
+ * dock's FTDI chip has two) are told apart only by their place in getPorts(), and a newly started
+ * Chrome can list them in another order. On a Shimmer3 dock the other port can hold the unit
+ * stopped until it is undocked. So such a pick is replayed only in the bench Chrome --allow made it
+ * in (`plan.chrome`, its browser address); `infos` are getPorts()' IDs now.
+ */
+export function dockPickProblem(plan, infos, browserUrl) {
+  const same = (a, b) => a && b && a.usbVendorId === b.usbVendorId && a.usbProductId === b.usbProductId;
+  const shared = (plan.ids ?? []).some((want) => infos.filter((got) => same(got, want)).length > 1);
+  if (!shared || (plan.chrome && plan.chrome === browserUrl)) return null;
+  return (
+    "This profile allows two or more ports with the same USB IDs (a dock's two ports), which Chrome lists in no fixed order, " +
+    "and this bench Chrome is not the one --allow picked them in, so a run could open the wrong one. " +
+    "Run with --allow again in this Chrome, and pick the unit's port (on a Shimmer3 dock, the second of the two)."
+  );
 }
 
 /**

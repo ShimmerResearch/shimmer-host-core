@@ -16,6 +16,7 @@ import {
   SERIAL_PICKS,
   baseProblems,
   benchChromeProblem,
+  dockPickProblem,
   batteryProblem,
   buildReport,
   greyedOutProblems,
@@ -228,4 +229,23 @@ test("the bench Chrome: reused only if this runner started it with this profile"
   assert.equal(benchChromeProblem({ cdp: 9355, browser: browser.webSocketDebuggerUrl }, browser, 9355), null);
   assert.match(benchChromeProblem({ cdp: 9355, browser: "ws://127.0.0.1:9355/devtools/browser/b" }, browser, 9355), /not this profile's bench Chrome/);
   assert.match(benchChromeProblem(null, browser, 9355), /Close that Chrome, or pass another --cdp/);
+});
+
+test("a dock's pick: replayed only in the bench Chrome --allow made it in", () => {
+  const ftdi = { usbVendorId: 0x0403, usbProductId: 0x6010 };
+  const usbC = { usbVendorId: 0x0483, usbProductId: 0x5710 };
+  const here = "ws://127.0.0.1:9355/devtools/browser/a";
+  const dock = { picks: [1], ids: [ftdi], chrome: here };
+  // A dock's two ports carry the same IDs: the pick holds in the Chrome that made it, and no other.
+  assert.equal(dockPickProblem(dock, [ftdi, ftdi], here), null);
+  assert.match(dockPickProblem(dock, [ftdi, ftdi], "ws://127.0.0.1:9355/devtools/browser/b"), /not the one --allow picked them in/);
+  assert.match(dockPickProblem({ picks: [1], ids: [ftdi] }, [ftdi, ftdi], here), /Run with --allow again/);
+  // A port no other allowed port shares IDs with is told apart by them: any Chrome may replay it.
+  assert.equal(dockPickProblem({ picks: [0], ids: [usbC] }, [usbC], "ws://elsewhere"), null);
+  assert.equal(dockPickProblem({ picks: [1], ids: [usbC] }, [ftdi, usbC], "ws://elsewhere"), null);
+  // A base's picks (B and D of one FTDI chip) share IDs too.
+  const ft4232 = { usbVendorId: 0x0403, usbProductId: 0x6011 };
+  const base = { picks: [1, 3], ids: [ft4232, ft4232], chrome: here };
+  assert.equal(dockPickProblem(base, [ft4232, ft4232, ft4232, ft4232], here), null);
+  assert.match(dockPickProblem(base, [ft4232, ft4232, ft4232, ft4232], "ws://elsewhere"), /could open the wrong one/);
 });
