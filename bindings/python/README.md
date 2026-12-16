@@ -160,6 +160,24 @@ with SdDataFile() as f, open("000", "rb") as file:
 A file it does not read raises `SdDataFileError`: unsupported hardware or firmware, a header cut
 short, or a file logged with SD sync, which is not supported (Consensys imports those).
 
+**As a pandas DataFrame** (`pip install shimmer-host-core[pandas]`): `sd_file_dataframe(path)` reads
+one data file whole, `sd_session_dataframe(folder)` every data file of a session as one recording,
+and `Session.stream_dataframe(seconds)` a stream. `samples_dataframe(samples, channels)` makes one of
+any samples, `Session.stream`'s or SAMPLE events' values. A row per sample, a column per channel in
+the library's order, each named as Shimmer Capture's recordings name them: the channel's name with
+`_CAL` or `_RAW` (`Accel_LN_X_CAL`, `Timestamp_RAW`). `attrs` holds the `units` of each column, the
+`sampling_rate`, the `device` and, for SD, the `dropped_records`. Every value is the library's,
+unchanged, a float64: nothing is resampled or filled in. A session's refused file raises
+`SdDataFileError`, naming it, unless `skip_refused=True`, which warns and lists it in
+`attrs["refused"]`.
+
+```python
+from shimmer_host_core.logandstream import sd_session_dataframe
+
+df = sd_session_dataframe("2026-12-16_10.00.00")   # the session's folder
+df.plot(x="Timestamp_CAL", y="Accel_LN_X_CAL")
+```
+
 **SD sessions, the factory test report, and streaming and logging together** (C ABI 19). `SdSession`
 reads a logging session's files (`000`, `001`, ...: a new one every hour of sampling) one after
 another as one recording: `SdSession.choose_files(os.listdir(folder))` puts the names in the order to

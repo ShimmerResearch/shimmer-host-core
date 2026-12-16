@@ -241,6 +241,16 @@ class Session:
                 self._query(lambda: setattr(self, "_collect", None))
         return samples
 
+    def stream_dataframe(self, seconds: float) -> Any:
+        """``stream(seconds)`` as a pandas DataFrame, a column per channel named as Shimmer Capture's
+        recordings name them (``Accel_LN_X_CAL``), with the units in ``attrs["units"]``
+        (``shimmer_host_core.logandstream.dataframe``). Needs pandas."""
+        from .dataframe import _pandas, samples_dataframe
+
+        _pandas()  # before streaming: the reason to stop, if pandas is missing
+        samples = self.stream(seconds)
+        return samples_dataframe(samples, self.channels, sampling_rate=self.sampling_rate, device=self.identity)
+
     def set_sampling_rate(self, rate_hz: float) -> ConfigurationResult:
         """``LogAndStreamProtocol.set_sampling_rate``, until its result."""
         return self._configuration_write(lambda: self._p.set_sampling_rate(rate_hz))

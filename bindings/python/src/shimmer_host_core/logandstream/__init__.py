@@ -23,6 +23,8 @@ configuration writes, SD logging, each a call that returns once done.
 
 The files the same firmware logs to its SD card are read by ``SdDataFile``, as Consensys imports
 them; a file it does not read (one logged with SD sync, for one) raises ``SdDataFileError``.
+``sd_file_dataframe`` reads one into a pandas DataFrame, ``sd_session_dataframe`` a whole logging
+session, and ``Session.stream_dataframe`` a stream (``pip install shimmer-host-core[pandas]``).
 ``SdSession`` reads a logging session's files (``000``, ``001``, ...) one after another as one
 recording. The files the firmware writes beside a data file (an event file, an audio WAV's header,
 an audio fingerprint file) are found by ``sd_companion_kinds`` and
@@ -96,6 +98,7 @@ from .protocol import (
     sd_companion_kinds,
     sr_boards,
 )
+from .dataframe import samples_dataframe, sd_file_dataframe, sd_session_dataframe
 from .sd_data_file import SdDataFile, SdDataFileError
 from .dock_session import DockSession
 from .sd_session import SdSession
@@ -171,7 +174,10 @@ __all__ = [
     "is_shimmer",
     "join_button_mode",
     "plan_stream_resume",
+    "samples_dataframe",
     "sd_companion_kinds",
+    "sd_file_dataframe",
+    "sd_session_dataframe",
     "split_button_mode",
     "sr_boards",
     "with_press_recording",

@@ -41,6 +41,7 @@ Support = "https://www.shimmersensing.com/support/"
 # (Session.serial, DockSession.usb) pyserial.
 ble = ["bleak>=0.22"]
 serial = ["pyserial>=3.5"]
+pandas = ["pandas>=1.3"]  # the DataFrame helpers (shimmer_host_core.logandstream.dataframe)
 capture = ["bleak>=0.22", "pyserial>=3.5", "PySide6>=6.5", "pyqtgraph>=0.13"]  # examples/capture
 test = ["pytest>=7"]
 
