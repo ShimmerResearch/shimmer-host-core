@@ -26,6 +26,10 @@ Every call takes the time on two clocks, `monotonic_ms` (timeouts) and `wall_ms`
 clock, the samples' PC timestamps), and both default to now. A protocol serves one link and is not
 thread-safe; in asyncio, call it from the event loop.
 
+**Coming from pyshimmer?** [MIGRATING.md](MIGRATING.md) maps pyshimmer 1.0's calls to this package's,
+for customers. Its examples run against the recorded sensor in `tests/test_migrating.py`, so a
+change to a call it names fails there until the guide follows.
+
 ## Packages by product family
 
 | Product | Package |
