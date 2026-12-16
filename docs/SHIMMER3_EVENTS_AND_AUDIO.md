@@ -9,8 +9,8 @@ Three features the firmware gained after the Java driver:
 The Java driver has none of them, so the firmware's documents and source in log-and-stream-common
 are the reference for each. Each has a configuration byte: 232 for the event channel, 233 for audio
 and the sound level. The event channel and audio each have a probe, which asks the device whether it
-has the feature, and files written beside each SD data file. The code is `src/event_channel.rs` and
-`src/audio.rs`.
+has the feature, and files written beside each SD data file. The code is `src/logandstream/event_channel.rs` and
+`src/logandstream/audio.rs`.
 
 ## The event channel
 
@@ -118,14 +118,14 @@ C ABI 22 gives every binding:
   `sd_data_file_button_log_mode` and `sd_session_button_log_mode` give an SD header's byte 225.
 
 *Added in C ABI 22 (DEV-971), in every binding, and the button mode in two parts in C ABI 23.
-Tests: `tests/event_channel.rs` (70 tests) holds byte 232 to the firmware's rules for every value.
-It decodes the documents' worked event file and frame byte for byte, CRC included, and drives the
-protocol against a device scripted after the recorded Shimmer3R. Traces: 14 conformance traces
-(`event_channel_*`), and a file records trace of event files (`file_records_event_files`). A
+Tests: `tests/logandstream/event_channel.rs` (70 tests) holds byte 232 to the firmware's rules for
+every value. It decodes the documents' worked event file and frame byte for byte, CRC included, and
+drives the protocol against a device scripted after the recorded Shimmer3R. Traces: 14 conformance
+traces (`event_channel_*`), and a file records trace of event files (`file_records_event_files`). A
 fifteenth, `events_and_audio_view`, holds what the Capture apps do in their event markers and audio
 view, for their recorded sensor to answer. It covers the handshake on v1.01.026, both probes,
 bytes 232 and 233 edited and written, the opt-in and three records, both statuses, and the opt-out.
-`tests/abi.rs`, the WebAssembly interpreter and every binding replay them through the C ABI. The button mode in two
+`tests/ffi/abi.rs`, the WebAssembly interpreter and every binding replay them through the C ABI. The button mode in two
 parts has its own trace (`button_mode_parts`, C ABI 23). Nothing has been run against a device.*
 
 ## Audio recording
@@ -219,13 +219,13 @@ C ABI 22 gives every binding:
 
 *Added in C ABI 22 (DEV-99), in every binding. The STATUS event's values grew then from nine to
 eleven, which changed the status lines of 158 existing traces and nothing else in them. Tests:
-`tests/audio.rs` (37 tests) holds byte 233 to the firmware's rule for every value, and reads files
-packed as the firmware packs them with its host test's values. It drives the probe and the status
-against a device scripted after the recorded Shimmer3R, one that answers and one that does not.
-Traces: 9 conformance traces (`audio_*`, a tenth from `tests/sound_level.rs`) and two file records
-traces (`file_records_audio_wav_headers`, `file_records_audio_fingerprint_files`).
-`tests/abi.rs`, the WebAssembly interpreter and every binding replay them through the C ABI. Nothing has
-been run against a device.*
+`tests/logandstream/audio.rs` (37 tests) holds byte 233 to the firmware's rule for every value, and
+reads files packed as the firmware packs them with its host test's values. It drives the probe and
+the status against a device scripted after the recorded Shimmer3R, one that answers and one that
+does not. Traces: 9 conformance traces (`audio_*`, a tenth from `tests/logandstream/sound_level.rs`)
+and two file records traces (`file_records_audio_wav_headers`,
+`file_records_audio_fingerprint_files`). `tests/ffi/abi.rs`, the WebAssembly interpreter and every
+binding replay them through the C ABI. Nothing has been run against a device.*
 
 ## The sound level
 
@@ -233,7 +233,7 @@ The sound level is a Shimmer3R channel, ID 0x38: the A-weighted level, LAeq, ove
 completed 128 ms block of microphone audio. It comes as a signed 16-bit little-endian count of
 0.01 dB(A) SPL. Unlike the audio files it is in the data, streamed and logged, so every binding gets
 it as a column with no change to the C ABI. LogAndStream_Shimmer3R v1.01.026 is the first release
-with the channel. The code is `src/audio.rs` and the device model, from the firmware's
+with the channel. The code is `src/logandstream/audio.rs` and the device model, from the firmware's
 specification, as the Java driver has none of it.
 
 - **The column**, `Sound_Level`, is calibrated in dB(A) (`audio::sound_level_db_a`) and raw, after
@@ -264,8 +264,9 @@ unit has it by writing the bit and reading the configuration back
 (`sound_level_supported_by_readback`). That works only on firmware that has byte 233, as older
 firmware stores the byte as written.
 
-*Added with DEV-1413. Tests: `tests/sound_level.rs` (6 tests) decodes the channel from an inquiry's
-channel list and from an SD data file, no level included, and `tests/audio.rs` holds bit 4 to the
-rule. `tests/sound_level.rs` also replays 200 packets a Shimmer3R streamed on the channel's firmware
-build (`tests/data/shimmer3r_sound_level_stream.bin`) against the levels the firmware's own test rig
+*Added with DEV-1413. Tests: `tests/logandstream/sound_level.rs` (6 tests) decodes the channel from
+an inquiry's channel list and from an SD data file, no level included, and
+`tests/logandstream/audio.rs` holds bit 4 to the rule. `tests/logandstream/sound_level.rs` also
+replays 200 packets a Shimmer3R streamed on the channel's firmware build
+(`tests/data/shimmer3r_sound_level_stream.bin`) against the levels the firmware's own test rig
 decoded from them, a run that is the conformance trace `audio_sound_level_stream`.*

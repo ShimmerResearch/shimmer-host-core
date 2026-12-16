@@ -15,6 +15,8 @@ import { after, test } from "node:test";
 
 import { RecordedSensor, type Link, type ReconnectPolicy } from "@shimmerresearch/host-core";
 import { loadWasm } from "@shimmerresearch/host-core/wasm";
+import { planStreamResume } from "@shimmerresearch/host-core/logandstream";
+import { traceUrl } from "../../test/traceFiles.ts";
 
 const root = new URL("../../../../", import.meta.url);
 const example = new URL("../example/src/", import.meta.url).href;
@@ -49,7 +51,7 @@ const lib = await loadWasm(await readFile(wasm));
 const traces: Record<string, string> = Object.fromEntries(
   await Promise.all(
     [...RECORDED_TRACES, ...RECORDED_USB_TRACES].map(
-      async (n: string) => [`${n}.trace`, await readFile(new URL(`conformance/traces/${n}.trace`, root), "utf8")] as const,
+      async (n: string) => [`${n}.trace`, await readFile(traceUrl(n), "utf8")] as const,
     ),
   ),
 );
@@ -118,7 +120,7 @@ test("the log's lines: a failed try with why and the next wait, and the sensor b
 
 test("what is put back, said from the library's plan: the stream, the log only if it ended with the link, a stream still running not started twice", () => {
   const before = { streaming: true, sdLogging: true, recording: false };
-  const plan = (after: { streaming: boolean; sdLogging: boolean } | null, b = before) => rules.resumeLine(lib.planStreamResume(b, after), b);
+  const plan = (after: { streaming: boolean; sdLogging: boolean } | null, b = before) => rules.resumeLine(planStreamResume(lib, b, after), b);
   assert.deepEqual(plan({ streaming: false, sdLogging: false }), { text: "restarting the stream and the SD log, which ended with the link", warn: false });
   assert.deepEqual(plan({ streaming: false, sdLogging: true }), { text: "restarting the stream; the SD log went on through the drop", warn: false });
   assert.deepEqual(plan({ streaming: true, sdLogging: true }), { text: "the sensor reports it is still streaming, so no start was sent", warn: true });

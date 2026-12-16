@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { PermissionsAndroid, Platform, Pressable, ScrollView, StyleSheet, Text, useColorScheme, View } from 'react-native';
 import { BleManager } from 'react-native-ble-plx';
 
-import type { LogAndStream } from '@shimmerresearch/host-core';
+import type { HostCore } from '@shimmerresearch/host-core';
 import type { BlePlxManager } from '@shimmerresearch/host-core-react-native';
 
 import conformance from '../../conformance.generated.json';
@@ -42,7 +42,7 @@ export async function bluetoothGranted(): Promise<boolean> {
 
 const platformName = (): string => `${Platform.OS === 'ios' && Platform.isPad ? 'iPadOS' : Platform.OS} ${Platform.Version}`;
 
-export default function Capture({ lib }: { lib: LogAndStream }) {
+export default function Capture({ lib }: { lib: HostCore }) {
   const theme = THEMES[useColorScheme() === 'dark' ? 'dark' : 'light'];
   const model = useMemo(
     () =>

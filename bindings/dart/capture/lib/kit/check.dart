@@ -6,6 +6,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:shimmer_host_core/logandstream.dart';
 import 'package:shimmer_host_core/shimmer_host_core.dart';
 
 import 'clock.dart';
@@ -144,7 +145,7 @@ Future<List<String>> runCheck(
         edit.set('button_mode', 5);
         edit.set('ttl_input', 1);
         edit.set('audio_mode', 1);
-      } on LogAndStreamException catch (e) {
+      } on ShimmerLibraryException catch (e) {
         refused = '$e';
       }
       final int changed = changedBytes(edit.bytes, d.deviceConfiguration);

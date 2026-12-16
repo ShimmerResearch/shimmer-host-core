@@ -18,8 +18,9 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
-import com.shimmerresearch.hostcore.Configuration;
-import com.shimmerresearch.hostcore.EventRecord;
+import com.shimmerresearch.hostcore.Setting;
+import com.shimmerresearch.hostcore.logandstream.Configuration;
+import com.shimmerresearch.hostcore.logandstream.EventRecord;
 
 /**
  * The event markers and audio view of bindings/CAPTURE.md: the records listed and those the link lost
@@ -134,7 +135,7 @@ public class MarkersTest {
 
 	/** The one configuration write of the recorded view, as its trace holds it. */
 	private static String recordedWrite() throws Exception {
-		for (String line : Files.readAllLines(new File(RecordingTest.TRACES, "events_and_audio_view.trace").toPath(),
+		for (String line : Files.readAllLines(new File(RecordingTest.TRACES, "logandstream/events_and_audio_view.trace").toPath(),
 				StandardCharsets.UTF_8)) {
 			if (line.startsWith("write\t8c")) {
 				return line.substring("write\t".length());
@@ -163,7 +164,7 @@ public class MarkersTest {
 		int before = sensor.writes().size();
 		try (Configuration c = device.editConfiguration()) {
 			List<String> keys = new ArrayList<String>();
-			for (Configuration.Setting s : c.getSettings()) {
+			for (Setting s : c.getSettings()) {
 				keys.add(s.key);
 			}
 			assertTrue(keys.toString(),
@@ -282,7 +283,7 @@ public class MarkersTest {
 		assertTrue(f.details().toString(),
 				f.details().contains("The firmware has the event markers: no; audio recording: no"));
 		try (Configuration c = device.editConfiguration()) {
-			for (Configuration.Setting s : c.getSettings()) {
+			for (Setting s : c.getSettings()) {
 				assertFalse(s.key, Arrays.asList("button_mode", "ttl_input", "audio_mode", "sound_level").contains(s.key));
 			}
 		}
@@ -430,7 +431,7 @@ public class MarkersTest {
 	/** The bytes of each call of one of the library's file-records traces, in order. */
 	private static List<byte[]> traceFiles(String trace) throws Exception {
 		List<byte[]> files = new ArrayList<byte[]>();
-		for (String line : Files.readAllLines(new File(RecordingTest.TRACES, trace + ".trace").toPath(),
+		for (String line : Files.readAllLines(RecordedSensor.find(RecordingTest.TRACES, trace).toPath(),
 				StandardCharsets.UTF_8)) {
 			String[] call = line.split("\t", -1);
 			if (call[0].equals("call")) {

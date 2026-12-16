@@ -34,7 +34,7 @@
 
 use std::fmt::Write as _;
 
-use crate::dock::{
+use crate::common::frame::{
     front, request_frame, Front, COMPONENT_MAIN_PROCESSOR, DATA_RESPONSE, PROPERTY_VER, READ,
 };
 use crate::verisense::dfu::{UsbId, USB_APPLICATION_PORT, USB_DFU_PORT};

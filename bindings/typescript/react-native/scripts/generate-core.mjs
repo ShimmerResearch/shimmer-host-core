@@ -1,6 +1,6 @@
 // Writes cpp/NativeCoreFunctions.cpp from the core's C header (include/shimmer_host_core.h): a
 // JSI function for each C function, named as the TypeScript binding's `Core` names it (without the
-// shimmer_host_core_ prefix, in camel case; `new` and `free` as protocolNew and protocolFree), its
+// shimmer_host_core_ prefix, in camel case: `logandstream_new` as logandstreamNew), its
 // arguments and result converted by their C types as NativeCoreSupport.h converts them.
 //
 //   node scripts/generate-core.mjs           writes it
@@ -16,18 +16,18 @@ const PREFIX = "shimmer_host_core_";
 const SKIPPED = new Set(["buffer_alloc", "buffer_free"]);
 /** The C ABI's opaque types, as NativeCoreSupport.h's Kind names them. */
 export const KINDS = {
-  ShimmerHostCore: "Protocol",
-  ShimmerConfiguration: "Configuration",
-  ShimmerSdDataFile: "SdDataFile",
+  ShimmerLogAndStream: "Protocol",
+  ShimmerLogAndStreamConfiguration: "Configuration",
+  ShimmerLogAndStreamSdDataFile: "SdDataFile",
   ShimmerVerisenseMessages: "VerisenseMessages",
   ShimmerVerisenseConfig: "VerisenseConfig",
   ShimmerVerisenseStream: "VerisenseStream",
   ShimmerVerisenseFiles: "VerisenseFiles",
   ShimmerVerisenseBlock: "VerisenseBlock",
   ShimmerIf820Update: "If820Update",
-  ShimmerDock: "Dock",
+  ShimmerLogAndStreamDock: "Dock",
   ShimmerSmartDock: "SmartDock",
-  ShimmerSdSession: "SdSession",
+  ShimmerLogAndStreamSdSession: "SdSession",
   ShimmerFactoryTestReport: "FactoryTestReport",
   ShimmerVerisenseSession: "VerisenseSession",
   ShimmerVerisenseConnectRetry: "VerisenseConnectRetry",
@@ -56,12 +56,9 @@ const ENDS_LENT = new Set(["verisense_stream_decode", "verisense_files_read", "v
  * name. */
 const DOUBLE_ARRAYS = { offset: 3, sensitivity: 3, alignment: 9, spectrum: 86 };
 
-/** `Core`'s name for a C function. */
+/** `Core`'s name for a C function: its name without shimmer_host_core_, in camel case. */
 export function jsName(cName) {
-  const n = cName.slice(PREFIX.length);
-  if (n === "new") return "protocolNew";
-  if (n === "free") return "protocolFree";
-  const [first, ...rest] = n.split("_");
+  const [first, ...rest] = cName.slice(PREFIX.length).split("_");
   return first + rest.map((p) => p.charAt(0).toUpperCase() + p.slice(1)).join("");
 }
 

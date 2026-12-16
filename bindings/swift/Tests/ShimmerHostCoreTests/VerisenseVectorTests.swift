@@ -6,6 +6,7 @@
 
 import Foundation
 import ShimmerHostCore
+import ShimmerVerisense
 import Testing
 
 let verisenseVectors = repository.appendingPathComponent("conformance/verisense")
@@ -39,7 +40,7 @@ func verisenseRequest(_ m: VerisenseMessages, _ name: String, _ timeMs: Int64, _
 
 /// A refusal as the vectors write it; anything else is thrown on.
 func refusedLine(_ error: Error) throws -> String {
-    guard let e = error as? LogAndStreamError, case .refused(let why) = e else { throw error }
+    guard let e = error as? ShimmerLibraryError, case .refused(let why) = e else { throw error }
     return "refused\t" + why
 }
 
@@ -61,7 +62,7 @@ func hexByte(_ b: UInt8) -> String {
 }
 
 /// A record's fields as the vectors write them.
-func fieldLines(_ record: VerisenseRecord) -> [String] {
+func fieldLines(_ record: FieldRecord) -> [String] {
     record.fields.map { field -> String in
         switch field.value {
         case .number(let n): return "number\t" + field.key + "\t" + bits(n)

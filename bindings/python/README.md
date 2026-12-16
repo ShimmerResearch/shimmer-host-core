@@ -1,11 +1,14 @@
 # shimmer-host-core for Python
 
-The Shimmer LogAndStream protocol (every LogAndStream release on a Shimmer3 or Shimmer3R) and the device
-model behind it, from the shimmer-host-core library: the same implementation as every other language, loaded
-with `ctypes` through its C ABI (`include/shimmer_host_core.h`). No dependencies; Python 3.9 on.
+Shimmer's device protocols and the device models behind them, from the shimmer-host-core library: the
+same implementation as every other language, loaded with `ctypes` through its C ABI
+(`include/shimmer_host_core.h`). No dependencies; Python 3.9 on. The package is laid out by product
+family ([below](#packages-by-product-family)); most of this page is the LogAndStream protocol's (every
+LogAndStream release on a Shimmer3 or Shimmer3R).
 
 ```python
-from shimmer_host_core import EventType, LogAndStreamProtocol
+from shimmer_host_core import EventType, monotonic_ms
+from shimmer_host_core.logandstream import LogAndStreamProtocol
 
 with LogAndStreamProtocol() as p:
     out = p.connect()                    # once the link is open
@@ -22,6 +25,83 @@ with LogAndStreamProtocol() as p:
 Every call takes the time on two clocks, `monotonic_ms` (timeouts) and `wall_ms` (the device's
 clock, the samples' PC timestamps), and both default to now. A protocol serves one link and is not
 thread-safe; in asyncio, call it from the event loop.
+
+## Packages by product family
+
+| Product | Package |
+|---|---|
+| Shimmer3 and Shimmer3R (every LogAndStream release), and their single docks | `shimmer_host_core.logandstream` |
+| Consensys Base6 and Base15 docks | `shimmer_host_core.smartdock` |
+| Verisense | `shimmer_host_core.verisense` |
+| NeuroLynQ (its Span) | `shimmer_host_core.neurolynq` |
+| A Shimmer3R's Bluetooth module (IF820) update | `shimmer_host_core.if820` |
+
+`shimmer_host_core` itself holds what more than one family uses, and imports no family: the state,
+events and output every protocol gives (`State`, `Event`, `EventType`, `Output`, `Battery`), the
+clocks (`monotonic_ms`, `wall_ms`), `library_version`, the reconnector (`Reconnector`,
+`ReconnectPolicy`, `ReconnectAction`, `ReconnectActionKind`, `ReconnectOutcome`, `AbandonReason`),
+the recorded sensor (`RecordedSensor`, `TraceSensor`, `HeldReplies`, `RecordedUpdateChannel`), the
+factory test report (`FactoryTestReport`, `TestResult`, `FailedTest`, `FactoryTestOutcome`,
+`FactoryTestVerdict`), `FileRecords`, `Setting` and `SettingOption`, and Bluetooth LE (`BleLink`,
+`GattProfile`, `matches_name`, `shown_name`). Each family's package exports its own names, and no
+name is exported twice:
+
+- `logandstream`: `LogAndStreamProtocol`, `Session` and its results, `Configuration` and the button
+  mode's helpers, `DockProtocol`, `SdDataFile`, `SdSession`, the protocol's event values and
+  calibrations, `plan_stream_resume` and `StreamResumeAction`, and the Shimmer3/3R BLE serial
+  services (`GATT_PROFILES`, `SHIMMER3R_GATT`, `SHIMMER3_GATT`) with `is_shimmer` and
+  `SHIMMER_NAME_PREFIXES`.
+- `smartdock`: `SmartDockProtocol`, `SmartDockRequest`, `SmartDockOutcome`, `SmartDockResult`,
+  `SmartDockVersion`, `ActiveSlot`, `SlotAccess`. These were `BaseRequest`, `BaseOutcome`,
+  `BaseResult` and `BaseVersion`; the events BASE_RESULT and BASE_RESTARTED are now
+  SMARTDOCK_RESULT and SMARTDOCK_RESTARTED, and `base_version` is `smartdock_version`.
+- `verisense`: every `Verisense*` name, and the module `utilities` (`verisense_utilities` before).
+- `neurolynq`: `SpanProtocol`, `SpanTest`, `SpanVersion`, the Span's requests, outcomes, settings and
+  node events, and the `SPAN_*` constants.
+- `if820`: `If820Update`, `ModuleUpdateResult`, `UpdateStep`, `update_available`.
+
+```python
+from shimmer_host_core import EventType, Reconnector, State
+from shimmer_host_core.logandstream import LogAndStreamProtocol, Session
+from shimmer_host_core.verisense import VerisenseSession
+```
+
+Every name used to be imported from `shimmer_host_core` itself. A family's name now comes only from
+its family's package: there is no alias under the old name. Three changes go with the move, so that
+common names no family's type:
+
+- `BleLink` is given the serial services to look for (`BleLink(address, profiles=GATT_PROFILES)`;
+  `Session.ble` gives it a Shimmer3's and a Shimmer3R's).
+- `SpanProtocol.span_version` is a `SpanVersion`, the Span's own, not the smart dock's
+  `SmartDockVersion` (the same five fields).
+- An `Event` has no field of a family's type. A family's values on it are read through the family's
+  type, whose `of(event)` gives None for any other event:
+
+| Was | Now |
+|---|---|
+| `e.data_rate` | `logandstream.DataRate.of(e)` |
+| `e.status` | `logandstream.DeviceStatus.of(e)` |
+| `e.factory_test` | `logandstream.FactoryTestResult.of(e)` |
+| `e.sd` | `logandstream.SdResult.of(e)` |
+| `e.names` | `logandstream.NamesResult.of(e)` |
+| `e.dock` | `logandstream.DockResult.of(e)` |
+| `e.event_stream` | `logandstream.EventStreamResult.of(e)` |
+| `e.event_record` | `logandstream.EventRecord.of(e)` |
+| `e.event_channel_status` | `logandstream.EventChannelStatus.of(e)` |
+| `e.audio_support` | `logandstream.AudioSupport.of(e)` |
+| `e.audio_status` | `logandstream.AudioStatus.of(e)` |
+| `e.active_slot` | `smartdock.ActiveSlot.of(e)` (None also for no slot routed) |
+| `e.base` | `smartdock.SmartDockResult.of(e)` |
+| `e.span_settings` | `neurolynq.SpanSettings.of(e)` |
+| `e.frame` | `neurolynq.RadioFrame.of(e)` |
+| `e.node_data` | `neurolynq.NodeData.of(e)` |
+| `e.node_status` | `neurolynq.NodeStatus.of(e)` |
+| `e.span` | `neurolynq.SpanResult.of(e)` |
+
+The fields that hold plain values stay on `Event`: `state`, `message`, `values`, `packet`,
+`battery`, `real_time_clock_ms`, `sd_offset`, `memory_offset`, `occupancy` and `spectrum`.
+
+## The API
 
 A device's configuration is edited with `Configuration`, as the Java driver changes it, then
 written:
@@ -42,7 +122,7 @@ clock (`set_real_time_clock`). It starts and stops logging to the device's SD ca
 `stop_logging`), each ending with one LOGGING_RESULT; the device logs on its own, the state stays
 READY, and its STATUS says whether it logs. It runs the firmware's factory self-test
 (`start_factory_test(suite)`: 0 everything, 1 the LEDs, 2 the chips, 3 the LED states), which ends
-with one FACTORY_TEST_RESULT (`factory_test`: complete, the outcome, the verdict, the firmware's
+with one FACTORY_TEST_RESULT (`FactoryTestResult.of(e)`: complete, the outcome, the verdict, the firmware's
 failure mask and the report the device printed); the everything and chips suites write a test file to
 the device's SD card, and delete it.
 It also reads the Bluetooth module's version
@@ -57,7 +137,7 @@ A Shimmer3R's SD card (LogAndStream v1.01.011 or later) is read over Bluetooth: 
 `sd_file_info`, `sd_delete` (inside `data/`, or `events/` and `audio/` where the firmware writes
 them) and `sd_download` from an offset (TRANSFERRING, each verified run of bytes an SD_DATA event,
 its `sd_offset` and `packet`, then the SD_RESULT; `sd_abort` stops it), each ending with one
-SD_RESULT (`sd`, an `SdResult`: complete, the status, the figures, the entries and the message). The
+SD_RESULT (`SdResult.of(e)`: complete, the status, the figures, the entries and the message). The
 session's calls return that result, and its `sd_download` hands each run of bytes to `on_data`. A
 device without the transfer, or a path the firmware cannot take, is refused before anything is sent,
 the result saying why. `sd_backup_path` is where a file goes for Consensys to import it.
@@ -66,7 +146,8 @@ The files the same firmware logs to its SD card are read by `SdDataFile`, as Con
 in chunks so that a long file need not be held in memory:
 
 ```python
-from shimmer_host_core import EventType, SdDataFile, SdDataFileError
+from shimmer_host_core import EventType
+from shimmer_host_core.logandstream import SdDataFile, SdDataFileError
 
 with SdDataFile() as f, open("000", "rb") as file:
     while chunk := file.read(1 << 16):
@@ -102,7 +183,7 @@ reads every payload the same way, as named fields (`parse_payload`: a `Verisense
 operational configuration, on the board and firmware the production configuration gives:
 
 ```python
-from shimmer_host_core import VerisenseMessages, VerisenseOperationalConfig, VerisensePayloadKind
+from shimmer_host_core.verisense import VerisenseMessages, VerisenseOperationalConfig, VerisensePayloadKind
 
 with VerisenseMessages() as m:
     p = m.parse_payload(VerisensePayloadKind.PRODUCTION_CONFIG, production_payload)
@@ -131,7 +212,7 @@ logged into its `payloads` (each with its `fields` and `blocks`) and its `proble
 before its clock was set their real-world time:
 
 ```python
-from shimmer_host_core import VerisenseDataFile, VerisenseDataStream
+from shimmer_host_core.verisense import VerisenseDataFile, VerisenseDataStream
 
 with VerisenseDataStream(c) as s:
     block = s.decode(stream_payload)               # a STREAMING message's payload
@@ -176,15 +257,15 @@ gives its settings to edit, and `configure(c.bytes)` writes each one that change
 
 **The event channel, audio recording, and the files written beside a data file** (C ABI 22). From
 READY (the event channel's probe and opt-in while streaming too): `probe_event_channel()` asks whether the firmware has the event channel (an
-EVENT_STREAM_RESULT, `event_stream`: `complete`, `enabled`, `message`), and `event_channel` then
+EVENT_STREAM_RESULT, `EventStreamResult.of(e)`: `complete`, `enabled`, `message`), and `event_channel` then
 answers True or False, None until the device has been asked; `set_event_stream(True or False)` opts
-the link in to its records or out, each record then an EVENT_RECORD in any state (`event_record`:
+the link in to its records or out, each record then an EVENT_RECORD in any state (`EventRecord.of(e)`:
 `kind`, `flags`, `seq`, `ticks`, `channel`, `state`, `dropped`, and `describe`, what it says); and
-`read_event_channel_status()` gives an EVENT_CHANNEL_STATUS (`event_channel_status`: the inputs
+`read_event_channel_status()` gives an EVENT_CHANNEL_STATUS (`EventChannelStatus.of(e)`: the inputs
 enabled, its five flags, the inputs' state, the next sequence number, and the edges dropped and
 records lost). `probe_audio()` asks whether the firmware records audio (an AUDIO_SUPPORT,
-`audio_support.supported`: True, False, or None for a probe that could not finish), `audio` then
-answers, and `read_audio_status()` gives an AUDIO_STATUS (`audio_status`: the mode, the state, the
+`AudioSupport.of(e).supported`: True, False, or None for a probe that could not finish), `audio` then
+answers, and `read_audio_status()` gives an AUDIO_STATUS (`AudioStatus.of(e)`: the mode, the state, the
 fault, the seconds recorded and the recorder's counts). Each status is sent only once its probe
 has said yes; otherwise a DISCARDED says why. A STATUS's `DeviceStatus` has `audio_recording` and
 `audio_fault` (None where the device does not send them).
@@ -285,8 +366,8 @@ anyway: close that link); and `FINISHED`, its `outcome` a `ReconnectOutcome`: `C
 is: tries at 1 s, then 2, 4, 8 and every 15 s, each allowed 30 s, a 5 s settle after an abandoned try,
 until cancelled. A `ReconnectPolicy` sets each of those, and `max_attempts` and `max_duration_ms`
 (None for no limit). Times default to now; a reconnector is a context manager, like the protocol.
-Once back, `plan_stream_resume(streaming_before, sd_logging_before, streaming_after=None,
-sd_logging_after=None)` gives a `StreamResumeAction`: `NONE`, `START_STREAMING` or
+Once back, `shimmer_host_core.logandstream.plan_stream_resume(streaming_before, sd_logging_before,
+streaming_after=None, sd_logging_after=None)` gives a `StreamResumeAction`: `NONE`, `START_STREAMING` or
 `START_STREAMING_AND_LOGGING`. The "after" values are the status read once reconnected
 (`DeviceStatus.streaming` and `.sd_logging`), None where unknown. The firmware stops the stream on a
 lost link and leaves an SD log running, so a stream comes back as a stream, and as stream and log only
@@ -361,7 +442,8 @@ has none for the two together (`can_record_presses_with(logging)`); `with_press_
 user_button_enable)` turns recording on in a value; and `button_logging_options()` lists the
 choices with their labels. A value that is not a byte raises `ValueError`.
 
-The module `verisense_utilities` does what a host does around a Verisense as every host does it:
+The module `shimmer_host_core.verisense.utilities` does what a host does around a Verisense as every
+host does it:
 `parse_advertised_name(name)` (a `VerisenseAdvertisedName` of `prefix`, `passkey_id` and
 `unique_id`, None where it is not one), `build_advertised_name`, `mac_id_from_name`,
 `pairing_pin(unique_id)`, `default_passkey_for_id`, `device_file_tag`, the file names
@@ -376,7 +458,7 @@ shimmer-host-core[ble]`; Windows, macOS, Linux). And `Session` runs the whole ho
 code that is not asyncio, such as a test station's script:
 
 ```python
-from shimmer_host_core import Session
+from shimmer_host_core.logandstream import Session
 
 with Session.ble("E8:CB:ED:5A:2F:31") as s:   # the address (macOS: a CoreBluetooth UUID); returns READY
     print(s.identity)                         # the device, firmware, sampling rate and packet size
@@ -396,9 +478,10 @@ failed, or the step took too long. `on_sample` and `on_event` hear every sample 
 comes, on the session's own thread. A `Session` runs any link with `BleLink`'s coroutines (`open`,
 `write`, `close`), so a Bluetooth Classic serial port serves too (see `examples/capture/links.py`).
 
-`BleLink` finds the device's serial service among the services it offers, not from its name: the
-Shimmer3R's IF820 CYSPP (whose RX flow characteristic it subscribes to as well, as the module
-expects) or the Shimmer3's RN4678 transparent UART. Each write goes in pieces no longer than one
+`BleLink` finds the device's serial service among the services it offers, not from its name, by the
+`profiles` it is given: `GATT_PROFILES` (in `shimmer_host_core.logandstream`, which `Session.ble`
+gives it) are the Shimmer3R's IF820 CYSPP (whose RX flow characteristic it subscribes to as well, as
+the module expects) and the Shimmer3's RN4678 transparent UART. Each write goes in pieces no longer than one
 write without response carries (the ATT payload of the link's MTU). While Windows still holds a link
 for a process that ended, it withholds the service; `open` tries again for up to 45 s. On Windows 11
 it asks for a short connection interval, as Shimmer Capture does (below).
@@ -415,7 +498,7 @@ device yet.
 **The dock protocol** (C ABI 17): `DockProtocol` is what a Shimmer3R speaks over its USB-C port,
 and a docked Shimmer3 over its dock's UART, driven as `LogAndStreamProtocol` is over a serial port the
 host opens (`bindings/HOST.md`, the USB link: 115200 8N1, no flow control). Each request ends with a
-DOCK_RESULT event (`Event.dock`, a `DockResult` of a `DockRequest` and a `DockOutcome`); the battery,
+DOCK_RESULT event (`DockResult.of(e)`: a `DockRequest` and a `DockOutcome`); the battery,
 the clock and the factory test's result are the protocol's own events. `edit_configuration()` edits
 what it read, and `read_names(record)` and `build_names(names)` read and build the name record in
 the expansion board's memory. Shimmer Capture connects over USB (`DockDeviceSession` in
@@ -423,14 +506,14 @@ the expansion board's memory. Shimmer Capture connects over USB (`DockDeviceSess
 The capture example has no names view yet, over Bluetooth or USB.
 
 **A multi-slot dock** (C ABI 18): `SmartDockProtocol` drives a Base6's or a Base15's command port,
-as `DockProtocol` drives a Shimmer's: `connect()` (its `base_version` and `slot_count`),
+as `DockProtocol` drives a Shimmer's: `connect()` (its `smartdock_version` and `slot_count`),
 `read_occupancy()`, `read_active_slot()`, `select_slot(slot, SlotAccess.WITHOUT_SD_CARD or
-WITH_SD_CARD)` and `disconnect_all_slots()`. Each request ends with a BASE_RESULT event (`Event.base`,
-a `BaseResult` of a `BaseRequest` and a `BaseOutcome`); OCCUPANCY (`Event.occupancy`), ACTIVE_SLOT
-(`Event.active_slot`) and BASE_RESTARTED are its own. Once a select ends complete, after the slot has
-settled, the Shimmer's UART, the base's other port, is that slot's: connect a new `DockProtocol` on
-it, and end it with `link_lost` before the next slot change (`bindings/HOST.md`). LogAndStream
-Capture has no base view yet: it is to come.
+WITH_SD_CARD)` and `disconnect_all_slots()`. Each request ends with a SMARTDOCK_RESULT event
+(`SmartDockResult.of(e)`: a `SmartDockRequest` and a `SmartDockOutcome`); OCCUPANCY
+(`Event.occupancy`), ACTIVE_SLOT (`ActiveSlot.of(e)`) and SMARTDOCK_RESTARTED are its own. Once a
+select ends complete, after the slot has settled, the Shimmer's UART, the base's other port, is that
+slot's: connect a new `DockProtocol` on it, and end it with `link_lost` before the next slot change
+(`bindings/HOST.md`). LogAndStream Capture has no base view yet: it is to come.
 
 **The docked device's calibrations** (C ABI 36): `DockProtocol.calibrations`, `calibration_warnings` and `config_rewritten_ranges`, as `LogAndStreamProtocol` gives a connection's: the configuration's calibration blocks (for the ranges in use) over each sensor's defaults, since the dock reads no calibration dump; what to tell a person about them; and the bytes the firmware rewrites. Empty before the configuration is read.
 
@@ -806,15 +889,15 @@ loaded).
 **The NeuroLynQ Span** (C ABI 41): `SpanProtocol()` is the USB dongle that polls NeuroLynQ's nodes
 over an 802.15.4 radio, on its own serial port (230400 baud, RTS on, DTR off; `bindings/HOST.md`),
 driven as `DockProtocol` is. `connect()` identifies the Span and reads its radio settings
-(`span_version`, `settings`: a SPAN_SETTINGS event, `span_settings`); `read_settings()`,
+(`span_version`, a `SpanVersion`; `settings`: a SPAN_SETTINGS event, `SpanSettings.of(e)`); `read_settings()`,
 `write_settings(SpanSettings(channel, group, address, window_ticks))` and `spectrum_scan()` (a
 SPECTRUM event, `spectrum` in dBm from 2400 MHz, None where unmeasured) go to the Span itself.
 `request_data`, `request_status`, `start_recording`, `stop_recording`, `stop_all`, `test_command`
 (`SpanTest`), `sync` and `send` go to one node by its address or to every node (`SPAN_BROADCAST`); a
-node's answer is a NODE_DATA (`node_data`) or NODE_STATUS (`node_status`) event, any other frame a
-RADIO_FRAME, each with its `frame` (addresses, AM id, RSSI, the times and the payload). A command to
+node's answer is a NODE_DATA (`NodeData.of(e)`) or NODE_STATUS (`NodeStatus.of(e)`) event, any other frame a
+RADIO_FRAME, each with its `RadioFrame.of(e)` (addresses, AM id, RSSI, the times and the payload). A command to
 every node ends once the nodes' slots are over: `set_sweep(window_ticks, highest_address)` says how
-long. Every call but `connect()` ends with one SPAN_RESULT (`span`: a `SpanRequest` and a
+long. Every call but `connect()` ends with one SPAN_RESULT (`SpanResult.of(e)`: a `SpanRequest` and a
 `SpanOutcome`); one before READY, or with an argument not taken, ends NOT_SENT and sends nothing.
-The Span traces are in `conformance/traces/`, which `tests/test_traces.py` replays;
+The Span traces are in `conformance/traces/neurolynq/`, which `tests/test_traces.py` replays;
 `tests/test_span.py` checks the typed events by name.

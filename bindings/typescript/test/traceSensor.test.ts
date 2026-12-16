@@ -3,7 +3,7 @@
  * VerisenseSession over it; as a Shimmer3R, its ShimmerSession, with the state a replay cannot give.
  *
  * TraceSensor as a Verisense: the binding's VerisenseSession over it, answered from the recorded
- * Verisense's session traces (conformance/traces/verisense_session_*.trace, and the queries'
+ * Verisense's session traces (conformance/traces/verisense/verisense_session_*.trace, and the queries'
  * conformance/library-traces/, which the C ABI does not carry yet); a request answered in turn as
  * recorded and by its kind; a stream started and stopped after the message in flight; and the test
  * hooks (bindings/HOST.md), on a Verisense and on the recorded Shimmer3R.
@@ -13,24 +13,19 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
-import {
-  EventType,
-  RecordedSensor,
-  ShimmerSession,
-  monotonicMs,
-  State,
-  TraceSensor,
-  type VerisenseSession,
-  type VerisenseSessionEvent,
-} from "../src/index.ts";
+import { EventType, RecordedSensor, State, TraceSensor, monotonicMs } from "../src/index.ts";
 import { loadWasm } from "../src/wasm.ts";
+import { VerisenseSession, type VerisenseSessionEvent } from "../src/verisense.ts";
+import { DeviceStatus, ShimmerSession } from "../src/logandstream.ts";
+import { traceUrl } from "./traceFiles.ts";
 
 const root = new URL("../../../", import.meta.url);
 const wasm =
   process.env.SHIMMER_HOST_CORE_WASM ??
   new URL("target/wasm32-unknown-unknown/release/shimmer_host_core.wasm", root);
 const lib = await loadWasm(await readFile(wasm));
-const trace = (name: string, dir = "traces") => readFile(new URL(`conformance/${dir}/${name}.trace`, root), "utf8");
+const trace = (name: string, dir = "traces") =>
+  readFile(dir === "traces" ? traceUrl(name) : new URL(`conformance/${dir}/${name}.trace`, root), "utf8");
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const bytes = (hex: string) => Uint8Array.from(hex.match(/../g) ?? [], (b) => parseInt(b, 16));
 const hexOf = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
@@ -93,7 +88,7 @@ test("the binding's Verisense session runs its bootstrap and a calibration read 
   const sensor = await recorded();
   assert.equal(sensor.verisense, true);
   assert.equal(sensor.name, "Verisense (recorded)");
-  const session = lib.verisenseSession();
+  const session = new VerisenseSession(lib);
   const d = drive(session, sensor);
   try {
     await d.ready;
@@ -289,7 +284,7 @@ test("what a replay cannot give, the device keeps: its red LED, a status it push
   let written = -1;
   const s = new ShimmerSession(lib, device.link(), {
     onEvent: (e) => {
-      if (e.type === EventType.STATUS) statuses.push(e.status.redLedOn);
+      if (e.type === EventType.STATUS) statuses.push(DeviceStatus.of(e).redLedOn);
     },
   });
   try {

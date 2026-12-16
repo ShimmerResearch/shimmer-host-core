@@ -8,8 +8,9 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
-import { RawByteLines, ShimmerSession, TraceSensor, formatHexLine, tapLink, type Link, type TapChunk } from "../src/index.ts";
+import { RawByteLines, TraceSensor, formatHexLine, tapLink, type Link, type TapChunk } from "../src/index.ts";
 import { loadWasm } from "../src/wasm.ts";
+import { ShimmerSession } from "../src/logandstream.ts";
 
 const root = new URL("../../../", import.meta.url);
 const wasm =
@@ -140,7 +141,7 @@ test("streaming frames are counted, not printed, and the line cap says what it h
 });
 
 test("a session over the recorded Shimmer3R runs the same tapped as untapped, and the tap sees its handshake", async () => {
-  const trace = await readFile(new URL("conformance/traces/shimmer3r_session.trace", root), "utf8");
+  const trace = await readFile(new URL("conformance/traces/logandstream/shimmer3r_session.trace", root), "utf8");
   const seen: TapChunk[] = [];
   const tapped = tapLink(new TraceSensor(lib, [trace]), { enabled: true, onChunk: (c) => seen.push(c) });
   const session = new ShimmerSession(lib, tapped);

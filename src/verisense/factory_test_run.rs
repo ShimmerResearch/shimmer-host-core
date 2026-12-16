@@ -30,7 +30,7 @@
 //!   TAB, CR or LF (the protocol document's 7.9, step 4). `factory_test_report` reads it.
 //! - **The report ends** at the end of its `TEST END` line; the bytes after it are messages.
 
-use crate::factory_test::FactoryTestOutcome;
+use crate::common::factory_test::FactoryTestOutcome;
 
 /// How long the link may be quiet before a report is given up, unless the host gives another:
 /// counted from the last bytes received, or from the start's ACK before any.

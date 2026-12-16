@@ -1,6 +1,6 @@
 # Shimmer3 and Shimmer3R: the Bluetooth session
 
-`LogAndStreamProtocol` (`src/protocol.rs`) is one link's session with a Shimmer3 or Shimmer3R over
+`LogAndStreamProtocol` (`src/logandstream/protocol.rs`) is one link's session with a Shimmer3 or Shimmer3R over
 Bluetooth Classic or BLE. It covers the handshake that identifies and configures the device, then
 streaming, the commands a host sends, and what keeps the link healthy. The session is the same over
 either link. Only the transport differs, and [bindings/HOST.md](../bindings/HOST.md) gives each
@@ -49,11 +49,12 @@ mode switched first.
 
 The firmware still decides, as it always has ([below](#what-each-firmware-takes)).
 
-*Added in C ABI 28, in every binding. Tests: `tests/crc_mode.rs` replays the recorded Shimmer3R
-handshake in each mode and frames the replies from SET_CRC for it, with a status read and a stream
-after it. It also covers the releases that keep their own mode or have no SET_CRC.
-`tests/crc_mode_stale_device.rs` brings a device still in a previous link's mode into step with
-each handshake. Traces: `handshake_crc_two_bytes` and `handshake_crc_off`. Not yet run on a device.*
+*Added in C ABI 28, in every binding. Tests: `tests/logandstream/crc_mode.rs` replays the recorded
+Shimmer3R handshake in each mode and frames the replies from SET_CRC for it, with a status read and
+a stream after it. It also covers the releases that keep their own mode or have no SET_CRC.
+`tests/logandstream/crc_mode_stale_device.rs` brings a device still in a previous link's mode into
+step with each handshake. Traces: `handshake_crc_two_bytes` and `handshake_crc_off`. Not yet run on
+a device.*
 
 ### Changing the mode once READY
 
@@ -84,8 +85,8 @@ Any mode above 2 is refused too.
 Each damaged frame counts once. The Java driver keeps no such count.
 
 *`set_crc_mode` and `crc_failures` were added in C ABI 21 (DEV-1134), in every binding. Tests:
-`tests/crc_mode.rs` holds what is sent, the framing after it, each release's modes and the count.
-Not yet run on a device.*
+`tests/logandstream/crc_mode.rs` holds what is sent, the framing after it, each release's modes and
+the count. Not yet run on a device.*
 
 ## The battery and the status
 
@@ -231,8 +232,8 @@ the wait on from that ([bindings/HOST.md](../bindings/HOST.md#the-links-every-bi
 them).
 
 *Added in C ABI 40 (DEV-1622), in every binding; widened from a stream's start to any first command
-at the same ABI. Tests: `tests/first_stream_quiet.rs`; 10 traces (`first_stream_quiet_*`) carry it
-to every binding. On Shimmer3R-EB67 (LogAndStream v1.01.031,
+at the same ABI. Tests: `tests/logandstream/first_stream_quiet.rs`; 10 traces
+(`first_stream_quiet_*`) carry it to every binding. On Shimmer3R-EB67 (LogAndStream v1.01.031,
 256 Hz) from a Mac, the Swift BLE HIL's quick group failed 4 of 6 items without it, and passed 6 of
 6 in each of three runs with it. React Native's HIL passed 5 of 5 in each of two runs with it, on
 the same unit and Mac ([bindings/TESTED.md](../bindings/TESTED.md)).*
@@ -255,9 +256,10 @@ device is sensing is applied when sensing stops, as if made when it came (log-an
 `ShimRtc_setRwc`). Earlier firmware applies it at once, stepping the timestamps of a stream or log
 that is running.
 
-*Added in C ABI 27, in every binding. Tests: `tests/session_calibration_writes.rs` (a given time)
-and `tests/sd_logging.rs` (the sets turned off), against a device scripted after the firmware;
-traces `clock_set_to_a_given_time` and `auto_clock_off`. Not yet run on a device.*
+*Added in C ABI 27, in every binding. Tests: `tests/logandstream/session_calibration_writes.rs` (a
+given time) and `tests/logandstream/sd_logging.rs` (the sets turned off), against a device scripted
+after the firmware; traces `clock_set_to_a_given_time` and `auto_clock_off`. Not yet run on a
+device.*
 
 ## Each streamed sample's time on the device's clock
 
@@ -281,9 +283,9 @@ counter's period has its hidden wraps added back from the host's clock.
 device's clock minus the host's, from the clock read: the value read against the host's clock at the
 read's midpoint, give or take half its round trip. It is NaN on the host's clock.
 
-*Added in C ABI 32 (DEV-1643). Tests: `tests/timeline.rs` and four traces. The estimated placement
-has run on Shimmer3s over BLE on 2026-12-01, each stream within its stated uncertainty
-(`bindings/test-runs/2026-12-01-windows11-laptop-estimate-by-least-delay.md`).*
+*Added in C ABI 32 (DEV-1643). Tests: `tests/logandstream/timeline.rs` and four traces. The
+estimated placement has run on Shimmer3s over BLE on 2026-12-01, each stream within its stated
+uncertainty (`bindings/test-runs/2026-12-01-windows11-laptop-estimate-by-least-delay.md`).*
 
 ## Logging to the SD card
 
@@ -318,7 +320,8 @@ Shimmer3R from v1.00.052 (DEV-1701). `set_log_start_nack(false)`, in Rust only, 
 
 A NACK of the opt-in means firmware without the feature, and the handshake goes on either way. A
 COMMAND_RESULT says which, and `log_start_nack` says whether the link is in. Opted in, a refused
-start ends not complete, and START_SDBT's STARTING goes back to READY (`tests/log_start_nack.rs`).
+start ends not complete, and START_SDBT's STARTING goes back to READY
+(`tests/logandstream/log_start_nack.rs`).
 
 ### Other rules
 
@@ -422,9 +425,9 @@ A host that stops waiting for a test needs no call. The library keeps the link F
 the report ends, goes quiet for 10 s after TEST START, or runs out its suite's time and the rest is
 swallowed, as for one given up. The link is READY then.
 
-*Added in C ABI 27, in every binding. Tests: `tests/factory_test.rs`, against a device scripted
-after the firmware; trace `factory_test_report_text`, and the `factory_test_*` traces gained the
-report's parts and nothing else. Not yet run on a device.*
+*Added in C ABI 27, in every binding. Tests: `tests/logandstream/factory_test.rs`, against a device
+scripted after the firmware; trace `factory_test_report_text`, and the `factory_test_*` traces
+gained the report's parts and nothing else. Not yet run on a device.*
 
 ### Reading the report
 
@@ -501,15 +504,16 @@ back into.
   (0x9A). It is complete when a whole dump is held, not one whose length reads 0xFFFF, as an erased
   calibration memory's does. A Shimmer3 before LogAndStream v0.6.7, without the dump, is not sent it.
 
-*Added in C ABI 27, in every binding. Tests: `tests/session_calibration_writes.rs`, against a device
-scripted after the firmware; traces `inquiry_asked_again`, `calibration_dump_read_again` and
-`calibration_dump_read_again_erased`. Not yet run on a device.*
+*Added in C ABI 27, in every binding. Tests: `tests/logandstream/session_calibration_writes.rs`,
+against a device scripted after the firmware; traces `inquiry_asked_again`,
+`calibration_dump_read_again` and `calibration_dump_read_again_erased`. Not yet run on a device.*
 
 ## Reconnecting after a lost link
 
 A device out of range or switched off ends the link. A host reconnects by the platform's id for the
 same device (BLE), or by reopening the same serial port (Classic), with no picker. The library gives
-the policy around it (`src/reconnect.rs`):
+the policy around it (`src/common/reconnect.rs`, and `src/logandstream/stream_resume.rs` for
+what to send once back):
 
 - **The schedule:** the first try 1 s after the loss, then 2, 4, 8 and at most 15 s between tries,
   until cancelled or an optional limit on tries or time runs out.
@@ -526,8 +530,8 @@ TypeScript's session has an optional reconnect over it (`ReconnectingSession`). 
 DEV-1484: an optional reconnect in the other bindings' sessions, and the setting in each Capture app.
 
 *In the C ABI from 33 (DEV-1484): `reconnector_*` and `plan_stream_resume`, wrapped in every
-binding. Tests: `tests/reconnect.rs` holds the cases, and its reconnect traces hold every binding to
-them.*
+binding. Tests: `tests/logandstream/reconnect.rs` holds the cases, and its reconnect traces hold
+every binding to them.*
 
 ## The Bluetooth module's update (Shimmer3R)
 
@@ -538,7 +542,7 @@ notifies one status byte, and a data characteristic. The Shimmer3R's MCU cannot 
 since it reaches only the module's PUART, so the host does it, on the BLE link it is already
 connected on. The Java driver has none of it.
 
-`If820Update` (`src/if820_update.rs`) runs one update with no I/O, as `SdDownload` runs a download.
+`If820Update` (`src/if820/mod.rs`) runs one update with no I/O, as `SdDownload` runs a download.
 Calls come in (`opened`, `open_failed`, `written`, `status`, `link_lost`, `cancel`, `due`), and
 steps go out (`Open`, `Reconnect`, `Drop`, `Write` to a characteristic, `Progress`, `Status`,
 `Finished`).
@@ -600,7 +604,7 @@ and `if820_update_available`. The BLE links of TypeScript (Web Bluetooth), Swift
 Python (bleak) reach the service, and their sessions run the update (`bindings/HOST.md`). The
 TypeScript and Swift Capture apps have an update view.
 
-*Added in C ABI 16 (DEV-1134). Tests: `tests/if820_update.rs` drives it against a module scripted
+*Added in C ABI 16 (DEV-1134). Tests: `tests/if820/main.rs` drives it against a module scripted
 after the service; 17 traces carry it to every binding. Not yet run on a device.*
 
 ### Not yet supported

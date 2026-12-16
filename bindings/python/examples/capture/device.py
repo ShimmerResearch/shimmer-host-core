@@ -19,22 +19,28 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from shimmer_host_core import (
+    EventType,
+    FactoryTestOutcome,
+    FactoryTestVerdict,
+    Output,
+    State,
+    monotonic_ms,
+)
+from shimmer_host_core.logandstream import (
     CalibrationValues,
     Configuration,
+    DataRate,
+    DeviceStatus,
     DockProtocol,
     DockRequest,
     DockResult,
-    EventType,
-    FactoryTestOutcome,
+    EventRecord,
+    EventStreamResult,
     FactoryTestResult,
-    FactoryTestVerdict,
     Format,
     LogAndStreamProtocol,
-    Output,
     SdCommand,
     SdResult,
-    State,
-    monotonic_ms,
 )
 
 from autoreconnect import Running
@@ -942,7 +948,7 @@ class DeviceSession:
         elif t is EventType.LINK_LOST:
             self.log(f"link lost: {e.message}")
         elif t in (EventType.DATA_RATE_PROGRESS, EventType.DATA_RATE_RESULT):
-            r = e.data_rate
+            r = DataRate.of(e)
             if self._steady_from is None and r.elapsed_ms >= STEADY_FROM_MS:
                 self._steady_from = (r.bytes, r.elapsed_ms)
             if t is EventType.DATA_RATE_PROGRESS:
@@ -977,7 +983,7 @@ class DeviceSession:
             self.log(f"{'' if complete else 'WARN '}{e.message}")
             self.read_status()  # its SD logging flag says whether the device logs: it does only if it can
         elif t is EventType.FACTORY_TEST_RESULT:
-            r = e.factory_test
+            r = FactoryTestResult.of(e)
             self.factory_test, self.factory_test_at = r, time.time()
             passed = r.outcome is FactoryTestOutcome.COMPLETE and r.verdict is not FactoryTestVerdict.FAIL
             level = "" if passed else "WARN " if r.outcome is FactoryTestOutcome.REFUSED else "ERROR "
@@ -985,7 +991,7 @@ class DeviceSession:
         elif t is EventType.COMMAND_RESULT:
             self._command_result(e)
         elif t is EventType.SD_RESULT:
-            r = e.sd
+            r = SdResult.of(e)
             # A listing says itself in the SD card view; every other result is logged.
             if r.command != SdCommand.LIST_DIRECTORY or not r.complete:
                 self.log(f"{'' if r.complete else 'WARN '}{r.message}")
@@ -999,7 +1005,7 @@ class DeviceSession:
                 self.battery = e.battery.percent
             self.log(f"battery: {e.message}")
         elif t is EventType.STATUS:
-            self.status, self.status_text = e.status, e.message
+            self.status, self.status_text = DeviceStatus.of(e), e.message
             self.log(f"status: {e.message}")
         elif t is EventType.AUDIO_SUPPORT:
             self.audio, self._audio_probed = self._protocol.audio, True
@@ -1008,7 +1014,7 @@ class DeviceSession:
         elif t is EventType.EVENT_STREAM_RESULT:
             self._event_stream_result(e)
         elif t is EventType.EVENT_RECORD:
-            r = e.event_record
+            r = EventRecord.of(e)
             self.markers.add(r.seq, r.ticks, e.message, r.kind, r.flags, r.channel, r.state, r.dropped)
             self.plot_marker(r, e.message)
             self.log(f"event marker {r.seq}: {e.message}")
@@ -1054,7 +1060,7 @@ class DeviceSession:
 
     def _event_stream_result(self, e) -> None:
         """How the event markers' probe, or their turning on or off, ended."""
-        r = e.event_stream
+        r = EventStreamResult.of(e)
         self.event_channel = self._protocol.event_channel
         if self._probing_events:  # the probe's: it asked with the markers off, changing nothing
             self._probing_events = False
@@ -1364,7 +1370,7 @@ class DockDeviceSession(DeviceSession):
     def _on_event(self, e) -> None:
         if e.type is EventType.DOCK_RESULT:
             self.events[e.type.name] += 1
-            self._dock_result(e.dock)
+            self._dock_result(DockResult.of(e))
         elif e.type is EventType.EXPANSION_BOARD_MEMORY:
             self.events[e.type.name] += 1
         else:

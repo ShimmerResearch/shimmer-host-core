@@ -2,7 +2,7 @@
  * The Bluetooth module's update over a link (bindings/HOST.md): ShimmerSession.updateModule() on
  * the recorded Shimmer3R (its firmware version set to v1.01.022), its update channel the Web
  * Bluetooth one over a stand-in for a Shimmer3R's GATT server with the IF820's update service. What
- * the update decides is the library's, and tests/if820_update.rs holds it to its rules; these hold
+ * the update decides is the library's, and tests/if820/main.rs holds it to its rules; these hold
  * the link and the session to theirs: the service found and granted, each write with response, the
  * statuses, a stalled link dropped and reconnected, attempts given up on leaving nothing behind, one
  * update per device, and the session's refusals.
@@ -12,15 +12,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { after, describe, test } from "node:test";
 
-import {
-  IF820_UPDATE_GATT,
-  SHIMMER3R_GATT,
-  ShimmerSession,
-  TraceSensor,
-  UpdateChannelError,
-  type Link,
-  type UpdateChannel,
-} from "../src/index.ts";
+import { TraceSensor, UpdateChannelError, type Link, type UpdateChannel } from "../src/index.ts";
 import { loadWasm } from "../src/wasm.ts";
 import {
   BleLink,
@@ -28,13 +20,16 @@ import {
   whenModuleUpdateIdle,
   type BleDevice,
 } from "../src/web.ts";
+import { SHIMMER3R_GATT, ShimmerSession } from "../src/logandstream.ts";
+import { IF820_UPDATE_GATT } from "../src/if820.ts";
+import { traceUrl } from "./traceFiles.ts";
 
 const root = new URL("../../../", import.meta.url);
 const wasm =
   process.env.SHIMMER_HOST_CORE_WASM ??
   new URL("target/wasm32-unknown-unknown/release/shimmer_host_core.wasm", root);
 const lib = await loadWasm(await readFile(wasm));
-const trace = (name: string) => readFile(new URL(`conformance/traces/${name}.trace`, root), "utf8");
+const trace = (name: string) => readFile(traceUrl(name), "utf8");
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 const PREPARE = 1;

@@ -11,9 +11,10 @@ import time
 from pathlib import Path
 
 import pytest
-from trace_link import TRACES, TraceLink
+from trace_link import TRACES, TraceLink, trace_path
 
-from shimmer_host_core import DeviceStatus, EventRecord, SdEntry, State
+from shimmer_host_core import State
+from shimmer_host_core.logandstream import DeviceStatus, EventRecord, SdEntry
 
 CAPTURE = Path(__file__).resolve().parents[1] / "examples" / "capture"
 sys.path.insert(0, str(CAPTURE))
@@ -226,7 +227,7 @@ def test_the_event_markers_and_audio_view_as_the_recorded_sensor_holds_it() -> N
         "the probes", "write Button Mode, Record TTL Input and Audio Recording", "event markers on",
         "the records listed", "read event status", "read audio status", "event markers off"]
     # The edit is the trace's, and so is its one configuration write, byte for byte.
-    trace = (TRACES / "events_and_audio_view.trace").read_text(encoding="utf-8").splitlines()
+    trace = (TRACES / "logandstream/events_and_audio_view.trace").read_text(encoding="utf-8").splitlines()
     assert [w.hex() for w in s.link.writes if w[0] == 0x8C] == [l.split("\t")[1] for l in trace if l.startswith("write\t8c")]
     assert "(2 byte(s) of the device's; the firmware's checks changed 0; not asked about speech)" in steps[1][0]
     assert s.firmware_checks == 0 and s.configuration_complete is True
@@ -487,7 +488,7 @@ def test_the_list_is_saved_as_csv_every_record_since_it_was_cleared_the_oldest_f
 def file_records_bytes(trace: str) -> list:
     """Each file a file records trace reads, as bytes: decoded from its hex as the conformance
     replay decodes it (a WAV's call has its file's length first)."""
-    lines = (TRACES / f"{trace}.trace").read_text(encoding="utf-8").splitlines()
+    lines = trace_path(trace).read_text(encoding="utf-8").splitlines()
     return [bytes.fromhex(line.split("\t")[-1]) for line in lines if line.startswith("call\t")]
 
 
@@ -830,7 +831,7 @@ def test_the_exg_card_of_an_sr47_offers_off_and_its_modes_and_puts_the_test_sign
 
 def test_a_board_without_exg_has_no_card_and_shows_what_is_held_and_each_rate() -> None:
     from configure import exg_card_shown, held_sensors, held_settings, rate_lines, stale_ln_accel_warning
-    from shimmer_host_core.protocol import CalibrationWarning
+    from shimmer_host_core.logandstream import CalibrationWarning
 
     c, _, s = recorded_edit_as(None)
     with c:

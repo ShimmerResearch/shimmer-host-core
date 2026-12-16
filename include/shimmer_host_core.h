@@ -1,6 +1,5 @@
 /*
- * shimmer_host_core.h: the C interface to shimmer-host-core, the Shimmer LogAndStream library
- * (ABI version 34).
+ * shimmer_host_core.h: the C interface to shimmer-host-core (ABI version 44).
  *
  * The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R) as an
  * I/O-free state machine, with the device model behind it: configuration, calibration and
@@ -11,7 +10,21 @@
  * data file" below). And a Verisense's own BLE protocol: its messages and payloads, and its operational
  * configuration (see "Verisense" below), and its sensors' data, streamed or in the files it logs
  * (see "A Verisense's data" below). Every language binds this one interface; the core itself is
- * Rust (src/ffi.rs).
+ * Rust (src/ffi.rs, and src/ffi/ by family).
+ *
+ * Names, from ABI 44: each name says which product family it is for.
+ *   shimmer_host_core_logandstream_*, ShimmerLogAndStream*, SHIMMER_LOGANDSTREAM_* and
+ *     SHIMMER_EVENT_LOGANDSTREAM_*: a Shimmer3 or Shimmer3R, over Bluetooth or its dock.
+ *   shimmer_host_core_smartdock_*, ShimmerSmartDock, SHIMMER_SMARTDOCK_* and
+ *     SHIMMER_EVENT_SMARTDOCK_*: a Consensys Base6 or Base15's own command port.
+ *   shimmer_host_core_verisense_*, ..._neurolynq_* (and its node_, span_ and port_probe_),
+ *     ..._if820_*: a Verisense, NeuroLynQ, and a Shimmer3R's Bluetooth module's update.
+ *   Unprefixed: what more than one family shares, the version and buffers, the states,
+ *     errors and device fields, the factory test report, file records, the reconnector, the
+ *     recorded sensor, and the events every protocol gives.
+ * docs/C_ABI_RENAMES.md lists each name ABI 44 changed; nothing else changed with them. Below,
+ * a call is named without its shimmer_host_core_ prefix, and a LogAndStream call without its
+ * logandstream_ too: dock_connect is shimmer_host_core_logandstream_dock_connect.
  *
  * The host owns the transport and the clocks. It creates one protocol per link and calls:
  *
@@ -47,7 +60,7 @@
  * before connect, set_handshake_crc_mode to choose the checksum mode the handshake turns on (ABI
  * 28; see set_crc_mode).
  *
- * A configuration to write is built with a ShimmerConfiguration (see "Editing a configuration").
+ * A configuration to write is built with a ShimmerLogAndStreamConfiguration (see "Editing a configuration").
  *
  * After each of those calls it drains what the call produced: every write, which it sends to the
  * device as one write each (next_write until it returns NULL); then every event (next_event until
@@ -99,7 +112,7 @@
  * set_sampling_rate is; a calibration the device has no place for, or a value that is not a
  * number, ends with a result that is not complete, and nothing is written.
  *
- * Editing a configuration (ABI 7). A ShimmerConfiguration is a device's configuration bytes under
+ * Editing a configuration (ABI 7). A ShimmerLogAndStreamConfiguration is a device's configuration bytes under
  * edit, changed as the Java driver changes them: a connected device's (config_new_from_device, once
  * the handshake has read them), or bytes read some other way with the device's versions and board
  * (config_new). Each change is edited into the bytes the device holds; only the fields it owns
@@ -749,7 +762,7 @@
  * docs/SHIMMER3_DOCK_PROTOCOL.md specifies and the Java driver's CommsProtocolWiredShimmerViaDock
  * speaks it: frames of '$', a command, a length, a component and a property, a payload and a
  * CRC-16; one request at a time, answered with a reply or an ACK, or refused. It has no streaming,
- * no calibration dump and no LED. A ShimmerDock (dock_new) is one serial port's, fed and drained as
+ * no calibration dump and no LED. A ShimmerLogAndStreamDock (dock_new) is one serial port's, fed and drained as
  * a protocol is: dock_connect once the port is open, dock_receive with every chunk it reads,
  * dock_tick at dock_next_deadline, dock_link_lost when the port goes; after each, every write
  * (dock_next_write, each one write to the port) and every event (dock_next_event and the
@@ -800,17 +813,17 @@
  *       dock_enter_bootloader (ABI 21): WRITE ENTER_BOOTLOADER, a Shimmer3R's reboot into its
  *         bootloader seconds from now (0 cancels one armed before), as the Java driver's
  *         writeJumpToBootloaderMode; the device goes on until then. A Shimmer3, and a Shimmer3R
- *         before LogAndStream v1.00.027, are not sent it: SHIMMER_DOCK_BAD_COMMAND at once, saying
+ *         before LogAndStream v1.00.027, are not sent it: SHIMMER_LOGANDSTREAM_DOCK_BAD_COMMAND at once, saying
  *         why. Seconds that are not a byte are SHIMMER_ERROR_ARGUMENT.
  *       dock_write_expansion_board (ABI 24): the SR number, the board's ID, revision and special
  *         revision, as Consensys's factory build programs it (DockManager.writeExpansionBoardId):
  *         the whole page at offset 0, [board_id, revision, special_revision, 0xFF x 13], written
  *         and read back as dock_write_expansion_board_id does, its result that request's
- *         (SHIMMER_DOCK_REQUEST_WRITE_EXPANSION_BOARD_ID). An ID of 0 or 255 is not sent:
- *         SHIMMER_DOCK_BAD_ARGUMENT at once, saying why. A value that is not a byte is
+ *         (SHIMMER_LOGANDSTREAM_DOCK_REQUEST_WRITE_EXPANSION_BOARD_ID). An ID of 0 or 255 is not sent:
+ *         SHIMMER_LOGANDSTREAM_DOCK_BAD_ARGUMENT at once, saying why. A value that is not a byte is
  *         SHIMMER_ERROR_ARGUMENT.
  *       Either identity write whose page reads back other than written (an EEPROM write that
- *         failed) ends SHIMMER_DOCK_MALFORMED_REPLY (ABI 24), event_text saying what was written
+ *         failed) ends SHIMMER_LOGANDSTREAM_DOCK_MALFORMED_REPLY (ABI 24), event_text saying what was written
  *         and what read back; the device still takes the board it read.
  *   dock_start_factory_test, from READY, runs the factory self-test's suite, as start_factory_test
  *     does over Bluetooth, with the same report and the same times: FACTORY_TESTING, then exactly
@@ -841,53 +854,53 @@
  * A multi-slot dock's own protocol (ABI 18). A Base6 or a Base15 holds six or fifteen Shimmer3s.
  * It is an FTDI FT4232 with four serial ports, two of which a host opens: the base's command port,
  * and the Shimmer's UART, which the base routes to the slot it selects and which speaks the dock
- * protocol above. A ShimmerSmartDock (smart_dock_new) is the command port's, fed and drained as a
- * protocol is: smart_dock_connect once the port is open, smart_dock_receive with every chunk it
- * reads, smart_dock_tick at smart_dock_next_deadline, smart_dock_link_lost when the port goes;
- * after each, every write (smart_dock_next_write) and every event (smart_dock_next_event and the
- * smart_dock_event_ accessors). The commands are ASCII, each ending '$', and the base answers each
+ * protocol above. A ShimmerSmartDock (smartdock_new) is the command port's, fed and drained as a
+ * protocol is: smartdock_connect once the port is open, smartdock_receive with every chunk it
+ * reads, smartdock_tick at smartdock_next_deadline, smartdock_link_lost when the port goes;
+ * after each, every write (smartdock_next_write) and every event (smartdock_next_event and the
+ * smartdock_event_ accessors). The commands are ASCII, each ending '$', and the base answers each
  * with one line ending CR LF, or E for one it refuses, as Consensys's SmartDockUart and
  * SmartDockUartListener speak them. Its events are a protocol's kinds where they are the same
  * thing, with the same text: STATE_CHANGED (DISCONNECTED, CONNECTING, READY, FAILED), INITIALISED
  * (no channels follow), ERROR, DISCARDED and LINK_LOST; and four of its own: OCCUPANCY
  * (event_values one per slot, slot 1 first, each 1 if it holds a Shimmer), ACTIVE_SLOT
- * (event_values the slot, from 1, and SHIMMER_SLOT_WITHOUT_SD_CARD or _WITH_SD_CARD; 0 and -1 for
- * none), BASE_RESTARTED (it printed its start-up line, and routes no slot) and BASE_RESULT.
- *   smart_dock_connect sends SDV$, the base's version (a hardware of 1 is a Base15, 2 a Base6;
+ * (event_values the slot, from 1, and SHIMMER_SMARTDOCK_SLOT_WITHOUT_SD_CARD or _WITH_SD_CARD; 0 and -1 for
+ * none), SMARTDOCK_RESTARTED (it printed its start-up line, and routes no slot) and SMARTDOCK_RESULT.
+ *   smartdock_connect sends SDV$, the base's version (a hardware of 1 is a Base15, 2 a Base6;
  *     another fails the connection), then SDQ$: an OCCUPANCY, READY, and INITIALISED, its text
- *     naming the base. If either fails, an ERROR and FAILED. smart_dock_base gives the version's
- *     items (SHIMMER_DEVICE_HARDWARE_VERSION to _FIRMWARE_INTERNAL) and smart_dock_slot_count the
+ *     naming the base. If either fails, an ERROR and FAILED. smartdock_base gives the version's
+ *     items (SHIMMER_DEVICE_HARDWARE_VERSION to _FIRMWARE_INTERNAL) and smartdock_slot_count the
  *     slots.
- *   Each of these, from READY, ends with exactly one BASE_RESULT, in the order they were made:
- *     its event_values are two doubles, the request (SHIMMER_BASE_REQUEST_*) and the outcome
- *     (SHIMMER_BASE_*: complete; refused, E to the last try; no answer to the last try within
+ *   Each of these, from READY, ends with exactly one SMARTDOCK_RESULT, in the order they were made:
+ *     its event_values are two doubles, the request (SHIMMER_SMARTDOCK_REQUEST_*) and the outcome
+ *     (SHIMMER_SMARTDOCK_*: complete; refused, E to the last try; no answer to the last try within
  *     1000 ms, or 10000 ms for a slot change; a reply of the command's kind that does not hold
  *     what it holds; a slot change whose last try the base answered with another slot, or none;
  *     or unfinished, the link lost or the protocol failed first), and its event_text says what
  *     was done, or why not. One command is in flight at a time; calls made meanwhile wait their
  *     turn. A base can refuse commands at random (a Base6 on the bench did, from one day on and
  *     through a power cycle), so a command whose try fails is sent again 2000 ms later, up to 15
- *     tries in all, smart_dock_connect's commands too. A try fails on E, on no answer in time,
+ *     tries in all, smartdock_connect's commands too. A try fails on E, on no answer in time,
  *     or, for a slot change, on an answer naming another slot (or a slot, for SDD$): it may be a
  *     late answer to an earlier command, and is not taken. Each failed try but the last is a
- *     DISCARDED saying which try it was, and smart_dock_next_deadline is when it is sent again.
+ *     DISCARDED saying which try it was, and smartdock_next_deadline is when it is sent again.
  *     Consensys sends each command once. A call refused every time ends after 28 s; one
  *     unanswered every time, after 43 s, or 178 s for a slot change.
- *       smart_dock_read_occupancy: SDQ$; an OCCUPANCY first.
- *       smart_dock_read_active_slot: SDP$; an ACTIVE_SLOT first.
- *       smart_dock_select_slot: SDP,NN$ without the slot's SD card, SDC,NN$ with it. Once the base
+ *       smartdock_read_occupancy: SDQ$; an OCCUPANCY first.
+ *       smartdock_read_active_slot: SDP$; an ACTIVE_SLOT first.
+ *       smartdock_select_slot: SDP,NN$ without the slot's SD card, SDC,NN$ with it. Once the base
  *         confirms the slot, it is left to settle (1500 ms without the SD card, 6000 ms with it,
  *         as the Java dock waits); then an ACTIVE_SLOT and the result. From a complete result
  *         until the next slot change, the Shimmer's UART is that slot's Shimmer's: the host
- *         connects a new ShimmerDock on it, and ends that dock with dock_link_lost before it makes
+ *         connects a new ShimmerLogAndStreamDock on it, and ends that dock with dock_link_lost before it makes
  *         the next slot change. A prototype Base15 (firmware identifier 1, v0.0.0 to v0.0.5)
  *         numbers its slots otherwise on the wire; the library maps them, and the host always
  *         names slots from 1 as the base's labels do.
- *       smart_dock_disconnect_all_slots: SDD$; an ACTIVE_SLOT of none first.
+ *       smartdock_disconnect_all_slots: SDD$; an ACTIVE_SLOT of none first.
  *   A slot line the base sends unasked (S,) is an OCCUPANCY; its start-up line is a
- *   BASE_RESTARTED. A call before READY, or a slot the base does not have, fails the protocol, and
+ *   SMARTDOCK_RESTARTED. A call before READY, or a slot the base does not have, fails the protocol, and
  *   nothing is sent; a slot that is not a byte, or another access, is SHIMMER_ERROR_ARGUMENT.
- *   After smart_dock_link_lost the handle is DISCONNECTED for good.
+ *   After smartdock_link_lost the handle is DISCONNECTED for good.
  *
  * The NeuroLynQ Span (ABI 41). A Span is the USB dongle that polls NeuroLynQ's nodes (ShimmerGQ
  * and Verisense NeuroLynQ) over an 802.15.4 radio. The host speaks the dock protocol's '$' frames
@@ -1175,7 +1188,7 @@
  * and neurolynq_port_probe_step_text the steps taken, the evidence for the role.
  * neurolynq_usb_port_kind says what a port's IDs alone say about it.
  *
- * SD data files. A ShimmerSdDataFile reads one file a LogAndStream device logged to its SD card
+ * SD data files. A ShimmerLogAndStreamSdDataFile reads one file a LogAndStream device logged to its SD card
  * (000, 001, ... in a session's folder), as Consensys imports it: the header configures the
  * device, then every record decodes to the same channels as a streamed packet, with the SD
  * clocks in place of the Bluetooth-only channels. The host passes the file's bytes in order, in
@@ -1189,7 +1202,7 @@
  * A SAMPLE's event_packet is the record as the file holds it. One reader per file: each file of
  * a session carries its own header and clocks.
  *
- * SD sessions (ABI 19). A ShimmerSdSession reads the files of one logging session (000, 001, ...:
+ * SD sessions (ABI 19). A ShimmerLogAndStreamSdSession reads the files of one logging session (000, 001, ...:
  * the firmware opens a new one every hour of sampling) one after another as one recording, as
  * Consensys imports a session. sd_session_choose_files chooses the files from the names in the
  * session's folder, one per line (an LF between each two), in the order of their numbers (999
@@ -1631,7 +1644,7 @@
  * Threads. A handle is not thread-safe: call it from one thread at a time. Separate handles are
  * independent.
  *
- * Errors. Input calls and shimmer_host_core_state return SHIMMER_OK (0) or a negative code. A
+ * Errors. Input calls and shimmer_host_core_logandstream_state return SHIMMER_OK (0) or a negative code. A
  * protocol failure (a timeout, an unsupported device) is not an error code: it is an ERROR event
  * and the FAILED state; a file this library does not read is an ERROR event too.
  * SHIMMER_ERROR_INTERNAL means a bug in the core; that handle refuses all further calls (queries
@@ -1647,7 +1660,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_HOST_CORE_ABI_VERSION 43
+#define SHIMMER_HOST_CORE_ABI_VERSION 44
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -1661,7 +1674,7 @@ extern "C" {
                                      Verisense calibration blob;
                                      verisense_calibration_refusal says why */
 
-/* States, as returned by shimmer_host_core_state and shimmer_host_core_event_state. */
+/* States, as returned by shimmer_host_core_logandstream_state and shimmer_host_core_logandstream_event_state. */
 #define SHIMMER_STATE_DISCONNECTED 0
 #define SHIMMER_STATE_CONNECTING 1 /* the handshake is in progress */
 #define SHIMMER_STATE_READY 2      /* configured, not streaming */
@@ -1676,39 +1689,39 @@ extern "C" {
 #define SHIMMER_STATE_TRANSFERRING 10   /* ABI 14: an SD file is downloading */
 
 /* The device's names (ABI 15): names, name_limit, name_problem, name_preview, stock_name. */
-#define SHIMMER_NAME_BT_CLASSIC 0
-#define SHIMMER_NAME_BLE 1
-#define SHIMMER_NAME_USB_PRODUCT 2
-#define SHIMMER_NAME_USB_MANUFACTURER 3
+#define SHIMMER_LOGANDSTREAM_NAME_BT_CLASSIC 0
+#define SHIMMER_LOGANDSTREAM_NAME_BLE 1
+#define SHIMMER_LOGANDSTREAM_NAME_USB_PRODUCT 2
+#define SHIMMER_LOGANDSTREAM_NAME_USB_MANUFACTURER 3
 
-/* Events, as returned by shimmer_host_core_next_event. */
+/* Events, as returned by shimmer_host_core_logandstream_next_event. */
 #define SHIMMER_EVENT_NONE 0
 #define SHIMMER_EVENT_STATE_CHANGED 1 /* event_state: the new state */
 #define SHIMMER_EVENT_INITIALISED 2   /* event_text: a summary; the channels are known */
-#define SHIMMER_EVENT_SAMPLE 3        /* event_values, event_packet */
+#define SHIMMER_EVENT_LOGANDSTREAM_SAMPLE 3        /* event_values, event_packet */
 #define SHIMMER_EVENT_ERROR 4         /* event_text: why the protocol failed */
 #define SHIMMER_EVENT_DISCARDED 5     /* event_text: what was dropped or ignored, for information */
 #define SHIMMER_EVENT_LINK_LOST 6     /* event_text: the reason given to link_lost */
-#define SHIMMER_EVENT_DATA_RATE_PROGRESS 7 /* event_values: the data-rate test so far (see above) */
-#define SHIMMER_EVENT_DATA_RATE_RESULT 8   /* event_values, event_text: how the test ended */
-#define SHIMMER_EVENT_CONFIGURATION_RESULT 9 /* event_values, event_text: how a write ended (above) */
+#define SHIMMER_EVENT_LOGANDSTREAM_DATA_RATE_PROGRESS 7 /* event_values: the data-rate test so far (see above) */
+#define SHIMMER_EVENT_LOGANDSTREAM_DATA_RATE_RESULT 8   /* event_values, event_text: how the test ended */
+#define SHIMMER_EVENT_LOGANDSTREAM_CONFIGURATION_RESULT 9 /* event_values, event_text: how a write ended (above) */
 #define SHIMMER_EVENT_BATTERY 10 /* event_values, event_text: the battery (above) */
-#define SHIMMER_EVENT_STATUS 11  /* event_values (eleven from ABI 22), event_text: the device's status (above) */
+#define SHIMMER_EVENT_LOGANDSTREAM_STATUS 11  /* event_values (eleven from ABI 22), event_text: the device's status (above) */
 #define SHIMMER_EVENT_REAL_TIME_CLOCK 12 /* event_values: the device's clock (ABI 7, above) */
-#define SHIMMER_EVENT_LOGGING_RESULT 13  /* event_values, event_text: how a logging call ended (ABI 8) */
-#define SHIMMER_EVENT_FACTORY_TEST_RESULT 14 /* event_values, event_text: a factory test's end and report (ABI 9) */
-#define SHIMMER_EVENT_COMMAND_RESULT 15  /* event_values, event_text: how a command ended (ABI 10) */
-#define SHIMMER_EVENT_SD_RESULT 16 /* event_values, event_text, sd_entry_*: how an SD call ended (ABI 14) */
-#define SHIMMER_EVENT_SD_DATA 17   /* event_values (the offset), event_packet: a download's bytes (ABI 14) */
-#define SHIMMER_EVENT_NAMES_RESULT 18 /* event_values, event_text: how a names read or write ended (ABI 15) */
-#define SHIMMER_EVENT_FACTORY_TEST_REPORT_TEXT 42 /* event_text: the factory test report's next part (ABI 27) */
+#define SHIMMER_EVENT_LOGANDSTREAM_LOGGING_RESULT 13  /* event_values, event_text: how a logging call ended (ABI 8) */
+#define SHIMMER_EVENT_LOGANDSTREAM_FACTORY_TEST_RESULT 14 /* event_values, event_text: a factory test's end and report (ABI 9) */
+#define SHIMMER_EVENT_LOGANDSTREAM_COMMAND_RESULT 15  /* event_values, event_text: how a command ended (ABI 10) */
+#define SHIMMER_EVENT_LOGANDSTREAM_SD_RESULT 16 /* event_values, event_text, sd_entry_*: how an SD call ended (ABI 14) */
+#define SHIMMER_EVENT_LOGANDSTREAM_SD_DATA 17   /* event_values (the offset), event_packet: a download's bytes (ABI 14) */
+#define SHIMMER_EVENT_LOGANDSTREAM_NAMES_RESULT 18 /* event_values, event_text: how a names read or write ended (ABI 15) */
+#define SHIMMER_EVENT_LOGANDSTREAM_FACTORY_TEST_REPORT_TEXT 42 /* event_text: the factory test report's next part (ABI 27) */
 
 /* An SD_RESULT's command, its second value (ABI 14). */
-#define SHIMMER_SD_COMMAND_FREE_SPACE 0xC8
-#define SHIMMER_SD_COMMAND_LIST_DIRECTORY 0xCC
-#define SHIMMER_SD_COMMAND_FILE_INFO 0xC2
-#define SHIMMER_SD_COMMAND_DELETE 0xCA
-#define SHIMMER_SD_COMMAND_DOWNLOAD 0xC4
+#define SHIMMER_LOGANDSTREAM_SD_COMMAND_FREE_SPACE 0xC8
+#define SHIMMER_LOGANDSTREAM_SD_COMMAND_LIST_DIRECTORY 0xCC
+#define SHIMMER_LOGANDSTREAM_SD_COMMAND_FILE_INFO 0xC2
+#define SHIMMER_LOGANDSTREAM_SD_COMMAND_DELETE 0xCA
+#define SHIMMER_LOGANDSTREAM_SD_COMMAND_DOWNLOAD 0xC4
 
 /* A factory test's outcome, FACTORY_TEST_RESULT's second value (ABI 9). */
 #define SHIMMER_FACTORY_TEST_COMPLETE 0   /* the TEST END line came */
@@ -1722,24 +1735,24 @@ extern "C" {
 #define SHIMMER_FACTORY_TEST_VERDICT_FAIL 2
 
 /* Where a calibration was read, calibration_values' 32nd value (ABI 13). */
-#define SHIMMER_CALIBRATION_FROM_NONE 0          /* not read: the defaults */
-#define SHIMMER_CALIBRATION_FROM_SD_HEADER 1     /* an SD data file's header */
-#define SHIMMER_CALIBRATION_FROM_CONFIGURATION 3 /* the configuration's calibration blocks */
-#define SHIMMER_CALIBRATION_FROM_DUMP 4          /* the calibration dump */
+#define SHIMMER_LOGANDSTREAM_CALIBRATION_FROM_NONE 0          /* not read: the defaults */
+#define SHIMMER_LOGANDSTREAM_CALIBRATION_FROM_SD_HEADER 1     /* an SD data file's header */
+#define SHIMMER_LOGANDSTREAM_CALIBRATION_FROM_CONFIGURATION 3 /* the configuration's calibration blocks */
+#define SHIMMER_LOGANDSTREAM_CALIBRATION_FROM_DUMP 4          /* the calibration dump */
 
-/* Channel formats, as returned by shimmer_host_core_channel_format. */
-#define SHIMMER_FORMAT_CALIBRATED 0
-#define SHIMMER_FORMAT_RAW 1 /* as the device sent it */
+/* Channel formats, as returned by shimmer_host_core_logandstream_channel_format. */
+#define SHIMMER_LOGANDSTREAM_FORMAT_CALIBRATED 0
+#define SHIMMER_LOGANDSTREAM_FORMAT_RAW 1 /* as the device sent it */
 
-/* What shimmer_host_core_device returns (ABI 6). */
+/* What shimmer_host_core_logandstream_device returns (ABI 6). */
 #define SHIMMER_DEVICE_HARDWARE_VERSION 1     /* 3 Shimmer3, 10 Shimmer3R */
 #define SHIMMER_DEVICE_FIRMWARE_IDENTIFIER 2  /* 3 LogAndStream */
 #define SHIMMER_DEVICE_FIRMWARE_MAJOR 3
 #define SHIMMER_DEVICE_FIRMWARE_MINOR 4
 #define SHIMMER_DEVICE_FIRMWARE_INTERNAL 5
-#define SHIMMER_DEVICE_EXPANSION_BOARD_ID 6       /* e.g. 48 for SR48-8-1 */
-#define SHIMMER_DEVICE_EXPANSION_BOARD_REVISION 7 /* 8 */
-#define SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL 8  /* 1 */
+#define SHIMMER_LOGANDSTREAM_DEVICE_EXPANSION_BOARD_ID 6       /* e.g. 48 for SR48-8-1 */
+#define SHIMMER_LOGANDSTREAM_DEVICE_EXPANSION_BOARD_REVISION 7 /* 8 */
+#define SHIMMER_LOGANDSTREAM_DEVICE_EXPANSION_BOARD_SPECIAL 8  /* 1 */
 
 /* A Verisense's requests, for shimmer_host_core_verisense_request (ABI 11). */
 #define SHIMMER_VERISENSE_REQUEST_READ_STATUS 1
@@ -1786,15 +1799,15 @@ extern "C" {
 #define SHIMMER_VERISENSE_PAYLOAD_CRC_ERROR_BANK_INDEXES 9  /* an entry per bank index */
 #define SHIMMER_VERISENSE_PAYLOAD_BLE_LINK_PARAMETERS 10
 
-typedef struct ShimmerHostCore ShimmerHostCore;
-typedef struct ShimmerSdDataFile ShimmerSdDataFile;
-typedef struct ShimmerConfiguration ShimmerConfiguration;
+typedef struct ShimmerLogAndStream ShimmerLogAndStream;
+typedef struct ShimmerLogAndStreamSdDataFile ShimmerLogAndStreamSdDataFile;
+typedef struct ShimmerLogAndStreamConfiguration ShimmerLogAndStreamConfiguration;
 typedef struct ShimmerVerisenseMessages ShimmerVerisenseMessages; /* ABI 11 */
 typedef struct ShimmerVerisenseConfig ShimmerVerisenseConfig;     /* ABI 11 */
 typedef struct ShimmerVerisenseStream ShimmerVerisenseStream;     /* ABI 12 */
 typedef struct ShimmerVerisenseFiles ShimmerVerisenseFiles;       /* ABI 12 */
 typedef struct ShimmerVerisenseBlock ShimmerVerisenseBlock;       /* ABI 12: a stream's or files' */
-typedef struct ShimmerSdSession ShimmerSdSession;                 /* ABI 19 */
+typedef struct ShimmerLogAndStreamSdSession ShimmerLogAndStreamSdSession;                 /* ABI 19 */
 typedef struct ShimmerFactoryTestReport ShimmerFactoryTestReport; /* ABI 19 */
 
 /* The library */
@@ -1808,64 +1821,64 @@ uint8_t *shimmer_host_core_buffer_alloc(uint32_t len);
 void shimmer_host_core_buffer_free(uint8_t *buffer, uint32_t len);
 
 /* A protocol's life */
-ShimmerHostCore *shimmer_host_core_new(void);
-void shimmer_host_core_free(ShimmerHostCore *protocol); /* NULL is ignored */
+ShimmerLogAndStream *shimmer_host_core_logandstream_new(void);
+void shimmer_host_core_logandstream_free(ShimmerLogAndStream *protocol); /* NULL is ignored */
 
 /* Input */
-int32_t shimmer_host_core_connect(ShimmerHostCore *protocol, uint64_t monotonic_ms,
+int32_t shimmer_host_core_logandstream_connect(ShimmerLogAndStream *protocol, uint64_t monotonic_ms,
                                      uint64_t wall_ms);
-int32_t shimmer_host_core_receive(ShimmerHostCore *protocol, const uint8_t *data, uint32_t len,
+int32_t shimmer_host_core_logandstream_receive(ShimmerLogAndStream *protocol, const uint8_t *data, uint32_t len,
                                      uint64_t monotonic_ms, uint64_t wall_ms);
-int32_t shimmer_host_core_tick(ShimmerHostCore *protocol, uint64_t monotonic_ms,
+int32_t shimmer_host_core_logandstream_tick(ShimmerLogAndStream *protocol, uint64_t monotonic_ms,
                                   uint64_t wall_ms);
-int32_t shimmer_host_core_start_streaming(ShimmerHostCore *protocol, uint64_t monotonic_ms,
+int32_t shimmer_host_core_logandstream_start_streaming(ShimmerLogAndStream *protocol, uint64_t monotonic_ms,
                                              uint64_t wall_ms);
-int32_t shimmer_host_core_stop_streaming(ShimmerHostCore *protocol, uint64_t monotonic_ms,
+int32_t shimmer_host_core_logandstream_stop_streaming(ShimmerLogAndStream *protocol, uint64_t monotonic_ms,
                                             uint64_t wall_ms);
-int32_t shimmer_host_core_start_data_rate_test(ShimmerHostCore *protocol, uint32_t duration_ms,
+int32_t shimmer_host_core_logandstream_start_data_rate_test(ShimmerLogAndStream *protocol, uint32_t duration_ms,
                                                   uint64_t monotonic_ms, uint64_t wall_ms);
-int32_t shimmer_host_core_set_sampling_rate(ShimmerHostCore *protocol, double rate_hz,
+int32_t shimmer_host_core_logandstream_set_sampling_rate(ShimmerLogAndStream *protocol, double rate_hz,
                                                uint64_t monotonic_ms, uint64_t wall_ms);
 /* ABI 5 */
-int32_t shimmer_host_core_read_battery(ShimmerHostCore *protocol, uint64_t monotonic_ms,
+int32_t shimmer_host_core_logandstream_read_battery(ShimmerLogAndStream *protocol, uint64_t monotonic_ms,
                                           uint64_t wall_ms);
-int32_t shimmer_host_core_read_status(ShimmerHostCore *protocol, uint64_t monotonic_ms,
+int32_t shimmer_host_core_logandstream_read_status(ShimmerLogAndStream *protocol, uint64_t monotonic_ms,
                                          uint64_t wall_ms);
-/* ABI 6: the device's whole configuration, len bytes (see shimmer_host_core_configuration) */
-int32_t shimmer_host_core_write_configuration(ShimmerHostCore *protocol, const uint8_t *data,
+/* ABI 6: the device's whole configuration, len bytes (see shimmer_host_core_logandstream_configuration) */
+int32_t shimmer_host_core_logandstream_write_configuration(ShimmerLogAndStream *protocol, const uint8_t *data,
                                                  uint32_t len, uint64_t monotonic_ms,
                                                  uint64_t wall_ms);
 /* ABI 7: 20 bytes, chip 1's registers then chip 2's */
-int32_t shimmer_host_core_write_exg_registers(ShimmerHostCore *protocol, const uint8_t *data,
+int32_t shimmer_host_core_logandstream_write_exg_registers(ShimmerLogAndStream *protocol, const uint8_t *data,
                                                  uint32_t len, uint64_t monotonic_ms,
                                                  uint64_t wall_ms);
 /* ABI 7: the Java driver's sensor ID and range; offset[3], sensitivity[3], alignment[9] by rows
  * (the doubles need not be aligned) */
-int32_t shimmer_host_core_write_calibration(ShimmerHostCore *protocol, uint32_t sensor_id,
+int32_t shimmer_host_core_logandstream_write_calibration(ShimmerLogAndStream *protocol, uint32_t sensor_id,
                                                uint32_t range, const double *offset,
                                                const double *sensitivity, const double *alignment,
                                                uint64_t monotonic_ms, uint64_t wall_ms);
 /* ABI 7 */
-int32_t shimmer_host_core_read_real_time_clock(ShimmerHostCore *protocol,
+int32_t shimmer_host_core_logandstream_read_real_time_clock(ShimmerLogAndStream *protocol,
                                                   uint64_t monotonic_ms, uint64_t wall_ms);
-int32_t shimmer_host_core_set_real_time_clock(ShimmerHostCore *protocol,
+int32_t shimmer_host_core_logandstream_set_real_time_clock(ShimmerLogAndStream *protocol,
                                                  uint64_t monotonic_ms, uint64_t wall_ms);
 /* ABI 27: at_ms milliseconds since the Unix epoch */
-int32_t shimmer_host_core_set_real_time_clock_at(ShimmerHostCore *protocol, uint64_t at_ms,
+int32_t shimmer_host_core_logandstream_set_real_time_clock_at(ShimmerLogAndStream *protocol, uint64_t at_ms,
                                                     uint64_t monotonic_ms, uint64_t wall_ms);
 /* ABI 27: on 0 the core never sets the device's clock on its own, otherwise as the Java driver does
  * (the default); at any time, sending nothing (see "The device's clock") */
-int32_t shimmer_host_core_set_auto_clock(ShimmerHostCore *protocol, int32_t on);
+int32_t shimmer_host_core_logandstream_set_auto_clock(ShimmerLogAndStream *protocol, int32_t on);
 /* ABI 27: 1 or 0 as set_auto_clock left it; -1 for a null or failed handle */
-int32_t shimmer_host_core_auto_clock(ShimmerHostCore *protocol);
+int32_t shimmer_host_core_logandstream_auto_clock(ShimmerLogAndStream *protocol);
 /* ABI 38: on 0 the core never reads the status of a quiet READY link on its own, otherwise it sends
  * GET_STATUS once the link has carried nothing for 5 s (the default), as the Java driver does. A
  * byte stream (Bluetooth Classic, USB) left quiet answers its next command late; BLE does not, so a
  * host turns it off for BLE. Either way nothing is sent while the device logs to its SD card, and
  * read_status still reads. At any time, sending nothing (see "The battery and the status") */
-int32_t shimmer_host_core_set_keep_alive(ShimmerHostCore *protocol, int32_t on);
+int32_t shimmer_host_core_logandstream_set_keep_alive(ShimmerLogAndStream *protocol, int32_t on);
 /* ABI 38: 1 or 0 as set_keep_alive left it; -1 for a null or failed handle */
-int32_t shimmer_host_core_keep_alive(ShimmerHostCore *protocol);
+int32_t shimmer_host_core_logandstream_keep_alive(ShimmerLogAndStream *protocol);
 /* ABI 39: on any value but 0 the core writes to the device every 2 s while streaming, so that the
  * link never goes quiet from the host's side; 0 (the default) it does not. Android puts a Bluetooth
  * Classic link into sniff mode once the phone has written nothing to it for 5 s, data from the
@@ -1876,9 +1889,9 @@ int32_t shimmer_host_core_keep_alive(ShimmerHostCore *protocol);
  * GET_STATUS, whose reply is a STATUS event, on firmware that answers it and with no other reply
  * awaited, and nothing on earlier firmware. Streaming and logging together, it writes all the same.
  * At any time, sending nothing */
-int32_t shimmer_host_core_set_stream_keep_alive(ShimmerHostCore *protocol, int32_t on);
+int32_t shimmer_host_core_logandstream_set_stream_keep_alive(ShimmerLogAndStream *protocol, int32_t on);
 /* ABI 39: 1 or 0 as set_stream_keep_alive left it; -1 for a null or failed handle */
-int32_t shimmer_host_core_stream_keep_alive(ShimmerHostCore *protocol);
+int32_t shimmer_host_core_logandstream_stream_keep_alive(ShimmerLogAndStream *protocol);
 /* ABI 40: on any value but 0, the first command after a Shimmer3R's handshake, whichever it is,
  * waits until the host has written nothing to the device for 2.5 s; 0 (the default) it does not.
  * The name is the first case it covered, a stream's start. macOS reads a connected device's GAP
@@ -1896,298 +1909,298 @@ int32_t shimmer_host_core_stream_keep_alive(ShimmerHostCore *protocol);
  * whether a command waited for it or not: a command made 2.5 s or more after the handshake goes at
  * once, and so does every command after a link's first. The handshake's own commands are never
  * held, nor is a Shimmer3's. At any time, sending nothing */
-int32_t shimmer_host_core_set_first_stream_quiet(ShimmerHostCore *protocol, int32_t on);
+int32_t shimmer_host_core_logandstream_set_first_stream_quiet(ShimmerLogAndStream *protocol, int32_t on);
 /* ABI 40: 1 or 0 as set_first_stream_quiet left it; -1 for a null or failed handle */
-int32_t shimmer_host_core_first_stream_quiet(ShimmerHostCore *protocol);
+int32_t shimmer_host_core_logandstream_first_stream_quiet(ShimmerLogAndStream *protocol);
 /* ABI 32: whether a stream gets the RealTime channel (above); sends nothing */
-int32_t shimmer_host_core_set_sensor_clock_time(ShimmerHostCore *protocol, int32_t on);
+int32_t shimmer_host_core_logandstream_set_sensor_clock_time(ShimmerLogAndStream *protocol, int32_t on);
 /* ABI 32: 1 or 0 as set_sensor_clock_time left it; -1 for a null handle */
-int32_t shimmer_host_core_sensor_clock_time(ShimmerHostCore *protocol);
+int32_t shimmer_host_core_logandstream_sensor_clock_time(ShimmerLogAndStream *protocol);
 /* ABI 32: how the stream's RealTime values were placed, 6 values: the source (0 not placed yet,
    1 the host's clock, 2 estimated, 3 exact), the first sample's time (ms since 1970), its
    uncertainty (ms; 0 exact, NaN the host's), the wraps added back, the exact anchor's wrap
    margin (ms; NaN otherwise), and (ABI 37) the device's clock minus the host's from the clock
    read (ms; above 0 when the device is ahead; NaN the host's). count gets 6 (5 before ABI 37).
    Valid until the next call; NULL for a null handle. */
-const double *shimmer_host_core_timeline_values(ShimmerHostCore *protocol, uint32_t *count);
+const double *shimmer_host_core_logandstream_timeline_values(ShimmerLogAndStream *protocol, uint32_t *count);
 /* ABI 8 */
-int32_t shimmer_host_core_start_logging(ShimmerHostCore *protocol, uint64_t monotonic_ms,
+int32_t shimmer_host_core_logandstream_start_logging(ShimmerLogAndStream *protocol, uint64_t monotonic_ms,
                                            uint64_t wall_ms);
-int32_t shimmer_host_core_stop_logging(ShimmerHostCore *protocol, uint64_t monotonic_ms,
+int32_t shimmer_host_core_logandstream_stop_logging(ShimmerLogAndStream *protocol, uint64_t monotonic_ms,
                                           uint64_t wall_ms);
 /* ABI 19: START_SDBT from READY, STOP_SDBT while streaming or from READY */
-int32_t shimmer_host_core_start_streaming_and_logging(ShimmerHostCore *protocol,
+int32_t shimmer_host_core_logandstream_start_streaming_and_logging(ShimmerLogAndStream *protocol,
                                                          uint64_t monotonic_ms, uint64_t wall_ms);
-int32_t shimmer_host_core_stop_streaming_and_logging(ShimmerHostCore *protocol,
+int32_t shimmer_host_core_logandstream_stop_streaming_and_logging(ShimmerLogAndStream *protocol,
                                                         uint64_t monotonic_ms, uint64_t wall_ms);
 /* ABI 9: suite 0 to 3; from ABI 19, the device's status read first */
-int32_t shimmer_host_core_start_factory_test(ShimmerHostCore *protocol, uint32_t suite,
+int32_t shimmer_host_core_logandstream_start_factory_test(ShimmerLogAndStream *protocol, uint32_t suite,
                                                 uint64_t monotonic_ms, uint64_t wall_ms);
 /* ABI 10 */
-int32_t shimmer_host_core_read_bluetooth_module_version(ShimmerHostCore *protocol,
+int32_t shimmer_host_core_logandstream_read_bluetooth_module_version(ShimmerLogAndStream *protocol,
                                                            uint64_t monotonic_ms, uint64_t wall_ms);
-int32_t shimmer_host_core_toggle_led(ShimmerHostCore *protocol, uint64_t monotonic_ms,
+int32_t shimmer_host_core_logandstream_toggle_led(ShimmerLogAndStream *protocol, uint64_t monotonic_ms,
                                         uint64_t wall_ms);
-int32_t shimmer_host_core_update_sd_log_config(ShimmerHostCore *protocol,
+int32_t shimmer_host_core_logandstream_update_sd_log_config(ShimmerLogAndStream *protocol,
                                                   uint64_t monotonic_ms, uint64_t wall_ms);
 /* ABI 21: the last small commands (see above). mode: 0, 1 or 2 */
-int32_t shimmer_host_core_set_crc_mode(ShimmerHostCore *protocol, uint32_t mode,
+int32_t shimmer_host_core_logandstream_set_crc_mode(ShimmerLogAndStream *protocol, uint32_t mode,
                                           uint64_t monotonic_ms, uint64_t wall_ms);
-int32_t shimmer_host_core_update_calibration_dump(ShimmerHostCore *protocol,
+int32_t shimmer_host_core_logandstream_update_calibration_dump(ShimmerLogAndStream *protocol,
                                                      uint64_t monotonic_ms, uint64_t wall_ms);
 /* ABI 27: the inquiry and the calibration dump read again (see above) */
-int32_t shimmer_host_core_inquire(ShimmerHostCore *protocol, uint64_t monotonic_ms,
+int32_t shimmer_host_core_logandstream_inquire(ShimmerLogAndStream *protocol, uint64_t monotonic_ms,
                                      uint64_t wall_ms);
-int32_t shimmer_host_core_read_calibration_dump(ShimmerHostCore *protocol,
+int32_t shimmer_host_core_logandstream_read_calibration_dump(ShimmerLogAndStream *protocol,
                                                    uint64_t monotonic_ms, uint64_t wall_ms);
 /* ABI 26: a whole calibration dump, in calibration_dump's form (see above); 10 to 1024 bytes, its
  * first two saying how many follow them (0 bytes write nothing) */
-int32_t shimmer_host_core_write_calibration_dump(ShimmerHostCore *protocol,
+int32_t shimmer_host_core_logandstream_write_calibration_dump(ShimmerLogAndStream *protocol,
                                                     const uint8_t *data, uint32_t len,
                                                     uint64_t monotonic_ms, uint64_t wall_ms);
 /* ABI 34: the configuration read again from the unit and held in place of the copy the handshake
  * read (see above). READY only. */
-int32_t shimmer_host_core_read_configuration(ShimmerHostCore *protocol,
+int32_t shimmer_host_core_logandstream_read_configuration(ShimmerLogAndStream *protocol,
                                                 uint64_t monotonic_ms, uint64_t wall_ms);
 /* ABI 35: the sampling rate, sensors, GSR range and internal expansion power set on the running
  * device by their own commands (see above). `sensors_len` is 0 or 3; -1 leaves a range or the
  * power as it is; READY only. */
-int32_t shimmer_host_core_write_running_settings(ShimmerHostCore *protocol, double rate_hz,
+int32_t shimmer_host_core_logandstream_write_running_settings(ShimmerLogAndStream *protocol, double rate_hz,
                                                     const uint8_t *sensors, uint32_t sensors_len,
                                                     int32_t gsr_range, int32_t internal_exp_power,
                                                     uint64_t monotonic_ms, uint64_t wall_ms);
-int32_t shimmer_host_core_read_configuration_memory(ShimmerHostCore *protocol,
+int32_t shimmer_host_core_logandstream_read_configuration_memory(ShimmerLogAndStream *protocol,
                                                        uint32_t offset, uint32_t length,
                                                        uint64_t monotonic_ms, uint64_t wall_ms);
-int32_t shimmer_host_core_write_configuration_memory(ShimmerHostCore *protocol,
+int32_t shimmer_host_core_logandstream_write_configuration_memory(ShimmerLogAndStream *protocol,
                                                         uint32_t offset, const uint8_t *data,
                                                         uint32_t len, uint64_t monotonic_ms,
                                                         uint64_t wall_ms);
 /* offset: host offsets 0 to 2031 */
-int32_t shimmer_host_core_read_expansion_board_memory(ShimmerHostCore *protocol,
+int32_t shimmer_host_core_logandstream_read_expansion_board_memory(ShimmerLogAndStream *protocol,
                                                          uint32_t offset, uint32_t length,
                                                          uint64_t monotonic_ms, uint64_t wall_ms);
-int32_t shimmer_host_core_write_expansion_board_memory(ShimmerHostCore *protocol,
+int32_t shimmer_host_core_logandstream_write_expansion_board_memory(ShimmerLogAndStream *protocol,
                                                           uint32_t offset, const uint8_t *data,
                                                           uint32_t len, uint64_t monotonic_ms,
                                                           uint64_t wall_ms);
 /* ABI 24: the SR number (see above). Each value 0 to 255; an ID of 0 or 255 is refused unsent */
-int32_t shimmer_host_core_write_expansion_board(ShimmerHostCore *protocol,
+int32_t shimmer_host_core_logandstream_write_expansion_board(ShimmerLogAndStream *protocol,
                                                    uint32_t board_id, uint32_t revision,
                                                    uint32_t special_revision,
                                                    uint64_t monotonic_ms, uint64_t wall_ms);
 /* The settings config_new_from_older_device edits, or on v0.5.4 and later the whole configuration */
-int32_t shimmer_host_core_configure(ShimmerHostCore *protocol, const uint8_t *data,
+int32_t shimmer_host_core_logandstream_configure(ShimmerLogAndStream *protocol, const uint8_t *data,
                                        uint32_t len, uint64_t monotonic_ms, uint64_t wall_ms);
 /* ABI 14: the SD card (see above). path: UTF-8, NUL-terminated; start: 0 to 65535 */
-int32_t shimmer_host_core_sd_free_space(ShimmerHostCore *protocol, uint64_t monotonic_ms,
+int32_t shimmer_host_core_logandstream_sd_free_space(ShimmerLogAndStream *protocol, uint64_t monotonic_ms,
                                            uint64_t wall_ms);
-int32_t shimmer_host_core_sd_list_directory(ShimmerHostCore *protocol, const char *path,
+int32_t shimmer_host_core_logandstream_sd_list_directory(ShimmerLogAndStream *protocol, const char *path,
                                                uint32_t start, uint64_t monotonic_ms,
                                                uint64_t wall_ms);
-int32_t shimmer_host_core_sd_file_info(ShimmerHostCore *protocol, const char *path,
+int32_t shimmer_host_core_logandstream_sd_file_info(ShimmerLogAndStream *protocol, const char *path,
                                           uint64_t monotonic_ms, uint64_t wall_ms);
-int32_t shimmer_host_core_sd_delete(ShimmerHostCore *protocol, const char *path,
+int32_t shimmer_host_core_logandstream_sd_delete(ShimmerLogAndStream *protocol, const char *path,
                                        uint64_t monotonic_ms, uint64_t wall_ms);
-int32_t shimmer_host_core_sd_download(ShimmerHostCore *protocol, const char *path,
+int32_t shimmer_host_core_logandstream_sd_download(ShimmerLogAndStream *protocol, const char *path,
                                          uint64_t offset, uint64_t monotonic_ms, uint64_t wall_ms);
-int32_t shimmer_host_core_sd_abort(ShimmerHostCore *protocol, uint64_t monotonic_ms,
+int32_t shimmer_host_core_logandstream_sd_abort(ShimmerLogAndStream *protocol, uint64_t monotonic_ms,
                                       uint64_t wall_ms);
 /* ABI 15: the device's names (see above). Names: UTF-8, NUL-terminated */
-int32_t shimmer_host_core_read_names(ShimmerHostCore *protocol, uint64_t monotonic_ms,
+int32_t shimmer_host_core_logandstream_read_names(ShimmerLogAndStream *protocol, uint64_t monotonic_ms,
                                         uint64_t wall_ms);
-int32_t shimmer_host_core_write_names(ShimmerHostCore *protocol, const char *bt_classic,
+int32_t shimmer_host_core_logandstream_write_names(ShimmerLogAndStream *protocol, const char *bt_classic,
                                          const char *ble, const char *usb_product,
                                          const char *usb_manufacturer, uint64_t monotonic_ms,
                                          uint64_t wall_ms);
-int32_t shimmer_host_core_restore_stock_names(ShimmerHostCore *protocol,
+int32_t shimmer_host_core_logandstream_restore_stock_names(ShimmerLogAndStream *protocol,
                                                  uint64_t monotonic_ms, uint64_t wall_ms);
-int32_t shimmer_host_core_set_reboot_on_disconnect(ShimmerHostCore *protocol, uint32_t arm,
+int32_t shimmer_host_core_logandstream_set_reboot_on_disconnect(ShimmerLogAndStream *protocol, uint32_t arm,
                                                       uint64_t monotonic_ms, uint64_t wall_ms);
 /* reason: UTF-8, NULL-terminated, or NULL */
-int32_t shimmer_host_core_link_lost(ShimmerHostCore *protocol, const char *reason,
+int32_t shimmer_host_core_logandstream_link_lost(ShimmerLogAndStream *protocol, const char *reason,
                                        uint64_t monotonic_ms, uint64_t wall_ms);
 
 /* Queries */
-int32_t shimmer_host_core_state(ShimmerHostCore *protocol);
+int32_t shimmer_host_core_logandstream_state(ShimmerLogAndStream *protocol);
 /* Monotonic ms, or -1: none */
-int64_t shimmer_host_core_next_deadline(ShimmerHostCore *protocol);
+int64_t shimmer_host_core_logandstream_next_deadline(ShimmerLogAndStream *protocol);
 /* Hz; NaN before the handshake */
-double shimmer_host_core_sampling_rate(ShimmerHostCore *protocol);
+double shimmer_host_core_logandstream_sampling_rate(ShimmerLogAndStream *protocol);
 /* 0 before the channel list */
-uint32_t shimmer_host_core_channel_count(ShimmerHostCore *protocol);
+uint32_t shimmer_host_core_logandstream_channel_count(ShimmerLogAndStream *protocol);
 /* ABI 21: the checksum mode in force, 0, 1 or 2 (-1 for a null handle) */
-int32_t shimmer_host_core_crc_mode(ShimmerHostCore *protocol);
+int32_t shimmer_host_core_logandstream_crc_mode(ShimmerLogAndStream *protocol);
 /* ABI 21: the frames whose checksum failed on this link */
-uint64_t shimmer_host_core_crc_failures(ShimmerHostCore *protocol);
+uint64_t shimmer_host_core_logandstream_crc_failures(ShimmerLogAndStream *protocol);
 /* ABI 28: the checksum mode the handshake turns on, mode 0, 1 or 2 (1 the default); before
  * connect, sending nothing; SHIMMER_ERROR_ARGUMENT for a mode above 2 (see set_crc_mode) */
-int32_t shimmer_host_core_set_handshake_crc_mode(ShimmerHostCore *protocol, uint32_t mode);
+int32_t shimmer_host_core_logandstream_set_handshake_crc_mode(ShimmerLogAndStream *protocol, uint32_t mode);
 /* ABI 28: 0, 1 or 2 as set_handshake_crc_mode left it; -1 for a null handle */
-int32_t shimmer_host_core_handshake_crc_mode(ShimmerHostCore *protocol);
+int32_t shimmer_host_core_logandstream_handshake_crc_mode(ShimmerLogAndStream *protocol);
 /* ABI 21: the bytes the last complete read by address read; NULL with *len 0 before one. Valid until
    the next call to this function */
-const uint8_t *shimmer_host_core_memory_read(ShimmerHostCore *protocol, uint32_t *len);
+const uint8_t *shimmer_host_core_logandstream_memory_read(ShimmerLogAndStream *protocol, uint32_t *len);
 /* ABI 21: its command (0x8E the configuration memory, 0x69 the expansion board's) and offset, *count
    2; NULL with *count 0 before one. Valid until the next call to this function */
-const double *shimmer_host_core_memory_read_values(ShimmerHostCore *protocol,
+const double *shimmer_host_core_logandstream_memory_read_values(ShimmerLogAndStream *protocol,
                                                       uint32_t *count);
 /* NULL, or -1 for the format, if i is out of range */
-const char *shimmer_host_core_channel_name(ShimmerHostCore *protocol, uint32_t i);
-const char *shimmer_host_core_channel_units(ShimmerHostCore *protocol, uint32_t i);
-int32_t shimmer_host_core_channel_format(ShimmerHostCore *protocol, uint32_t i);
+const char *shimmer_host_core_logandstream_channel_name(ShimmerLogAndStream *protocol, uint32_t i);
+const char *shimmer_host_core_logandstream_channel_units(ShimmerLogAndStream *protocol, uint32_t i);
+int32_t shimmer_host_core_logandstream_channel_format(ShimmerLogAndStream *protocol, uint32_t i);
 /* ABI 6. The configuration bytes the device holds, as the handshake or the last write read them
  * back; NULL with *len 0 before they are read */
-const uint8_t *shimmer_host_core_configuration(ShimmerHostCore *protocol, uint32_t *len);
+const uint8_t *shimmer_host_core_logandstream_configuration(ShimmerLogAndStream *protocol, uint32_t *len);
 /* ABI 26. The bytes the protocol last read (see above); NULL with *len 0 until read. Each valid
  * until the next call to the same function */
-const uint8_t *shimmer_host_core_calibration_dump(ShimmerHostCore *protocol, uint32_t *len);
-const uint8_t *shimmer_host_core_inquiry_response(ShimmerHostCore *protocol, uint32_t *len);
-const uint8_t *shimmer_host_core_inquiry_channel_ids(ShimmerHostCore *protocol,
+const uint8_t *shimmer_host_core_logandstream_calibration_dump(ShimmerLogAndStream *protocol, uint32_t *len);
+const uint8_t *shimmer_host_core_logandstream_inquiry_response(ShimmerLogAndStream *protocol, uint32_t *len);
+const uint8_t *shimmer_host_core_logandstream_inquiry_channel_ids(ShimmerLogAndStream *protocol,
                                                         uint32_t *len);
-const uint8_t *shimmer_host_core_status_bytes(ShimmerHostCore *protocol, uint32_t *len);
+const uint8_t *shimmer_host_core_logandstream_status_bytes(ShimmerLogAndStream *protocol, uint32_t *len);
 /* ABI 26. 1 the last status was pushed, 0 it answered a GET_STATUS, -1 before a status (or for a
  * null handle) */
-int32_t shimmer_host_core_status_pushed(ShimmerHostCore *protocol);
+int32_t shimmer_host_core_logandstream_status_pushed(ShimmerLogAndStream *protocol);
 /* ABI 34. The configuration bytes the firmware rewrites itself on a write, for the device's layout
  * (a Shimmer3's or a Shimmer3R's: the Bluetooth MAC address at 224, 6 bytes, and the SD
  * configuration-file flag at 230, 1 byte, bit 0 only): a read-back that differs from what was
  * written only there is no fault. The count is 0 before the handshake says which device this is;
  * range i gives its first byte's offset in the configuration, its length and the bits of each byte
  * that are the firmware's (0xFF the whole byte), -1 if i is out of range. */
-uint32_t shimmer_host_core_config_rewritten_range_count(ShimmerHostCore *protocol);
-int32_t shimmer_host_core_config_rewritten_range_start(ShimmerHostCore *protocol, uint32_t i);
-int32_t shimmer_host_core_config_rewritten_range_length(ShimmerHostCore *protocol, uint32_t i);
-int32_t shimmer_host_core_config_rewritten_range_mask(ShimmerHostCore *protocol, uint32_t i);
+uint32_t shimmer_host_core_logandstream_config_rewritten_range_count(ShimmerLogAndStream *protocol);
+int32_t shimmer_host_core_logandstream_config_rewritten_range_start(ShimmerLogAndStream *protocol, uint32_t i);
+int32_t shimmer_host_core_logandstream_config_rewritten_range_length(ShimmerLogAndStream *protocol, uint32_t i);
+int32_t shimmer_host_core_logandstream_config_rewritten_range_mask(ShimmerLogAndStream *protocol, uint32_t i);
 /* ABI 6. A SHIMMER_DEVICE_ item; -1 before the handshake has read the configuration, or for an
  * unknown item */
-int32_t shimmer_host_core_device(ShimmerHostCore *protocol, int32_t item);
+int32_t shimmer_host_core_logandstream_device(ShimmerLogAndStream *protocol, int32_t item);
 /* ABI 10. The Bluetooth MAC address, 12 hex digits; NULL before the configuration is read or for a
  * unit not provisioned. Valid until the next call to this function */
-const char *shimmer_host_core_mac_address(ShimmerHostCore *protocol);
+const char *shimmer_host_core_logandstream_mac_address(ShimmerLogAndStream *protocol);
 /* ABI 13. The device's calibrations, listed afresh (see above) */
-uint32_t shimmer_host_core_calibration_count(ShimmerHostCore *protocol);
+uint32_t shimmer_host_core_logandstream_calibration_count(ShimmerLogAndStream *protocol);
 /* Calibration i's sensor ID and range, as write_calibration takes them; -1 if out of range */
-int32_t shimmer_host_core_calibration_sensor_id(ShimmerHostCore *protocol, uint32_t i);
-int32_t shimmer_host_core_calibration_range(ShimmerHostCore *protocol, uint32_t i);
+int32_t shimmer_host_core_logandstream_calibration_sensor_id(ShimmerLogAndStream *protocol, uint32_t i);
+int32_t shimmer_host_core_logandstream_calibration_range(ShimmerLogAndStream *protocol, uint32_t i);
 /* Its sensor ("gyro") and its range's label ("+/- 250dps"); NULL if out of range. Valid until the
    next of these two calls. */
-const char *shimmer_host_core_calibration_sensor_key(ShimmerHostCore *protocol, uint32_t i);
-const char *shimmer_host_core_calibration_range_label(ShimmerHostCore *protocol, uint32_t i);
+const char *shimmer_host_core_logandstream_calibration_sensor_key(ShimmerLogAndStream *protocol, uint32_t i);
+const char *shimmer_host_core_logandstream_calibration_range_label(ShimmerLogAndStream *protocol, uint32_t i);
 /* Its 33 values: the calibration in force (offset 3, sensitivity 3, alignment 9 row by row), then
    the defaults, the same way; then 1 if all of the device's own is in force (else 0), where it was
    read (SHIMMER_CALIBRATION_FROM_*), and when it was calibrated, ms since the Unix epoch (0 if
    undated). NULL if out of range. Valid until the next call to this function. */
-const double *shimmer_host_core_calibration_values(ShimmerHostCore *protocol, uint32_t i,
+const double *shimmer_host_core_logandstream_calibration_values(ShimmerLogAndStream *protocol, uint32_t i,
                                                       uint32_t *count);
 /* ABI 30: what to tell a person about the device's calibrations (above): how many warnings, found
    afresh (0 before the handshake), then each one's key and its message; NULL if out of range. The
    strings last as long as the library. */
-uint32_t shimmer_host_core_calibration_warning_count(ShimmerHostCore *protocol);
-const char *shimmer_host_core_calibration_warning_key(ShimmerHostCore *protocol, uint32_t i);
-const char *shimmer_host_core_calibration_warning(ShimmerHostCore *protocol, uint32_t i);
+uint32_t shimmer_host_core_logandstream_calibration_warning_count(ShimmerLogAndStream *protocol);
+const char *shimmer_host_core_logandstream_calibration_warning_key(ShimmerLogAndStream *protocol, uint32_t i);
+const char *shimmer_host_core_logandstream_calibration_warning(ShimmerLogAndStream *protocol, uint32_t i);
 /* ABI 14. The current SD_RESULT's entries (0 for another event): each one's name (a listing's) or
    path (a file's details'), and its 4 values (see above); NULL if out of range. Valid while the
    event is current. */
-uint32_t shimmer_host_core_sd_entry_count(ShimmerHostCore *protocol);
-const char *shimmer_host_core_sd_entry_name(ShimmerHostCore *protocol, uint32_t i);
-const double *shimmer_host_core_sd_entry_values(ShimmerHostCore *protocol, uint32_t i,
+uint32_t shimmer_host_core_logandstream_sd_entry_count(ShimmerLogAndStream *protocol);
+const char *shimmer_host_core_logandstream_sd_entry_name(ShimmerLogAndStream *protocol, uint32_t i);
+const double *shimmer_host_core_logandstream_sd_entry_values(ShimmerLogAndStream *protocol, uint32_t i,
                                                    uint32_t *count);
 /* ABI 14. Where the file at card_path goes for Consensys (see above); NULL for a NULL string, and
    for a card path that would leave a host's folder. Valid until the next call to this function. */
-const char *shimmer_host_core_sd_backup_path(ShimmerHostCore *protocol,
+const char *shimmer_host_core_logandstream_sd_backup_path(ShimmerLogAndStream *protocol,
                                                 const char *card_path, const char *import_stamp);
 /* ABI 15. A name (SHIMMER_NAME_*) of the record last read, as far as it could be read; NULL before
    one is read, or for another field. Valid until the next call to it for that field. */
-const char *shimmer_host_core_names(ShimmerHostCore *protocol, uint32_t field);
+const char *shimmer_host_core_logandstream_names(ShimmerLogAndStream *protocol, uint32_t field);
 /* 1 if the record last read is valid, 0 if not, -1 before one is read */
-int32_t shimmer_host_core_names_valid(ShimmerHostCore *protocol);
+int32_t shimmer_host_core_logandstream_names_valid(ShimmerLogAndStream *protocol);
 /* The most characters of a name this device carries; -1 for another field */
-int32_t shimmer_host_core_name_limit(ShimmerHostCore *protocol, uint32_t field);
+int32_t shimmer_host_core_logandstream_name_limit(ShimmerLogAndStream *protocol, uint32_t field);
 /* Why text cannot be the name; NULL if it can. The name text makes on this device. This
    hardware's stock name. NULL for another field or a NULL text; each valid until the next of these
    three calls. */
-const char *shimmer_host_core_name_problem(ShimmerHostCore *protocol, uint32_t field,
+const char *shimmer_host_core_logandstream_name_problem(ShimmerLogAndStream *protocol, uint32_t field,
                                               const char *text);
-const char *shimmer_host_core_name_preview(ShimmerHostCore *protocol, uint32_t field,
+const char *shimmer_host_core_logandstream_name_preview(ShimmerLogAndStream *protocol, uint32_t field,
                                               const char *text);
-const char *shimmer_host_core_stock_name(ShimmerHostCore *protocol, uint32_t field);
+const char *shimmer_host_core_logandstream_stock_name(ShimmerLogAndStream *protocol, uint32_t field);
 
 /* Output: writes first, then events */
 /* The next write, or NULL: none */
-const uint8_t *shimmer_host_core_next_write(ShimmerHostCore *protocol, uint32_t *len);
+const uint8_t *shimmer_host_core_logandstream_next_write(ShimmerLogAndStream *protocol, uint32_t *len);
 /* Makes the next event current and returns its kind; SHIMMER_EVENT_NONE: none */
-int32_t shimmer_host_core_next_event(ShimmerHostCore *protocol);
+int32_t shimmer_host_core_logandstream_next_event(ShimmerLogAndStream *protocol);
 /* -1: not STATE_CHANGED */
-int32_t shimmer_host_core_event_state(ShimmerHostCore *protocol);
+int32_t shimmer_host_core_logandstream_event_state(ShimmerLogAndStream *protocol);
 /* NULL: no text */
-const char *shimmer_host_core_event_text(ShimmerHostCore *protocol);
+const char *shimmer_host_core_logandstream_event_text(ShimmerLogAndStream *protocol);
 /* NULL: no values */
-const double *shimmer_host_core_event_values(ShimmerHostCore *protocol, uint32_t *count);
+const double *shimmer_host_core_logandstream_event_values(ShimmerLogAndStream *protocol, uint32_t *count);
 /* NULL: not SAMPLE or SD_DATA */
-const uint8_t *shimmer_host_core_event_packet(ShimmerHostCore *protocol, uint32_t *len);
+const uint8_t *shimmer_host_core_logandstream_event_packet(ShimmerLogAndStream *protocol, uint32_t *len);
 
 /* Editing a configuration (ABI 7) */
 /* NULL before the handshake has read the configuration; independent of the protocol once made */
-ShimmerConfiguration *shimmer_host_core_config_new_from_device(ShimmerHostCore *protocol);
+ShimmerLogAndStreamConfiguration *shimmer_host_core_logandstream_config_new_from_device(ShimmerLogAndStream *protocol);
 /* ABI 21: a Shimmer3 before LogAndStream v0.5.4's settings, for configure; NULL before the handshake
    has read them, and on a release with configuration memory */
-ShimmerConfiguration *shimmer_host_core_config_new_from_older_device(
-    ShimmerHostCore *protocol);
+ShimmerLogAndStreamConfiguration *shimmer_host_core_logandstream_config_new_from_older_device(
+    ShimmerLogAndStream *protocol);
 /* NULL for bytes too short, or hardware or firmware the library does not support */
-ShimmerConfiguration *shimmer_host_core_config_new(uint32_t hardware, uint32_t firmware_major,
+ShimmerLogAndStreamConfiguration *shimmer_host_core_logandstream_config_new(uint32_t hardware, uint32_t firmware_major,
                                                       uint32_t firmware_minor,
                                                       uint32_t firmware_internal, uint32_t board_id,
                                                       uint32_t board_revision,
                                                       uint32_t board_special, const uint8_t *data,
                                                       uint32_t len);
-void shimmer_host_core_config_free(ShimmerConfiguration *config); /* NULL is ignored */
+void shimmer_host_core_logandstream_config_free(ShimmerLogAndStreamConfiguration *config); /* NULL is ignored */
 /* The bytes as edited, to write with write_configuration */
-const uint8_t *shimmer_host_core_config_bytes(ShimmerConfiguration *config, uint32_t *len);
-double shimmer_host_core_config_sampling_rate(ShimmerConfiguration *config); /* Hz */
-int32_t shimmer_host_core_config_set_sampling_rate(ShimmerConfiguration *config, double rate_hz);
+const uint8_t *shimmer_host_core_logandstream_config_bytes(ShimmerLogAndStreamConfiguration *config, uint32_t *len);
+double shimmer_host_core_logandstream_config_sampling_rate(ShimmerLogAndStreamConfiguration *config); /* Hz */
+int32_t shimmer_host_core_logandstream_config_set_sampling_rate(ShimmerLogAndStreamConfiguration *config, double rate_hz);
 /* The settings this device has; NULL, -1 or 0 for an index out of range */
-uint32_t shimmer_host_core_config_setting_count(ShimmerConfiguration *config);
-const char *shimmer_host_core_config_setting_key(ShimmerConfiguration *config, uint32_t i);
-const char *shimmer_host_core_config_setting_label(ShimmerConfiguration *config, uint32_t i);
+uint32_t shimmer_host_core_logandstream_config_setting_count(ShimmerLogAndStreamConfiguration *config);
+const char *shimmer_host_core_logandstream_config_setting_key(ShimmerLogAndStreamConfiguration *config, uint32_t i);
+const char *shimmer_host_core_logandstream_config_setting_label(ShimmerLogAndStreamConfiguration *config, uint32_t i);
 /* 1 text, 0 a number */
-int32_t shimmer_host_core_config_setting_is_text(ShimmerConfiguration *config, uint32_t i);
+int32_t shimmer_host_core_logandstream_config_setting_is_text(ShimmerLogAndStreamConfiguration *config, uint32_t i);
 /* Why it is read-only; NULL if it can be set */
-const char *shimmer_host_core_config_setting_read_only(ShimmerConfiguration *config, uint32_t i);
+const char *shimmer_host_core_logandstream_config_setting_read_only(ShimmerLogAndStreamConfiguration *config, uint32_t i);
 /* Its options where it is a choice: value and label */
-uint32_t shimmer_host_core_config_setting_option_count(ShimmerConfiguration *config, uint32_t i);
-int64_t shimmer_host_core_config_setting_option_value(ShimmerConfiguration *config, uint32_t i,
+uint32_t shimmer_host_core_logandstream_config_setting_option_count(ShimmerLogAndStreamConfiguration *config, uint32_t i);
+int64_t shimmer_host_core_logandstream_config_setting_option_value(ShimmerLogAndStreamConfiguration *config, uint32_t i,
                                                          uint32_t j);
-const char *shimmer_host_core_config_setting_option_label(ShimmerConfiguration *config,
+const char *shimmer_host_core_logandstream_config_setting_option_label(ShimmerLogAndStreamConfiguration *config,
                                                              uint32_t i, uint32_t j);
 /* key and text: UTF-8, NUL-terminated. SHIMMER_OK, or SHIMMER_ERROR_REFUSED (config_message) */
-int32_t shimmer_host_core_config_get(ShimmerConfiguration *config, const char *key, int64_t *value);
-int32_t shimmer_host_core_config_set(ShimmerConfiguration *config, const char *key, int64_t value);
+int32_t shimmer_host_core_logandstream_config_get(ShimmerLogAndStreamConfiguration *config, const char *key, int64_t *value);
+int32_t shimmer_host_core_logandstream_config_set(ShimmerLogAndStreamConfiguration *config, const char *key, int64_t value);
 /* NULL: no such text setting */
-const char *shimmer_host_core_config_get_text(ShimmerConfiguration *config, const char *key);
-int32_t shimmer_host_core_config_set_text(ShimmerConfiguration *config, const char *key,
+const char *shimmer_host_core_logandstream_config_get_text(ShimmerLogAndStreamConfiguration *config, const char *key);
+int32_t shimmer_host_core_logandstream_config_set_text(ShimmerLogAndStreamConfiguration *config, const char *key,
                                              const char *text);
 /* The sensors this device can turn on */
-uint32_t shimmer_host_core_config_sensor_count(ShimmerConfiguration *config);
-const char *shimmer_host_core_config_sensor_key(ShimmerConfiguration *config, uint32_t i);
+uint32_t shimmer_host_core_logandstream_config_sensor_count(ShimmerLogAndStreamConfiguration *config);
+const char *shimmer_host_core_logandstream_config_sensor_key(ShimmerLogAndStreamConfiguration *config, uint32_t i);
 /* 1 on, 0 off, -1 no such sensor */
-int32_t shimmer_host_core_config_sensor_enabled(ShimmerConfiguration *config, const char *key);
+int32_t shimmer_host_core_logandstream_config_sensor_enabled(ShimmerLogAndStreamConfiguration *config, const char *key);
 /* on: 1 or 0. What else the rules changed: config_note_count, config_note */
-int32_t shimmer_host_core_config_set_sensor_enabled(ShimmerConfiguration *config, const char *key,
+int32_t shimmer_host_core_logandstream_config_set_sensor_enabled(ShimmerLogAndStreamConfiguration *config, const char *key,
                                                        int32_t on);
-uint32_t shimmer_host_core_config_note_count(ShimmerConfiguration *config);
-const char *shimmer_host_core_config_note(ShimmerConfiguration *config, uint32_t i);
+uint32_t shimmer_host_core_logandstream_config_note_count(ShimmerLogAndStreamConfiguration *config);
+const char *shimmer_host_core_logandstream_config_note(ShimmerLogAndStreamConfiguration *config, uint32_t i);
 /* What the bytes as they stand break; config_problem reads what the last count found */
-uint32_t shimmer_host_core_config_problem_count(ShimmerConfiguration *config);
-const char *shimmer_host_core_config_problem(ShimmerConfiguration *config, uint32_t i);
+uint32_t shimmer_host_core_logandstream_config_problem_count(ShimmerLogAndStreamConfiguration *config);
+const char *shimmer_host_core_logandstream_config_problem(ShimmerLogAndStreamConfiguration *config, uint32_t i);
 /* Why the last change was refused; empty after one that was not */
-const char *shimmer_host_core_config_message(ShimmerConfiguration *config);
+const char *shimmer_host_core_logandstream_config_message(ShimmerLogAndStreamConfiguration *config);
 /* ABI 34. Why a sensor cannot be turned on, NULL when it can: the board does not carry it (the
  * boards that do, and this one, are named), the hardware has no such part, this firmware release
  * has no command that writes it, or the library has no such sensor. A sensor that conflicts with
  * one that is on can be turned on (it turns the other off) and is not held here. Valid until the
  * next call to this function on the handle. */
-const char *shimmer_host_core_config_sensor_unavailable(ShimmerConfiguration *config,
+const char *shimmer_host_core_logandstream_config_sensor_unavailable(ShimmerLogAndStreamConfiguration *config,
                                                            const char *key);
 /* ABI 34. The ExG modes this device has, in a picker's order (ECG, EMG, test signal, respiration,
  * three unipolar inputs, custom; none without ExG): each a label and the sensor key
@@ -2196,19 +2209,19 @@ const char *shimmer_host_core_config_sensor_unavailable(ShimmerConfiguration *co
  * resolution's enable bits as the Java driver sets them, the other modes off with it (two are
  * never on together); its notes are config_note's. SHIMMER_ERROR_REFUSED for an index the device
  * does not have (config_message says why). */
-uint32_t shimmer_host_core_config_exg_mode_count(ShimmerConfiguration *config);
-const char *shimmer_host_core_config_exg_mode_label(ShimmerConfiguration *config, uint32_t i);
-const char *shimmer_host_core_config_exg_mode_sensor(ShimmerConfiguration *config, uint32_t i);
-int32_t shimmer_host_core_config_exg_mode(ShimmerConfiguration *config);
-int32_t shimmer_host_core_config_set_exg_mode(ShimmerConfiguration *config, int32_t i);
+uint32_t shimmer_host_core_logandstream_config_exg_mode_count(ShimmerLogAndStreamConfiguration *config);
+const char *shimmer_host_core_logandstream_config_exg_mode_label(ShimmerLogAndStreamConfiguration *config, uint32_t i);
+const char *shimmer_host_core_logandstream_config_exg_mode_sensor(ShimmerLogAndStreamConfiguration *config, uint32_t i);
+int32_t shimmer_host_core_logandstream_config_exg_mode(ShimmerLogAndStreamConfiguration *config);
+int32_t shimmer_host_core_logandstream_config_set_exg_mode(ShimmerLogAndStreamConfiguration *config, int32_t i);
 /* ABI 34. Each enabled sensor's own rate against the sampling rate: the gyroscope ("gyro"), the
  * wide-range accelerometer ("accel_wr") and the magnetometer ("mag"), in that order, as the
  * setting each reads holds it; a sensor that is off or powered down has no row. Row i gives the
  * sensor's key (valid for the life of the handle), its rate in hertz, and whether it takes a
  * sample at least as often as the stream's (1) or not (0; config_problem then says so too).
  * SHIMMER_ERROR_ARGUMENT for a null pointer or an i out of range. */
-uint32_t shimmer_host_core_config_rate_row_count(ShimmerConfiguration *config);
-int32_t shimmer_host_core_config_rate_row(ShimmerConfiguration *config, uint32_t i,
+uint32_t shimmer_host_core_logandstream_config_rate_row_count(ShimmerLogAndStreamConfiguration *config);
+int32_t shimmer_host_core_logandstream_config_rate_row(ShimmerLogAndStreamConfiguration *config, uint32_t i,
                                              const char **sensor, double *hz, int32_t *covers);
 /* ABI 34. Why a setting is held or hidden on this configuration, NULL when it is free: the event
  * channel's (button_mode, log_triggers, ttl_input) until the device has said its firmware has the
@@ -2216,73 +2229,73 @@ int32_t shimmer_host_core_config_rate_row(ShimmerConfiguration *config, uint32_t
  * a Shimmer3R until the device has said its firmware records audio (v1.01.026 and later); and
  * "tcxo", which is no setting here, always, since the firmware clears it on every write. The text
  * is valid for the life of the handle. */
-const char *shimmer_host_core_config_setting_gate(ShimmerConfiguration *config, const char *key);
+const char *shimmer_host_core_logandstream_config_setting_gate(ShimmerLogAndStreamConfiguration *config, const char *key);
 
 /* SD data files (ABI 3) */
-ShimmerSdDataFile *shimmer_host_core_sd_data_file_new(void);
-void shimmer_host_core_sd_data_file_free(ShimmerSdDataFile *file); /* NULL is ignored */
+ShimmerLogAndStreamSdDataFile *shimmer_host_core_logandstream_sd_data_file_new(void);
+void shimmer_host_core_logandstream_sd_data_file_free(ShimmerLogAndStreamSdDataFile *file); /* NULL is ignored */
 /* The file's next bytes, in order */
-int32_t shimmer_host_core_sd_data_file_receive(ShimmerSdDataFile *file, const uint8_t *data,
+int32_t shimmer_host_core_logandstream_sd_data_file_receive(ShimmerLogAndStreamSdDataFile *file, const uint8_t *data,
                                                   uint32_t len);
 /* The end of the file */
-int32_t shimmer_host_core_sd_data_file_finish(ShimmerSdDataFile *file);
+int32_t shimmer_host_core_logandstream_sd_data_file_finish(ShimmerLogAndStreamSdDataFile *file);
 /* Hz; NaN before the header */
-double shimmer_host_core_sd_data_file_sampling_rate(ShimmerSdDataFile *file);
+double shimmer_host_core_logandstream_sd_data_file_sampling_rate(ShimmerLogAndStreamSdDataFile *file);
 /* Records read so far, including those dropped; and those dropped */
-uint32_t shimmer_host_core_sd_data_file_records(ShimmerSdDataFile *file);
-uint32_t shimmer_host_core_sd_data_file_dropped_records(ShimmerSdDataFile *file);
+uint32_t shimmer_host_core_logandstream_sd_data_file_records(ShimmerLogAndStreamSdDataFile *file);
+uint32_t shimmer_host_core_logandstream_sd_data_file_dropped_records(ShimmerLogAndStreamSdDataFile *file);
 /* 0 before the header; as for a protocol's channels */
-uint32_t shimmer_host_core_sd_data_file_channel_count(ShimmerSdDataFile *file);
-const char *shimmer_host_core_sd_data_file_channel_name(ShimmerSdDataFile *file, uint32_t i);
-const char *shimmer_host_core_sd_data_file_channel_units(ShimmerSdDataFile *file, uint32_t i);
-int32_t shimmer_host_core_sd_data_file_channel_format(ShimmerSdDataFile *file, uint32_t i);
+uint32_t shimmer_host_core_logandstream_sd_data_file_channel_count(ShimmerLogAndStreamSdDataFile *file);
+const char *shimmer_host_core_logandstream_sd_data_file_channel_name(ShimmerLogAndStreamSdDataFile *file, uint32_t i);
+const char *shimmer_host_core_logandstream_sd_data_file_channel_units(ShimmerLogAndStreamSdDataFile *file, uint32_t i);
+int32_t shimmer_host_core_logandstream_sd_data_file_channel_format(ShimmerLogAndStreamSdDataFile *file, uint32_t i);
 /* As for a protocol's events: INITIALISED, SAMPLE, ERROR, DISCARDED; NONE when drained */
-int32_t shimmer_host_core_sd_data_file_next_event(ShimmerSdDataFile *file);
-const char *shimmer_host_core_sd_data_file_event_text(ShimmerSdDataFile *file);
-const double *shimmer_host_core_sd_data_file_event_values(ShimmerSdDataFile *file,
+int32_t shimmer_host_core_logandstream_sd_data_file_next_event(ShimmerLogAndStreamSdDataFile *file);
+const char *shimmer_host_core_logandstream_sd_data_file_event_text(ShimmerLogAndStreamSdDataFile *file);
+const double *shimmer_host_core_logandstream_sd_data_file_event_values(ShimmerLogAndStreamSdDataFile *file,
                                                              uint32_t *count);
-const uint8_t *shimmer_host_core_sd_data_file_event_packet(ShimmerSdDataFile *file,
+const uint8_t *shimmer_host_core_logandstream_sd_data_file_event_packet(ShimmerLogAndStreamSdDataFile *file,
                                                               uint32_t *len);
 
 /* SD sessions (ABI 19) */
-ShimmerSdSession *shimmer_host_core_sd_session_new(void);
-void shimmer_host_core_sd_session_free(ShimmerSdSession *session); /* NULL is ignored */
+ShimmerLogAndStreamSdSession *shimmer_host_core_logandstream_sd_session_new(void);
+void shimmer_host_core_logandstream_sd_session_free(ShimmerLogAndStreamSdSession *session); /* NULL is ignored */
 /* The names in the session's folder, one per line: how many files chosen, in the order to read
    them; SHIMMER_ERROR_REFUSED (sd_session_refusal); SHIMMER_ERROR_ARGUMENT for NULL or not UTF-8 */
-int32_t shimmer_host_core_sd_session_choose_files(ShimmerSdSession *session, const char *names);
+int32_t shimmer_host_core_logandstream_sd_session_choose_files(ShimmerLogAndStreamSdSession *session, const char *names);
 /* File i of those chosen; NULL if out of range */
-const char *shimmer_host_core_sd_session_file_name(ShimmerSdSession *session, uint32_t i);
+const char *shimmer_host_core_logandstream_sd_session_file_name(ShimmerLogAndStreamSdSession *session, uint32_t i);
 /* Why the last choice was refused; empty after one that was not */
-const char *shimmer_host_core_sd_session_refusal(ShimmerSdSession *session);
+const char *shimmer_host_core_logandstream_sd_session_refusal(ShimmerLogAndStreamSdSession *session);
 /* The next file, by the name it was chosen by; a file still open is finished first */
-int32_t shimmer_host_core_sd_session_start_file(ShimmerSdSession *session, const char *name);
+int32_t shimmer_host_core_logandstream_sd_session_start_file(ShimmerLogAndStreamSdSession *session, const char *name);
 /* The open file's next bytes, in order */
-int32_t shimmer_host_core_sd_session_receive(ShimmerSdSession *session, const uint8_t *data,
+int32_t shimmer_host_core_logandstream_sd_session_receive(ShimmerLogAndStreamSdSession *session, const uint8_t *data,
                                                 uint32_t len);
 /* The end of the open file; the end of the session (ERROR if no file held a sample) */
-int32_t shimmer_host_core_sd_session_finish_file(ShimmerSdSession *session);
-int32_t shimmer_host_core_sd_session_finish(ShimmerSdSession *session);
+int32_t shimmer_host_core_logandstream_sd_session_finish_file(ShimmerLogAndStreamSdSession *session);
+int32_t shimmer_host_core_logandstream_sd_session_finish(ShimmerLogAndStreamSdSession *session);
 /* Hz; NaN before INITIALISED */
-double shimmer_host_core_sd_session_sampling_rate(ShimmerSdSession *session);
+double shimmer_host_core_logandstream_sd_session_sampling_rate(ShimmerLogAndStreamSdSession *session);
 /* The session's records read so far, including those dropped; and those dropped */
-uint32_t shimmer_host_core_sd_session_records(ShimmerSdSession *session);
-uint32_t shimmer_host_core_sd_session_dropped_records(ShimmerSdSession *session);
+uint32_t shimmer_host_core_logandstream_sd_session_records(ShimmerLogAndStreamSdSession *session);
+uint32_t shimmer_host_core_logandstream_sd_session_dropped_records(ShimmerLogAndStreamSdSession *session);
 /* 0 before INITIALISED; as for a protocol's channels */
-uint32_t shimmer_host_core_sd_session_channel_count(ShimmerSdSession *session);
-const char *shimmer_host_core_sd_session_channel_name(ShimmerSdSession *session, uint32_t i);
-const char *shimmer_host_core_sd_session_channel_units(ShimmerSdSession *session, uint32_t i);
-int32_t shimmer_host_core_sd_session_channel_format(ShimmerSdSession *session, uint32_t i);
+uint32_t shimmer_host_core_logandstream_sd_session_channel_count(ShimmerLogAndStreamSdSession *session);
+const char *shimmer_host_core_logandstream_sd_session_channel_name(ShimmerLogAndStreamSdSession *session, uint32_t i);
+const char *shimmer_host_core_logandstream_sd_session_channel_units(ShimmerLogAndStreamSdSession *session, uint32_t i);
+int32_t shimmer_host_core_logandstream_sd_session_channel_format(ShimmerLogAndStreamSdSession *session, uint32_t i);
 /* As for an SD data file's events: INITIALISED, SAMPLE, ERROR, DISCARDED; NONE when drained */
-int32_t shimmer_host_core_sd_session_next_event(ShimmerSdSession *session);
-const char *shimmer_host_core_sd_session_event_text(ShimmerSdSession *session);
-const double *shimmer_host_core_sd_session_event_values(ShimmerSdSession *session,
+int32_t shimmer_host_core_logandstream_sd_session_next_event(ShimmerLogAndStreamSdSession *session);
+const char *shimmer_host_core_logandstream_sd_session_event_text(ShimmerLogAndStreamSdSession *session);
+const double *shimmer_host_core_logandstream_sd_session_event_values(ShimmerLogAndStreamSdSession *session,
                                                            uint32_t *count);
-const uint8_t *shimmer_host_core_sd_session_event_packet(ShimmerSdSession *session,
+const uint8_t *shimmer_host_core_logandstream_sd_session_event_packet(ShimmerLogAndStreamSdSession *session,
                                                             uint32_t *len);
 
 /* The factory test report (ABI 19) */
 /* The report's text; NULL for NULL or text that is not UTF-8 */
-ShimmerFactoryTestReport *shimmer_host_core_factory_test_report_parse(const char *text);
+ShimmerFactoryTestReport *shimmer_host_core_logandstream_factory_test_report_parse(const char *text);
 void shimmer_host_core_factory_test_report_free(ShimmerFactoryTestReport *report); /* NULL is ignored */
 /* 1 (the report) and one per test, in the order printed */
 uint32_t shimmer_host_core_factory_test_report_record_count(ShimmerFactoryTestReport *report);
@@ -2501,9 +2514,9 @@ const uint8_t *shimmer_host_core_if820_update_step_bytes(ShimmerIf820Update *upd
                                                             uint32_t *len);
 const char *shimmer_host_core_if820_update_step_text(ShimmerIf820Update *update);
 /* NULL if this device's module may be updated */
-const char *shimmer_host_core_if820_unsupported(ShimmerHostCore *protocol);
+const char *shimmer_host_core_if820_unsupported(ShimmerLogAndStream *protocol);
 /* NULL for another module */
-const char *shimmer_host_core_if820_module_version(ShimmerHostCore *protocol,
+const char *shimmer_host_core_if820_module_version(ShimmerLogAndStream *protocol,
                                                       const char *banner);
 /* 1 or 0 */
 int32_t shimmer_host_core_if820_update_available(const char *banner, const char *latest);
@@ -2521,9 +2534,9 @@ typedef struct ShimmerReconnector ShimmerReconnector;
 #define SHIMMER_RECONNECT_OUTCOME_CONNECTED 1
 #define SHIMMER_RECONNECT_OUTCOME_CANCELLED 2
 #define SHIMMER_RECONNECT_OUTCOME_GAVE_UP 3
-#define SHIMMER_STREAM_RESUME_NONE 0
-#define SHIMMER_STREAM_RESUME_START_STREAMING 1
-#define SHIMMER_STREAM_RESUME_START_STREAMING_AND_LOGGING 2
+#define SHIMMER_LOGANDSTREAM_STREAM_RESUME_NONE 0
+#define SHIMMER_LOGANDSTREAM_STREAM_RESUME_START_STREAMING 1
+#define SHIMMER_LOGANDSTREAM_STREAM_RESUME_START_STREAMING_AND_LOGGING 2
 
 /* The default policy, the link lost at now_ms (monotonic) */
 ShimmerReconnector *shimmer_host_core_reconnector_new(uint64_t now_ms);
@@ -2547,7 +2560,7 @@ int32_t shimmer_host_core_reconnector_next_action(ShimmerReconnector *reconnecto
 const double *shimmer_host_core_reconnector_action_values(ShimmerReconnector *reconnector,
                                                              uint32_t *count);
 /* SHIMMER_STREAM_RESUME_*: before, 0 or not; after, 1, 0, or -1 unknown (both -1: no status) */
-int32_t shimmer_host_core_plan_stream_resume(int32_t streaming_before, int32_t sd_logging_before,
+int32_t shimmer_host_core_logandstream_plan_stream_resume(int32_t streaming_before, int32_t sd_logging_before,
                                                 int32_t streaming_after, int32_t sd_logging_after);
 
 /* A Verisense's data block (ABI 12), a stream's or files'. 0, NULL, NaN or -1 out of range */
@@ -2571,235 +2584,235 @@ const double *shimmer_host_core_verisense_block_calibrated(ShimmerVerisenseBlock
 const double *shimmer_host_core_verisense_block_raw(ShimmerVerisenseBlock *block, uint32_t *count);
 
 /* The dock protocol (ABI 17, above) */
-typedef struct ShimmerDock ShimmerDock;
+typedef struct ShimmerLogAndStreamDock ShimmerLogAndStreamDock;
 
-#define SHIMMER_EVENT_EXPANSION_BOARD_MEMORY 19 /* event_values [offset], dock_event_bytes */
-#define SHIMMER_EVENT_DOCK_RESULT 20 /* event_values [request, outcome], event_text */
+#define SHIMMER_EVENT_LOGANDSTREAM_EXPANSION_BOARD_MEMORY 19 /* event_values [offset], dock_event_bytes */
+#define SHIMMER_EVENT_LOGANDSTREAM_DOCK_RESULT 20 /* event_values [request, outcome], event_text */
 
 /* A DOCK_RESULT's request, its first value */
-#define SHIMMER_DOCK_REQUEST_READ_BATTERY 0
-#define SHIMMER_DOCK_REQUEST_READ_REAL_TIME_CLOCK 1
-#define SHIMMER_DOCK_REQUEST_SET_REAL_TIME_CLOCK 2
-#define SHIMMER_DOCK_REQUEST_READ_CONFIGURATION 3
-#define SHIMMER_DOCK_REQUEST_WRITE_CONFIGURATION 4
-#define SHIMMER_DOCK_REQUEST_READ_EXPANSION_BOARD_MEMORY 5
-#define SHIMMER_DOCK_REQUEST_WRITE_EXPANSION_BOARD_MEMORY 6
-#define SHIMMER_DOCK_REQUEST_READ_BLUETOOTH_MODULE_VERSION 7
-#define SHIMMER_DOCK_REQUEST_READ_CLOCK_SET_TIME 8      /* ABI 21 */
-#define SHIMMER_DOCK_REQUEST_WRITE_EXPANSION_BOARD_ID 9 /* ABI 21 */
-#define SHIMMER_DOCK_REQUEST_ENTER_BOOTLOADER 10        /* ABI 21 */
+#define SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_BATTERY 0
+#define SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_REAL_TIME_CLOCK 1
+#define SHIMMER_LOGANDSTREAM_DOCK_REQUEST_SET_REAL_TIME_CLOCK 2
+#define SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_CONFIGURATION 3
+#define SHIMMER_LOGANDSTREAM_DOCK_REQUEST_WRITE_CONFIGURATION 4
+#define SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_EXPANSION_BOARD_MEMORY 5
+#define SHIMMER_LOGANDSTREAM_DOCK_REQUEST_WRITE_EXPANSION_BOARD_MEMORY 6
+#define SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_BLUETOOTH_MODULE_VERSION 7
+#define SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_CLOCK_SET_TIME 8      /* ABI 21 */
+#define SHIMMER_LOGANDSTREAM_DOCK_REQUEST_WRITE_EXPANSION_BOARD_ID 9 /* ABI 21 */
+#define SHIMMER_LOGANDSTREAM_DOCK_REQUEST_ENTER_BOOTLOADER 10        /* ABI 21 */
 /* Its outcome, the second */
-#define SHIMMER_DOCK_COMPLETE 0
-#define SHIMMER_DOCK_BAD_COMMAND 1   /* BAD_CMD: the device does not take that component and property */
-#define SHIMMER_DOCK_BAD_ARGUMENT 2  /* BAD_ARG: it takes that property with another length or argument */
-#define SHIMMER_DOCK_BAD_CRC 3       /* BAD_CRC: it received the request damaged; asking again may work */
-#define SHIMMER_DOCK_UNANSWERED 4    /* no reply within 500 ms */
-#define SHIMMER_DOCK_DAMAGED_REPLY 5 /* the reply's own CRC failed */
-#define SHIMMER_DOCK_MALFORMED_REPLY 6 /* the reply does not hold what its property holds */
-#define SHIMMER_DOCK_UNFINISHED 7    /* the link was lost, or the protocol failed, first */
+#define SHIMMER_LOGANDSTREAM_DOCK_COMPLETE 0
+#define SHIMMER_LOGANDSTREAM_DOCK_BAD_COMMAND 1   /* BAD_CMD: the device does not take that component and property */
+#define SHIMMER_LOGANDSTREAM_DOCK_BAD_ARGUMENT 2  /* BAD_ARG: it takes that property with another length or argument */
+#define SHIMMER_LOGANDSTREAM_DOCK_BAD_CRC 3       /* BAD_CRC: it received the request damaged; asking again may work */
+#define SHIMMER_LOGANDSTREAM_DOCK_UNANSWERED 4    /* no reply within 500 ms */
+#define SHIMMER_LOGANDSTREAM_DOCK_DAMAGED_REPLY 5 /* the reply's own CRC failed */
+#define SHIMMER_LOGANDSTREAM_DOCK_MALFORMED_REPLY 6 /* the reply does not hold what its property holds */
+#define SHIMMER_LOGANDSTREAM_DOCK_UNFINISHED 7    /* the link was lost, or the protocol failed, first */
 
 /* The expansion board memory the dock reaches, and the name record in it */
-#define SHIMMER_DOCK_EXPANSION_BOARD_MEMORY_SIZE 2032
-#define SHIMMER_NAME_RECORD_OFFSET 1936
-#define SHIMMER_NAME_RECORD_SIZE 80
+#define SHIMMER_LOGANDSTREAM_DOCK_EXPANSION_BOARD_MEMORY_SIZE 2032
+#define SHIMMER_LOGANDSTREAM_NAME_RECORD_OFFSET 1936
+#define SHIMMER_LOGANDSTREAM_NAME_RECORD_SIZE 80
 
-ShimmerDock *shimmer_host_core_dock_new(void);
-void shimmer_host_core_dock_free(ShimmerDock *dock); /* NULL is ignored */
+ShimmerLogAndStreamDock *shimmer_host_core_logandstream_dock_new(void);
+void shimmer_host_core_logandstream_dock_free(ShimmerLogAndStreamDock *dock); /* NULL is ignored */
 /* Input */
-int32_t shimmer_host_core_dock_connect(ShimmerDock *dock, uint64_t monotonic_ms, uint64_t wall_ms);
-int32_t shimmer_host_core_dock_receive(ShimmerDock *dock, const uint8_t *data, uint32_t len,
+int32_t shimmer_host_core_logandstream_dock_connect(ShimmerLogAndStreamDock *dock, uint64_t monotonic_ms, uint64_t wall_ms);
+int32_t shimmer_host_core_logandstream_dock_receive(ShimmerLogAndStreamDock *dock, const uint8_t *data, uint32_t len,
                                           uint64_t monotonic_ms, uint64_t wall_ms);
-int32_t shimmer_host_core_dock_tick(ShimmerDock *dock, uint64_t monotonic_ms, uint64_t wall_ms);
+int32_t shimmer_host_core_logandstream_dock_tick(ShimmerLogAndStreamDock *dock, uint64_t monotonic_ms, uint64_t wall_ms);
 /* reason: UTF-8, NUL-terminated, or NULL */
-int32_t shimmer_host_core_dock_link_lost(ShimmerDock *dock, const char *reason,
+int32_t shimmer_host_core_logandstream_dock_link_lost(ShimmerLogAndStreamDock *dock, const char *reason,
                                             uint64_t monotonic_ms, uint64_t wall_ms);
-int32_t shimmer_host_core_dock_read_battery(ShimmerDock *dock, uint64_t monotonic_ms,
+int32_t shimmer_host_core_logandstream_dock_read_battery(ShimmerLogAndStreamDock *dock, uint64_t monotonic_ms,
                                                uint64_t wall_ms);
-int32_t shimmer_host_core_dock_read_real_time_clock(ShimmerDock *dock, uint64_t monotonic_ms,
+int32_t shimmer_host_core_logandstream_dock_read_real_time_clock(ShimmerLogAndStreamDock *dock, uint64_t monotonic_ms,
                                                        uint64_t wall_ms);
-int32_t shimmer_host_core_dock_set_real_time_clock(ShimmerDock *dock, uint64_t monotonic_ms,
+int32_t shimmer_host_core_logandstream_dock_set_real_time_clock(ShimmerLogAndStreamDock *dock, uint64_t monotonic_ms,
                                                       uint64_t wall_ms);
-int32_t shimmer_host_core_dock_read_configuration(ShimmerDock *dock, uint64_t monotonic_ms,
+int32_t shimmer_host_core_logandstream_dock_read_configuration(ShimmerLogAndStreamDock *dock, uint64_t monotonic_ms,
                                                      uint64_t wall_ms);
 /* The device's whole configuration, len bytes (see dock_configuration) */
-int32_t shimmer_host_core_dock_write_configuration(ShimmerDock *dock, const uint8_t *data,
+int32_t shimmer_host_core_logandstream_dock_write_configuration(ShimmerLogAndStreamDock *dock, const uint8_t *data,
                                                       uint32_t len, uint64_t monotonic_ms,
                                                       uint64_t wall_ms);
 /* ABI 31: whether a configuration write sets the device's clock first: on 0 leaves it alone, any
    other value sets it first (the default). Sends nothing. */
-int32_t shimmer_host_core_dock_set_clock_with_configuration(ShimmerDock *dock, int32_t on);
+int32_t shimmer_host_core_logandstream_dock_set_clock_with_configuration(ShimmerLogAndStreamDock *dock, int32_t on);
 /* ABI 31: 1 if a configuration write sets the clock first, 0 if not, -1 for a null handle */
-int32_t shimmer_host_core_dock_clock_with_configuration(ShimmerDock *dock);
+int32_t shimmer_host_core_logandstream_dock_clock_with_configuration(ShimmerLogAndStreamDock *dock);
 /* offset: 0 to 2031, host offsets (SHIMMER_ERROR_ARGUMENT past 65535) */
-int32_t shimmer_host_core_dock_read_expansion_board_memory(ShimmerDock *dock, uint32_t offset,
+int32_t shimmer_host_core_logandstream_dock_read_expansion_board_memory(ShimmerLogAndStreamDock *dock, uint32_t offset,
                                                               uint32_t length, uint64_t monotonic_ms,
                                                               uint64_t wall_ms);
-int32_t shimmer_host_core_dock_write_expansion_board_memory(ShimmerDock *dock, uint32_t offset,
+int32_t shimmer_host_core_logandstream_dock_write_expansion_board_memory(ShimmerLogAndStreamDock *dock, uint32_t offset,
                                                                const uint8_t *data, uint32_t len,
                                                                uint64_t monotonic_ms,
                                                                uint64_t wall_ms);
-int32_t shimmer_host_core_dock_read_bluetooth_module_version(ShimmerDock *dock,
+int32_t shimmer_host_core_logandstream_dock_read_bluetooth_module_version(ShimmerLogAndStreamDock *dock,
                                                                 uint64_t monotonic_ms,
                                                                 uint64_t wall_ms);
 /* suite 0 to 3 */
-int32_t shimmer_host_core_dock_start_factory_test(ShimmerDock *dock, uint32_t suite,
+int32_t shimmer_host_core_logandstream_dock_start_factory_test(ShimmerLogAndStreamDock *dock, uint32_t suite,
                                                      uint64_t monotonic_ms, uint64_t wall_ms);
 /* ABI 21 */
-int32_t shimmer_host_core_dock_read_clock_set_time(ShimmerDock *dock, uint64_t monotonic_ms,
+int32_t shimmer_host_core_logandstream_dock_read_clock_set_time(ShimmerLogAndStreamDock *dock, uint64_t monotonic_ms,
                                                       uint64_t wall_ms);
 /* offset: 0 to 15, into the identity page */
-int32_t shimmer_host_core_dock_write_expansion_board_id(ShimmerDock *dock, uint32_t offset,
+int32_t shimmer_host_core_logandstream_dock_write_expansion_board_id(ShimmerLogAndStreamDock *dock, uint32_t offset,
                                                            const uint8_t *data, uint32_t len,
                                                            uint64_t monotonic_ms,
                                                            uint64_t wall_ms);
 /* seconds: 0 to 255, 0 cancels */
-int32_t shimmer_host_core_dock_enter_bootloader(ShimmerDock *dock, uint32_t seconds,
+int32_t shimmer_host_core_logandstream_dock_enter_bootloader(ShimmerLogAndStreamDock *dock, uint32_t seconds,
                                                    uint64_t monotonic_ms, uint64_t wall_ms);
 /* ABI 24: the SR number, each value 0 to 255; its result is _WRITE_EXPANSION_BOARD_ID's */
-int32_t shimmer_host_core_dock_write_expansion_board(ShimmerDock *dock, uint32_t board_id,
+int32_t shimmer_host_core_logandstream_dock_write_expansion_board(ShimmerLogAndStreamDock *dock, uint32_t board_id,
                                                         uint32_t revision,
                                                         uint32_t special_revision,
                                                         uint64_t monotonic_ms, uint64_t wall_ms);
 /* Queries */
-int32_t shimmer_host_core_dock_state(ShimmerDock *dock);
+int32_t shimmer_host_core_logandstream_dock_state(ShimmerLogAndStreamDock *dock);
 /* Monotonic ms, or -1: none */
-int64_t shimmer_host_core_dock_next_deadline(ShimmerDock *dock);
+int64_t shimmer_host_core_logandstream_dock_next_deadline(ShimmerLogAndStreamDock *dock);
 /* The MAC READ MAC gave, 12 hex digits; NULL before. Valid until the next call to this function */
-const char *shimmer_host_core_dock_mac_address(ShimmerDock *dock);
+const char *shimmer_host_core_logandstream_dock_mac_address(ShimmerLogAndStreamDock *dock);
 /* ABI 21: ms since 1970 the clock was last set to, as dock_read_clock_set_time read it; NaN before */
-double shimmer_host_core_dock_clock_set_time(ShimmerDock *dock);
+double shimmer_host_core_logandstream_dock_clock_set_time(ShimmerLogAndStreamDock *dock);
 /* The configuration bytes as last read; NULL with *len 0 before. Valid until the next call */
-const uint8_t *shimmer_host_core_dock_configuration(ShimmerDock *dock, uint32_t *len);
+const uint8_t *shimmer_host_core_logandstream_dock_configuration(ShimmerLogAndStreamDock *dock, uint32_t *len);
 /* A SHIMMER_DEVICE_ item; -1 before the configuration is read, or for an unknown item */
-int32_t shimmer_host_core_dock_device(ShimmerDock *dock, int32_t item);
+int32_t shimmer_host_core_logandstream_dock_device(ShimmerLogAndStreamDock *dock, int32_t item);
 /* The configuration as last read, to edit (ABI 7's handle); NULL before */
-ShimmerConfiguration *shimmer_host_core_config_new_from_dock(ShimmerDock *dock);
+ShimmerLogAndStreamConfiguration *shimmer_host_core_logandstream_config_new_from_dock(ShimmerLogAndStreamDock *dock);
 /* Output: writes first, then events */
-const uint8_t *shimmer_host_core_dock_next_write(ShimmerDock *dock, uint32_t *len);
-int32_t shimmer_host_core_dock_next_event(ShimmerDock *dock);
+const uint8_t *shimmer_host_core_logandstream_dock_next_write(ShimmerLogAndStreamDock *dock, uint32_t *len);
+int32_t shimmer_host_core_logandstream_dock_next_event(ShimmerLogAndStreamDock *dock);
 /* -1: not STATE_CHANGED */
-int32_t shimmer_host_core_dock_event_state(ShimmerDock *dock);
+int32_t shimmer_host_core_logandstream_dock_event_state(ShimmerLogAndStreamDock *dock);
 /* NULL: no text */
-const char *shimmer_host_core_dock_event_text(ShimmerDock *dock);
+const char *shimmer_host_core_logandstream_dock_event_text(ShimmerLogAndStreamDock *dock);
 /* NULL: no values */
-const double *shimmer_host_core_dock_event_values(ShimmerDock *dock, uint32_t *count);
+const double *shimmer_host_core_logandstream_dock_event_values(ShimmerLogAndStreamDock *dock, uint32_t *count);
 /* NULL: not EXPANSION_BOARD_MEMORY */
-const uint8_t *shimmer_host_core_dock_event_bytes(ShimmerDock *dock, uint32_t *len);
+const uint8_t *shimmer_host_core_logandstream_dock_event_bytes(ShimmerLogAndStreamDock *dock, uint32_t *len);
 /* The names over the dock. NULL if this firmware has a name record (and before dock_connect has
    read the versions) */
-const char *shimmer_host_core_dock_names_unsupported(ShimmerDock *dock);
+const char *shimmer_host_core_logandstream_dock_names_unsupported(ShimmerLogAndStreamDock *dock);
 /* A record's bytes, as EXPANSION_BOARD_MEMORY gave them: 1 valid, 0 not */
-int32_t shimmer_host_core_dock_read_names(ShimmerDock *dock, const uint8_t *data, uint32_t len);
+int32_t shimmer_host_core_logandstream_dock_read_names(ShimmerLogAndStreamDock *dock, const uint8_t *data, uint32_t len);
 /* A name (SHIMMER_NAME_*) of the record last read; NULL before one is read, or for another field */
-const char *shimmer_host_core_dock_names(ShimmerDock *dock, uint32_t field);
+const char *shimmer_host_core_logandstream_dock_names(ShimmerLogAndStreamDock *dock, uint32_t field);
 /* Why the record last read is not valid; NULL if it is, or before one is read */
-const char *shimmer_host_core_dock_names_problem(ShimmerDock *dock);
-/* The 80-byte record of these names for this device, to write at SHIMMER_NAME_RECORD_OFFSET; NULL
+const char *shimmer_host_core_logandstream_dock_names_problem(ShimmerLogAndStreamDock *dock);
+/* The 80-byte record of these names for this device, to write at SHIMMER_LOGANDSTREAM_NAME_RECORD_OFFSET; NULL
    before the device is identified, or for a name it would not take. Valid until the next call */
-const uint8_t *shimmer_host_core_dock_build_names(ShimmerDock *dock, const char *bt_classic,
+const uint8_t *shimmer_host_core_logandstream_dock_build_names(ShimmerLogAndStreamDock *dock, const char *bt_classic,
                                                      const char *ble, const char *usb_product,
                                                      const char *usb_manufacturer, uint32_t *len);
 /* As name_limit, name_problem, name_preview and stock_name, for the docked device; the text calls'
    strings are valid until the next of these four calls */
-int32_t shimmer_host_core_dock_name_limit(ShimmerDock *dock, uint32_t field);
-const char *shimmer_host_core_dock_name_problem(ShimmerDock *dock, uint32_t field,
+int32_t shimmer_host_core_logandstream_dock_name_limit(ShimmerLogAndStreamDock *dock, uint32_t field);
+const char *shimmer_host_core_logandstream_dock_name_problem(ShimmerLogAndStreamDock *dock, uint32_t field,
                                                    const char *text);
-const char *shimmer_host_core_dock_name_preview(ShimmerDock *dock, uint32_t field,
+const char *shimmer_host_core_logandstream_dock_name_preview(ShimmerLogAndStreamDock *dock, uint32_t field,
                                                    const char *text);
-const char *shimmer_host_core_dock_stock_name(ShimmerDock *dock, uint32_t field);
+const char *shimmer_host_core_logandstream_dock_stock_name(ShimmerLogAndStreamDock *dock, uint32_t field);
 /* ABI 36. The docked device's calibrations, listed afresh, as calibration_count and the rest give a
    connection's; 0 before the configuration is read (see above). The sensor ID and range are -1, and
    the texts and values NULL, if out of range; the two texts are valid until the next of these two
    calls, and the values until the next call to dock_calibration_values. */
-uint32_t shimmer_host_core_dock_calibration_count(ShimmerDock *dock);
-int32_t shimmer_host_core_dock_calibration_sensor_id(ShimmerDock *dock, uint32_t i);
-int32_t shimmer_host_core_dock_calibration_range(ShimmerDock *dock, uint32_t i);
-const char *shimmer_host_core_dock_calibration_sensor_key(ShimmerDock *dock, uint32_t i);
-const char *shimmer_host_core_dock_calibration_range_label(ShimmerDock *dock, uint32_t i);
-const double *shimmer_host_core_dock_calibration_values(ShimmerDock *dock, uint32_t i,
+uint32_t shimmer_host_core_logandstream_dock_calibration_count(ShimmerLogAndStreamDock *dock);
+int32_t shimmer_host_core_logandstream_dock_calibration_sensor_id(ShimmerLogAndStreamDock *dock, uint32_t i);
+int32_t shimmer_host_core_logandstream_dock_calibration_range(ShimmerLogAndStreamDock *dock, uint32_t i);
+const char *shimmer_host_core_logandstream_dock_calibration_sensor_key(ShimmerLogAndStreamDock *dock, uint32_t i);
+const char *shimmer_host_core_logandstream_dock_calibration_range_label(ShimmerLogAndStreamDock *dock, uint32_t i);
+const double *shimmer_host_core_logandstream_dock_calibration_values(ShimmerLogAndStreamDock *dock, uint32_t i,
                                                            uint32_t *count);
 /* ABI 36. What to tell a person about them, as calibration_warning_count and the rest give a
    connection's: found afresh (0 before the configuration is read), then each one's key and its
    message; NULL if out of range. The strings last as long as the library. */
-uint32_t shimmer_host_core_dock_calibration_warning_count(ShimmerDock *dock);
-const char *shimmer_host_core_dock_calibration_warning_key(ShimmerDock *dock, uint32_t i);
-const char *shimmer_host_core_dock_calibration_warning(ShimmerDock *dock, uint32_t i);
+uint32_t shimmer_host_core_logandstream_dock_calibration_warning_count(ShimmerLogAndStreamDock *dock);
+const char *shimmer_host_core_logandstream_dock_calibration_warning_key(ShimmerLogAndStreamDock *dock, uint32_t i);
+const char *shimmer_host_core_logandstream_dock_calibration_warning(ShimmerLogAndStreamDock *dock, uint32_t i);
 /* ABI 36. The configuration bytes the firmware rewrites on a write, as config_rewritten_range_count
    and the rest give a connection's; 0 before dock_connect has read the device's versions, -1 if i
    is out of range. */
-uint32_t shimmer_host_core_dock_config_rewritten_range_count(ShimmerDock *dock);
-int32_t shimmer_host_core_dock_config_rewritten_range_start(ShimmerDock *dock, uint32_t i);
-int32_t shimmer_host_core_dock_config_rewritten_range_length(ShimmerDock *dock, uint32_t i);
-int32_t shimmer_host_core_dock_config_rewritten_range_mask(ShimmerDock *dock, uint32_t i);
+uint32_t shimmer_host_core_logandstream_dock_config_rewritten_range_count(ShimmerLogAndStreamDock *dock);
+int32_t shimmer_host_core_logandstream_dock_config_rewritten_range_start(ShimmerLogAndStreamDock *dock, uint32_t i);
+int32_t shimmer_host_core_logandstream_dock_config_rewritten_range_length(ShimmerLogAndStreamDock *dock, uint32_t i);
+int32_t shimmer_host_core_logandstream_dock_config_rewritten_range_mask(ShimmerLogAndStreamDock *dock, uint32_t i);
 
 /* A multi-slot dock's own protocol (ABI 18, above) */
 typedef struct ShimmerSmartDock ShimmerSmartDock;
 
-#define SHIMMER_EVENT_OCCUPANCY 21      /* event_values one per slot, 1 or 0 */
-#define SHIMMER_EVENT_ACTIVE_SLOT 22    /* event_values [slot, access]; [0, -1] for none */
-#define SHIMMER_EVENT_BASE_RESTARTED 23 /* no values */
-#define SHIMMER_EVENT_BASE_RESULT 24    /* event_values [request, outcome], event_text */
+#define SHIMMER_EVENT_SMARTDOCK_OCCUPANCY 21      /* event_values one per slot, 1 or 0 */
+#define SHIMMER_EVENT_SMARTDOCK_ACTIVE_SLOT 22    /* event_values [slot, access]; [0, -1] for none */
+#define SHIMMER_EVENT_SMARTDOCK_RESTARTED 23 /* no values */
+#define SHIMMER_EVENT_SMARTDOCK_RESULT 24    /* event_values [request, outcome], event_text */
 
-/* A BASE_RESULT's request, its first value */
-#define SHIMMER_BASE_REQUEST_READ_OCCUPANCY 0
-#define SHIMMER_BASE_REQUEST_READ_ACTIVE_SLOT 1
-#define SHIMMER_BASE_REQUEST_SELECT_SLOT 2
-#define SHIMMER_BASE_REQUEST_DISCONNECT_ALL_SLOTS 3
+/* A SMARTDOCK_RESULT's request, its first value */
+#define SHIMMER_SMARTDOCK_REQUEST_READ_OCCUPANCY 0
+#define SHIMMER_SMARTDOCK_REQUEST_READ_ACTIVE_SLOT 1
+#define SHIMMER_SMARTDOCK_REQUEST_SELECT_SLOT 2
+#define SHIMMER_SMARTDOCK_REQUEST_DISCONNECT_ALL_SLOTS 3
 /* Its outcome, the second */
-#define SHIMMER_BASE_COMPLETE 0
-#define SHIMMER_BASE_REFUSED 1         /* the base answered E */
-#define SHIMMER_BASE_UNANSWERED 2      /* no answer within 1000 ms, 10000 ms for a slot change */
-#define SHIMMER_BASE_MALFORMED_REPLY 3 /* the answer does not hold what it holds */
-#define SHIMMER_BASE_OTHER_SLOT 4      /* a slot change answered with another slot, or none */
-#define SHIMMER_BASE_UNFINISHED 5      /* the link was lost, or the protocol failed, first */
+#define SHIMMER_SMARTDOCK_COMPLETE 0
+#define SHIMMER_SMARTDOCK_REFUSED 1         /* the base answered E */
+#define SHIMMER_SMARTDOCK_UNANSWERED 2      /* no answer within 1000 ms, 10000 ms for a slot change */
+#define SHIMMER_SMARTDOCK_MALFORMED_REPLY 3 /* the answer does not hold what it holds */
+#define SHIMMER_SMARTDOCK_OTHER_SLOT 4      /* a slot change answered with another slot, or none */
+#define SHIMMER_SMARTDOCK_UNFINISHED 5      /* the link was lost, or the protocol failed, first */
 
-/* How a slot is routed: smart_dock_select_slot's access, and ACTIVE_SLOT's second value */
-#define SHIMMER_SLOT_WITHOUT_SD_CARD 0
-#define SHIMMER_SLOT_WITH_SD_CARD 1
+/* How a slot is routed: smartdock_select_slot's access, and ACTIVE_SLOT's second value */
+#define SHIMMER_SMARTDOCK_SLOT_WITHOUT_SD_CARD 0
+#define SHIMMER_SMARTDOCK_SLOT_WITH_SD_CARD 1
 
-ShimmerSmartDock *shimmer_host_core_smart_dock_new(void);
-void shimmer_host_core_smart_dock_free(ShimmerSmartDock *base); /* NULL is ignored */
+ShimmerSmartDock *shimmer_host_core_smartdock_new(void);
+void shimmer_host_core_smartdock_free(ShimmerSmartDock *base); /* NULL is ignored */
 /* Input */
-int32_t shimmer_host_core_smart_dock_connect(ShimmerSmartDock *base, uint64_t monotonic_ms,
+int32_t shimmer_host_core_smartdock_connect(ShimmerSmartDock *base, uint64_t monotonic_ms,
                                                 uint64_t wall_ms);
-int32_t shimmer_host_core_smart_dock_receive(ShimmerSmartDock *base, const uint8_t *data,
+int32_t shimmer_host_core_smartdock_receive(ShimmerSmartDock *base, const uint8_t *data,
                                                 uint32_t len, uint64_t monotonic_ms,
                                                 uint64_t wall_ms);
-int32_t shimmer_host_core_smart_dock_tick(ShimmerSmartDock *base, uint64_t monotonic_ms,
+int32_t shimmer_host_core_smartdock_tick(ShimmerSmartDock *base, uint64_t monotonic_ms,
                                              uint64_t wall_ms);
 /* reason: UTF-8, NUL-terminated, or NULL */
-int32_t shimmer_host_core_smart_dock_link_lost(ShimmerSmartDock *base, const char *reason,
+int32_t shimmer_host_core_smartdock_link_lost(ShimmerSmartDock *base, const char *reason,
                                                   uint64_t monotonic_ms, uint64_t wall_ms);
-int32_t shimmer_host_core_smart_dock_read_occupancy(ShimmerSmartDock *base,
+int32_t shimmer_host_core_smartdock_read_occupancy(ShimmerSmartDock *base,
                                                        uint64_t monotonic_ms, uint64_t wall_ms);
-int32_t shimmer_host_core_smart_dock_read_active_slot(ShimmerSmartDock *base,
+int32_t shimmer_host_core_smartdock_read_active_slot(ShimmerSmartDock *base,
                                                          uint64_t monotonic_ms, uint64_t wall_ms);
-/* slot from 1 (SHIMMER_ERROR_ARGUMENT past 255); access SHIMMER_SLOT_WITHOUT_SD_CARD or
-   SHIMMER_SLOT_WITH_SD_CARD (SHIMMER_ERROR_ARGUMENT for another) */
-int32_t shimmer_host_core_smart_dock_select_slot(ShimmerSmartDock *base, uint32_t slot,
+/* slot from 1 (SHIMMER_ERROR_ARGUMENT past 255); access SHIMMER_SMARTDOCK_SLOT_WITHOUT_SD_CARD or
+   SHIMMER_SMARTDOCK_SLOT_WITH_SD_CARD (SHIMMER_ERROR_ARGUMENT for another) */
+int32_t shimmer_host_core_smartdock_select_slot(ShimmerSmartDock *base, uint32_t slot,
                                                     int32_t access, uint64_t monotonic_ms,
                                                     uint64_t wall_ms);
-int32_t shimmer_host_core_smart_dock_disconnect_all_slots(ShimmerSmartDock *base,
+int32_t shimmer_host_core_smartdock_disconnect_all_slots(ShimmerSmartDock *base,
                                                              uint64_t monotonic_ms,
                                                              uint64_t wall_ms);
 /* Queries */
-int32_t shimmer_host_core_smart_dock_state(ShimmerSmartDock *base);
+int32_t shimmer_host_core_smartdock_state(ShimmerSmartDock *base);
 /* Monotonic ms, or -1: none */
-int64_t shimmer_host_core_smart_dock_next_deadline(ShimmerSmartDock *base);
+int64_t shimmer_host_core_smartdock_next_deadline(ShimmerSmartDock *base);
 /* A SHIMMER_DEVICE_ item of the base's version, HARDWARE_VERSION to FIRMWARE_INTERNAL; -1 before
    SDV$ is answered, or for another item */
-int32_t shimmer_host_core_smart_dock_base(ShimmerSmartDock *base, int32_t item);
+int32_t shimmer_host_core_smartdock_base(ShimmerSmartDock *base, int32_t item);
 /* 15 or 6 once identified, else 0 */
-int32_t shimmer_host_core_smart_dock_slot_count(ShimmerSmartDock *base);
+int32_t shimmer_host_core_smartdock_slot_count(ShimmerSmartDock *base);
 /* Output: writes first, then events */
-const uint8_t *shimmer_host_core_smart_dock_next_write(ShimmerSmartDock *base, uint32_t *len);
-int32_t shimmer_host_core_smart_dock_next_event(ShimmerSmartDock *base);
+const uint8_t *shimmer_host_core_smartdock_next_write(ShimmerSmartDock *base, uint32_t *len);
+int32_t shimmer_host_core_smartdock_next_event(ShimmerSmartDock *base);
 /* -1: not STATE_CHANGED */
-int32_t shimmer_host_core_smart_dock_event_state(ShimmerSmartDock *base);
+int32_t shimmer_host_core_smartdock_event_state(ShimmerSmartDock *base);
 /* NULL: no text */
-const char *shimmer_host_core_smart_dock_event_text(ShimmerSmartDock *base);
+const char *shimmer_host_core_smartdock_event_text(ShimmerSmartDock *base);
 /* NULL: no values */
-const double *shimmer_host_core_smart_dock_event_values(ShimmerSmartDock *base,
+const double *shimmer_host_core_smartdock_event_values(ShimmerSmartDock *base,
                                                            uint32_t *count);
 
 /* A Verisense on one link (ABI 20, above) */
@@ -3033,62 +3046,62 @@ int32_t shimmer_host_core_verisense_files_set_calibration(ShimmerVerisenseFiles 
 ShimmerFactoryTestReport *shimmer_host_core_verisense_factory_test_report_parse(const char *text);
 
 /* The event channel and audio recording (ABI 22, above) */
-#define SHIMMER_EVENT_EVENT_STREAM_RESULT 30  /* event_values [complete, enabled], event_text */
-#define SHIMMER_EVENT_EVENT_RECORD 31 /* event_values [type, flags, sequence number, ticks, channel, state, dropped], event_text */
-#define SHIMMER_EVENT_EVENT_CHANNEL_STATUS 32 /* event_values [inputs enabled, streaming, file open, file error, TTL armed, TTL throttled, state, next sequence number, dropped this session, lost on the link], event_text */
-#define SHIMMER_EVENT_AUDIO_SUPPORT 33 /* event_values [1 yes, 0 no, -1 not finished], event_text */
-#define SHIMMER_EVENT_AUDIO_STATUS 34 /* event_values [version, mode, state, fault, seconds, silence samples, escape drains, write errors, ADF errors, ADF saturation, fingerprint chunks, chunks skipped], event_text */
+#define SHIMMER_EVENT_LOGANDSTREAM_EVENT_STREAM_RESULT 30  /* event_values [complete, enabled], event_text */
+#define SHIMMER_EVENT_LOGANDSTREAM_EVENT_RECORD 31 /* event_values [type, flags, sequence number, ticks, channel, state, dropped], event_text */
+#define SHIMMER_EVENT_LOGANDSTREAM_EVENT_CHANNEL_STATUS 32 /* event_values [inputs enabled, streaming, file open, file error, TTL armed, TTL throttled, state, next sequence number, dropped this session, lost on the link], event_text */
+#define SHIMMER_EVENT_LOGANDSTREAM_AUDIO_SUPPORT 33 /* event_values [1 yes, 0 no, -1 not finished], event_text */
+#define SHIMMER_EVENT_LOGANDSTREAM_AUDIO_STATUS 34 /* event_values [version, mode, state, fault, seconds, silence samples, escape drains, write errors, ADF errors, ADF saturation, fingerprint chunks, chunks skipped], event_text */
 
 /* ABI 22: each from READY or while streaming (its ACK taken from between two packets; not while a
    stream starts or stops), ending with an EVENT_STREAM_RESULT */
-int32_t shimmer_host_core_probe_event_channel(ShimmerHostCore *protocol,
+int32_t shimmer_host_core_logandstream_probe_event_channel(ShimmerLogAndStream *protocol,
                                                  uint64_t monotonic_ms, uint64_t wall_ms);
 /* ABI 22. enabled: non-zero to opt in, 0 to opt out */
-int32_t shimmer_host_core_set_event_stream(ShimmerHostCore *protocol, uint32_t enabled,
+int32_t shimmer_host_core_logandstream_set_event_stream(ShimmerLogAndStream *protocol, uint32_t enabled,
                                               uint64_t monotonic_ms, uint64_t wall_ms);
 /* ABI 22: an EVENT_CHANNEL_STATUS, or a DISCARDED where the device has not said it has the event
    channel */
-int32_t shimmer_host_core_read_event_channel_status(ShimmerHostCore *protocol,
+int32_t shimmer_host_core_logandstream_read_event_channel_status(ShimmerLogAndStream *protocol,
                                                        uint64_t monotonic_ms, uint64_t wall_ms);
 /* ABI 22: an AUDIO_SUPPORT */
-int32_t shimmer_host_core_probe_audio(ShimmerHostCore *protocol, uint64_t monotonic_ms,
+int32_t shimmer_host_core_logandstream_probe_audio(ShimmerLogAndStream *protocol, uint64_t monotonic_ms,
                                          uint64_t wall_ms);
 /* ABI 22: an AUDIO_STATUS, or a DISCARDED where the device has not said it records audio */
-int32_t shimmer_host_core_read_audio_status(ShimmerHostCore *protocol,
+int32_t shimmer_host_core_logandstream_read_audio_status(ShimmerLogAndStream *protocol,
                                                uint64_t monotonic_ms, uint64_t wall_ms);
 /* ABI 22: whether the firmware has the event channel and configuration byte 232, as the device
    answered: 1 yes, 0 no, -1 not known yet (and for a NULL handle) */
-int32_t shimmer_host_core_event_channel(ShimmerHostCore *protocol);
+int32_t shimmer_host_core_logandstream_event_channel(ShimmerLogAndStream *protocol);
 /* ABI 22: whether the firmware records audio and has configuration byte 233, as probe_audio found:
    1 yes, 0 no, -1 not known yet (and for a NULL handle) */
-int32_t shimmer_host_core_audio(ShimmerHostCore *protocol);
+int32_t shimmer_host_core_logandstream_audio(ShimmerLogAndStream *protocol);
 
 /* Configuration bytes 232 and 233 (ABI 22, above) */
 /* ABI 22: says whether the firmware the bytes are for has the event channel (on non-zero), which
    brings byte 232's settings in or takes them out. SHIMMER_OK; ignored for bytes too short */
-int32_t shimmer_host_core_config_set_event_channel(ShimmerConfiguration *config, uint32_t on);
+int32_t shimmer_host_core_logandstream_config_set_event_channel(ShimmerLogAndStreamConfiguration *config, uint32_t on);
 /* ABI 22: the same for audio recording and byte 233's settings. SHIMMER_OK; ignored on a Shimmer3 */
-int32_t shimmer_host_core_config_set_audio(ShimmerConfiguration *config, uint32_t on);
+int32_t shimmer_host_core_logandstream_config_set_audio(ShimmerLogAndStreamConfiguration *config, uint32_t on);
 /* ABI 22: the connected device's firmware's own checks made on the configuration. How many bytes
    it changed, 0 for none; SHIMMER_ERROR_ARGUMENT for a NULL handle */
-int32_t shimmer_host_core_config_apply_firmware_rules(ShimmerHostCore *protocol,
-                                                         ShimmerConfiguration *config);
+int32_t shimmer_host_core_logandstream_config_apply_firmware_rules(ShimmerLogAndStream *protocol,
+                                                         ShimmerLogAndStreamConfiguration *config);
 /* ABI 22: 1 if a value of byte 233, or of its audio_mode setting, keeps raw audio (modes 2 and 3,
    by its bits 0-1), else 0; SHIMMER_ERROR_ARGUMENT for a value that is not a byte */
-int32_t shimmer_host_core_audio_mode_records_speech(uint32_t value);
+int32_t shimmer_host_core_logandstream_audio_mode_records_speech(uint32_t value);
 
 /* The files written beside a data file (ABI 22, above) */
 typedef struct ShimmerFileRecords ShimmerFileRecords;
 
 /* ABI 22: an event file, whole. NULL only for a NULL pointer with a length; a file that does not
    read gives a handle whose file_records_refusal says why. Free it with file_records_free */
-ShimmerFileRecords *shimmer_host_core_event_file_parse(const uint8_t *data, uint32_t len);
+ShimmerFileRecords *shimmer_host_core_logandstream_event_file_parse(const uint8_t *data, uint32_t len);
 /* ABI 22: an audio WAV's header, from the file's first 512 bytes or more. file_length: the whole
    file's length in bytes, or 0 where it is not known */
-ShimmerFileRecords *shimmer_host_core_audio_wav_header_parse(const uint8_t *data, uint32_t len,
+ShimmerFileRecords *shimmer_host_core_logandstream_audio_wav_header_parse(const uint8_t *data, uint32_t len,
                                                                 uint64_t file_length);
 /* ABI 22: an audio fingerprint file, whole */
-ShimmerFileRecords *shimmer_host_core_audio_fingerprint_file_parse(const uint8_t *data,
+ShimmerFileRecords *shimmer_host_core_logandstream_audio_fingerprint_file_parse(const uint8_t *data,
                                                                       uint32_t len);
 void shimmer_host_core_file_records_free(ShimmerFileRecords *records); /* NULL is ignored */
 /* ABI 22: why the file does not read; NULL for one that does */
@@ -3107,45 +3120,45 @@ const char *shimmer_host_core_file_records_field_text(ShimmerFileRecords *record
                                                          uint32_t record, uint32_t i);
 
 /* ABI 22: sd_companion_path's extension for none: a folder, or a kind whose files have none */
-#define SHIMMER_SD_COMPANION_NO_EXTENSION (-1)
+#define SHIMMER_LOGANDSTREAM_SD_COMPANION_NO_EXTENSION (-1)
 
 /* ABI 22: how many kinds of file the firmware writes beside a data file (2) */
-uint32_t shimmer_host_core_sd_companion_kind_count(void);
+uint32_t shimmer_host_core_logandstream_sd_companion_kind_count(void);
 /* ABI 22: a kind's name, the root of its tree on the card ("events", "audio"); NULL out of range.
    It lasts as long as the library */
-const char *shimmer_host_core_sd_companion_kind_name(uint32_t kind);
+const char *shimmer_host_core_logandstream_sd_companion_kind_name(uint32_t kind);
 /* ABI 22: how many extensions a kind's files have, one file each: 0 for the event file, which has
    the data file's own name, and out of range */
-uint32_t shimmer_host_core_sd_companion_extension_count(uint32_t kind);
+uint32_t shimmer_host_core_logandstream_sd_companion_extension_count(uint32_t kind);
 /* ABI 22: a kind's extension, with its dot (".WAV"); NULL out of range. It lasts as long as the
    library */
-const char *shimmer_host_core_sd_companion_extension(uint32_t kind, uint32_t i);
+const char *shimmer_host_core_logandstream_sd_companion_extension(uint32_t kind, uint32_t i);
 /* ABI 22: a data path's companion of a kind. extension: an index into the kind's extensions for a
-   file's companion file, or SHIMMER_SD_COMPANION_NO_EXTENSION. NULL when data_path is not under
+   file's companion file, or SHIMMER_LOGANDSTREAM_SD_COMPANION_NO_EXTENSION. NULL when data_path is not under
    data/, for a kind or an extension out of range, and for a NULL string. Valid until the next
    call to this function */
-const char *shimmer_host_core_sd_companion_path(ShimmerHostCore *protocol,
+const char *shimmer_host_core_logandstream_sd_companion_path(ShimmerLogAndStream *protocol,
                                                    const char *data_path, uint32_t kind,
                                                    int32_t extension);
 /* ABI 22: the data path a companion path belongs with; NULL when path is under no kind's root,
    and for a NULL string. Valid until the next call to this function */
-const char *shimmer_host_core_sd_data_path_for_companion(ShimmerHostCore *protocol,
+const char *shimmer_host_core_logandstream_sd_data_path_for_companion(ShimmerLogAndStream *protocol,
                                                             const char *path);
 /* ABI 22: an SD header's byte 225, configuration byte 232 as the firmware acted on it for the
    file, raw (0xFF from firmware before the field); -1 until the header is read */
-int32_t shimmer_host_core_sd_data_file_button_log_mode(ShimmerSdDataFile *file);
+int32_t shimmer_host_core_logandstream_sd_data_file_button_log_mode(ShimmerLogAndStreamSdDataFile *file);
 /* ABI 22: a Shimmer3R SD header's byte 226, configuration byte 233 likewise; -1 until the header
    is read, and for a Shimmer3 */
-int32_t shimmer_host_core_sd_data_file_audio_mode(ShimmerSdDataFile *file);
+int32_t shimmer_host_core_logandstream_sd_data_file_audio_mode(ShimmerLogAndStreamSdDataFile *file);
 /* ABI 30: what to tell a person about the file header's calibrations, as calibration_warning_count
    and the rest for a connection; 0 until the header is read */
-uint32_t shimmer_host_core_sd_data_file_calibration_warning_count(ShimmerSdDataFile *file);
-const char *shimmer_host_core_sd_data_file_calibration_warning_key(ShimmerSdDataFile *file,
+uint32_t shimmer_host_core_logandstream_sd_data_file_calibration_warning_count(ShimmerLogAndStreamSdDataFile *file);
+const char *shimmer_host_core_logandstream_sd_data_file_calibration_warning_key(ShimmerLogAndStreamSdDataFile *file,
                                                                       uint32_t i);
-const char *shimmer_host_core_sd_data_file_calibration_warning(ShimmerSdDataFile *file, uint32_t i);
+const char *shimmer_host_core_logandstream_sd_data_file_calibration_warning(ShimmerLogAndStreamSdDataFile *file, uint32_t i);
 /* ABI 22: the same of the session's last file whose header was accepted */
-int32_t shimmer_host_core_sd_session_button_log_mode(ShimmerSdSession *session);
-int32_t shimmer_host_core_sd_session_audio_mode(ShimmerSdSession *session);
+int32_t shimmer_host_core_logandstream_sd_session_button_log_mode(ShimmerLogAndStreamSdSession *session);
+int32_t shimmer_host_core_logandstream_sd_session_audio_mode(ShimmerLogAndStreamSdSession *session);
 
 /* A Verisense session's operations (ABI 23, above) */
 #define SHIMMER_EVENT_VERISENSE_CALIBRATION 35 /* event_values [blocks, or -1], verisense_session_event_bytes */
@@ -3209,45 +3222,45 @@ int32_t shimmer_host_core_verisense_session_run_factory_test_report(
     uint32_t hardware_internal, uint32_t suite, uint64_t quiet_ms, uint64_t monotonic_ms);
 
 /* The button mode in two parts (ABI 23, above) */
-#define SHIMMER_BUTTON_MODE_LEGACY 0          /* as before: Start Logging On Button Press decides */
-#define SHIMMER_BUTTON_MODE_DISABLED 1
-#define SHIMMER_BUTTON_MODE_SINGLE_PRESS 2    /* a press starts and stops logging */
-#define SHIMMER_BUTTON_MODE_DOUBLE_PRESS 3    /* a double press starts and stops logging */
-#define SHIMMER_BUTTON_MODE_DOUBLE_RECORDED 4 /* a double press, and every press recorded */
-#define SHIMMER_BUTTON_MODE_RECORDED 5        /* every press recorded, logging untouched */
+#define SHIMMER_LOGANDSTREAM_BUTTON_MODE_LEGACY 0          /* as before: Start Logging On Button Press decides */
+#define SHIMMER_LOGANDSTREAM_BUTTON_MODE_DISABLED 1
+#define SHIMMER_LOGANDSTREAM_BUTTON_MODE_SINGLE_PRESS 2    /* a press starts and stops logging */
+#define SHIMMER_LOGANDSTREAM_BUTTON_MODE_DOUBLE_PRESS 3    /* a double press starts and stops logging */
+#define SHIMMER_LOGANDSTREAM_BUTTON_MODE_DOUBLE_RECORDED 4 /* a double press, and every press recorded */
+#define SHIMMER_LOGANDSTREAM_BUTTON_MODE_RECORDED 5        /* every press recorded, logging untouched */
 /* What a press does to logging */
-#define SHIMMER_BUTTON_LOGGING_AS_BEFORE 0   /* Start Logging On Button Press decides (mode 0) */
-#define SHIMMER_BUTTON_LOGGING_NONE 1        /* modes 1 and 5 */
-#define SHIMMER_BUTTON_LOGGING_SINGLE_PRESS 2 /* mode 2 */
-#define SHIMMER_BUTTON_LOGGING_DOUBLE_PRESS 3 /* modes 3 and 4 */
+#define SHIMMER_LOGANDSTREAM_BUTTON_LOGGING_AS_BEFORE 0   /* Start Logging On Button Press decides (mode 0) */
+#define SHIMMER_LOGANDSTREAM_BUTTON_LOGGING_NONE 1        /* modes 1 and 5 */
+#define SHIMMER_LOGANDSTREAM_BUTTON_LOGGING_SINGLE_PRESS 2 /* mode 2 */
+#define SHIMMER_LOGANDSTREAM_BUTTON_LOGGING_DOUBLE_PRESS 3 /* modes 3 and 4 */
 
 /* ABI 23: 1 or 0, as the firmware reads the value (corrected first); SHIMMER_ERROR_ARGUMENT for a
    value that is not a byte */
-int32_t shimmer_host_core_button_mode_records_presses(uint32_t raw);
+int32_t shimmer_host_core_logandstream_button_mode_records_presses(uint32_t raw);
 /* ABI 23: a SHIMMER_BUTTON_LOGGING_*; SHIMMER_ERROR_ARGUMENT for a value that is not a byte */
-int32_t shimmer_host_core_button_mode_logging(uint32_t raw);
+int32_t shimmer_host_core_logandstream_button_mode_logging(uint32_t raw);
 /* ABI 23: a SHIMMER_BUTTON_MODE_*; SHIMMER_ERROR_REFUSED where the firmware has no mode for the
    two together, SHIMMER_ERROR_ARGUMENT for a logging that is not a SHIMMER_BUTTON_LOGGING_* */
-int32_t shimmer_host_core_join_button_mode(uint32_t records_presses, int32_t logging);
+int32_t shimmer_host_core_logandstream_join_button_mode(uint32_t records_presses, int32_t logging);
 /* ABI 23: 1 or 0; SHIMMER_ERROR_ARGUMENT for a logging that is not a SHIMMER_BUTTON_LOGGING_* */
-int32_t shimmer_host_core_can_record_presses_with(int32_t logging);
+int32_t shimmer_host_core_logandstream_can_record_presses_with(int32_t logging);
 /* ABI 23: the byte, corrected, with press recording on. user_button_enable: byte 217 bit 5,
    non-zero for on. SHIMMER_ERROR_ARGUMENT for a value that is not a byte */
-int32_t shimmer_host_core_with_press_recording(uint32_t raw, uint32_t user_button_enable);
+int32_t shimmer_host_core_logandstream_with_press_recording(uint32_t raw, uint32_t user_button_enable);
 /* ABI 23: the choices of what a press does, as before first: each one's SHIMMER_BUTTON_LOGGING_*
    (-1 out of range) and label (NULL out of range; it lasts as long as the library) */
-uint32_t shimmer_host_core_button_logging_option_count(void);
-int32_t shimmer_host_core_button_logging_option_value(uint32_t i);
-const char *shimmer_host_core_button_logging_option_label(uint32_t i);
+uint32_t shimmer_host_core_logandstream_button_logging_option_count(void);
+int32_t shimmer_host_core_logandstream_button_logging_option_value(uint32_t i);
+const char *shimmer_host_core_logandstream_button_logging_option_label(uint32_t i);
 
 /* ABI 24: the boards a host offers when it programs the SR number (above). hardware: 10 a
    Shimmer3R, any other value the Shimmer3's list. Each board's SR number (-1 out of range), name
    ("ECG/EMG/Resp") and label ("ECG/EMG/Resp (SR47)"), NULL out of range; the texts last as long as
    the library */
-uint32_t shimmer_host_core_sr_board_count(uint32_t hardware);
-int32_t shimmer_host_core_sr_board_id(uint32_t hardware, uint32_t i);
-const char *shimmer_host_core_sr_board_name(uint32_t hardware, uint32_t i);
-const char *shimmer_host_core_sr_board_label(uint32_t hardware, uint32_t i);
+uint32_t shimmer_host_core_logandstream_sr_board_count(uint32_t hardware);
+int32_t shimmer_host_core_logandstream_sr_board_id(uint32_t hardware, uint32_t i);
+const char *shimmer_host_core_logandstream_sr_board_name(uint32_t hardware, uint32_t i);
+const char *shimmer_host_core_logandstream_sr_board_label(uint32_t hardware, uint32_t i);
 
 /* A Verisense host's utilities (ABI 23, above) */
 #define SHIMMER_VERISENSE_BINARY_FILES_FOLDER "BinaryFiles"
@@ -3325,7 +3338,7 @@ typedef struct ShimmerRecordedSensor ShimmerRecordedSensor;
 /* recorded_answers */
 #define SHIMMER_RECORDED_LOGANDSTREAM 1
 #define SHIMMER_RECORDED_DOCK 2
-#define SHIMMER_RECORDED_SMART_DOCK 3
+#define SHIMMER_RECORDED_SMARTDOCK 3
 #define SHIMMER_RECORDED_VERISENSE 4
 
 /* recorded_next_action */

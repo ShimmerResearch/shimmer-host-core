@@ -32,8 +32,8 @@ use super::calibration::{
 use super::operational_config::OperationalConfig;
 use super::payloads::rtc_ms;
 use super::{FirmwareVersion, HardwareVersion, VERISENSE_GSR_PLUS, VERISENSE_PULSE_PLUS};
-use crate::calibration::KinematicCalibration;
-use crate::model::{battery_percentage, battery_volts, BATTERY_ERROR_VOLTS};
+use crate::common::battery::{battery_percentage, battery_volts, BATTERY_ERROR_VOLTS};
+use crate::common::kinematic::KinematicCalibration;
 
 /// The data block sensor IDs (`DataBlockDetails.DATABLOCK_SENSOR_ID`; the firmware's SENSOR_IDS,
 /// recordBuffers.h).

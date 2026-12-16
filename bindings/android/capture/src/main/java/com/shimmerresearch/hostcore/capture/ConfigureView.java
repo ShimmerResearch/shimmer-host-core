@@ -5,7 +5,9 @@ import java.util.List;
 import java.util.concurrent.Executor;
 import java.util.function.Supplier;
 
-import com.shimmerresearch.hostcore.Configuration;
+import com.shimmerresearch.hostcore.Setting;
+import com.shimmerresearch.hostcore.SettingOption;
+import com.shimmerresearch.hostcore.logandstream.Configuration;
 
 import android.app.Activity;
 import android.text.InputType;
@@ -386,7 +388,7 @@ final class ConfigureView {
 			}
 		}
 		mBody.addView(mUi.label("Settings"));
-		for (Configuration.Setting s : c.getSettings()) {
+		for (Setting s : c.getSettings()) {
 			// On an ExG board the ExG card shows the ExG settings.
 			if (!ExgCard.onCard(card, s.key)) {
 				mBody.addView(setting(c, s));
@@ -436,7 +438,7 @@ final class ConfigureView {
 		TextView holds = mUi.figures();
 		holds.setText(ExgCard.holds(c, Text::sensorName));
 		mBody.addView(holds);
-		for (Configuration.Setting s : ExgCard.front(c)) {
+		for (Setting s : ExgCard.front(c)) {
 			mBody.addView(setting(c, s));
 		}
 		TextView fold = mUi.label((mExgAdvanced ? "\u25BE " : "\u25B8 ") + "Advanced");
@@ -448,7 +450,7 @@ final class ConfigureView {
 			fold.setText((mExgAdvanced ? "\u25BE " : "\u25B8 ") + "Advanced");
 			advanced.setVisibility(mExgAdvanced ? View.VISIBLE : View.GONE);
 		});
-		for (Configuration.Setting s : ExgCard.advanced(c)) {
+		for (Setting s : ExgCard.advanced(c)) {
 			advanced.addView(setting(c, s));
 		}
 		byte[] bytes = c.getBytes();
@@ -491,7 +493,7 @@ final class ConfigureView {
 	}
 
 	/** One setting: a choice of its options, a number or text; a read-only one shown with why. */
-	private View setting(Configuration c, Configuration.Setting s) {
+	private View setting(Configuration c, Setting s) {
 		String label = Text.plainLabel(s.label);
 		if (s.readOnly != null) {
 			TextView t = mUi.figures();
@@ -503,7 +505,7 @@ final class ConfigureView {
 			List<String> labels = new ArrayList<String>();
 			List<Long> values = new ArrayList<Long>();
 			int at = -1;
-			for (Configuration.SettingOption o : s.options) {
+			for (SettingOption o : s.options) {
 				if (o.value == now) {
 					at = labels.size();
 				}
@@ -555,8 +557,8 @@ final class ConfigureView {
 		return row;
 	}
 
-	private static String value(Configuration.Setting s, long value) {
-		for (Configuration.SettingOption o : s.options) {
+	private static String value(Setting s, long value) {
+		for (SettingOption o : s.options) {
 			if (o.value == value) {
 				return o.label;
 			}

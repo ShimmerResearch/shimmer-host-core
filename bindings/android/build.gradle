@@ -29,7 +29,7 @@ android {
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
         // The trace and Verisense vector replays only: the desktop tests are compiled in for the
         // replays they share, but read files a device does not have.
-        testInstrumentationRunnerArguments class: 'com.shimmerresearch.hostcore.AndroidTraceReplayTest,com.shimmerresearch.hostcore.AndroidVerisenseVectorsTest'
+        testInstrumentationRunnerArguments class: 'com.shimmerresearch.hostcore.AndroidTraceReplayTest,com.shimmerresearch.hostcore.verisense.AndroidVerisenseVectorsTest'
     }
 
     compileOptions {
@@ -44,8 +44,8 @@ android {
         }
         androidTest {
             java.srcDirs = ['src/androidTest/java', '../java/src/test/java']
-            // The conformance traces and the Verisense vectors, under traces/ and verisense/ in the
-            // test app's assets.
+            // The conformance traces and the Verisense vectors, under traces/ (a folder for each
+            // family) and verisense/ in the test app's assets.
             assets.srcDirs = [new File(coreRoot, 'conformance')]
         }
     }

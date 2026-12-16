@@ -88,13 +88,25 @@ final class RecordedSensor implements Link {
 		return new RecordedDevice(read(tracesFolder, usb ? USB_TRACES : CAPTURE_TRACES));
 	}
 
-	/** The text of each named trace in {@code folder}. */
+	/** The text of each named trace in {@code folder}, the conformance traces' folder. */
 	static List<String> read(File folder, List<String> names) throws IOException {
 		List<String> traces = new ArrayList<String>();
 		for (String name : names) {
-			traces.add(new String(Files.readAllBytes(new File(folder, name + ".trace").toPath()), StandardCharsets.UTF_8));
+			traces.add(new String(Files.readAllBytes(find(folder, name).toPath()), StandardCharsets.UTF_8));
 		}
 		return traces;
+	}
+
+	/** A trace by its name, in whichever family's folder of {@code folder} holds it. */
+	static File find(File folder, String name) {
+		File[] families = folder.listFiles(File::isDirectory);
+		for (File family : families == null ? new File[0] : families) {
+			File f = new File(family, name + ".trace");
+			if (f.isFile()) {
+				return f;
+			}
+		}
+		return new File(folder, name + ".trace");
 	}
 
 	/** The device this is a connection to: its test hooks, and its state. */

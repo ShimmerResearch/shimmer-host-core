@@ -14,7 +14,7 @@ import org.junit.Test;
 
 /**
  * {@link FactoryTestReport} as a host uses it: the report a {@link Event.Type#FACTORY_TEST_RESULT}
- * carries, read test by test. The report is the one factory_test_everything_fail.trace's device
+ * carries, read test by test. The report is the one logandstream/factory_test_everything_fail.trace's device
  * printed; every field is replayed by {@link TraceReplayTest}.
  */
 public class FactoryTestReportTest {
@@ -22,7 +22,7 @@ public class FactoryTestReportTest {
 	/** The report the trace's FACTORY_TEST_RESULT carries. */
 	private static String everythingFailed() throws IOException {
 		File dir = new File(System.getProperty("shimmer.traces", "../../conformance/traces"));
-		for (String line : Files.readAllLines(new File(dir, "factory_test_everything_fail.trace").toPath(),
+		for (String line : Files.readAllLines(new File(dir, "logandstream/factory_test_everything_fail.trace").toPath(),
 				StandardCharsets.UTF_8)) {
 			if (line.startsWith("event\tfactorytest\t")) {
 				return new String(TraceReplayTest.unhex(line.split("\t", -1)[3]), StandardCharsets.UTF_8);
@@ -34,7 +34,7 @@ public class FactoryTestReportTest {
 	@Test
 	public void aFailedReportIsReadTestByTestWithTheTestsTheFirmwareMeant() throws IOException {
 		FactoryTestReport r = FactoryTestReport.parse(everythingFailed());
-		VerisensePayload.Record report = r.getFields();
+		FieldRecord report = r.getFields();
 		assertEquals(1, report.number("complete"), 0);
 		assertEquals("SHIMMER3R", report.text("board"));
 		assertEquals("FAIL", report.text("verdict"));

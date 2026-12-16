@@ -6,10 +6,10 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 import com.shimmerresearch.hostcore.Channel;
-import com.shimmerresearch.hostcore.DataRate;
 import com.shimmerresearch.hostcore.Event;
-import com.shimmerresearch.hostcore.LogAndStreamProtocol.State;
-import com.shimmerresearch.hostcore.LogAndStreamSession;
+import com.shimmerresearch.hostcore.State;
+import com.shimmerresearch.hostcore.logandstream.DataRate;
+import com.shimmerresearch.hostcore.logandstream.LogAndStreamSession;
 
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothGatt;
@@ -271,7 +271,7 @@ final class HilHost implements LogAndStreamSession.Listener, GattLink.Listener {
 			throw new HilError("no data-rate result");
 		}
 		Event result = first(before, Event.Type.DATA_RATE_RESULT);
-		DataRate rate = result.dataRate;
+		DataRate rate = DataRate.of(result);
 		if (rate == null) {
 			throw new HilError("a data-rate result without its figures: " + result.message);
 		}

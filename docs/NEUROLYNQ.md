@@ -21,7 +21,7 @@ replay. The code is `src/neurolynq/`.
 
 The Span and the nodes all speak the dock protocol's `$` framing over their wired links: the same
 CRC, commands and error replies a Shimmer3R speaks over USB-C ([SHIMMER3_DOCKS.md](SHIMMER3_DOCKS.md)).
-So they reuse the library's dock framing (`src/dock.rs`) rather than a framing of their own. How a
+So they reuse the library's dock framing (`src/common/frame.rs`) rather than a framing of their own. How a
 host finds and opens each link is in [bindings/HOST.md](../bindings/HOST.md#a-neurolynq-spans-link-c-abi-41).
 
 ## The references
@@ -95,9 +95,10 @@ write, then stopped reading its port at the next radio frame addressed to it. A 
 recovers it, with the new settings kept. Its port then stops taking writes rather than failing
 them, so the TypeScript `SpanSession` ends once the port has not taken a write within 2 s.
 
-*Added in C ABI 41 (DEV-1726), in every binding: TypeScript (`SpanProtocol`, `LogAndStream.span()`,
-`SpanSession`), and Java and Android, Python, C#, Swift and Dart (`SpanProtocol`). Tests:
-`tests/neurolynq_span.rs` holds it to bytes captured from a Span and its nodes, and writes 8
+*Added in C ABI 41 (DEV-1726), in every binding: TypeScript (`SpanProtocol`, made by
+`new SpanProtocol(lib)` from `@shimmerresearch/host-core/neurolynq`, and `SpanSession`), and Java
+and Android, Python, C#, Swift and Dart (`SpanProtocol`). Tests:
+`tests/neurolynq/span.rs` holds it to bytes captured from a Span and its nodes, and writes 8
 traces. Both kinds of Span have been driven live through TypeScript
 ([run](../bindings/test-runs/2026-12-10-windows11-laptop-span-session.md)), and an SR9 has polled a
 logging Verisense node through Python
@@ -143,8 +144,9 @@ ends with one NEUROLYNQ_NODE_RESULT, in the order made, with the Span's rules fo
 - **The power-on notice** comes from a GQ as it starts, if it is docked then, and from a node once
   as its port is opened. Either is a NEUROLYNQ_POWER_ON_RESET whenever it comes.
 
-*Added in C ABI 42 (DEV-1726), in TypeScript (`NodeProtocol`, `LogAndStream.node()`,
-`NodeSession`). Tests: `tests/neurolynq_node.rs` holds it to bytes captured from a docked ShimmerGQ.
+*Added in C ABI 42 (DEV-1726), in TypeScript (`NodeProtocol`, made by `new NodeProtocol(lib)` from
+`@shimmerresearch/host-core/neurolynq`, and `NodeSession`). Tests: `tests/neurolynq/node.rs` holds
+it to bytes captured from a docked ShimmerGQ.
 Its traces are staged ([TESTING.md](TESTING.md#staged-traces)). Run on a docked ShimmerGQ
 ([run](../bindings/test-runs/2026-12-10-windows11-laptop-node-session.md)) and on two Verisense
 nodes ([run](../bindings/test-runs/2026-12-11-windows11-laptop-node-storage-on-a-unit.md)).*
@@ -188,7 +190,7 @@ usable. The result says which: no data, a CRC-32 that never agreed, or a page th
 read. While the node logs, it refuses to list or read.
 
 *Added in C ABI 42 (DEV-1726), in TypeScript (`NodeSession`). Tests:
-`tests/neurolynq_storage.rs` (the bytes) and `tests/neurolynq_node_storage.rs` (the calls), against
+`tests/neurolynq/storage.rs` (the bytes) and `tests/neurolynq/node_storage.rs` (the calls), against
 a node scripted after the firmware's codec. Run on two Verisense nodes: a session logged on one,
 then listed, downloaded into the Backup tree and erased
 ([run](../bindings/test-runs/2026-12-11-windows11-laptop-node-storage-on-a-unit.md)).*
@@ -243,8 +245,8 @@ and the heart rate). A node's records are decoded too, column by column: the tim
 word, the heart rate and each PPG channel.
 
 *Added in C ABI 42 (DEV-1726), in TypeScript (`planNodeBackup`, `verifyNodeBackupFile`,
-`checkGqFile`). Tests: `tests/neurolynq_backup.rs` and `tests/neurolynq_gq_file.rs`, against golden
-files from the firmware's own writer and a ShimmerGQ's real one; `tests/abi_neurolynq_files.rs`
+`checkGqFile`). Tests: `tests/neurolynq/backup.rs` and `tests/neurolynq/gq_file.rs`, against golden
+files from the firmware's own writer and a ShimmerGQ's real one; `tests/ffi/neurolynq_files.rs`
 through the C ABI.*
 
 ## Planning a trial
@@ -276,9 +278,9 @@ code is `src/neurolynq/channels.rs`, `src/neurolynq/pairing.rs` and `src/neuroly
   with its latency timer at 16 ms, two nodes 4 ms apart fitted a window of 5.2 ms with a residual
   of 5.2 ms. At 1 ms, they fitted 3.975 ms with a residual of 0.315 ms.
 
-*Added in C ABI 42 (DEV-1726), in TypeScript (`NeuroLynqPlanner`). Tests: `tests/neurolynq_plan.rs`,
+*Added in C ABI 42 (DEV-1726), in TypeScript (`NeuroLynqPlanner`). Tests: `tests/neurolynq/plan.rs`,
 on real spectrum surveys (`tests/data/neurolynq_channel_survey.txt`) and reply captures;
-`tests/abi_neurolynq_plan.rs` through the C ABI.*
+`tests/ffi/neurolynq_plan.rs` through the C ABI.*
 
 ## The port probe
 
@@ -313,7 +315,7 @@ The probe names the port by the reply:
 A power-on notice and a relayed radio frame are never taken as the answer. The steps the probe
 took are kept, as the evidence for its decision.
 
-*Added in C ABI 42 (DEV-1726), in TypeScript (`probePort`). Tests: `tests/neurolynq_probe.rs`. Run on
+*Added in C ABI 42 (DEV-1726), in TypeScript (`probePort`). Tests: `tests/neurolynq/probe.rs`. Run on
 every kind of port: a Verisense node, both kinds of Span, a ShimmerGQ's dock and a stock Verisense,
 which was sent no `$` ([run](../bindings/test-runs/2026-12-11-windows11-laptop-node-storage-on-a-unit.md)).*
 

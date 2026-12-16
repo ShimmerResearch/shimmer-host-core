@@ -22,6 +22,8 @@ import java.util.zip.CRC32;
 import org.junit.After;
 import org.junit.Test;
 
+import com.shimmerresearch.hostcore.internal.NativeLibrary;
+
 /**
  * The recorded sensor (the core's, C ABI 25) through this binding: its test hooks, the state a
  * replay cannot give kept across two links, and its module update channel. The answers themselves
@@ -40,8 +42,7 @@ public class RecordedDeviceTest {
 	}
 
 	private static String trace(String name) throws IOException {
-		File dir = new File(System.getProperty("shimmer.traces", "../../conformance/traces"));
-		return new String(Files.readAllBytes(new File(dir, name + ".trace").toPath()), StandardCharsets.UTF_8);
+		return new String(Files.readAllBytes(TraceReplayTest.trace(name).toPath()), StandardCharsets.UTF_8);
 	}
 
 	private RecordedDevice device(String... names) throws IOException {
@@ -321,7 +322,7 @@ public class RecordedDeviceTest {
 	public void theRecordedSensorsCodesAreTheHeaders() throws Exception {
 		String header = new String(Files.readAllBytes(new File("../../include/shimmer_host_core.h").toPath()),
 				StandardCharsets.UTF_8);
-		String[] names = { "LOGANDSTREAM", "DOCK", "SMART_DOCK", "VERISENSE", "ACTION_NONE", "ACTION_SEND", "ACTION_CANCEL",
+		String[] names = { "LOGANDSTREAM", "DOCK", "SMARTDOCK", "VERISENSE", "ACTION_NONE", "ACTION_SEND", "ACTION_CANCEL",
 				"ACTION_LOST", "ACTION_DROP_AFTER", "ACTION_UPDATE_OPENED", "ACTION_UPDATE_WRITTEN", "ACTION_UPDATE_STATUS",
 				"MIN_REPLY_MS", "UPDATE_STALL_ABOVE", "UPDATE_BYTE_DELAY_MS", "UPDATE_LATE_RESTART", "UPDATE_REFUSE_VERIFY" };
 		int[] codes = { NativeLibrary.RECORDED_LOGANDSTREAM, NativeLibrary.RECORDED_DOCK, NativeLibrary.RECORDED_SMART_DOCK,

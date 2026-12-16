@@ -7,21 +7,25 @@ import time
 from pathlib import Path
 
 import pytest
+from trace_link import trace_path
 
 from shimmer_host_core import (
-    DockProtocol,
     EventType,
     FactoryTestOutcome,
     FactoryTestVerdict,
-    LogAndStreamProtocol,
-    SrBoard,
     State,
-    Timeline,
-    TimelineSource,
     library_version,
     monotonic_ms,
-    sr_boards,
     wall_ms,
+)
+from shimmer_host_core.logandstream import (
+    DockProtocol,
+    FactoryTestResult,
+    LogAndStreamProtocol,
+    SrBoard,
+    Timeline,
+    TimelineSource,
+    sr_boards,
 )
 
 MONO = 1000
@@ -78,7 +82,7 @@ def test_a_factory_test_asked_for_before_the_handshake_is_refused() -> None:
 
 def test_a_factory_test_that_fails_gives_the_firmware_s_mask() -> None:
     """The factory_test_everything_fail trace through the protocol: the result read as a whole."""
-    trace = Path(__file__).resolve().parents[3] / "conformance" / "traces" / "factory_test_everything_fail.trace"
+    trace = Path(__file__).resolve().parents[3] / "conformance" / "traces" / "logandstream/factory_test_everything_fail.trace"
     with LogAndStreamProtocol() as p:
         results = []
         for line in trace.read_text(encoding="utf-8").splitlines():
@@ -98,7 +102,7 @@ def test_a_factory_test_that_fails_gives_the_firmware_s_mask() -> None:
                 # The device's status read first (GET_STATUS); its answer sends SET_FACTORY_TEST.
                 assert out.writes == [bytes([0x72])]
                 assert p.state is State.FACTORY_TESTING
-            results += [e.factory_test for e in out.events if e.type is EventType.FACTORY_TEST_RESULT]
+            results += [FactoryTestResult.of(e) for e in out.events if e.type is EventType.FACTORY_TEST_RESULT]
         assert len(results) == 1
         r = results[0]
         assert r.complete and r.outcome is FactoryTestOutcome.COMPLETE and r.suite == 0
@@ -130,7 +134,7 @@ def test_logging_asked_for_before_the_handshake_is_refused() -> None:
 
 def test_a_logging_start_ends_with_one_result_saying_what_happened() -> None:
     """The logging_started trace's handshake, then a start: the clock, the start, and the result."""
-    trace = Path(__file__).resolve().parents[3] / "conformance" / "traces" / "logging_started.trace"
+    trace = Path(__file__).resolve().parents[3] / "conformance" / "traces" / "logandstream/logging_started.trace"
     with LogAndStreamProtocol() as p:
         results = []
         for line in trace.read_text(encoding="utf-8").splitlines():
@@ -161,7 +165,7 @@ def test_streaming_and_logging_start_and_stop_together() -> None:
     """The streaming_and_logging_started_and_stopped trace: START_SDBT goes as a stream's start
     goes, then STOP_SDBT as its stop; and either asked for before the handshake fails the
     protocol."""
-    trace = Path(__file__).resolve().parents[3] / "conformance" / "traces" / "streaming_and_logging_started_and_stopped.trace"
+    trace = Path(__file__).resolve().parents[3] / "conformance" / "traces" / "logandstream/streaming_and_logging_started_and_stopped.trace"
     with LogAndStreamProtocol() as p:
         states = []
         for line in trace.read_text(encoding="utf-8").splitlines():
@@ -216,7 +220,7 @@ def test_receive_takes_any_bytes_like_object() -> None:
 def test_a_host_reads_the_configuration_and_the_device_it_came_from() -> None:
     """What a host building configuration bytes reads: the device's configuration as the handshake
     read it (in this trace, the bytes then written back unchanged), and the device it came from."""
-    trace = Path(__file__).resolve().parents[3] / "conformance" / "traces" / "config_bytes_unchanged.trace"
+    trace = Path(__file__).resolve().parents[3] / "conformance" / "traces" / "logandstream/config_bytes_unchanged.trace"
     with LogAndStreamProtocol() as p:
         assert p.configuration == b""
         assert p.device_identity is None
@@ -240,10 +244,11 @@ def test_a_host_reads_the_configuration_and_the_device_it_came_from() -> None:
         assert str(p.device_identity) == "hardware 10, firmware 3 v1.01.016, expansion board SR48-8-1"
 
 
-def test_the_base_codes_are_the_header_s() -> None:
-    # Each SHIMMER_BASE_REQUEST_, SHIMMER_BASE_, SHIMMER_SLOT_ and base event code, as the C header
-    # defines it: a swapped pair would replay the traces unchanged, since it maps both ways.
-    from shimmer_host_core import BaseOutcome, BaseRequest, SlotAccess
+def test_the_smartdock_codes_are_the_header_s() -> None:
+    # Each SHIMMER_SMARTDOCK_REQUEST_, SHIMMER_SMARTDOCK_, SHIMMER_SMARTDOCK_SLOT_ and smart dock
+    # event code, as the C header defines it: a swapped pair would replay the traces unchanged,
+    # since it maps both ways.
+    from shimmer_host_core.smartdock import SlotAccess, SmartDockOutcome, SmartDockRequest
 
     header = (Path(__file__).resolve().parents[3] / "include" / "shimmer_host_core.h").read_text()
     defined = {}
@@ -251,20 +256,25 @@ def test_the_base_codes_are_the_header_s() -> None:
         fields = line.split()
         if len(fields) >= 3 and fields[0] == "#define" and fields[2].lstrip("-").isdigit():
             defined[fields[1]] = int(fields[2])
-    for e in BaseRequest:
-        assert defined[f"SHIMMER_BASE_REQUEST_{e.name}"] == e.value
-    for e in BaseOutcome:
-        assert defined[f"SHIMMER_BASE_{e.name}"] == e.value
+    for e in SmartDockRequest:
+        assert defined[f"SHIMMER_SMARTDOCK_REQUEST_{e.name}"] == e.value
+    for e in SmartDockOutcome:
+        assert defined[f"SHIMMER_SMARTDOCK_{e.name}"] == e.value
     for e in SlotAccess:
-        assert defined[f"SHIMMER_SLOT_{e.name}"] == e.value
-    for name in ("OCCUPANCY", "ACTIVE_SLOT", "BASE_RESTARTED", "BASE_RESULT"):
-        assert defined[f"SHIMMER_EVENT_{name}"] == EventType[name].value
+        assert defined[f"SHIMMER_SMARTDOCK_SLOT_{e.name}"] == e.value
+    for name, c_name in (
+        ("OCCUPANCY", "SMARTDOCK_OCCUPANCY"),
+        ("ACTIVE_SLOT", "SMARTDOCK_ACTIVE_SLOT"),
+        ("SMARTDOCK_RESTARTED", "SMARTDOCK_RESTARTED"),
+        ("SMARTDOCK_RESULT", "SMARTDOCK_RESULT"),
+    ):
+        assert defined[f"SHIMMER_EVENT_{c_name}"] == EventType[name].value
 
 
 def test_the_dock_request_codes_are_the_header_s() -> None:
     # Each SHIMMER_DOCK_REQUEST_ code as the C header defines it, the bootloader's and the board
     # identity's among them.
-    from shimmer_host_core import DockRequest
+    from shimmer_host_core.logandstream import DockRequest
 
     header = (Path(__file__).resolve().parents[3] / "include" / "shimmer_host_core.h").read_text()
     defined = {}
@@ -273,7 +283,7 @@ def test_the_dock_request_codes_are_the_header_s() -> None:
         if len(fields) >= 3 and fields[0] == "#define" and fields[2].lstrip("-").isdigit():
             defined[fields[1]] = int(fields[2])
     for e in DockRequest:
-        assert defined[f"SHIMMER_DOCK_REQUEST_{e.name}"] == e.value
+        assert defined[f"SHIMMER_LOGANDSTREAM_DOCK_REQUEST_{e.name}"] == e.value
     assert DockRequest.ENTER_BOOTLOADER == 10
 
 
@@ -426,7 +436,7 @@ def test_the_older_settings_are_edited_and_written_by_their_commands() -> None:
     """The older_configuration_v0_5_3 trace's device: its settings read by their own commands, to
     edit, offering no device name; the GSR range changed goes out as SET_GSR_RANGE alone, then an
     inquiry."""
-    trace = Path(__file__).resolve().parents[3] / "conformance" / "traces" / "older_configuration_v0_5_3.trace"
+    trace = Path(__file__).resolve().parents[3] / "conformance" / "traces" / "logandstream/older_configuration_v0_5_3.trace"
     with LogAndStreamProtocol() as p:
         for line in trace.read_text(encoding="utf-8").splitlines():
             call = line.split("\t")
@@ -452,7 +462,7 @@ def test_the_older_settings_are_edited_and_written_by_their_commands() -> None:
 
 def _docked(name: str) -> DockProtocol:
     """A dock connected to the device a dock trace records: its connect, then each reply it read."""
-    trace = Path(__file__).resolve().parents[3] / "conformance" / "traces" / f"{name}.trace"
+    trace = trace_path(name)
     d = DockProtocol()
     for line in trace.read_text(encoding="utf-8").splitlines():
         fields = line.split("\t")

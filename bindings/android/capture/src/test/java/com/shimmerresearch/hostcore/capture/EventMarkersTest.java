@@ -16,7 +16,7 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
-import com.shimmerresearch.hostcore.EventRecord;
+import com.shimmerresearch.hostcore.logandstream.EventRecord;
 
 /**
  * The event markers' list (bindings/CAPTURE.md, Event markers and audio recording), with no library:

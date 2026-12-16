@@ -17,12 +17,12 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.BiConsumer;
 
-import com.shimmerresearch.hostcore.LogAndStreamProtocol;
-import com.shimmerresearch.hostcore.SdCompanionKind;
-import com.shimmerresearch.hostcore.SdDataFile;
-import com.shimmerresearch.hostcore.SdDataFileException;
-import com.shimmerresearch.hostcore.SdEntry;
-import com.shimmerresearch.hostcore.SdResult;
+import com.shimmerresearch.hostcore.logandstream.LogAndStreamProtocol;
+import com.shimmerresearch.hostcore.logandstream.SdCompanionKind;
+import com.shimmerresearch.hostcore.logandstream.SdDataFile;
+import com.shimmerresearch.hostcore.logandstream.SdDataFileException;
+import com.shimmerresearch.hostcore.logandstream.SdEntry;
+import com.shimmerresearch.hostcore.logandstream.SdResult;
 
 /**
  * The SD card view's state (bindings/CAPTURE.md, "The SD card"): a Shimmer3R's card over Bluetooth,

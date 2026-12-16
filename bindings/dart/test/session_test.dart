@@ -5,13 +5,15 @@
 // the Bluetooth module's update over the recorded sensor's update channel. As the TypeScript
 // binding's session tests check it.
 
-import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:shimmer_host_core/logandstream.dart';
 import 'package:shimmer_host_core/shimmer_host_core.dart';
 import 'package:test/test.dart';
 
-String trace(String name) => File('../../conformance/traces/$name.trace').readAsStringSync();
+import 'trace_format.dart';
+
+String trace(String name) => traceFile(name).readAsStringSync();
 
 TraceSensor sensor() => TraceSensor([trace('shimmer3r_session'), trace('status_read_on_demand_while_ready')]);
 

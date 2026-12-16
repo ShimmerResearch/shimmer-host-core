@@ -13,7 +13,7 @@ use crate::recorded::{Action, Answers, RecordedSensor, Setting};
 
 pub const SHIMMER_RECORDED_LOGANDSTREAM: i32 = 1;
 pub const SHIMMER_RECORDED_DOCK: i32 = 2;
-pub const SHIMMER_RECORDED_SMART_DOCK: i32 = 3;
+pub const SHIMMER_RECORDED_SMARTDOCK: i32 = 3;
 pub const SHIMMER_RECORDED_VERISENSE: i32 = 4;
 
 pub const SHIMMER_RECORDED_ACTION_NONE: i32 = 0;
@@ -107,7 +107,7 @@ pub extern "C" fn shimmer_host_core_recorded_answers(r: *mut ShimmerRecordedSens
         None => 0,
         Some(Answers::LogAndStream) => SHIMMER_RECORDED_LOGANDSTREAM,
         Some(Answers::Dock) => SHIMMER_RECORDED_DOCK,
-        Some(Answers::SmartDock) => SHIMMER_RECORDED_SMART_DOCK,
+        Some(Answers::SmartDock) => SHIMMER_RECORDED_SMARTDOCK,
         Some(Answers::Verisense) => SHIMMER_RECORDED_VERISENSE,
     })
 }

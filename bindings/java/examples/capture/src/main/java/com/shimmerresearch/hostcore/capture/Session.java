@@ -10,11 +10,11 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 
-import com.shimmerresearch.hostcore.DockProtocol;
 import com.shimmerresearch.hostcore.Event;
-import com.shimmerresearch.hostcore.LogAndStreamProtocol;
-import com.shimmerresearch.hostcore.LogAndStreamProtocol.State;
 import com.shimmerresearch.hostcore.Output;
+import com.shimmerresearch.hostcore.State;
+import com.shimmerresearch.hostcore.logandstream.DockProtocol;
+import com.shimmerresearch.hostcore.logandstream.LogAndStreamProtocol;
 
 /**
  * One protocol on one link, for the app: the library's {@link LogAndStreamProtocol} over Bluetooth,

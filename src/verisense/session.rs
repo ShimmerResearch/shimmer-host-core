@@ -65,18 +65,19 @@
 //!   the reply's payload for `payloads` to read. They run from READY, as the operations do, and
 //!   leave the state as it was. The library has them; the C ABI does not carry them yet.
 
-
 use super::calibration::{self, CalibrationBlob};
+use super::factory_test_run::{Phase, ReportRun, REPORT_MAX_BYTES};
 use super::message::{self, Command, Message, MessageAssembler, Property, Received};
-use super::operational_config::{bluetooth_enabled, enforce_bluetooth_off_guard, enforce_comms_interlock};
+use super::operational_config::{
+    bluetooth_enabled, enforce_bluetooth_off_guard, enforce_comms_interlock,
+};
 use super::payloads::{
     payload_crc_error_bank_indexes, BleLinkParameters, ProductionConfig, StatusPayload,
     TimePayload, VALID_CONFIG_BYTE,
 };
 use super::ppg_led_test::{self, PpgLedTestFailure};
 use super::FirmwareVersion;
-use super::factory_test_run::{Phase, ReportRun, REPORT_MAX_BYTES};
-use crate::factory_test::FactoryTestOutcome;
+use crate::common::factory_test::FactoryTestOutcome;
 
 /// How long a request waits for its reply.
 pub const REQUEST_TIMEOUT_MS: u64 = 3000;
@@ -151,7 +152,10 @@ pub enum Event {
     /// A stream payload, as the device sent it.
     StreamPayload(Vec<u8>),
     /// A data response taken in the transfer: its index, and its whole payload.
-    SyncPayload { index: u16, payload: Vec<u8> },
+    SyncPayload {
+        index: u16,
+        payload: Vec<u8>,
+    },
     /// The transfer's end.
     SyncResult {
         complete: bool,
@@ -160,7 +164,10 @@ pub enum Event {
     },
     Discarded(String),
     /// The session cannot go on.
-    Error { cause: Cause, message: String },
+    Error {
+        cause: Cause,
+        message: String,
+    },
 }
 
 /// A debug command the session sends and waits for (`message`'s builder of the same name says
@@ -247,7 +254,9 @@ impl DebugCommand {
             DebugCommand::LedTest(_) => "the status LED lit, the others off",
             DebugCommand::PowerProfiler => "the power profiler runs once the link closes",
             DebugCommand::SystemReset => "the device resets when the link next closes",
-            DebugCommand::IcPowerConsumptionTest { .. } => "the ICs' power-consumption test started",
+            DebugCommand::IcPowerConsumptionTest { .. } => {
+                "the ICs' power-consumption test started"
+            }
             DebugCommand::DeleteAllBonds => {
                 "the bonds are deleted once advertising stops; every bonded host must pair again"
             }
@@ -530,7 +539,12 @@ impl VerisenseSession {
         }
         self.assembler.reset();
         self.set_state(State::Bootstrapping, &mut out);
-        self.ask(message::read_production_config(), Awaiting::Production, now, &mut out);
+        self.ask(
+            message::read_production_config(),
+            Awaiting::Production,
+            now,
+            &mut out,
+        );
         out
     }
 
@@ -556,7 +570,9 @@ impl VerisenseSession {
             for received in self.assembler.push(messages) {
                 match received {
                     Received::Message(m) => self.on_message(m, now, &mut out),
-                    Received::Dropped(n) => discard(&mut out, format!("{} bytes no message starts with", n)),
+                    Received::Dropped(n) => {
+                        discard(&mut out, format!("{} bytes no message starts with", n))
+                    }
                 }
                 if self.state == State::Failed {
                     break;
@@ -687,7 +703,11 @@ impl VerisenseSession {
         self.assembler.reset();
         self.end_pending("the link was lost", &mut out);
         if bootstrapping {
-            self.fail(Cause::LinkLost, "the link was lost during the bootstrap".into(), &mut out);
+            self.fail(
+                Cause::LinkLost,
+                "the link was lost during the bootstrap".into(),
+                &mut out,
+            );
             return out;
         }
         self.deadline = None;
@@ -701,7 +721,12 @@ impl VerisenseSession {
         if self.state != State::Ready || self.awaiting.is_some() {
             return self.misuse("start_streaming", out);
         }
-        self.ask(message::start_streaming(), Awaiting::StreamStart, now, &mut out);
+        self.ask(
+            message::start_streaming(),
+            Awaiting::StreamStart,
+            now,
+            &mut out,
+        );
         out
     }
 
@@ -915,12 +940,19 @@ impl VerisenseSession {
             return;
         }
         let Some(awaiting) = self.awaiting.take() else {
-            discard(out, format!("a message not asked for (header 0x{:02X})", m.header));
+            discard(
+                out,
+                format!("a message not asked for (header 0x{:02X})", m.header),
+            );
             return;
         };
         let nack = matches!(
             m.command(),
-            Some(Command::NackGeneric | Command::NackBadHeaderCommand | Command::NackBadHeaderProperty)
+            Some(
+                Command::NackGeneric
+                    | Command::NackBadHeaderCommand
+                    | Command::NackBadHeaderProperty
+            )
         );
         match awaiting {
             Awaiting::Production | Awaiting::VersionFor(..) if m.header == PRODUCTION => {
@@ -933,7 +965,8 @@ impl VerisenseSession {
                     Err(why) => {
                         self.production = None;
                         if !self.production_erased {
-                            let what = format!("the production configuration could not be read: {}", why);
+                            let what =
+                                format!("the production configuration could not be read: {}", why);
                             discard(out, what);
                         }
                     }
@@ -943,7 +976,12 @@ impl VerisenseSession {
                         let firmware = self.firmware();
                         self.write_config(bytes, notes, firmware, false, now, out);
                     }
-                    _ => self.ask(message::read_operational_config(), Awaiting::Operational, now, out),
+                    _ => self.ask(
+                        message::read_operational_config(),
+                        Awaiting::Operational,
+                        now,
+                        out,
+                    ),
                 }
             }
             Awaiting::Operational if m.header == OPERATIONAL => {
@@ -1000,7 +1038,11 @@ impl VerisenseSession {
                         );
                         (Some(blob), true, message)
                     }
-                    Err(why) => (None, false, format!("the calibration could not be read: {}", why)),
+                    Err(why) => (
+                        None,
+                        false,
+                        format!("the calibration could not be read: {}", why),
+                    ),
                 };
                 out.operations.push(OperationEvent::Calibration {
                     bytes: m.payload,
@@ -1061,7 +1103,8 @@ impl VerisenseSession {
                                 command,
                                 payload: m.payload,
                             });
-                            out.operations.push(OperationEvent::PayloadCrcErrors { bank_indexes });
+                            out.operations
+                                .push(OperationEvent::PayloadCrcErrors { bank_indexes });
                             let message = if n >= PAYLOAD_CRC_CHECK_MOST {
                                 format!(
                                     "at least {} payloads fail their CRC: the firmware lists no \
@@ -1132,7 +1175,10 @@ impl VerisenseSession {
                     self.fail(Cause::UnexpectedReply, why, out);
                 } else {
                     self.awaiting = Some(other);
-                    discard(out, format!("a message not asked for (header 0x{:02X})", m.header));
+                    discard(
+                        out,
+                        format!("a message not asked for (header 0x{:02X})", m.header),
+                    );
                 }
             }
         }
@@ -1151,7 +1197,10 @@ impl VerisenseSession {
                        a sensor is recording or streaming";
             self.end_report(Some((FactoryTestOutcome::Refused, why.into())), out);
         } else {
-            discard(out, format!("a message not asked for (header 0x{:02X})", m.header));
+            discard(
+                out,
+                format!("a message not asked for (header 0x{:02X})", m.header),
+            );
         }
     }
 
@@ -1163,7 +1212,8 @@ impl VerisenseSession {
         let taken = run.receive(bytes, now);
         self.deadline = run.deadline();
         if !taken.text.is_empty() {
-            out.operations.push(OperationEvent::FactoryTestReportText(taken.text));
+            out.operations
+                .push(OperationEvent::FactoryTestReportText(taken.text));
         }
         if taken.too_long {
             // Given up as a quiet report is; the rest of these bytes are swallowed with what
@@ -1180,7 +1230,10 @@ impl VerisenseSession {
         let end = if draining {
             None
         } else {
-            Some((FactoryTestOutcome::Complete, "the factory test report complete".to_string()))
+            Some((
+                FactoryTestOutcome::Complete,
+                "the factory test report complete".to_string(),
+            ))
         };
         self.end_report(end, out);
         n
@@ -1188,8 +1241,16 @@ impl VerisenseSession {
 
     /// A factory test report given up: the device told to stop (TEST_EXIT, which it does not
     /// answer), and what it still sends swallowed before the result is given.
-    fn stop_report(&mut self, outcome: FactoryTestOutcome, message: String, now: u64, out: &mut Output) {
-        let Some(run) = self.report.as_mut() else { return };
+    fn stop_report(
+        &mut self,
+        outcome: FactoryTestOutcome,
+        message: String,
+        now: u64,
+        out: &mut Output,
+    ) {
+        let Some(run) = self.report.as_mut() else {
+            return;
+        };
         out.writes.push(plain(run.stop.clone()));
         run.drain(outcome, message, now);
         self.deadline = run.deadline();
@@ -1222,7 +1283,10 @@ impl VerisenseSession {
     ) {
         if let Some(note) = enforce_bluetooth_off_guard(&mut bytes, firmware) {
             let version = match firmware {
-                Some(f) => format!("the device reports v{}.{:02}.{:03}", f.major, f.minor, f.internal),
+                Some(f) => format!(
+                    "the device reports v{}.{:02}.{:03}",
+                    f.major, f.minor, f.internal
+                ),
                 None if unread => "the device's version could not be read".to_string(),
                 None => "the device reports no version".to_string(),
             };
@@ -1236,21 +1300,35 @@ impl VerisenseSession {
             }
             Err(why) => {
                 self.deadline = None;
-                self.result(Request::WriteOperationalConfig, false, &format!("not sent: {}", why), out);
+                self.result(
+                    Request::WriteOperationalConfig,
+                    false,
+                    &format!("not sent: {}", why),
+                    out,
+                );
             }
         }
     }
 
     fn on_data(&mut self, m: Message, now: u64, out: &mut Output) {
-        let Some(t) = self.transfer.as_mut() else { return };
+        let Some(t) = self.transfer.as_mut() else {
+            return;
+        };
         t.replied = true;
         if m.header == header(Command::Ack, Property::Data) {
             let payloads = t.payloads;
-            self.end_transfer(true, format!("the logged data transferred: {} payloads", payloads), out);
+            self.end_transfer(
+                true,
+                format!("the logged data transferred: {} payloads", payloads),
+                out,
+            );
             return;
         }
         if m.header != header(Command::Response, Property::Data) {
-            discard(out, format!("a data message not asked for (header 0x{:02X})", m.header));
+            discard(
+                out,
+                format!("a data message not asked for (header 0x{:02X})", m.header),
+            );
             return;
         }
         if !message::crc_check(&m.payload) {
@@ -1262,7 +1340,10 @@ impl VerisenseSession {
         if t.last_index != Some(index) {
             t.last_index = Some(index);
             t.payloads += 1;
-            out.events.push(Event::SyncPayload { index, payload: m.payload });
+            out.events.push(Event::SyncPayload {
+                index,
+                payload: m.payload,
+            });
         }
         out.writes.push(plain(message::write_logged_data_ack()));
         self.deadline = Some(now + DATA_TIMEOUT_MS);
@@ -1270,20 +1351,30 @@ impl VerisenseSession {
 
     /// A data response refused: NACK, or the transfer's end after five in a row.
     fn refuse(&mut self, why: &str, now: u64, out: &mut Output) {
-        let Some(t) = self.transfer.as_mut() else { return };
+        let Some(t) = self.transfer.as_mut() else {
+            return;
+        };
         if t.nacks >= NACKS_IN_A_ROW {
-            let message = format!("not finished: {} refusals in a row; the last, {}", t.nacks, why);
+            let message = format!(
+                "not finished: {} refusals in a row; the last, {}",
+                t.nacks, why
+            );
             self.end_transfer(false, message, out);
             return;
         }
         t.nacks += 1;
-        discard(out, format!("{}: refused ({} of {})", why, t.nacks, NACKS_IN_A_ROW));
+        discard(
+            out,
+            format!("{}: refused ({} of {})", why, t.nacks, NACKS_IN_A_ROW),
+        );
         out.writes.push(plain(message::write_logged_data_nack()));
         self.deadline = Some(now + DATA_TIMEOUT_MS);
     }
 
     fn end_transfer(&mut self, complete: bool, message: String, out: &mut Output) {
-        let Some(t) = self.transfer.take() else { return };
+        let Some(t) = self.transfer.take() else {
+            return;
+        };
         self.deadline = None;
         out.events.push(Event::SyncResult {
             complete,
@@ -1334,7 +1425,13 @@ impl VerisenseSession {
     }
 
     /// The LED test's end, not passed: its failure, then its result in words.
-    fn led_test_failed(&mut self, start: bool, failure: PpgLedTestFailure, detail: &str, out: &mut Output) {
+    fn led_test_failed(
+        &mut self,
+        start: bool,
+        failure: PpgLedTestFailure,
+        detail: &str,
+        out: &mut Output,
+    ) {
         let support = ppg_led_test::hardware_ppg_support(self.production.as_ref());
         out.operations.push(OperationEvent::PpgLedTestFailed {
             failure,
@@ -1457,9 +1554,15 @@ fn ble_link_message(query: Query, p: &BleLinkParameters) -> String {
 /// The LED test's operation, and what its ACK means.
 fn led_test_operation(start: bool) -> (Operation, &'static str) {
     if start {
-        (Operation::StartPpgLedTest, "the PPG LED test started: its LEDs lit")
+        (
+            Operation::StartPpgLedTest,
+            "the PPG LED test started: its LEDs lit",
+        )
     } else {
-        (Operation::StopPpgLedTest, "the PPG LED test stopped: its LEDs off")
+        (
+            Operation::StopPpgLedTest,
+            "the PPG LED test stopped: its LEDs off",
+        )
     }
 }
 
@@ -1483,7 +1586,11 @@ pub enum AttemptEnd {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Retry {
     /// Try again: the attempt about to be made (from 1), of how many retries, and why.
-    Again { retry: u32, of: u32, reason: &'static str },
+    Again {
+        retry: u32,
+        of: u32,
+        reason: &'static str,
+    },
     /// The host's own disconnect came while the attempt ran: no more.
     Cancelled,
     /// Not worth another, or none left.

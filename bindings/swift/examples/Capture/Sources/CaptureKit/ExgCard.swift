@@ -7,6 +7,7 @@
 
 import Foundation
 import ShimmerHostCore
+import ShimmerLogAndStream
 
 /// The ExG modes a unit holds but the card does not offer to pick: they show only while held.
 /// Custom alone: three unipolar inputs are offered, as Consensys's ECG/EMG tile offers them.

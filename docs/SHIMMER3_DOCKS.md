@@ -9,7 +9,7 @@ base (Base6, Base15) adds a third protocol, on the base's own command port, thro
 The dock protocol is the firmware's: log-and-stream-common's
 [dock protocol](https://github.com/ShimmerResearch/log-and-stream-common/blob/main/docs/SHIMMER3_DOCK_PROTOCOL.md).
 The links themselves are in [bindings/HOST.md](../bindings/HOST.md), including the serial settings
-and how a host tells a base's ports apart. The code is `src/dock.rs` and `src/smart_dock.rs`.
+and how a host tells a base's ports apart. The code is `src/logandstream/dock.rs` and `src/smartdock/mod.rs`.
 
 ## The dock protocol
 
@@ -81,7 +81,7 @@ drained as a protocol is. Every binding wraps it as `DockProtocol`, beside its
 - **The names** are read and written through the memory calls and the library's name record
   (`dock_read_names`, `dock_build_names`).
 - **From C ABI 21**, in every binding: `read_clock_set_time`, `write_expansion_board_id` and
-  `enter_bootloader` (`SHIMMER_DOCK_REQUEST_READ_CLOCK_SET_TIME` to `_ENTER_BOOTLOADER`, 8 to 10).
+  `enter_bootloader` (`SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_CLOCK_SET_TIME` to `_ENTER_BOOTLOADER`, 8 to 10).
 - **From C ABI 36**: the docked device's calibrations, their warnings and the bytes its firmware
   rewrites, as a connection gives them (`dock_calibration_*`, `dock_config_rewritten_range_*`), from
   the configuration it read.
@@ -90,12 +90,13 @@ drained as a protocol is. Every binding wraps it as `DockProtocol`, beside its
 dock's port. The TypeScript, Python and Java Capture apps connect over USB, greying out what the
 dock cannot do.
 
-*Added in C ABI 17 (DEV-1134), in every binding. Tests: `tests/dock.rs` holds every frame to the
-bytes the Java driver writes and every reply to how it reads it, the C ABI 21 requests included.
-It runs them against a device scripted after the firmware's handlers (`Comms/shimmer_dock_usart.c`),
-with the recorded units' identity and configuration. 31 dock traces carry it to every binding. Run on units through the TypeScript binding over USB, a
-Shimmer3R and a Shimmer3 docked and a Shimmer3R over its USB-C port
-([bindings/TESTED.md](../bindings/TESTED.md) has the runs).*
+*Added in C ABI 17 (DEV-1134), in every binding. Tests: `tests/logandstream/dock.rs` holds every
+frame to the bytes the Java driver writes and every reply to how it reads it, the C ABI 21 requests
+included. It runs them against a device scripted after the firmware's handlers
+(`Comms/shimmer_dock_usart.c`), with the recorded units' identity and configuration. 31 dock traces
+carry it to every binding. Run on units through the TypeScript binding over USB, a Shimmer3R and a
+Shimmer3 docked and a Shimmer3R over its USB-C port ([bindings/TESTED.md](../bindings/TESTED.md) has
+the runs).*
 
 ## Multi-slot docks
 
@@ -157,7 +158,7 @@ try's failure.
 - **Consensys** sends each command once (`SmartDockUart.waitForSmartDockResponse` throws on the
   first `E` or timeout), so on such a base it fails the same calls.
 
-`src/smart_dock.rs`'s module comment traces each of these to the base's firmware.
+`src/smartdock/mod.rs`'s module comment traces each of these to the base's firmware.
 
 ### Handing a slot over
 
@@ -174,19 +175,19 @@ Through C ABI 18 it is a handle of its own (`shimmer_host_core_smart_dock_*`), f
 dock's is. Every binding wraps it as `SmartDockProtocol`, beside its `DockProtocol`.
 
 - **Events**: the protocol's kinds where they are the same thing, and four of its own: OCCUPANCY
-  (the slots that hold a Shimmer), ACTIVE_SLOT (the slot routed), BASE_RESTARTED, and each
-  request's BASE_RESULT, by `BaseRequest`'s and `BaseOutcome`'s fixed codes.
-- **Queries**: `smart_dock_base` and `smart_dock_slot_count` give its version and slots.
+  (the slots that hold a Shimmer), ACTIVE_SLOT (the slot routed), SMARTDOCK_RESTARTED, and each
+  request's SMARTDOCK_RESULT, by `SmartDockRequest`'s and `SmartDockOutcome`'s fixed codes.
+- **Queries**: `smartdock_base` and `smartdock_slot_count` give its version and slots.
 
 `bindings/HOST.md` gives the base's link: two of its four ports, and how a host tells them apart. The
 TypeScript Capture app has a base view: Connect base, the slots, a slot selected with or without its
 SD card and its Shimmer then a docked device, and every slot released.
 
-*Added in C ABI 18 (DEV-1134), in every binding. Tests: `tests/smart_dock.rs` holds every command to
-the Java code's bytes and reads every answer as its listener does. It runs a scripted Base6 with
-Shimmers in its slots, each slot's Shimmer read and written over its UART once routed. 22 smart dock
-traces carry it to every binding, one of them both ports: a slot selected, then its Shimmer
-connected over the dock protocol. The library has run on a Base6 and a Base15 through
+*Added in C ABI 18 (DEV-1134), in every binding. Tests: `tests/smartdock/main.rs` holds every
+command to the Java code's bytes and reads every answer as its listener does. It runs a scripted
+Base6 with Shimmers in its slots, each slot's Shimmer read and written over its UART once routed. 22
+smart dock traces carry it to every binding, one of them both ports: a slot selected, then its
+Shimmer connected over the dock protocol. The library has run on a Base6 and a Base15 through
 `hil/base_hil.py`, on 2026-11-24 and 25
 (`bindings/test-runs/2026-11-25-windows11-laptop-hil-base6-15-tries.md`,
 `bindings/test-runs/2026-11-25-windows11-laptop-hil-base15-15-tries.md`). The TypeScript app's base

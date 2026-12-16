@@ -45,6 +45,9 @@ import android.widget.TextView;
 
 import androidx.test.platform.app.InstrumentationRegistry;
 
+import com.shimmerresearch.hostcore.logandstream.DataRate;
+import com.shimmerresearch.hostcore.logandstream.LogAndStreamSession;
+
 /**
  * The library against a real Shimmer3 or Shimmer3R, over Android's own Bluetooth: the Android
  * counterpart of the Python binding's examples/stream_ble.py. It scans for the device by name,
@@ -240,7 +243,7 @@ public class LiveDeviceTest {
 				error = e.type + ": " + e.message;
 				break;
 			case DATA_RATE_PROGRESS:
-				Log.i(TAG, "so far: " + e.dataRate);
+				Log.i(TAG, "so far: " + DataRate.of(e));
 				break;
 			case DATA_RATE_RESULT:
 				rateResult = e;
@@ -332,13 +335,13 @@ public class LiveDeviceTest {
 					waitUntil(seconds * 1000L + 15000, () -> events.rateResult != null || events.error != null);
 					assertNull(events.error, events.error);
 					report("result", events.rateResult.message + "; connection interval " + link.interval + ", PHY " + link.phy);
-					assertTrue(events.rateResult.message, events.rateResult.dataRate.complete);
+					assertTrue(events.rateResult.message, DataRate.of(events.rateResult).complete);
 				} else {
 					session.startStreaming();
-					waitUntil(10000, () -> session.getState() == LogAndStreamProtocol.State.STREAMING);
+					waitUntil(10000, () -> session.getState() == State.STREAMING);
 					Thread.sleep(seconds * 1000L);
 					session.stopStreaming();
-					waitUntil(10000, () -> session.getState() == LogAndStreamProtocol.State.READY);
+					waitUntil(10000, () -> session.getState() == State.READY);
 					assertNull(events.error, events.error);
 					report("result", streamSummary(session, events.samples, seconds) + "; connection interval " + link.interval
 							+ ", PHY " + link.phy);

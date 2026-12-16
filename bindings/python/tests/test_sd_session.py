@@ -8,7 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from shimmer_host_core import EventType, FactoryTestReport, FailedTest, SdSession
+from shimmer_host_core import EventType, FactoryTestReport, FailedTest
+from shimmer_host_core.logandstream import SdSession
 
 TRACES = Path(__file__).resolve().parents[3] / "conformance" / "traces"
 
@@ -33,7 +34,7 @@ def test_a_list_that_holds_no_session_is_refused_saying_why(names: list, why: st
 def test_a_refused_file_is_an_error_event_and_the_session_goes_on() -> None:
     """The sd_session_a_file_refused trace's calls through SdSession: file 001 refused, 000 and 002
     read."""
-    lines = (TRACES / "sd_session_a_file_refused.trace").read_text(encoding="utf-8").splitlines()
+    lines = (TRACES / "logandstream/sd_session_a_file_refused.trace").read_text(encoding="utf-8").splitlines()
     events = []
     with SdSession() as s:
         for line in lines[1:]:
@@ -63,7 +64,7 @@ def test_the_factory_test_result_s_report_is_read_test_by_test() -> None:
     """The report in the factory_test_everything_fail trace: FAIL, the mask as printed and as meant,
     and the failed tests the firmware meant."""
     line = next(
-        l for l in (TRACES / "factory_test_everything_fail.trace").read_text(encoding="utf-8").splitlines()
+        l for l in (TRACES / "logandstream/factory_test_everything_fail.trace").read_text(encoding="utf-8").splitlines()
         if l.startswith("event\tfactorytest\t")
     )
     r = FactoryTestReport.parse(bytes.fromhex(line.split("\t")[3]).decode("utf-8"))

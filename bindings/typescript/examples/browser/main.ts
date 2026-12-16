@@ -1,8 +1,8 @@
 /** The page in index.html: picks a Shimmer with the browser's chooser, streams, shows the values. */
 
-import { Format, type LogAndStreamProtocol } from "../../src/index.ts";
 import { loadWasm } from "../../src/wasm.ts";
 import { requestShimmer, type BleDevice } from "../../src/web.ts";
+import { Format, type LogAndStreamProtocol } from "../../src/logandstream.ts";
 import { StreamSummary, runSession } from "../shimmer-ble.ts";
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;

@@ -7,11 +7,13 @@ import java.util.List;
 
 import com.sun.jna.Pointer;
 
+import com.shimmerresearch.hostcore.internal.NativeLibrary;
+
 /**
  * A file the firmware wrote beside an SD data file (C ABI 22), read once from its bytes by the
  * shimmer-host-core library: an event file ({@link #parseEventFile}), an audio WAV's header
  * ({@link #parseAudioWavHeader}) or an audio fingerprint file ({@link #parseAudioFingerprintFile}).
- * {@link SdCompanionKind} says where each is on the card.
+ * {@link com.shimmerresearch.hostcore.logandstream.SdCompanionKind} says where each is on the card.
  * <p>
  * Its records are records of named fields, as a {@link FactoryTestReport}'s are: a flag is 1 or 0,
  * ticks are the Shimmer clock's, 32768 a second, and a value the file does not give is not there. A
@@ -22,7 +24,7 @@ import com.sun.jna.Pointer;
  * config_time, firmware_identifier, firmware_major, firmware_minor, firmware_internal, first_seq,
  * opened_for and inputs; then trailing_bytes and complete, 1 if it ends with a final record). Each
  * record after it is one event record: kind, flags, seq, ticks, channel, state and dropped, as an
- * {@link EventRecord}'s, then describe, text, what it says.</li>
+ * {@link com.shimmerresearch.hostcore.logandstream.EventRecord}'s, then describe, text, what it says.</li>
  * <li>A WAV's header: one record (format_version, hardware_version, mode, opened_for, file_number,
  * data_file_ticks, config_time, the firmware's version, mac (text), decimation, gain, closed (0 for a
  * file cut short, whose sizes and summary are not to be trusted), fault, escape_drains, write_errors,
@@ -42,9 +44,9 @@ import com.sun.jna.Pointer;
 public final class FileRecords {
 
 	private final String mRefusal;
-	private final List<VerisensePayload.Record> mRecords;
+	private final List<FieldRecord> mRecords;
 
-	private FileRecords(String refusal, List<VerisensePayload.Record> records) {
+	private FileRecords(String refusal, List<FieldRecord> records) {
 		mRefusal = refusal;
 		mRecords = Collections.unmodifiableList(records);
 	}
@@ -52,7 +54,7 @@ public final class FileRecords {
 	/** Reads an event file, whole. */
 	public static FileRecords parseEventFile(byte[] bytes) {
 		NativeLibrary lib = NativeLibrary.Holder.LIB;
-		return read(lib, lib.shimmer_host_core_event_file_parse(bytes, bytes.length));
+		return read(lib, lib.shimmer_host_core_logandstream_event_file_parse(bytes, bytes.length));
 	}
 
 	/**
@@ -76,13 +78,13 @@ public final class FileRecords {
 			throw new IllegalArgumentException("a file's length is not negative: " + fileLength);
 		}
 		NativeLibrary lib = NativeLibrary.Holder.LIB;
-		return read(lib, lib.shimmer_host_core_audio_wav_header_parse(bytes, bytes.length, fileLength));
+		return read(lib, lib.shimmer_host_core_logandstream_audio_wav_header_parse(bytes, bytes.length, fileLength));
 	}
 
 	/** Reads an audio fingerprint file, whole. */
 	public static FileRecords parseAudioFingerprintFile(byte[] bytes) {
 		NativeLibrary lib = NativeLibrary.Holder.LIB;
-		return read(lib, lib.shimmer_host_core_audio_fingerprint_file_parse(bytes, bytes.length));
+		return read(lib, lib.shimmer_host_core_logandstream_audio_fingerprint_file_parse(bytes, bytes.length));
 	}
 
 	private static FileRecords read(NativeLibrary lib, Pointer r) {
@@ -92,7 +94,7 @@ public final class FileRecords {
 		try {
 			String refusal = text(lib.shimmer_host_core_file_records_refusal(r));
 			int count = lib.shimmer_host_core_file_records_record_count(r);
-			List<VerisensePayload.Record> records = new ArrayList<VerisensePayload.Record>(count);
+			List<FieldRecord> records = new ArrayList<FieldRecord>(count);
 			for (int i = 0; i < count; i++) {
 				records.add(record(lib, r, i));
 			}
@@ -108,11 +110,11 @@ public final class FileRecords {
 	}
 
 	/** Its records, in order: the header (record 0), then each record read. Empty for a file that does not read. */
-	public List<VerisensePayload.Record> getRecords() {
+	public List<FieldRecord> getRecords() {
 		return mRecords;
 	}
 
-	private static VerisensePayload.Record record(NativeLibrary lib, Pointer r, int record) {
+	private static FieldRecord record(NativeLibrary lib, Pointer r, int record) {
 		LinkedHashMap<String, Object> fields = new LinkedHashMap<String, Object>();
 		int count = lib.shimmer_host_core_file_records_field_count(r, record);
 		for (int i = 0; i < count; i++) {
@@ -120,7 +122,7 @@ public final class FileRecords {
 			Pointer t = lib.shimmer_host_core_file_records_field_text(r, record, i);
 			fields.put(key, t != null ? (Object) text(t) : (Object) lib.shimmer_host_core_file_records_field_number(r, record, i));
 		}
-		return VerisensePayload.record(fields);
+		return new FieldRecord(fields);
 	}
 
 	private static String text(Pointer p) {

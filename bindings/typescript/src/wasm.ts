@@ -8,11 +8,11 @@
  */
 
 import { ABI_VERSION, type Core, type Handle } from "./core.ts";
-import { LogAndStream } from "./library.ts";
+import { HostCore } from "./library.ts";
 
-/** The library on the core built as WebAssembly: `new LogAndStream(await WasmCore.load(source))`. */
-export async function loadWasm(source: WasmSource): Promise<LogAndStream> {
-  return new LogAndStream(await WasmCore.load(source));
+/** The library on the core built as WebAssembly: `new HostCore(await WasmCore.load(source))`. */
+export async function loadWasm(source: WasmSource): Promise<HostCore> {
+  return new HostCore(await WasmCore.load(source));
 }
 
 type Ptr = number;
@@ -27,51 +27,51 @@ export interface Exports {
   shimmer_host_core_buffer_alloc(len: number): Ptr;
   shimmer_host_core_buffer_free(buffer: Ptr, len: number): void;
 
-  shimmer_host_core_new(): Handle;
-  shimmer_host_core_free(p: Handle): void;
-  shimmer_host_core_connect(p: Handle, mono: Time, wall: Time): number;
-  shimmer_host_core_receive(p: Handle, data: Ptr, len: number, mono: Time, wall: Time): number;
-  shimmer_host_core_tick(p: Handle, mono: Time, wall: Time): number;
-  shimmer_host_core_start_streaming(p: Handle, mono: Time, wall: Time): number;
-  shimmer_host_core_stop_streaming(p: Handle, mono: Time, wall: Time): number;
-  shimmer_host_core_start_data_rate_test(p: Handle, durationMs: number, mono: Time, wall: Time): number;
-  shimmer_host_core_set_sampling_rate(p: Handle, rateHz: number, mono: Time, wall: Time): number;
-  shimmer_host_core_read_battery(p: Handle, mono: Time, wall: Time): number;
-  shimmer_host_core_read_status(p: Handle, mono: Time, wall: Time): number;
-  shimmer_host_core_link_lost(p: Handle, reason: Ptr, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_new(): Handle;
+  shimmer_host_core_logandstream_free(p: Handle): void;
+  shimmer_host_core_logandstream_connect(p: Handle, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_receive(p: Handle, data: Ptr, len: number, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_tick(p: Handle, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_start_streaming(p: Handle, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_stop_streaming(p: Handle, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_start_data_rate_test(p: Handle, durationMs: number, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_set_sampling_rate(p: Handle, rateHz: number, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_read_battery(p: Handle, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_read_status(p: Handle, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_link_lost(p: Handle, reason: Ptr, mono: Time, wall: Time): number;
 
-  shimmer_host_core_state(p: Handle): number;
-  shimmer_host_core_next_deadline(p: Handle): bigint;
-  shimmer_host_core_sampling_rate(p: Handle): number;
-  shimmer_host_core_channel_count(p: Handle): number;
-  shimmer_host_core_channel_name(p: Handle, i: number): Ptr;
-  shimmer_host_core_channel_units(p: Handle, i: number): Ptr;
-  shimmer_host_core_channel_format(p: Handle, i: number): number;
+  shimmer_host_core_logandstream_state(p: Handle): number;
+  shimmer_host_core_logandstream_next_deadline(p: Handle): bigint;
+  shimmer_host_core_logandstream_sampling_rate(p: Handle): number;
+  shimmer_host_core_logandstream_channel_count(p: Handle): number;
+  shimmer_host_core_logandstream_channel_name(p: Handle, i: number): Ptr;
+  shimmer_host_core_logandstream_channel_units(p: Handle, i: number): Ptr;
+  shimmer_host_core_logandstream_channel_format(p: Handle, i: number): number;
 
-  shimmer_host_core_next_write(p: Handle, len: Ptr): Ptr;
-  shimmer_host_core_next_event(p: Handle): number;
-  shimmer_host_core_event_state(p: Handle): number;
-  shimmer_host_core_event_text(p: Handle): Ptr;
-  shimmer_host_core_event_values(p: Handle, count: Ptr): Ptr;
-  shimmer_host_core_event_packet(p: Handle, len: Ptr): Ptr;
+  shimmer_host_core_logandstream_next_write(p: Handle, len: Ptr): Ptr;
+  shimmer_host_core_logandstream_next_event(p: Handle): number;
+  shimmer_host_core_logandstream_event_state(p: Handle): number;
+  shimmer_host_core_logandstream_event_text(p: Handle): Ptr;
+  shimmer_host_core_logandstream_event_values(p: Handle, count: Ptr): Ptr;
+  shimmer_host_core_logandstream_event_packet(p: Handle, len: Ptr): Ptr;
 
-  shimmer_host_core_write_configuration(p: Handle, data: Ptr, len: number, mono: Time, wall: Time): number;
-  shimmer_host_core_configuration(p: Handle, len: Ptr): Ptr;
-  shimmer_host_core_calibration_dump(p: Handle, len: Ptr): Ptr;
-  shimmer_host_core_inquiry_response(p: Handle, len: Ptr): Ptr;
-  shimmer_host_core_inquiry_channel_ids(p: Handle, len: Ptr): Ptr;
-  shimmer_host_core_status_bytes(p: Handle, len: Ptr): Ptr;
-  shimmer_host_core_status_pushed(p: Handle): number;
-  shimmer_host_core_device(p: Handle, item: number): number;
+  shimmer_host_core_logandstream_write_configuration(p: Handle, data: Ptr, len: number, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_configuration(p: Handle, len: Ptr): Ptr;
+  shimmer_host_core_logandstream_calibration_dump(p: Handle, len: Ptr): Ptr;
+  shimmer_host_core_logandstream_inquiry_response(p: Handle, len: Ptr): Ptr;
+  shimmer_host_core_logandstream_inquiry_channel_ids(p: Handle, len: Ptr): Ptr;
+  shimmer_host_core_logandstream_status_bytes(p: Handle, len: Ptr): Ptr;
+  shimmer_host_core_logandstream_status_pushed(p: Handle): number;
+  shimmer_host_core_logandstream_device(p: Handle, item: number): number;
 
-  shimmer_host_core_write_exg_registers(p: Handle, data: Ptr, len: number, mono: Time, wall: Time): number;
-  shimmer_host_core_write_calibration_dump(p: Handle, data: Ptr, len: number, mono: Time, wall: Time): number;
-  shimmer_host_core_calibration_dump(p: Handle, len: Ptr): Ptr;
-  shimmer_host_core_config_rewritten_range_count(p: Handle): number;
-  shimmer_host_core_config_rewritten_range_start(p: Handle, i: number): number;
-  shimmer_host_core_config_rewritten_range_length(p: Handle, i: number): number;
-  shimmer_host_core_config_rewritten_range_mask(p: Handle, i: number): number;
-  shimmer_host_core_write_calibration(
+  shimmer_host_core_logandstream_write_exg_registers(p: Handle, data: Ptr, len: number, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_write_calibration_dump(p: Handle, data: Ptr, len: number, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_calibration_dump(p: Handle, len: Ptr): Ptr;
+  shimmer_host_core_logandstream_config_rewritten_range_count(p: Handle): number;
+  shimmer_host_core_logandstream_config_rewritten_range_start(p: Handle, i: number): number;
+  shimmer_host_core_logandstream_config_rewritten_range_length(p: Handle, i: number): number;
+  shimmer_host_core_logandstream_config_rewritten_range_mask(p: Handle, i: number): number;
+  shimmer_host_core_logandstream_write_calibration(
     p: Handle,
     sensorId: number,
     range: number,
@@ -81,39 +81,39 @@ export interface Exports {
     mono: Time,
     wall: Time,
   ): number;
-  shimmer_host_core_read_real_time_clock(p: Handle, mono: Time, wall: Time): number;
-  shimmer_host_core_set_real_time_clock(p: Handle, mono: Time, wall: Time): number;
-  shimmer_host_core_set_real_time_clock_at(p: Handle, atMs: bigint, mono: Time, wall: Time): number;
-  shimmer_host_core_set_auto_clock(p: Handle, on: number): number;
-  shimmer_host_core_auto_clock(p: Handle): number;
-  shimmer_host_core_set_keep_alive(p: Handle, on: number): number;
-  shimmer_host_core_keep_alive(p: Handle): number;
-  shimmer_host_core_set_stream_keep_alive(p: Handle, on: number): number;
-  shimmer_host_core_stream_keep_alive(p: Handle): number;
-  shimmer_host_core_set_first_stream_quiet(p: Handle, on: number): number;
-  shimmer_host_core_first_stream_quiet(p: Handle): number;
-  shimmer_host_core_set_sensor_clock_time(p: Handle, on: number): number;
-  shimmer_host_core_sensor_clock_time(p: Handle): number;
-  shimmer_host_core_timeline_values(p: Handle, count: Ptr): Ptr;
-  shimmer_host_core_start_logging(p: Handle, mono: Time, wall: Time): number;
-  shimmer_host_core_stop_logging(p: Handle, mono: Time, wall: Time): number;
-  shimmer_host_core_start_streaming_and_logging(p: Handle, mono: Time, wall: Time): number;
-  shimmer_host_core_stop_streaming_and_logging(p: Handle, mono: Time, wall: Time): number;
-  shimmer_host_core_start_factory_test(p: Handle, suite: number, mono: Time, wall: Time): number;
-  shimmer_host_core_read_bluetooth_module_version(p: Handle, mono: Time, wall: Time): number;
-  shimmer_host_core_toggle_led(p: Handle, mono: Time, wall: Time): number;
-  shimmer_host_core_update_sd_log_config(p: Handle, mono: Time, wall: Time): number;
-  shimmer_host_core_set_crc_mode(p: Handle, mode: number, mono: Time, wall: Time): number;
-  shimmer_host_core_crc_mode(p: Handle): number;
-  shimmer_host_core_crc_failures(p: Handle): bigint;
-  shimmer_host_core_set_handshake_crc_mode(p: Handle, mode: number): number;
-  shimmer_host_core_handshake_crc_mode(p: Handle): number;
-  shimmer_host_core_update_calibration_dump(p: Handle, mono: Time, wall: Time): number;
-  shimmer_host_core_read_configuration(p: Handle, mono: Time, wall: Time): number;
-  shimmer_host_core_inquire(p: Handle, mono: Time, wall: Time): number;
-  shimmer_host_core_read_calibration_dump(p: Handle, mono: Time, wall: Time): number;
-  shimmer_host_core_write_calibration_dump(p: Handle, data: Ptr, len: number, mono: Time, wall: Time): number;
-  shimmer_host_core_write_running_settings(
+  shimmer_host_core_logandstream_read_real_time_clock(p: Handle, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_set_real_time_clock(p: Handle, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_set_real_time_clock_at(p: Handle, atMs: bigint, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_set_auto_clock(p: Handle, on: number): number;
+  shimmer_host_core_logandstream_auto_clock(p: Handle): number;
+  shimmer_host_core_logandstream_set_keep_alive(p: Handle, on: number): number;
+  shimmer_host_core_logandstream_keep_alive(p: Handle): number;
+  shimmer_host_core_logandstream_set_stream_keep_alive(p: Handle, on: number): number;
+  shimmer_host_core_logandstream_stream_keep_alive(p: Handle): number;
+  shimmer_host_core_logandstream_set_first_stream_quiet(p: Handle, on: number): number;
+  shimmer_host_core_logandstream_first_stream_quiet(p: Handle): number;
+  shimmer_host_core_logandstream_set_sensor_clock_time(p: Handle, on: number): number;
+  shimmer_host_core_logandstream_sensor_clock_time(p: Handle): number;
+  shimmer_host_core_logandstream_timeline_values(p: Handle, count: Ptr): Ptr;
+  shimmer_host_core_logandstream_start_logging(p: Handle, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_stop_logging(p: Handle, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_start_streaming_and_logging(p: Handle, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_stop_streaming_and_logging(p: Handle, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_start_factory_test(p: Handle, suite: number, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_read_bluetooth_module_version(p: Handle, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_toggle_led(p: Handle, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_update_sd_log_config(p: Handle, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_set_crc_mode(p: Handle, mode: number, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_crc_mode(p: Handle): number;
+  shimmer_host_core_logandstream_crc_failures(p: Handle): bigint;
+  shimmer_host_core_logandstream_set_handshake_crc_mode(p: Handle, mode: number): number;
+  shimmer_host_core_logandstream_handshake_crc_mode(p: Handle): number;
+  shimmer_host_core_logandstream_update_calibration_dump(p: Handle, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_read_configuration(p: Handle, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_inquire(p: Handle, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_read_calibration_dump(p: Handle, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_write_calibration_dump(p: Handle, data: Ptr, len: number, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_write_running_settings(
     p: Handle,
     rateHz: number,
     sensors: Ptr,
@@ -123,7 +123,7 @@ export interface Exports {
     mono: Time,
     wall: Time,
   ): number;
-  shimmer_host_core_write_expansion_board(
+  shimmer_host_core_logandstream_write_expansion_board(
     p: Handle,
     boardId: number,
     revision: number,
@@ -131,60 +131,60 @@ export interface Exports {
     mono: Time,
     wall: Time,
   ): number;
-  shimmer_host_core_read_configuration_memory(p: Handle, offset: number, length: number, mono: Time, wall: Time): number;
-  shimmer_host_core_write_configuration_memory(p: Handle, offset: number, data: Ptr, len: number, mono: Time, wall: Time): number;
-  shimmer_host_core_read_expansion_board_memory(p: Handle, offset: number, length: number, mono: Time, wall: Time): number;
-  shimmer_host_core_write_expansion_board_memory(p: Handle, offset: number, data: Ptr, len: number, mono: Time, wall: Time): number;
-  shimmer_host_core_memory_read(p: Handle, len: Ptr): Ptr;
-  shimmer_host_core_memory_read_values(p: Handle, count: Ptr): Ptr;
-  shimmer_host_core_configure(p: Handle, data: Ptr, len: number, mono: Time, wall: Time): number;
-  shimmer_host_core_probe_event_channel(p: Handle, mono: Time, wall: Time): number;
-  shimmer_host_core_set_event_stream(p: Handle, enabled: number, mono: Time, wall: Time): number;
-  shimmer_host_core_read_event_channel_status(p: Handle, mono: Time, wall: Time): number;
-  shimmer_host_core_probe_audio(p: Handle, mono: Time, wall: Time): number;
-  shimmer_host_core_read_audio_status(p: Handle, mono: Time, wall: Time): number;
-  shimmer_host_core_event_channel(p: Handle): number;
-  shimmer_host_core_audio(p: Handle): number;
-  shimmer_host_core_mac_address(p: Handle): Ptr;
-  shimmer_host_core_calibration_count(p: Handle): number;
-  shimmer_host_core_calibration_sensor_id(p: Handle, i: number): number;
-  shimmer_host_core_calibration_range(p: Handle, i: number): number;
-  shimmer_host_core_calibration_sensor_key(p: Handle, i: number): Ptr;
-  shimmer_host_core_calibration_range_label(p: Handle, i: number): Ptr;
-  shimmer_host_core_calibration_values(p: Handle, i: number, count: Ptr): Ptr;
-  shimmer_host_core_calibration_warning_count(p: Handle): number;
-  shimmer_host_core_calibration_warning_key(p: Handle, i: number): Ptr;
-  shimmer_host_core_calibration_warning(p: Handle, i: number): Ptr;
-  shimmer_host_core_sd_free_space(p: Handle, mono: Time, wall: Time): number;
-  shimmer_host_core_sd_list_directory(p: Handle, path: Ptr, start: number, mono: Time, wall: Time): number;
-  shimmer_host_core_sd_file_info(p: Handle, path: Ptr, mono: Time, wall: Time): number;
-  shimmer_host_core_sd_delete(p: Handle, path: Ptr, mono: Time, wall: Time): number;
-  shimmer_host_core_sd_download(p: Handle, path: Ptr, offset: bigint, mono: Time, wall: Time): number;
-  shimmer_host_core_sd_abort(p: Handle, mono: Time, wall: Time): number;
-  shimmer_host_core_sd_entry_count(p: Handle): number;
-  shimmer_host_core_sd_entry_name(p: Handle, i: number): Ptr;
-  shimmer_host_core_sd_entry_values(p: Handle, i: number, count: Ptr): Ptr;
-  shimmer_host_core_sd_backup_path(p: Handle, cardPath: Ptr, importStamp: Ptr): Ptr;
-  shimmer_host_core_sd_companion_kind_count(): number;
-  shimmer_host_core_sd_companion_kind_name(kind: number): Ptr;
-  shimmer_host_core_sd_companion_extension_count(kind: number): number;
-  shimmer_host_core_sd_companion_extension(kind: number, i: number): Ptr;
-  shimmer_host_core_sd_companion_path(p: Handle, dataPath: Ptr, kind: number, extension: number): Ptr;
-  shimmer_host_core_sd_data_path_for_companion(p: Handle, path: Ptr): Ptr;
-  shimmer_host_core_read_names(p: Handle, mono: Time, wall: Time): number;
-  shimmer_host_core_write_names(p: Handle, btClassic: Ptr, ble: Ptr, usbProduct: Ptr, usbManufacturer: Ptr, mono: Time, wall: Time): number;
-  shimmer_host_core_restore_stock_names(p: Handle, mono: Time, wall: Time): number;
-  shimmer_host_core_set_reboot_on_disconnect(p: Handle, arm: number, mono: Time, wall: Time): number;
-  shimmer_host_core_names(p: Handle, field: number): Ptr;
-  shimmer_host_core_names_valid(p: Handle): number;
-  shimmer_host_core_name_limit(p: Handle, field: number): number;
-  shimmer_host_core_name_problem(p: Handle, field: number, text: Ptr): Ptr;
-  shimmer_host_core_name_preview(p: Handle, field: number, text: Ptr): Ptr;
-  shimmer_host_core_stock_name(p: Handle, field: number): Ptr;
+  shimmer_host_core_logandstream_read_configuration_memory(p: Handle, offset: number, length: number, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_write_configuration_memory(p: Handle, offset: number, data: Ptr, len: number, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_read_expansion_board_memory(p: Handle, offset: number, length: number, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_write_expansion_board_memory(p: Handle, offset: number, data: Ptr, len: number, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_memory_read(p: Handle, len: Ptr): Ptr;
+  shimmer_host_core_logandstream_memory_read_values(p: Handle, count: Ptr): Ptr;
+  shimmer_host_core_logandstream_configure(p: Handle, data: Ptr, len: number, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_probe_event_channel(p: Handle, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_set_event_stream(p: Handle, enabled: number, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_read_event_channel_status(p: Handle, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_probe_audio(p: Handle, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_read_audio_status(p: Handle, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_event_channel(p: Handle): number;
+  shimmer_host_core_logandstream_audio(p: Handle): number;
+  shimmer_host_core_logandstream_mac_address(p: Handle): Ptr;
+  shimmer_host_core_logandstream_calibration_count(p: Handle): number;
+  shimmer_host_core_logandstream_calibration_sensor_id(p: Handle, i: number): number;
+  shimmer_host_core_logandstream_calibration_range(p: Handle, i: number): number;
+  shimmer_host_core_logandstream_calibration_sensor_key(p: Handle, i: number): Ptr;
+  shimmer_host_core_logandstream_calibration_range_label(p: Handle, i: number): Ptr;
+  shimmer_host_core_logandstream_calibration_values(p: Handle, i: number, count: Ptr): Ptr;
+  shimmer_host_core_logandstream_calibration_warning_count(p: Handle): number;
+  shimmer_host_core_logandstream_calibration_warning_key(p: Handle, i: number): Ptr;
+  shimmer_host_core_logandstream_calibration_warning(p: Handle, i: number): Ptr;
+  shimmer_host_core_logandstream_sd_free_space(p: Handle, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_sd_list_directory(p: Handle, path: Ptr, start: number, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_sd_file_info(p: Handle, path: Ptr, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_sd_delete(p: Handle, path: Ptr, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_sd_download(p: Handle, path: Ptr, offset: bigint, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_sd_abort(p: Handle, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_sd_entry_count(p: Handle): number;
+  shimmer_host_core_logandstream_sd_entry_name(p: Handle, i: number): Ptr;
+  shimmer_host_core_logandstream_sd_entry_values(p: Handle, i: number, count: Ptr): Ptr;
+  shimmer_host_core_logandstream_sd_backup_path(p: Handle, cardPath: Ptr, importStamp: Ptr): Ptr;
+  shimmer_host_core_logandstream_sd_companion_kind_count(): number;
+  shimmer_host_core_logandstream_sd_companion_kind_name(kind: number): Ptr;
+  shimmer_host_core_logandstream_sd_companion_extension_count(kind: number): number;
+  shimmer_host_core_logandstream_sd_companion_extension(kind: number, i: number): Ptr;
+  shimmer_host_core_logandstream_sd_companion_path(p: Handle, dataPath: Ptr, kind: number, extension: number): Ptr;
+  shimmer_host_core_logandstream_sd_data_path_for_companion(p: Handle, path: Ptr): Ptr;
+  shimmer_host_core_logandstream_read_names(p: Handle, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_write_names(p: Handle, btClassic: Ptr, ble: Ptr, usbProduct: Ptr, usbManufacturer: Ptr, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_restore_stock_names(p: Handle, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_set_reboot_on_disconnect(p: Handle, arm: number, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_names(p: Handle, field: number): Ptr;
+  shimmer_host_core_logandstream_names_valid(p: Handle): number;
+  shimmer_host_core_logandstream_name_limit(p: Handle, field: number): number;
+  shimmer_host_core_logandstream_name_problem(p: Handle, field: number, text: Ptr): Ptr;
+  shimmer_host_core_logandstream_name_preview(p: Handle, field: number, text: Ptr): Ptr;
+  shimmer_host_core_logandstream_stock_name(p: Handle, field: number): Ptr;
 
-  shimmer_host_core_config_new_from_device(p: Handle): Handle;
-  shimmer_host_core_config_new_from_older_device(p: Handle): Handle;
-  shimmer_host_core_config_new(
+  shimmer_host_core_logandstream_config_new_from_device(p: Handle): Handle;
+  shimmer_host_core_logandstream_config_new_from_older_device(p: Handle): Handle;
+  shimmer_host_core_logandstream_config_new(
     hardware: number,
     firmwareMajor: number,
     firmwareMinor: number,
@@ -195,56 +195,56 @@ export interface Exports {
     data: Ptr,
     len: number,
   ): Handle;
-  shimmer_host_core_config_free(c: Handle): void;
-  shimmer_host_core_config_bytes(c: Handle, len: Ptr): Ptr;
-  shimmer_host_core_config_sampling_rate(c: Handle): number;
-  shimmer_host_core_config_set_sampling_rate(c: Handle, rateHz: number): number;
-  shimmer_host_core_config_setting_count(c: Handle): number;
-  shimmer_host_core_config_setting_key(c: Handle, i: number): Ptr;
-  shimmer_host_core_config_setting_label(c: Handle, i: number): Ptr;
-  shimmer_host_core_config_setting_is_text(c: Handle, i: number): number;
-  shimmer_host_core_config_setting_read_only(c: Handle, i: number): Ptr;
-  shimmer_host_core_config_setting_option_count(c: Handle, i: number): number;
-  shimmer_host_core_config_setting_option_value(c: Handle, i: number, j: number): bigint;
-  shimmer_host_core_config_setting_option_label(c: Handle, i: number, j: number): Ptr;
-  shimmer_host_core_config_get(c: Handle, key: Ptr, value: Ptr): number;
-  shimmer_host_core_config_set(c: Handle, key: Ptr, value: bigint): number;
-  shimmer_host_core_config_get_text(c: Handle, key: Ptr): Ptr;
-  shimmer_host_core_config_set_text(c: Handle, key: Ptr, text: Ptr): number;
-  shimmer_host_core_config_sensor_count(c: Handle): number;
-  shimmer_host_core_config_sensor_key(c: Handle, i: number): Ptr;
-  shimmer_host_core_config_sensor_enabled(c: Handle, key: Ptr): number;
-  shimmer_host_core_config_sensor_unavailable(c: Handle, key: Ptr): Ptr;
-  shimmer_host_core_config_exg_mode_count(c: Handle): number;
-  shimmer_host_core_config_exg_mode_label(c: Handle, i: number): Ptr;
-  shimmer_host_core_config_exg_mode_sensor(c: Handle, i: number): Ptr;
-  shimmer_host_core_config_exg_mode(c: Handle): number;
-  shimmer_host_core_config_set_exg_mode(c: Handle, i: number): number;
-  shimmer_host_core_config_rate_row_count(c: Handle): number;
-  shimmer_host_core_config_rate_row(c: Handle, i: number, sensor: Ptr, hz: Ptr, covers: Ptr): number;
-  shimmer_host_core_config_setting_gate(c: Handle, key: Ptr): Ptr;
-  shimmer_host_core_config_set_sensor_enabled(c: Handle, key: Ptr, on: number): number;
-  shimmer_host_core_config_note_count(c: Handle): number;
-  shimmer_host_core_config_note(c: Handle, i: number): Ptr;
-  shimmer_host_core_config_problem_count(c: Handle): number;
-  shimmer_host_core_config_problem(c: Handle, i: number): Ptr;
-  shimmer_host_core_config_message(c: Handle): Ptr;
-  shimmer_host_core_config_set_event_channel(c: Handle, on: number): number;
-  shimmer_host_core_config_set_audio(c: Handle, on: number): number;
-  shimmer_host_core_config_apply_firmware_rules(p: Handle, c: Handle): number;
-  shimmer_host_core_audio_mode_records_speech(value: number): number;
-  shimmer_host_core_button_mode_records_presses(raw: number): number;
-  shimmer_host_core_button_mode_logging(raw: number): number;
-  shimmer_host_core_join_button_mode(recordsPresses: number, logging: number): number;
-  shimmer_host_core_can_record_presses_with(logging: number): number;
-  shimmer_host_core_with_press_recording(raw: number, userButtonEnable: number): number;
-  shimmer_host_core_button_logging_option_count(): number;
-  shimmer_host_core_button_logging_option_value(i: number): number;
-  shimmer_host_core_button_logging_option_label(i: number): Ptr;
-  shimmer_host_core_sr_board_count(hardware: number): number;
-  shimmer_host_core_sr_board_id(hardware: number, i: number): number;
-  shimmer_host_core_sr_board_name(hardware: number, i: number): Ptr;
-  shimmer_host_core_sr_board_label(hardware: number, i: number): Ptr;
+  shimmer_host_core_logandstream_config_free(c: Handle): void;
+  shimmer_host_core_logandstream_config_bytes(c: Handle, len: Ptr): Ptr;
+  shimmer_host_core_logandstream_config_sampling_rate(c: Handle): number;
+  shimmer_host_core_logandstream_config_set_sampling_rate(c: Handle, rateHz: number): number;
+  shimmer_host_core_logandstream_config_setting_count(c: Handle): number;
+  shimmer_host_core_logandstream_config_setting_key(c: Handle, i: number): Ptr;
+  shimmer_host_core_logandstream_config_setting_label(c: Handle, i: number): Ptr;
+  shimmer_host_core_logandstream_config_setting_is_text(c: Handle, i: number): number;
+  shimmer_host_core_logandstream_config_setting_read_only(c: Handle, i: number): Ptr;
+  shimmer_host_core_logandstream_config_setting_option_count(c: Handle, i: number): number;
+  shimmer_host_core_logandstream_config_setting_option_value(c: Handle, i: number, j: number): bigint;
+  shimmer_host_core_logandstream_config_setting_option_label(c: Handle, i: number, j: number): Ptr;
+  shimmer_host_core_logandstream_config_get(c: Handle, key: Ptr, value: Ptr): number;
+  shimmer_host_core_logandstream_config_set(c: Handle, key: Ptr, value: bigint): number;
+  shimmer_host_core_logandstream_config_get_text(c: Handle, key: Ptr): Ptr;
+  shimmer_host_core_logandstream_config_set_text(c: Handle, key: Ptr, text: Ptr): number;
+  shimmer_host_core_logandstream_config_sensor_count(c: Handle): number;
+  shimmer_host_core_logandstream_config_sensor_key(c: Handle, i: number): Ptr;
+  shimmer_host_core_logandstream_config_sensor_enabled(c: Handle, key: Ptr): number;
+  shimmer_host_core_logandstream_config_sensor_unavailable(c: Handle, key: Ptr): Ptr;
+  shimmer_host_core_logandstream_config_exg_mode_count(c: Handle): number;
+  shimmer_host_core_logandstream_config_exg_mode_label(c: Handle, i: number): Ptr;
+  shimmer_host_core_logandstream_config_exg_mode_sensor(c: Handle, i: number): Ptr;
+  shimmer_host_core_logandstream_config_exg_mode(c: Handle): number;
+  shimmer_host_core_logandstream_config_set_exg_mode(c: Handle, i: number): number;
+  shimmer_host_core_logandstream_config_rate_row_count(c: Handle): number;
+  shimmer_host_core_logandstream_config_rate_row(c: Handle, i: number, sensor: Ptr, hz: Ptr, covers: Ptr): number;
+  shimmer_host_core_logandstream_config_setting_gate(c: Handle, key: Ptr): Ptr;
+  shimmer_host_core_logandstream_config_set_sensor_enabled(c: Handle, key: Ptr, on: number): number;
+  shimmer_host_core_logandstream_config_note_count(c: Handle): number;
+  shimmer_host_core_logandstream_config_note(c: Handle, i: number): Ptr;
+  shimmer_host_core_logandstream_config_problem_count(c: Handle): number;
+  shimmer_host_core_logandstream_config_problem(c: Handle, i: number): Ptr;
+  shimmer_host_core_logandstream_config_message(c: Handle): Ptr;
+  shimmer_host_core_logandstream_config_set_event_channel(c: Handle, on: number): number;
+  shimmer_host_core_logandstream_config_set_audio(c: Handle, on: number): number;
+  shimmer_host_core_logandstream_config_apply_firmware_rules(p: Handle, c: Handle): number;
+  shimmer_host_core_logandstream_audio_mode_records_speech(value: number): number;
+  shimmer_host_core_logandstream_button_mode_records_presses(raw: number): number;
+  shimmer_host_core_logandstream_button_mode_logging(raw: number): number;
+  shimmer_host_core_logandstream_join_button_mode(recordsPresses: number, logging: number): number;
+  shimmer_host_core_logandstream_can_record_presses_with(logging: number): number;
+  shimmer_host_core_logandstream_with_press_recording(raw: number, userButtonEnable: number): number;
+  shimmer_host_core_logandstream_button_logging_option_count(): number;
+  shimmer_host_core_logandstream_button_logging_option_value(i: number): number;
+  shimmer_host_core_logandstream_button_logging_option_label(i: number): Ptr;
+  shimmer_host_core_logandstream_sr_board_count(hardware: number): number;
+  shimmer_host_core_logandstream_sr_board_id(hardware: number, i: number): number;
+  shimmer_host_core_logandstream_sr_board_name(hardware: number, i: number): Ptr;
+  shimmer_host_core_logandstream_sr_board_label(hardware: number, i: number): Ptr;
 
   shimmer_host_core_verisense_new(): Handle;
   shimmer_host_core_verisense_free(m: Handle): void;
@@ -339,26 +339,26 @@ export interface Exports {
   shimmer_host_core_verisense_block_calibrated(b: Handle, count: Ptr): Ptr;
   shimmer_host_core_verisense_block_raw(b: Handle, count: Ptr): Ptr;
 
-  shimmer_host_core_sd_data_file_new(): Handle;
-  shimmer_host_core_sd_data_file_free(f: Handle): void;
-  shimmer_host_core_sd_data_file_receive(f: Handle, data: Ptr, len: number): number;
-  shimmer_host_core_sd_data_file_finish(f: Handle): number;
-  shimmer_host_core_sd_data_file_sampling_rate(f: Handle): number;
-  shimmer_host_core_sd_data_file_records(f: Handle): number;
-  shimmer_host_core_sd_data_file_dropped_records(f: Handle): number;
-  shimmer_host_core_sd_data_file_channel_count(f: Handle): number;
-  shimmer_host_core_sd_data_file_channel_name(f: Handle, i: number): Ptr;
-  shimmer_host_core_sd_data_file_channel_units(f: Handle, i: number): Ptr;
-  shimmer_host_core_sd_data_file_channel_format(f: Handle, i: number): number;
-  shimmer_host_core_sd_data_file_next_event(f: Handle): number;
-  shimmer_host_core_sd_data_file_event_text(f: Handle): Ptr;
-  shimmer_host_core_sd_data_file_event_values(f: Handle, count: Ptr): Ptr;
-  shimmer_host_core_sd_data_file_event_packet(f: Handle, len: Ptr): Ptr;
-  shimmer_host_core_sd_data_file_button_log_mode(f: Handle): number;
-  shimmer_host_core_sd_data_file_audio_mode(f: Handle): number;
-  shimmer_host_core_sd_data_file_calibration_warning_count(f: Handle): number;
-  shimmer_host_core_sd_data_file_calibration_warning_key(f: Handle, i: number): Ptr;
-  shimmer_host_core_sd_data_file_calibration_warning(f: Handle, i: number): Ptr;
+  shimmer_host_core_logandstream_sd_data_file_new(): Handle;
+  shimmer_host_core_logandstream_sd_data_file_free(f: Handle): void;
+  shimmer_host_core_logandstream_sd_data_file_receive(f: Handle, data: Ptr, len: number): number;
+  shimmer_host_core_logandstream_sd_data_file_finish(f: Handle): number;
+  shimmer_host_core_logandstream_sd_data_file_sampling_rate(f: Handle): number;
+  shimmer_host_core_logandstream_sd_data_file_records(f: Handle): number;
+  shimmer_host_core_logandstream_sd_data_file_dropped_records(f: Handle): number;
+  shimmer_host_core_logandstream_sd_data_file_channel_count(f: Handle): number;
+  shimmer_host_core_logandstream_sd_data_file_channel_name(f: Handle, i: number): Ptr;
+  shimmer_host_core_logandstream_sd_data_file_channel_units(f: Handle, i: number): Ptr;
+  shimmer_host_core_logandstream_sd_data_file_channel_format(f: Handle, i: number): number;
+  shimmer_host_core_logandstream_sd_data_file_next_event(f: Handle): number;
+  shimmer_host_core_logandstream_sd_data_file_event_text(f: Handle): Ptr;
+  shimmer_host_core_logandstream_sd_data_file_event_values(f: Handle, count: Ptr): Ptr;
+  shimmer_host_core_logandstream_sd_data_file_event_packet(f: Handle, len: Ptr): Ptr;
+  shimmer_host_core_logandstream_sd_data_file_button_log_mode(f: Handle): number;
+  shimmer_host_core_logandstream_sd_data_file_audio_mode(f: Handle): number;
+  shimmer_host_core_logandstream_sd_data_file_calibration_warning_count(f: Handle): number;
+  shimmer_host_core_logandstream_sd_data_file_calibration_warning_key(f: Handle, i: number): Ptr;
+  shimmer_host_core_logandstream_sd_data_file_calibration_warning(f: Handle, i: number): Ptr;
 
   shimmer_host_core_if820_update_new(image: Ptr, len: number, firstChunk: number): Handle;
   shimmer_host_core_if820_update_free(u: Handle): void;
@@ -399,28 +399,28 @@ export interface Exports {
   shimmer_host_core_reconnector_cancel(r: Handle): number;
   shimmer_host_core_reconnector_next_action(r: Handle): number;
   shimmer_host_core_reconnector_action_values(r: Handle, count: Ptr): Ptr;
-  shimmer_host_core_plan_stream_resume(
+  shimmer_host_core_logandstream_plan_stream_resume(
     streamingBefore: number,
     sdLoggingBefore: number,
     streamingAfter: number,
     sdLoggingAfter: number,
   ): number;
 
-  shimmer_host_core_dock_new(): Handle;
-  shimmer_host_core_dock_free(d: Handle): void;
-  shimmer_host_core_dock_connect(d: Handle, mono: Time, wall: Time): number;
-  shimmer_host_core_dock_receive(d: Handle, data: Ptr, len: number, mono: Time, wall: Time): number;
-  shimmer_host_core_dock_tick(d: Handle, mono: Time, wall: Time): number;
-  shimmer_host_core_dock_link_lost(d: Handle, reason: Ptr, mono: Time, wall: Time): number;
-  shimmer_host_core_dock_read_battery(d: Handle, mono: Time, wall: Time): number;
-  shimmer_host_core_dock_read_real_time_clock(d: Handle, mono: Time, wall: Time): number;
-  shimmer_host_core_dock_set_real_time_clock(d: Handle, mono: Time, wall: Time): number;
-  shimmer_host_core_dock_read_configuration(d: Handle, mono: Time, wall: Time): number;
-  shimmer_host_core_dock_write_configuration(d: Handle, data: Ptr, len: number, mono: Time, wall: Time): number;
-  shimmer_host_core_dock_set_clock_with_configuration(d: Handle, on: number): number;
-  shimmer_host_core_dock_clock_with_configuration(d: Handle): number;
-  shimmer_host_core_dock_read_expansion_board_memory(d: Handle, offset: number, length: number, mono: Time, wall: Time): number;
-  shimmer_host_core_dock_write_expansion_board_memory(
+  shimmer_host_core_logandstream_dock_new(): Handle;
+  shimmer_host_core_logandstream_dock_free(d: Handle): void;
+  shimmer_host_core_logandstream_dock_connect(d: Handle, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_dock_receive(d: Handle, data: Ptr, len: number, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_dock_tick(d: Handle, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_dock_link_lost(d: Handle, reason: Ptr, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_dock_read_battery(d: Handle, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_dock_read_real_time_clock(d: Handle, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_dock_set_real_time_clock(d: Handle, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_dock_read_configuration(d: Handle, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_dock_write_configuration(d: Handle, data: Ptr, len: number, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_dock_set_clock_with_configuration(d: Handle, on: number): number;
+  shimmer_host_core_logandstream_dock_clock_with_configuration(d: Handle): number;
+  shimmer_host_core_logandstream_dock_read_expansion_board_memory(d: Handle, offset: number, length: number, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_dock_write_expansion_board_memory(
     d: Handle,
     offset: number,
     data: Ptr,
@@ -428,13 +428,13 @@ export interface Exports {
     mono: Time,
     wall: Time,
   ): number;
-  shimmer_host_core_dock_read_bluetooth_module_version(d: Handle, mono: Time, wall: Time): number;
-  shimmer_host_core_dock_start_factory_test(d: Handle, suite: number, mono: Time, wall: Time): number;
-  shimmer_host_core_dock_read_clock_set_time(d: Handle, mono: Time, wall: Time): number;
-  shimmer_host_core_dock_clock_set_time(d: Handle): number;
-  shimmer_host_core_dock_write_expansion_board_id(d: Handle, offset: number, data: Ptr, len: number, mono: Time, wall: Time): number;
-  shimmer_host_core_dock_enter_bootloader(d: Handle, seconds: number, mono: Time, wall: Time): number;
-  shimmer_host_core_dock_write_expansion_board(
+  shimmer_host_core_logandstream_dock_read_bluetooth_module_version(d: Handle, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_dock_start_factory_test(d: Handle, suite: number, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_dock_read_clock_set_time(d: Handle, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_dock_clock_set_time(d: Handle): number;
+  shimmer_host_core_logandstream_dock_write_expansion_board_id(d: Handle, offset: number, data: Ptr, len: number, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_dock_enter_bootloader(d: Handle, seconds: number, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_dock_write_expansion_board(
     d: Handle,
     boardId: number,
     revision: number,
@@ -442,59 +442,59 @@ export interface Exports {
     mono: Time,
     wall: Time,
   ): number;
-  shimmer_host_core_dock_state(d: Handle): number;
-  shimmer_host_core_dock_next_deadline(d: Handle): bigint;
-  shimmer_host_core_dock_mac_address(d: Handle): Ptr;
-  shimmer_host_core_dock_configuration(d: Handle, len: Ptr): Ptr;
-  shimmer_host_core_dock_device(d: Handle, item: number): number;
-  shimmer_host_core_config_new_from_dock(d: Handle): Handle;
-  shimmer_host_core_dock_next_write(d: Handle, len: Ptr): Ptr;
-  shimmer_host_core_dock_next_event(d: Handle): number;
-  shimmer_host_core_dock_event_state(d: Handle): number;
-  shimmer_host_core_dock_event_text(d: Handle): Ptr;
-  shimmer_host_core_dock_event_values(d: Handle, count: Ptr): Ptr;
-  shimmer_host_core_dock_event_bytes(d: Handle, len: Ptr): Ptr;
-  shimmer_host_core_dock_names_unsupported(d: Handle): Ptr;
-  shimmer_host_core_dock_read_names(d: Handle, data: Ptr, len: number): number;
-  shimmer_host_core_dock_names(d: Handle, field: number): Ptr;
-  shimmer_host_core_dock_names_problem(d: Handle): Ptr;
-  shimmer_host_core_dock_build_names(d: Handle, btClassic: Ptr, ble: Ptr, usbProduct: Ptr, usbManufacturer: Ptr, len: Ptr): Ptr;
-  shimmer_host_core_dock_name_limit(d: Handle, field: number): number;
-  shimmer_host_core_dock_name_problem(d: Handle, field: number, text: Ptr): Ptr;
-  shimmer_host_core_dock_name_preview(d: Handle, field: number, text: Ptr): Ptr;
-  shimmer_host_core_dock_stock_name(d: Handle, field: number): Ptr;
-  shimmer_host_core_dock_calibration_count(d: Handle): number;
-  shimmer_host_core_dock_calibration_sensor_id(d: Handle, i: number): number;
-  shimmer_host_core_dock_calibration_range(d: Handle, i: number): number;
-  shimmer_host_core_dock_calibration_sensor_key(d: Handle, i: number): Ptr;
-  shimmer_host_core_dock_calibration_range_label(d: Handle, i: number): Ptr;
-  shimmer_host_core_dock_calibration_values(d: Handle, i: number, count: Ptr): Ptr;
-  shimmer_host_core_dock_calibration_warning_count(d: Handle): number;
-  shimmer_host_core_dock_calibration_warning_key(d: Handle, i: number): Ptr;
-  shimmer_host_core_dock_calibration_warning(d: Handle, i: number): Ptr;
-  shimmer_host_core_dock_config_rewritten_range_count(d: Handle): number;
-  shimmer_host_core_dock_config_rewritten_range_start(d: Handle, i: number): number;
-  shimmer_host_core_dock_config_rewritten_range_length(d: Handle, i: number): number;
-  shimmer_host_core_dock_config_rewritten_range_mask(d: Handle, i: number): number;
-  shimmer_host_core_smart_dock_new(): Handle;
-  shimmer_host_core_smart_dock_free(b: Handle): void;
-  shimmer_host_core_smart_dock_connect(b: Handle, mono: Time, wall: Time): number;
-  shimmer_host_core_smart_dock_receive(b: Handle, data: Ptr, len: number, mono: Time, wall: Time): number;
-  shimmer_host_core_smart_dock_tick(b: Handle, mono: Time, wall: Time): number;
-  shimmer_host_core_smart_dock_link_lost(b: Handle, reason: Ptr, mono: Time, wall: Time): number;
-  shimmer_host_core_smart_dock_read_occupancy(b: Handle, mono: Time, wall: Time): number;
-  shimmer_host_core_smart_dock_read_active_slot(b: Handle, mono: Time, wall: Time): number;
-  shimmer_host_core_smart_dock_select_slot(b: Handle, slot: number, access: number, mono: Time, wall: Time): number;
-  shimmer_host_core_smart_dock_disconnect_all_slots(b: Handle, mono: Time, wall: Time): number;
-  shimmer_host_core_smart_dock_state(b: Handle): number;
-  shimmer_host_core_smart_dock_next_deadline(b: Handle): bigint;
-  shimmer_host_core_smart_dock_base(b: Handle, item: number): number;
-  shimmer_host_core_smart_dock_slot_count(b: Handle): number;
-  shimmer_host_core_smart_dock_next_write(b: Handle, len: Ptr): Ptr;
-  shimmer_host_core_smart_dock_next_event(b: Handle): number;
-  shimmer_host_core_smart_dock_event_state(b: Handle): number;
-  shimmer_host_core_smart_dock_event_text(b: Handle): Ptr;
-  shimmer_host_core_smart_dock_event_values(b: Handle, count: Ptr): Ptr;
+  shimmer_host_core_logandstream_dock_state(d: Handle): number;
+  shimmer_host_core_logandstream_dock_next_deadline(d: Handle): bigint;
+  shimmer_host_core_logandstream_dock_mac_address(d: Handle): Ptr;
+  shimmer_host_core_logandstream_dock_configuration(d: Handle, len: Ptr): Ptr;
+  shimmer_host_core_logandstream_dock_device(d: Handle, item: number): number;
+  shimmer_host_core_logandstream_config_new_from_dock(d: Handle): Handle;
+  shimmer_host_core_logandstream_dock_next_write(d: Handle, len: Ptr): Ptr;
+  shimmer_host_core_logandstream_dock_next_event(d: Handle): number;
+  shimmer_host_core_logandstream_dock_event_state(d: Handle): number;
+  shimmer_host_core_logandstream_dock_event_text(d: Handle): Ptr;
+  shimmer_host_core_logandstream_dock_event_values(d: Handle, count: Ptr): Ptr;
+  shimmer_host_core_logandstream_dock_event_bytes(d: Handle, len: Ptr): Ptr;
+  shimmer_host_core_logandstream_dock_names_unsupported(d: Handle): Ptr;
+  shimmer_host_core_logandstream_dock_read_names(d: Handle, data: Ptr, len: number): number;
+  shimmer_host_core_logandstream_dock_names(d: Handle, field: number): Ptr;
+  shimmer_host_core_logandstream_dock_names_problem(d: Handle): Ptr;
+  shimmer_host_core_logandstream_dock_build_names(d: Handle, btClassic: Ptr, ble: Ptr, usbProduct: Ptr, usbManufacturer: Ptr, len: Ptr): Ptr;
+  shimmer_host_core_logandstream_dock_name_limit(d: Handle, field: number): number;
+  shimmer_host_core_logandstream_dock_name_problem(d: Handle, field: number, text: Ptr): Ptr;
+  shimmer_host_core_logandstream_dock_name_preview(d: Handle, field: number, text: Ptr): Ptr;
+  shimmer_host_core_logandstream_dock_stock_name(d: Handle, field: number): Ptr;
+  shimmer_host_core_logandstream_dock_calibration_count(d: Handle): number;
+  shimmer_host_core_logandstream_dock_calibration_sensor_id(d: Handle, i: number): number;
+  shimmer_host_core_logandstream_dock_calibration_range(d: Handle, i: number): number;
+  shimmer_host_core_logandstream_dock_calibration_sensor_key(d: Handle, i: number): Ptr;
+  shimmer_host_core_logandstream_dock_calibration_range_label(d: Handle, i: number): Ptr;
+  shimmer_host_core_logandstream_dock_calibration_values(d: Handle, i: number, count: Ptr): Ptr;
+  shimmer_host_core_logandstream_dock_calibration_warning_count(d: Handle): number;
+  shimmer_host_core_logandstream_dock_calibration_warning_key(d: Handle, i: number): Ptr;
+  shimmer_host_core_logandstream_dock_calibration_warning(d: Handle, i: number): Ptr;
+  shimmer_host_core_logandstream_dock_config_rewritten_range_count(d: Handle): number;
+  shimmer_host_core_logandstream_dock_config_rewritten_range_start(d: Handle, i: number): number;
+  shimmer_host_core_logandstream_dock_config_rewritten_range_length(d: Handle, i: number): number;
+  shimmer_host_core_logandstream_dock_config_rewritten_range_mask(d: Handle, i: number): number;
+  shimmer_host_core_smartdock_new(): Handle;
+  shimmer_host_core_smartdock_free(b: Handle): void;
+  shimmer_host_core_smartdock_connect(b: Handle, mono: Time, wall: Time): number;
+  shimmer_host_core_smartdock_receive(b: Handle, data: Ptr, len: number, mono: Time, wall: Time): number;
+  shimmer_host_core_smartdock_tick(b: Handle, mono: Time, wall: Time): number;
+  shimmer_host_core_smartdock_link_lost(b: Handle, reason: Ptr, mono: Time, wall: Time): number;
+  shimmer_host_core_smartdock_read_occupancy(b: Handle, mono: Time, wall: Time): number;
+  shimmer_host_core_smartdock_read_active_slot(b: Handle, mono: Time, wall: Time): number;
+  shimmer_host_core_smartdock_select_slot(b: Handle, slot: number, access: number, mono: Time, wall: Time): number;
+  shimmer_host_core_smartdock_disconnect_all_slots(b: Handle, mono: Time, wall: Time): number;
+  shimmer_host_core_smartdock_state(b: Handle): number;
+  shimmer_host_core_smartdock_next_deadline(b: Handle): bigint;
+  shimmer_host_core_smartdock_base(b: Handle, item: number): number;
+  shimmer_host_core_smartdock_slot_count(b: Handle): number;
+  shimmer_host_core_smartdock_next_write(b: Handle, len: Ptr): Ptr;
+  shimmer_host_core_smartdock_next_event(b: Handle): number;
+  shimmer_host_core_smartdock_event_state(b: Handle): number;
+  shimmer_host_core_smartdock_event_text(b: Handle): Ptr;
+  shimmer_host_core_smartdock_event_values(b: Handle, count: Ptr): Ptr;
   shimmer_host_core_neurolynq_span_new(): Handle;
   shimmer_host_core_neurolynq_span_free(s: Handle): void;
   shimmer_host_core_neurolynq_span_connect(s: Handle, mono: Time, wall: Time): number;
@@ -665,30 +665,30 @@ export interface Exports {
   shimmer_host_core_neurolynq_port_probe_step_count(p: Handle): number;
   shimmer_host_core_neurolynq_port_probe_step_text(p: Handle, step: number, item: number): Ptr;
 
-  shimmer_host_core_sd_session_new(): Handle;
-  shimmer_host_core_sd_session_free(s: Handle): void;
-  shimmer_host_core_sd_session_choose_files(s: Handle, names: Ptr): number;
-  shimmer_host_core_sd_session_file_name(s: Handle, i: number): Ptr;
-  shimmer_host_core_sd_session_refusal(s: Handle): Ptr;
-  shimmer_host_core_sd_session_start_file(s: Handle, name: Ptr): number;
-  shimmer_host_core_sd_session_receive(s: Handle, data: Ptr, len: number): number;
-  shimmer_host_core_sd_session_finish_file(s: Handle): number;
-  shimmer_host_core_sd_session_finish(s: Handle): number;
-  shimmer_host_core_sd_session_sampling_rate(s: Handle): number;
-  shimmer_host_core_sd_session_records(s: Handle): number;
-  shimmer_host_core_sd_session_dropped_records(s: Handle): number;
-  shimmer_host_core_sd_session_channel_count(s: Handle): number;
-  shimmer_host_core_sd_session_channel_name(s: Handle, i: number): Ptr;
-  shimmer_host_core_sd_session_channel_units(s: Handle, i: number): Ptr;
-  shimmer_host_core_sd_session_channel_format(s: Handle, i: number): number;
-  shimmer_host_core_sd_session_next_event(s: Handle): number;
-  shimmer_host_core_sd_session_event_text(s: Handle): Ptr;
-  shimmer_host_core_sd_session_event_values(s: Handle, count: Ptr): Ptr;
-  shimmer_host_core_sd_session_event_packet(s: Handle, len: Ptr): Ptr;
-  shimmer_host_core_sd_session_button_log_mode(s: Handle): number;
-  shimmer_host_core_sd_session_audio_mode(s: Handle): number;
+  shimmer_host_core_logandstream_sd_session_new(): Handle;
+  shimmer_host_core_logandstream_sd_session_free(s: Handle): void;
+  shimmer_host_core_logandstream_sd_session_choose_files(s: Handle, names: Ptr): number;
+  shimmer_host_core_logandstream_sd_session_file_name(s: Handle, i: number): Ptr;
+  shimmer_host_core_logandstream_sd_session_refusal(s: Handle): Ptr;
+  shimmer_host_core_logandstream_sd_session_start_file(s: Handle, name: Ptr): number;
+  shimmer_host_core_logandstream_sd_session_receive(s: Handle, data: Ptr, len: number): number;
+  shimmer_host_core_logandstream_sd_session_finish_file(s: Handle): number;
+  shimmer_host_core_logandstream_sd_session_finish(s: Handle): number;
+  shimmer_host_core_logandstream_sd_session_sampling_rate(s: Handle): number;
+  shimmer_host_core_logandstream_sd_session_records(s: Handle): number;
+  shimmer_host_core_logandstream_sd_session_dropped_records(s: Handle): number;
+  shimmer_host_core_logandstream_sd_session_channel_count(s: Handle): number;
+  shimmer_host_core_logandstream_sd_session_channel_name(s: Handle, i: number): Ptr;
+  shimmer_host_core_logandstream_sd_session_channel_units(s: Handle, i: number): Ptr;
+  shimmer_host_core_logandstream_sd_session_channel_format(s: Handle, i: number): number;
+  shimmer_host_core_logandstream_sd_session_next_event(s: Handle): number;
+  shimmer_host_core_logandstream_sd_session_event_text(s: Handle): Ptr;
+  shimmer_host_core_logandstream_sd_session_event_values(s: Handle, count: Ptr): Ptr;
+  shimmer_host_core_logandstream_sd_session_event_packet(s: Handle, len: Ptr): Ptr;
+  shimmer_host_core_logandstream_sd_session_button_log_mode(s: Handle): number;
+  shimmer_host_core_logandstream_sd_session_audio_mode(s: Handle): number;
 
-  shimmer_host_core_factory_test_report_parse(text: Ptr): Handle;
+  shimmer_host_core_logandstream_factory_test_report_parse(text: Ptr): Handle;
   shimmer_host_core_factory_test_report_free(r: Handle): void;
   shimmer_host_core_factory_test_report_record_count(r: Handle): number;
   shimmer_host_core_factory_test_report_field_count(r: Handle, record: number): number;
@@ -822,9 +822,9 @@ export interface Exports {
   shimmer_host_core_verisense_files_set_calibration(f: Handle, c: Handle): number;
   shimmer_host_core_verisense_factory_test_report_parse(text: Ptr): Handle;
 
-  shimmer_host_core_event_file_parse(data: Ptr, len: number): Handle;
-  shimmer_host_core_audio_wav_header_parse(data: Ptr, len: number, fileLength: bigint): Handle;
-  shimmer_host_core_audio_fingerprint_file_parse(data: Ptr, len: number): Handle;
+  shimmer_host_core_logandstream_event_file_parse(data: Ptr, len: number): Handle;
+  shimmer_host_core_logandstream_audio_wav_header_parse(data: Ptr, len: number, fileLength: bigint): Handle;
+  shimmer_host_core_logandstream_audio_fingerprint_file_parse(data: Ptr, len: number): Handle;
   shimmer_host_core_file_records_free(r: Handle): void;
   shimmer_host_core_file_records_refusal(r: Handle): Ptr;
   shimmer_host_core_file_records_record_count(r: Handle): number;
@@ -944,71 +944,71 @@ export class WasmCore implements Core {
 
   // --- The protocol ----------------------------------------------------------------------------
 
-  protocolNew(): Handle {
-    return this.x.shimmer_host_core_new();
+  logandstreamNew(): Handle {
+    return this.x.shimmer_host_core_logandstream_new();
   }
 
-  protocolFree(p: Handle): void {
-    this.x.shimmer_host_core_free(p);
+  logandstreamFree(p: Handle): void {
+    this.x.shimmer_host_core_logandstream_free(p);
   }
 
-  connect(p: Handle, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_connect(p, BigInt(monotonicMs), BigInt(wallMs));
+  logandstreamConnect(p: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_logandstream_connect(p, BigInt(monotonicMs), BigInt(wallMs));
   }
 
-  receive(p: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number {
+  logandstreamReceive(p: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number {
     return this.withBytes(data, (ptr, len) =>
-      this.x.shimmer_host_core_receive(p, ptr, len, BigInt(monotonicMs), BigInt(wallMs)),
+      this.x.shimmer_host_core_logandstream_receive(p, ptr, len, BigInt(monotonicMs), BigInt(wallMs)),
     );
   }
 
-  tick(p: Handle, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_tick(p, BigInt(monotonicMs), BigInt(wallMs));
+  logandstreamTick(p: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_logandstream_tick(p, BigInt(monotonicMs), BigInt(wallMs));
   }
 
-  startStreaming(p: Handle, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_start_streaming(p, BigInt(monotonicMs), BigInt(wallMs));
+  logandstreamStartStreaming(p: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_logandstream_start_streaming(p, BigInt(monotonicMs), BigInt(wallMs));
   }
 
-  stopStreaming(p: Handle, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_stop_streaming(p, BigInt(monotonicMs), BigInt(wallMs));
+  logandstreamStopStreaming(p: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_logandstream_stop_streaming(p, BigInt(monotonicMs), BigInt(wallMs));
   }
 
-  startDataRateTest(p: Handle, durationMs: number, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_start_data_rate_test(p, durationMs, BigInt(monotonicMs), BigInt(wallMs));
+  logandstreamStartDataRateTest(p: Handle, durationMs: number, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_logandstream_start_data_rate_test(p, durationMs, BigInt(monotonicMs), BigInt(wallMs));
   }
 
-  setSamplingRate(p: Handle, rateHz: number, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_set_sampling_rate(p, rateHz, BigInt(monotonicMs), BigInt(wallMs));
+  logandstreamSetSamplingRate(p: Handle, rateHz: number, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_logandstream_set_sampling_rate(p, rateHz, BigInt(monotonicMs), BigInt(wallMs));
   }
 
-  readBattery(p: Handle, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_read_battery(p, BigInt(monotonicMs), BigInt(wallMs));
+  logandstreamReadBattery(p: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_logandstream_read_battery(p, BigInt(monotonicMs), BigInt(wallMs));
   }
 
-  readStatus(p: Handle, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_read_status(p, BigInt(monotonicMs), BigInt(wallMs));
+  logandstreamReadStatus(p: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_logandstream_read_status(p, BigInt(monotonicMs), BigInt(wallMs));
   }
 
-  linkLost(p: Handle, reason: string, monotonicMs: number, wallMs: number): number {
+  logandstreamLinkLost(p: Handle, reason: string, monotonicMs: number, wallMs: number): number {
     return this.withText(reason, (ptr) =>
-      this.x.shimmer_host_core_link_lost(p, ptr, BigInt(monotonicMs), BigInt(wallMs)),
+      this.x.shimmer_host_core_logandstream_link_lost(p, ptr, BigInt(monotonicMs), BigInt(wallMs)),
     );
   }
 
-  writeConfiguration(p: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number {
+  logandstreamWriteConfiguration(p: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number {
     return this.withBytes(data, (ptr, len) =>
-      this.x.shimmer_host_core_write_configuration(p, ptr, len, BigInt(monotonicMs), BigInt(wallMs)),
+      this.x.shimmer_host_core_logandstream_write_configuration(p, ptr, len, BigInt(monotonicMs), BigInt(wallMs)),
     );
   }
 
-  writeExgRegisters(p: Handle, registers: Uint8Array, monotonicMs: number, wallMs: number): number {
+  logandstreamWriteExgRegisters(p: Handle, registers: Uint8Array, monotonicMs: number, wallMs: number): number {
     return this.withBytes(registers, (ptr, len) =>
-      this.x.shimmer_host_core_write_exg_registers(p, ptr, len, BigInt(monotonicMs), BigInt(wallMs)),
+      this.x.shimmer_host_core_logandstream_write_exg_registers(p, ptr, len, BigInt(monotonicMs), BigInt(wallMs)),
     );
   }
 
-  writeCalibration(
+  logandstreamWriteCalibration(
     p: Handle,
     sensorId: number,
     range: number,
@@ -1021,7 +1021,7 @@ export class WasmCore implements Core {
     const values = [...Array.from(offset), ...Array.from(sensitivity), ...Array.from(alignment)];
     const [s, a] = [8 * offset.length, 8 * (offset.length + sensitivity.length)];
     return this.withDoubles(values, (ptr) =>
-      this.x.shimmer_host_core_write_calibration(
+      this.x.shimmer_host_core_logandstream_write_calibration(
         p,
         sensorId,
         range,
@@ -1034,111 +1034,111 @@ export class WasmCore implements Core {
     );
   }
 
-  readRealTimeClock(p: Handle, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_read_real_time_clock(p, BigInt(monotonicMs), BigInt(wallMs));
+  logandstreamReadRealTimeClock(p: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_logandstream_read_real_time_clock(p, BigInt(monotonicMs), BigInt(wallMs));
   }
 
-  setRealTimeClock(p: Handle, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_set_real_time_clock(p, BigInt(monotonicMs), BigInt(wallMs));
+  logandstreamSetRealTimeClock(p: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_logandstream_set_real_time_clock(p, BigInt(monotonicMs), BigInt(wallMs));
   }
 
-  setRealTimeClockAt(p: Handle, atMs: number, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_set_real_time_clock_at(p, BigInt(atMs), BigInt(monotonicMs), BigInt(wallMs));
+  logandstreamSetRealTimeClockAt(p: Handle, atMs: number, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_logandstream_set_real_time_clock_at(p, BigInt(atMs), BigInt(monotonicMs), BigInt(wallMs));
   }
 
-  setAutoClock(p: Handle, on: boolean): number {
-    return this.x.shimmer_host_core_set_auto_clock(p, on ? 1 : 0);
+  logandstreamSetAutoClock(p: Handle, on: boolean): number {
+    return this.x.shimmer_host_core_logandstream_set_auto_clock(p, on ? 1 : 0);
   }
 
-  autoClock(p: Handle): number {
-    return this.x.shimmer_host_core_auto_clock(p);
+  logandstreamAutoClock(p: Handle): number {
+    return this.x.shimmer_host_core_logandstream_auto_clock(p);
   }
 
-  setKeepAlive(p: Handle, on: boolean): number {
-    return this.x.shimmer_host_core_set_keep_alive(p, on ? 1 : 0);
+  logandstreamSetKeepAlive(p: Handle, on: boolean): number {
+    return this.x.shimmer_host_core_logandstream_set_keep_alive(p, on ? 1 : 0);
   }
 
-  keepAlive(p: Handle): number {
-    return this.x.shimmer_host_core_keep_alive(p);
+  logandstreamKeepAlive(p: Handle): number {
+    return this.x.shimmer_host_core_logandstream_keep_alive(p);
   }
 
-  setStreamKeepAlive(p: Handle, on: boolean): number {
-    return this.x.shimmer_host_core_set_stream_keep_alive(p, on ? 1 : 0);
+  logandstreamSetStreamKeepAlive(p: Handle, on: boolean): number {
+    return this.x.shimmer_host_core_logandstream_set_stream_keep_alive(p, on ? 1 : 0);
   }
 
-  streamKeepAlive(p: Handle): number {
-    return this.x.shimmer_host_core_stream_keep_alive(p);
+  logandstreamStreamKeepAlive(p: Handle): number {
+    return this.x.shimmer_host_core_logandstream_stream_keep_alive(p);
   }
 
-  setFirstStreamQuiet(p: Handle, on: boolean): number {
-    return this.x.shimmer_host_core_set_first_stream_quiet(p, on ? 1 : 0);
+  logandstreamSetFirstStreamQuiet(p: Handle, on: boolean): number {
+    return this.x.shimmer_host_core_logandstream_set_first_stream_quiet(p, on ? 1 : 0);
   }
 
-  firstStreamQuiet(p: Handle): number {
-    return this.x.shimmer_host_core_first_stream_quiet(p);
+  logandstreamFirstStreamQuiet(p: Handle): number {
+    return this.x.shimmer_host_core_logandstream_first_stream_quiet(p);
   }
 
-  setSensorClockTime(p: Handle, on: boolean): number {
-    return this.x.shimmer_host_core_set_sensor_clock_time(p, on ? 1 : 0);
+  logandstreamSetSensorClockTime(p: Handle, on: boolean): number {
+    return this.x.shimmer_host_core_logandstream_set_sensor_clock_time(p, on ? 1 : 0);
   }
 
-  sensorClockTime(p: Handle): number {
-    return this.x.shimmer_host_core_sensor_clock_time(p);
+  logandstreamSensorClockTime(p: Handle): number {
+    return this.x.shimmer_host_core_logandstream_sensor_clock_time(p);
   }
 
-  timelineValues(p: Handle): Float64Array {
-    return this.doublesOut(this.x.shimmer_host_core_timeline_values(p, this.scratch));
+  logandstreamTimelineValues(p: Handle): Float64Array {
+    return this.doublesOut(this.x.shimmer_host_core_logandstream_timeline_values(p, this.scratch));
   }
 
-  startLogging(p: Handle, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_start_logging(p, BigInt(monotonicMs), BigInt(wallMs));
+  logandstreamStartLogging(p: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_logandstream_start_logging(p, BigInt(monotonicMs), BigInt(wallMs));
   }
 
-  stopLogging(p: Handle, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_stop_logging(p, BigInt(monotonicMs), BigInt(wallMs));
+  logandstreamStopLogging(p: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_logandstream_stop_logging(p, BigInt(monotonicMs), BigInt(wallMs));
   }
 
-  startStreamingAndLogging(p: Handle, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_start_streaming_and_logging(p, BigInt(monotonicMs), BigInt(wallMs));
+  logandstreamStartStreamingAndLogging(p: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_logandstream_start_streaming_and_logging(p, BigInt(monotonicMs), BigInt(wallMs));
   }
 
-  stopStreamingAndLogging(p: Handle, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_stop_streaming_and_logging(p, BigInt(monotonicMs), BigInt(wallMs));
+  logandstreamStopStreamingAndLogging(p: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_logandstream_stop_streaming_and_logging(p, BigInt(monotonicMs), BigInt(wallMs));
   }
 
-  startFactoryTest(p: Handle, suite: number, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_start_factory_test(p, suite, BigInt(monotonicMs), BigInt(wallMs));
+  logandstreamStartFactoryTest(p: Handle, suite: number, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_logandstream_start_factory_test(p, suite, BigInt(monotonicMs), BigInt(wallMs));
   }
 
-  readBluetoothModuleVersion(p: Handle, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_read_bluetooth_module_version(p, BigInt(monotonicMs), BigInt(wallMs));
+  logandstreamReadBluetoothModuleVersion(p: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_logandstream_read_bluetooth_module_version(p, BigInt(monotonicMs), BigInt(wallMs));
   }
 
-  toggleLed(p: Handle, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_toggle_led(p, BigInt(monotonicMs), BigInt(wallMs));
+  logandstreamToggleLed(p: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_logandstream_toggle_led(p, BigInt(monotonicMs), BigInt(wallMs));
   }
 
-  updateSdLogConfig(p: Handle, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_update_sd_log_config(p, BigInt(monotonicMs), BigInt(wallMs));
+  logandstreamUpdateSdLogConfig(p: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_logandstream_update_sd_log_config(p, BigInt(monotonicMs), BigInt(wallMs));
   }
 
-  setCrcMode(p: Handle, mode: number, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_set_crc_mode(p, mode, BigInt(monotonicMs), BigInt(wallMs));
+  logandstreamSetCrcMode(p: Handle, mode: number, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_logandstream_set_crc_mode(p, mode, BigInt(monotonicMs), BigInt(wallMs));
   }
 
-  crcMode(p: Handle): number {
-    return this.x.shimmer_host_core_crc_mode(p);
+  logandstreamCrcMode(p: Handle): number {
+    return this.x.shimmer_host_core_logandstream_crc_mode(p);
   }
 
-  setHandshakeCrcMode(p: Handle, mode: number): number {
-    return this.x.shimmer_host_core_set_handshake_crc_mode(p, mode);
+  logandstreamSetHandshakeCrcMode(p: Handle, mode: number): number {
+    return this.x.shimmer_host_core_logandstream_set_handshake_crc_mode(p, mode);
   }
 
-  handshakeCrcMode(p: Handle): number {
-    return this.x.shimmer_host_core_handshake_crc_mode(p);
+  logandstreamHandshakeCrcMode(p: Handle): number {
+    return this.x.shimmer_host_core_logandstream_handshake_crc_mode(p);
   }
 
-  writeExpansionBoard(
+  logandstreamWriteExpansionBoard(
     p: Handle,
     boardId: number,
     revision: number,
@@ -1146,7 +1146,7 @@ export class WasmCore implements Core {
     monotonicMs: number,
     wallMs: number,
   ): number {
-    return this.x.shimmer_host_core_write_expansion_board(
+    return this.x.shimmer_host_core_logandstream_write_expansion_board(
       p,
       boardId,
       revision,
@@ -1156,27 +1156,27 @@ export class WasmCore implements Core {
     );
   }
 
-  crcFailures(p: Handle): number {
-    return Number(this.x.shimmer_host_core_crc_failures(p));
+  logandstreamCrcFailures(p: Handle): number {
+    return Number(this.x.shimmer_host_core_logandstream_crc_failures(p));
   }
 
-  updateCalibrationDump(p: Handle, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_update_calibration_dump(p, BigInt(monotonicMs), BigInt(wallMs));
+  logandstreamUpdateCalibrationDump(p: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_logandstream_update_calibration_dump(p, BigInt(monotonicMs), BigInt(wallMs));
   }
 
-  readConfiguration(p: Handle, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_read_configuration(p, BigInt(monotonicMs), BigInt(wallMs));
+  logandstreamReadConfiguration(p: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_logandstream_read_configuration(p, BigInt(monotonicMs), BigInt(wallMs));
   }
 
-  inquire(p: Handle, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_inquire(p, BigInt(monotonicMs), BigInt(wallMs));
+  logandstreamInquire(p: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_logandstream_inquire(p, BigInt(monotonicMs), BigInt(wallMs));
   }
 
-  readCalibrationDump(p: Handle, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_read_calibration_dump(p, BigInt(monotonicMs), BigInt(wallMs));
+  logandstreamReadCalibrationDump(p: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_logandstream_read_calibration_dump(p, BigInt(monotonicMs), BigInt(wallMs));
   }
 
-  writeRunningSettings(
+  logandstreamWriteRunningSettings(
     p: Handle,
     rateHz: number,
     sensors: Uint8Array,
@@ -1186,7 +1186,7 @@ export class WasmCore implements Core {
     wallMs: number,
   ): number {
     return this.withBytes(sensors, (ptr, len) =>
-      this.x.shimmer_host_core_write_running_settings(
+      this.x.shimmer_host_core_logandstream_write_running_settings(
         p,
         rateHz,
         ptr,
@@ -1199,111 +1199,111 @@ export class WasmCore implements Core {
     );
   }
 
-  writeCalibrationDump(p: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number {
+  logandstreamWriteCalibrationDump(p: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number {
     return this.withBytes(data, (ptr, len) =>
-      this.x.shimmer_host_core_write_calibration_dump(p, ptr, len, BigInt(monotonicMs), BigInt(wallMs)),
+      this.x.shimmer_host_core_logandstream_write_calibration_dump(p, ptr, len, BigInt(monotonicMs), BigInt(wallMs)),
     );
   }
 
-  readConfigurationMemory(p: Handle, offset: number, length: number, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_read_configuration_memory(p, offset, length, BigInt(monotonicMs), BigInt(wallMs));
+  logandstreamReadConfigurationMemory(p: Handle, offset: number, length: number, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_logandstream_read_configuration_memory(p, offset, length, BigInt(monotonicMs), BigInt(wallMs));
   }
 
-  writeConfigurationMemory(p: Handle, offset: number, data: Uint8Array, monotonicMs: number, wallMs: number): number {
+  logandstreamWriteConfigurationMemory(p: Handle, offset: number, data: Uint8Array, monotonicMs: number, wallMs: number): number {
     return this.withBytes(data, (ptr, len) =>
-      this.x.shimmer_host_core_write_configuration_memory(p, offset, ptr, len, BigInt(monotonicMs), BigInt(wallMs)),
+      this.x.shimmer_host_core_logandstream_write_configuration_memory(p, offset, ptr, len, BigInt(monotonicMs), BigInt(wallMs)),
     );
   }
 
-  readExpansionBoardMemory(p: Handle, offset: number, length: number, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_read_expansion_board_memory(p, offset, length, BigInt(monotonicMs), BigInt(wallMs));
+  logandstreamReadExpansionBoardMemory(p: Handle, offset: number, length: number, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_logandstream_read_expansion_board_memory(p, offset, length, BigInt(monotonicMs), BigInt(wallMs));
   }
 
-  writeExpansionBoardMemory(p: Handle, offset: number, data: Uint8Array, monotonicMs: number, wallMs: number): number {
+  logandstreamWriteExpansionBoardMemory(p: Handle, offset: number, data: Uint8Array, monotonicMs: number, wallMs: number): number {
     return this.withBytes(data, (ptr, len) =>
-      this.x.shimmer_host_core_write_expansion_board_memory(p, offset, ptr, len, BigInt(monotonicMs), BigInt(wallMs)),
+      this.x.shimmer_host_core_logandstream_write_expansion_board_memory(p, offset, ptr, len, BigInt(monotonicMs), BigInt(wallMs)),
     );
   }
 
-  memoryRead(p: Handle): Uint8Array<ArrayBuffer> | null {
-    return this.bytesOut(this.x.shimmer_host_core_memory_read(p, this.scratch));
+  logandstreamMemoryRead(p: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_host_core_logandstream_memory_read(p, this.scratch));
   }
 
-  memoryReadValues(p: Handle): Float64Array {
-    return this.doublesOut(this.x.shimmer_host_core_memory_read_values(p, this.scratch));
+  logandstreamMemoryReadValues(p: Handle): Float64Array {
+    return this.doublesOut(this.x.shimmer_host_core_logandstream_memory_read_values(p, this.scratch));
   }
 
-  configure(p: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number {
+  logandstreamConfigure(p: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number {
     return this.withBytes(data, (ptr, len) =>
-      this.x.shimmer_host_core_configure(p, ptr, len, BigInt(monotonicMs), BigInt(wallMs)),
+      this.x.shimmer_host_core_logandstream_configure(p, ptr, len, BigInt(monotonicMs), BigInt(wallMs)),
     );
   }
 
-  probeEventChannel(p: Handle, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_probe_event_channel(p, BigInt(monotonicMs), BigInt(wallMs));
+  logandstreamProbeEventChannel(p: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_logandstream_probe_event_channel(p, BigInt(monotonicMs), BigInt(wallMs));
   }
 
-  setEventStream(p: Handle, enabled: boolean, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_set_event_stream(p, enabled ? 1 : 0, BigInt(monotonicMs), BigInt(wallMs));
+  logandstreamSetEventStream(p: Handle, enabled: boolean, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_logandstream_set_event_stream(p, enabled ? 1 : 0, BigInt(monotonicMs), BigInt(wallMs));
   }
 
-  readEventChannelStatus(p: Handle, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_read_event_channel_status(p, BigInt(monotonicMs), BigInt(wallMs));
+  logandstreamReadEventChannelStatus(p: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_logandstream_read_event_channel_status(p, BigInt(monotonicMs), BigInt(wallMs));
   }
 
-  probeAudio(p: Handle, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_probe_audio(p, BigInt(monotonicMs), BigInt(wallMs));
+  logandstreamProbeAudio(p: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_logandstream_probe_audio(p, BigInt(monotonicMs), BigInt(wallMs));
   }
 
-  readAudioStatus(p: Handle, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_read_audio_status(p, BigInt(monotonicMs), BigInt(wallMs));
+  logandstreamReadAudioStatus(p: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_logandstream_read_audio_status(p, BigInt(monotonicMs), BigInt(wallMs));
   }
 
-  eventChannel(p: Handle): number {
-    return this.x.shimmer_host_core_event_channel(p);
+  logandstreamEventChannel(p: Handle): number {
+    return this.x.shimmer_host_core_logandstream_event_channel(p);
   }
 
-  audio(p: Handle): number {
-    return this.x.shimmer_host_core_audio(p);
+  logandstreamAudio(p: Handle): number {
+    return this.x.shimmer_host_core_logandstream_audio(p);
   }
 
-  sdFreeSpace(p: Handle, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_sd_free_space(p, BigInt(monotonicMs), BigInt(wallMs));
+  logandstreamSdFreeSpace(p: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_logandstream_sd_free_space(p, BigInt(monotonicMs), BigInt(wallMs));
   }
 
-  sdListDirectory(p: Handle, path: string, start: number, monotonicMs: number, wallMs: number): number {
+  logandstreamSdListDirectory(p: Handle, path: string, start: number, monotonicMs: number, wallMs: number): number {
     return this.withText(path, (ptr) =>
-      this.x.shimmer_host_core_sd_list_directory(p, ptr, start, BigInt(monotonicMs), BigInt(wallMs)),
+      this.x.shimmer_host_core_logandstream_sd_list_directory(p, ptr, start, BigInt(monotonicMs), BigInt(wallMs)),
     );
   }
 
-  sdFileInfo(p: Handle, path: string, monotonicMs: number, wallMs: number): number {
+  logandstreamSdFileInfo(p: Handle, path: string, monotonicMs: number, wallMs: number): number {
     return this.withText(path, (ptr) =>
-      this.x.shimmer_host_core_sd_file_info(p, ptr, BigInt(monotonicMs), BigInt(wallMs)),
+      this.x.shimmer_host_core_logandstream_sd_file_info(p, ptr, BigInt(monotonicMs), BigInt(wallMs)),
     );
   }
 
-  sdDelete(p: Handle, path: string, monotonicMs: number, wallMs: number): number {
+  logandstreamSdDelete(p: Handle, path: string, monotonicMs: number, wallMs: number): number {
     return this.withText(path, (ptr) =>
-      this.x.shimmer_host_core_sd_delete(p, ptr, BigInt(monotonicMs), BigInt(wallMs)),
+      this.x.shimmer_host_core_logandstream_sd_delete(p, ptr, BigInt(monotonicMs), BigInt(wallMs)),
     );
   }
 
-  sdDownload(p: Handle, path: string, offset: number, monotonicMs: number, wallMs: number): number {
+  logandstreamSdDownload(p: Handle, path: string, offset: number, monotonicMs: number, wallMs: number): number {
     return this.withText(path, (ptr) =>
-      this.x.shimmer_host_core_sd_download(p, ptr, BigInt(offset), BigInt(monotonicMs), BigInt(wallMs)),
+      this.x.shimmer_host_core_logandstream_sd_download(p, ptr, BigInt(offset), BigInt(monotonicMs), BigInt(wallMs)),
     );
   }
 
-  sdAbort(p: Handle, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_sd_abort(p, BigInt(monotonicMs), BigInt(wallMs));
+  logandstreamSdAbort(p: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_logandstream_sd_abort(p, BigInt(monotonicMs), BigInt(wallMs));
   }
 
-  readNames(p: Handle, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_read_names(p, BigInt(monotonicMs), BigInt(wallMs));
+  logandstreamReadNames(p: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_logandstream_read_names(p, BigInt(monotonicMs), BigInt(wallMs));
   }
 
-  writeNames(
+  logandstreamWriteNames(
     p: Handle,
     btClassic: string,
     ble: string,
@@ -1316,236 +1316,236 @@ export class WasmCore implements Core {
       this.withText(ble, (b) =>
         this.withText(usbProduct, (u) =>
           this.withText(usbManufacturer, (m) =>
-            this.x.shimmer_host_core_write_names(p, c, b, u, m, BigInt(monotonicMs), BigInt(wallMs)),
+            this.x.shimmer_host_core_logandstream_write_names(p, c, b, u, m, BigInt(monotonicMs), BigInt(wallMs)),
           ),
         ),
       ),
     );
   }
 
-  restoreStockNames(p: Handle, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_restore_stock_names(p, BigInt(monotonicMs), BigInt(wallMs));
+  logandstreamRestoreStockNames(p: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_logandstream_restore_stock_names(p, BigInt(monotonicMs), BigInt(wallMs));
   }
 
-  setRebootOnDisconnect(p: Handle, arm: boolean, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_set_reboot_on_disconnect(p, arm ? 1 : 0, BigInt(monotonicMs), BigInt(wallMs));
+  logandstreamSetRebootOnDisconnect(p: Handle, arm: boolean, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_logandstream_set_reboot_on_disconnect(p, arm ? 1 : 0, BigInt(monotonicMs), BigInt(wallMs));
   }
 
-  state(p: Handle): number {
-    return this.x.shimmer_host_core_state(p);
+  logandstreamState(p: Handle): number {
+    return this.x.shimmer_host_core_logandstream_state(p);
   }
 
-  nextDeadline(p: Handle): number {
-    return Number(this.x.shimmer_host_core_next_deadline(p));
+  logandstreamNextDeadline(p: Handle): number {
+    return Number(this.x.shimmer_host_core_logandstream_next_deadline(p));
   }
 
-  samplingRate(p: Handle): number {
-    return this.x.shimmer_host_core_sampling_rate(p);
+  logandstreamSamplingRate(p: Handle): number {
+    return this.x.shimmer_host_core_logandstream_sampling_rate(p);
   }
 
-  channelCount(p: Handle): number {
-    return this.x.shimmer_host_core_channel_count(p);
+  logandstreamChannelCount(p: Handle): number {
+    return this.x.shimmer_host_core_logandstream_channel_count(p);
   }
 
-  channelName(p: Handle, i: number): string | null {
-    return this.text(this.x.shimmer_host_core_channel_name(p, i));
+  logandstreamChannelName(p: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_host_core_logandstream_channel_name(p, i));
   }
 
-  channelUnits(p: Handle, i: number): string | null {
-    return this.text(this.x.shimmer_host_core_channel_units(p, i));
+  logandstreamChannelUnits(p: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_host_core_logandstream_channel_units(p, i));
   }
 
-  channelFormat(p: Handle, i: number): number {
-    return this.x.shimmer_host_core_channel_format(p, i);
+  logandstreamChannelFormat(p: Handle, i: number): number {
+    return this.x.shimmer_host_core_logandstream_channel_format(p, i);
   }
 
-  configuration(p: Handle): Uint8Array<ArrayBuffer> | null {
-    return this.bytesOut(this.x.shimmer_host_core_configuration(p, this.scratch));
+  logandstreamConfiguration(p: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_host_core_logandstream_configuration(p, this.scratch));
   }
 
-  calibrationDump(p: Handle): Uint8Array<ArrayBuffer> | null {
-    return this.bytesOut(this.x.shimmer_host_core_calibration_dump(p, this.scratch));
+  logandstreamCalibrationDump(p: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_host_core_logandstream_calibration_dump(p, this.scratch));
   }
 
-  inquiryResponse(p: Handle): Uint8Array<ArrayBuffer> | null {
-    return this.bytesOut(this.x.shimmer_host_core_inquiry_response(p, this.scratch));
+  logandstreamInquiryResponse(p: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_host_core_logandstream_inquiry_response(p, this.scratch));
   }
 
-  inquiryChannelIds(p: Handle): Uint8Array<ArrayBuffer> | null {
-    return this.bytesOut(this.x.shimmer_host_core_inquiry_channel_ids(p, this.scratch));
+  logandstreamInquiryChannelIds(p: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_host_core_logandstream_inquiry_channel_ids(p, this.scratch));
   }
 
-  statusBytes(p: Handle): Uint8Array<ArrayBuffer> | null {
-    return this.bytesOut(this.x.shimmer_host_core_status_bytes(p, this.scratch));
+  logandstreamStatusBytes(p: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_host_core_logandstream_status_bytes(p, this.scratch));
   }
 
-  statusPushed(p: Handle): number {
-    return this.x.shimmer_host_core_status_pushed(p);
+  logandstreamStatusPushed(p: Handle): number {
+    return this.x.shimmer_host_core_logandstream_status_pushed(p);
   }
 
-  configRewrittenRangeCount(p: Handle): number {
-    return this.x.shimmer_host_core_config_rewritten_range_count(p);
+  logandstreamConfigRewrittenRangeCount(p: Handle): number {
+    return this.x.shimmer_host_core_logandstream_config_rewritten_range_count(p);
   }
 
-  configRewrittenRangeStart(p: Handle, i: number): number {
-    return this.x.shimmer_host_core_config_rewritten_range_start(p, i);
+  logandstreamConfigRewrittenRangeStart(p: Handle, i: number): number {
+    return this.x.shimmer_host_core_logandstream_config_rewritten_range_start(p, i);
   }
 
-  configRewrittenRangeLength(p: Handle, i: number): number {
-    return this.x.shimmer_host_core_config_rewritten_range_length(p, i);
+  logandstreamConfigRewrittenRangeLength(p: Handle, i: number): number {
+    return this.x.shimmer_host_core_logandstream_config_rewritten_range_length(p, i);
   }
 
-  configRewrittenRangeMask(p: Handle, i: number): number {
-    return this.x.shimmer_host_core_config_rewritten_range_mask(p, i);
+  logandstreamConfigRewrittenRangeMask(p: Handle, i: number): number {
+    return this.x.shimmer_host_core_logandstream_config_rewritten_range_mask(p, i);
   }
 
-  device(p: Handle, item: number): number {
-    return this.x.shimmer_host_core_device(p, item);
+  logandstreamDevice(p: Handle, item: number): number {
+    return this.x.shimmer_host_core_logandstream_device(p, item);
   }
 
-  macAddress(p: Handle): string | null {
-    return this.text(this.x.shimmer_host_core_mac_address(p));
+  logandstreamMacAddress(p: Handle): string | null {
+    return this.text(this.x.shimmer_host_core_logandstream_mac_address(p));
   }
 
-  calibrationCount(p: Handle): number {
-    return this.x.shimmer_host_core_calibration_count(p);
+  logandstreamCalibrationCount(p: Handle): number {
+    return this.x.shimmer_host_core_logandstream_calibration_count(p);
   }
 
-  calibrationSensorId(p: Handle, i: number): number {
-    return this.x.shimmer_host_core_calibration_sensor_id(p, i);
+  logandstreamCalibrationSensorId(p: Handle, i: number): number {
+    return this.x.shimmer_host_core_logandstream_calibration_sensor_id(p, i);
   }
 
-  calibrationRange(p: Handle, i: number): number {
-    return this.x.shimmer_host_core_calibration_range(p, i);
+  logandstreamCalibrationRange(p: Handle, i: number): number {
+    return this.x.shimmer_host_core_logandstream_calibration_range(p, i);
   }
 
-  calibrationSensorKey(p: Handle, i: number): string | null {
-    return this.text(this.x.shimmer_host_core_calibration_sensor_key(p, i));
+  logandstreamCalibrationSensorKey(p: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_host_core_logandstream_calibration_sensor_key(p, i));
   }
 
-  calibrationRangeLabel(p: Handle, i: number): string | null {
-    return this.text(this.x.shimmer_host_core_calibration_range_label(p, i));
+  logandstreamCalibrationRangeLabel(p: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_host_core_logandstream_calibration_range_label(p, i));
   }
 
-  calibrationValues(p: Handle, i: number): Float64Array {
-    return this.doublesOut(this.x.shimmer_host_core_calibration_values(p, i, this.scratch));
+  logandstreamCalibrationValues(p: Handle, i: number): Float64Array {
+    return this.doublesOut(this.x.shimmer_host_core_logandstream_calibration_values(p, i, this.scratch));
   }
 
-  calibrationWarningCount(p: Handle): number {
-    return this.x.shimmer_host_core_calibration_warning_count(p);
+  logandstreamCalibrationWarningCount(p: Handle): number {
+    return this.x.shimmer_host_core_logandstream_calibration_warning_count(p);
   }
 
-  calibrationWarningKey(p: Handle, i: number): string | null {
-    return this.text(this.x.shimmer_host_core_calibration_warning_key(p, i));
+  logandstreamCalibrationWarningKey(p: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_host_core_logandstream_calibration_warning_key(p, i));
   }
 
-  calibrationWarning(p: Handle, i: number): string | null {
-    return this.text(this.x.shimmer_host_core_calibration_warning(p, i));
+  logandstreamCalibrationWarning(p: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_host_core_logandstream_calibration_warning(p, i));
   }
 
-  sdEntryCount(p: Handle): number {
-    return this.x.shimmer_host_core_sd_entry_count(p);
+  logandstreamSdEntryCount(p: Handle): number {
+    return this.x.shimmer_host_core_logandstream_sd_entry_count(p);
   }
 
-  sdEntryName(p: Handle, i: number): string | null {
-    return this.text(this.x.shimmer_host_core_sd_entry_name(p, i));
+  logandstreamSdEntryName(p: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_host_core_logandstream_sd_entry_name(p, i));
   }
 
-  sdEntryValues(p: Handle, i: number): Float64Array {
-    return this.doublesOut(this.x.shimmer_host_core_sd_entry_values(p, i, this.scratch));
+  logandstreamSdEntryValues(p: Handle, i: number): Float64Array {
+    return this.doublesOut(this.x.shimmer_host_core_logandstream_sd_entry_values(p, i, this.scratch));
   }
 
-  names(p: Handle, field: number): string | null {
-    return this.text(this.x.shimmer_host_core_names(p, field));
+  logandstreamNames(p: Handle, field: number): string | null {
+    return this.text(this.x.shimmer_host_core_logandstream_names(p, field));
   }
 
-  namesValid(p: Handle): number {
-    return this.x.shimmer_host_core_names_valid(p);
+  logandstreamNamesValid(p: Handle): number {
+    return this.x.shimmer_host_core_logandstream_names_valid(p);
   }
 
-  nameLimit(p: Handle, field: number): number {
-    return this.x.shimmer_host_core_name_limit(p, field);
+  logandstreamNameLimit(p: Handle, field: number): number {
+    return this.x.shimmer_host_core_logandstream_name_limit(p, field);
   }
 
-  nameProblem(p: Handle, field: number, text: string): string | null {
-    return this.withText(text, (t) => this.text(this.x.shimmer_host_core_name_problem(p, field, t)));
+  logandstreamNameProblem(p: Handle, field: number, text: string): string | null {
+    return this.withText(text, (t) => this.text(this.x.shimmer_host_core_logandstream_name_problem(p, field, t)));
   }
 
-  namePreview(p: Handle, field: number, text: string): string | null {
-    return this.withText(text, (t) => this.text(this.x.shimmer_host_core_name_preview(p, field, t)));
+  logandstreamNamePreview(p: Handle, field: number, text: string): string | null {
+    return this.withText(text, (t) => this.text(this.x.shimmer_host_core_logandstream_name_preview(p, field, t)));
   }
 
-  stockName(p: Handle, field: number): string | null {
-    return this.text(this.x.shimmer_host_core_stock_name(p, field));
+  logandstreamStockName(p: Handle, field: number): string | null {
+    return this.text(this.x.shimmer_host_core_logandstream_stock_name(p, field));
   }
 
-  sdBackupPath(p: Handle, cardPath: string, importStamp: string): string | null {
+  logandstreamSdBackupPath(p: Handle, cardPath: string, importStamp: string): string | null {
     return this.withText(cardPath, (card) =>
-      this.withText(importStamp, (stamp) => this.text(this.x.shimmer_host_core_sd_backup_path(p, card, stamp))),
+      this.withText(importStamp, (stamp) => this.text(this.x.shimmer_host_core_logandstream_sd_backup_path(p, card, stamp))),
     );
   }
 
-  sdCompanionKindCount(): number {
-    return this.x.shimmer_host_core_sd_companion_kind_count();
+  logandstreamSdCompanionKindCount(): number {
+    return this.x.shimmer_host_core_logandstream_sd_companion_kind_count();
   }
 
-  sdCompanionKindName(kind: number): string | null {
-    return this.text(this.x.shimmer_host_core_sd_companion_kind_name(kind));
+  logandstreamSdCompanionKindName(kind: number): string | null {
+    return this.text(this.x.shimmer_host_core_logandstream_sd_companion_kind_name(kind));
   }
 
-  sdCompanionExtensionCount(kind: number): number {
-    return this.x.shimmer_host_core_sd_companion_extension_count(kind);
+  logandstreamSdCompanionExtensionCount(kind: number): number {
+    return this.x.shimmer_host_core_logandstream_sd_companion_extension_count(kind);
   }
 
-  sdCompanionExtension(kind: number, i: number): string | null {
-    return this.text(this.x.shimmer_host_core_sd_companion_extension(kind, i));
+  logandstreamSdCompanionExtension(kind: number, i: number): string | null {
+    return this.text(this.x.shimmer_host_core_logandstream_sd_companion_extension(kind, i));
   }
 
-  sdCompanionPath(p: Handle, dataPath: string, kind: number, extension: number): string | null {
+  logandstreamSdCompanionPath(p: Handle, dataPath: string, kind: number, extension: number): string | null {
     return this.withText(dataPath, (data) =>
-      this.text(this.x.shimmer_host_core_sd_companion_path(p, data, kind, extension)),
+      this.text(this.x.shimmer_host_core_logandstream_sd_companion_path(p, data, kind, extension)),
     );
   }
 
-  sdDataPathForCompanion(p: Handle, path: string): string | null {
-    return this.withText(path, (t) => this.text(this.x.shimmer_host_core_sd_data_path_for_companion(p, t)));
+  logandstreamSdDataPathForCompanion(p: Handle, path: string): string | null {
+    return this.withText(path, (t) => this.text(this.x.shimmer_host_core_logandstream_sd_data_path_for_companion(p, t)));
   }
 
-  nextWrite(p: Handle): Uint8Array<ArrayBuffer> | null {
-    return this.bytesOut(this.x.shimmer_host_core_next_write(p, this.scratch));
+  logandstreamNextWrite(p: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_host_core_logandstream_next_write(p, this.scratch));
   }
 
-  nextEvent(p: Handle): number {
-    return this.x.shimmer_host_core_next_event(p);
+  logandstreamNextEvent(p: Handle): number {
+    return this.x.shimmer_host_core_logandstream_next_event(p);
   }
 
-  eventState(p: Handle): number {
-    return this.x.shimmer_host_core_event_state(p);
+  logandstreamEventState(p: Handle): number {
+    return this.x.shimmer_host_core_logandstream_event_state(p);
   }
 
-  eventText(p: Handle): string | null {
-    return this.text(this.x.shimmer_host_core_event_text(p));
+  logandstreamEventText(p: Handle): string | null {
+    return this.text(this.x.shimmer_host_core_logandstream_event_text(p));
   }
 
-  eventValues(p: Handle): Float64Array {
-    return this.doublesOut(this.x.shimmer_host_core_event_values(p, this.scratch));
+  logandstreamEventValues(p: Handle): Float64Array {
+    return this.doublesOut(this.x.shimmer_host_core_logandstream_event_values(p, this.scratch));
   }
 
-  eventPacket(p: Handle): Uint8Array<ArrayBuffer> | null {
-    return this.bytesOut(this.x.shimmer_host_core_event_packet(p, this.scratch));
+  logandstreamEventPacket(p: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_host_core_logandstream_event_packet(p, this.scratch));
   }
 
   // --- Configurations --------------------------------------------------------------------------
 
-  configNewFromDevice(p: Handle): Handle {
-    return this.x.shimmer_host_core_config_new_from_device(p);
+  logandstreamConfigNewFromDevice(p: Handle): Handle {
+    return this.x.shimmer_host_core_logandstream_config_new_from_device(p);
   }
 
-  configNewFromOlderDevice(p: Handle): Handle {
-    return this.x.shimmer_host_core_config_new_from_older_device(p);
+  logandstreamConfigNewFromOlderDevice(p: Handle): Handle {
+    return this.x.shimmer_host_core_logandstream_config_new_from_older_device(p);
   }
 
-  configNew(
+  logandstreamConfigNew(
     hardware: number,
     firmwareMajor: number,
     firmwareMinor: number,
@@ -1556,7 +1556,7 @@ export class WasmCore implements Core {
     data: Uint8Array,
   ): Handle {
     return this.withBytes(data, (ptr, len) =>
-      this.x.shimmer_host_core_config_new(
+      this.x.shimmer_host_core_logandstream_config_new(
         hardware,
         firmwareMajor,
         firmwareMinor,
@@ -1570,215 +1570,215 @@ export class WasmCore implements Core {
     );
   }
 
-  configFree(c: Handle): void {
-    this.x.shimmer_host_core_config_free(c);
+  logandstreamConfigFree(c: Handle): void {
+    this.x.shimmer_host_core_logandstream_config_free(c);
   }
 
-  configBytes(c: Handle): Uint8Array<ArrayBuffer> | null {
-    return this.bytesOut(this.x.shimmer_host_core_config_bytes(c, this.scratch));
+  logandstreamConfigBytes(c: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_host_core_logandstream_config_bytes(c, this.scratch));
   }
 
-  configSamplingRate(c: Handle): number {
-    return this.x.shimmer_host_core_config_sampling_rate(c);
+  logandstreamConfigSamplingRate(c: Handle): number {
+    return this.x.shimmer_host_core_logandstream_config_sampling_rate(c);
   }
 
-  configSetSamplingRate(c: Handle, rateHz: number): number {
-    return this.x.shimmer_host_core_config_set_sampling_rate(c, rateHz);
+  logandstreamConfigSetSamplingRate(c: Handle, rateHz: number): number {
+    return this.x.shimmer_host_core_logandstream_config_set_sampling_rate(c, rateHz);
   }
 
-  configSettingCount(c: Handle): number {
-    return this.x.shimmer_host_core_config_setting_count(c);
+  logandstreamConfigSettingCount(c: Handle): number {
+    return this.x.shimmer_host_core_logandstream_config_setting_count(c);
   }
 
-  configSettingKey(c: Handle, i: number): string | null {
-    return this.text(this.x.shimmer_host_core_config_setting_key(c, i));
+  logandstreamConfigSettingKey(c: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_host_core_logandstream_config_setting_key(c, i));
   }
 
-  configSettingLabel(c: Handle, i: number): string | null {
-    return this.text(this.x.shimmer_host_core_config_setting_label(c, i));
+  logandstreamConfigSettingLabel(c: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_host_core_logandstream_config_setting_label(c, i));
   }
 
-  configSettingIsText(c: Handle, i: number): number {
-    return this.x.shimmer_host_core_config_setting_is_text(c, i);
+  logandstreamConfigSettingIsText(c: Handle, i: number): number {
+    return this.x.shimmer_host_core_logandstream_config_setting_is_text(c, i);
   }
 
-  configSettingReadOnly(c: Handle, i: number): string | null {
-    return this.text(this.x.shimmer_host_core_config_setting_read_only(c, i));
+  logandstreamConfigSettingReadOnly(c: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_host_core_logandstream_config_setting_read_only(c, i));
   }
 
-  configSettingOptionCount(c: Handle, i: number): number {
-    return this.x.shimmer_host_core_config_setting_option_count(c, i);
+  logandstreamConfigSettingOptionCount(c: Handle, i: number): number {
+    return this.x.shimmer_host_core_logandstream_config_setting_option_count(c, i);
   }
 
-  configSettingOptionValue(c: Handle, i: number, j: number): number {
-    return Number(this.x.shimmer_host_core_config_setting_option_value(c, i, j));
+  logandstreamConfigSettingOptionValue(c: Handle, i: number, j: number): number {
+    return Number(this.x.shimmer_host_core_logandstream_config_setting_option_value(c, i, j));
   }
 
-  configSettingOptionLabel(c: Handle, i: number, j: number): string | null {
-    return this.text(this.x.shimmer_host_core_config_setting_option_label(c, i, j));
+  logandstreamConfigSettingOptionLabel(c: Handle, i: number, j: number): string | null {
+    return this.text(this.x.shimmer_host_core_logandstream_config_setting_option_label(c, i, j));
   }
 
-  configGet(c: Handle, key: string): [code: number, value: number] {
+  logandstreamConfigGet(c: Handle, key: string): [code: number, value: number] {
     return this.withText(key, (k) =>
       this.withBuffer(8, (out) => {
-        const code = this.x.shimmer_host_core_config_get(c, k, out);
+        const code = this.x.shimmer_host_core_logandstream_config_get(c, k, out);
         return [code, Number(new DataView(this.x.memory.buffer).getBigInt64(out, true))];
       }),
     );
   }
 
-  configSet(c: Handle, key: string, value: number): number {
-    return this.withText(key, (k) => this.x.shimmer_host_core_config_set(c, k, BigInt(value)));
+  logandstreamConfigSet(c: Handle, key: string, value: number): number {
+    return this.withText(key, (k) => this.x.shimmer_host_core_logandstream_config_set(c, k, BigInt(value)));
   }
 
-  configGetText(c: Handle, key: string): string | null {
-    return this.withText(key, (k) => this.text(this.x.shimmer_host_core_config_get_text(c, k)));
+  logandstreamConfigGetText(c: Handle, key: string): string | null {
+    return this.withText(key, (k) => this.text(this.x.shimmer_host_core_logandstream_config_get_text(c, k)));
   }
 
-  configSetText(c: Handle, key: string, text: string): number {
+  logandstreamConfigSetText(c: Handle, key: string, text: string): number {
     return this.withText(key, (k) =>
-      this.withText(text, (t) => this.x.shimmer_host_core_config_set_text(c, k, t)),
+      this.withText(text, (t) => this.x.shimmer_host_core_logandstream_config_set_text(c, k, t)),
     );
   }
 
-  configSensorCount(c: Handle): number {
-    return this.x.shimmer_host_core_config_sensor_count(c);
+  logandstreamConfigSensorCount(c: Handle): number {
+    return this.x.shimmer_host_core_logandstream_config_sensor_count(c);
   }
 
-  configSensorKey(c: Handle, i: number): string | null {
-    return this.text(this.x.shimmer_host_core_config_sensor_key(c, i));
+  logandstreamConfigSensorKey(c: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_host_core_logandstream_config_sensor_key(c, i));
   }
 
-  configSensorEnabled(c: Handle, key: string): number {
-    return this.withText(key, (k) => this.x.shimmer_host_core_config_sensor_enabled(c, k));
+  logandstreamConfigSensorEnabled(c: Handle, key: string): number {
+    return this.withText(key, (k) => this.x.shimmer_host_core_logandstream_config_sensor_enabled(c, k));
   }
 
-  configSetSensorEnabled(c: Handle, key: string, on: boolean): number {
-    return this.withText(key, (k) => this.x.shimmer_host_core_config_set_sensor_enabled(c, k, on ? 1 : 0));
+  logandstreamConfigSetSensorEnabled(c: Handle, key: string, on: boolean): number {
+    return this.withText(key, (k) => this.x.shimmer_host_core_logandstream_config_set_sensor_enabled(c, k, on ? 1 : 0));
   }
 
-  configSensorUnavailable(c: Handle, key: string): string | null {
-    return this.withText(key, (k) => this.text(this.x.shimmer_host_core_config_sensor_unavailable(c, k)));
+  logandstreamConfigSensorUnavailable(c: Handle, key: string): string | null {
+    return this.withText(key, (k) => this.text(this.x.shimmer_host_core_logandstream_config_sensor_unavailable(c, k)));
   }
 
-  configExgModeCount(c: Handle): number {
-    return this.x.shimmer_host_core_config_exg_mode_count(c);
+  logandstreamConfigExgModeCount(c: Handle): number {
+    return this.x.shimmer_host_core_logandstream_config_exg_mode_count(c);
   }
 
-  configExgModeLabel(c: Handle, i: number): string | null {
-    return this.text(this.x.shimmer_host_core_config_exg_mode_label(c, i));
+  logandstreamConfigExgModeLabel(c: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_host_core_logandstream_config_exg_mode_label(c, i));
   }
 
-  configExgModeSensor(c: Handle, i: number): string | null {
-    return this.text(this.x.shimmer_host_core_config_exg_mode_sensor(c, i));
+  logandstreamConfigExgModeSensor(c: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_host_core_logandstream_config_exg_mode_sensor(c, i));
   }
 
-  configExgMode(c: Handle): number {
-    return this.x.shimmer_host_core_config_exg_mode(c);
+  logandstreamConfigExgMode(c: Handle): number {
+    return this.x.shimmer_host_core_logandstream_config_exg_mode(c);
   }
 
-  configSetExgMode(c: Handle, i: number): number {
-    return this.x.shimmer_host_core_config_set_exg_mode(c, i);
+  logandstreamConfigSetExgMode(c: Handle, i: number): number {
+    return this.x.shimmer_host_core_logandstream_config_set_exg_mode(c, i);
   }
 
-  configRateRowCount(c: Handle): number {
-    return this.x.shimmer_host_core_config_rate_row_count(c);
+  logandstreamConfigRateRowCount(c: Handle): number {
+    return this.x.shimmer_host_core_logandstream_config_rate_row_count(c);
   }
 
-  configRateRow(c: Handle, i: number): [code: number, sensor: string | null, hz: number, covers: number] {
+  logandstreamConfigRateRow(c: Handle, i: number): [code: number, sensor: string | null, hz: number, covers: number] {
     return this.withBuffer(24, (out) => {
-      const code = this.x.shimmer_host_core_config_rate_row(c, i, out, out + 8, out + 16);
+      const code = this.x.shimmer_host_core_logandstream_config_rate_row(c, i, out, out + 8, out + 16);
       const view = new DataView(this.x.memory.buffer);
       return [code, this.text(view.getUint32(out, true)), view.getFloat64(out + 8, true), view.getInt32(out + 16, true)];
     });
   }
 
-  configSettingGate(c: Handle, key: string): string | null {
-    return this.withText(key, (k) => this.text(this.x.shimmer_host_core_config_setting_gate(c, k)));
+  logandstreamConfigSettingGate(c: Handle, key: string): string | null {
+    return this.withText(key, (k) => this.text(this.x.shimmer_host_core_logandstream_config_setting_gate(c, k)));
   }
 
-  configNoteCount(c: Handle): number {
-    return this.x.shimmer_host_core_config_note_count(c);
+  logandstreamConfigNoteCount(c: Handle): number {
+    return this.x.shimmer_host_core_logandstream_config_note_count(c);
   }
 
-  configNote(c: Handle, i: number): string | null {
-    return this.text(this.x.shimmer_host_core_config_note(c, i));
+  logandstreamConfigNote(c: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_host_core_logandstream_config_note(c, i));
   }
 
-  configProblemCount(c: Handle): number {
-    return this.x.shimmer_host_core_config_problem_count(c);
+  logandstreamConfigProblemCount(c: Handle): number {
+    return this.x.shimmer_host_core_logandstream_config_problem_count(c);
   }
 
-  configProblem(c: Handle, i: number): string | null {
-    return this.text(this.x.shimmer_host_core_config_problem(c, i));
+  logandstreamConfigProblem(c: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_host_core_logandstream_config_problem(c, i));
   }
 
-  configMessage(c: Handle): string | null {
-    return this.text(this.x.shimmer_host_core_config_message(c));
+  logandstreamConfigMessage(c: Handle): string | null {
+    return this.text(this.x.shimmer_host_core_logandstream_config_message(c));
   }
 
-  configSetEventChannel(c: Handle, on: boolean): number {
-    return this.x.shimmer_host_core_config_set_event_channel(c, on ? 1 : 0);
+  logandstreamConfigSetEventChannel(c: Handle, on: boolean): number {
+    return this.x.shimmer_host_core_logandstream_config_set_event_channel(c, on ? 1 : 0);
   }
 
-  configSetAudio(c: Handle, on: boolean): number {
-    return this.x.shimmer_host_core_config_set_audio(c, on ? 1 : 0);
+  logandstreamConfigSetAudio(c: Handle, on: boolean): number {
+    return this.x.shimmer_host_core_logandstream_config_set_audio(c, on ? 1 : 0);
   }
 
-  configApplyFirmwareRules(p: Handle, c: Handle): number {
-    return this.x.shimmer_host_core_config_apply_firmware_rules(p, c);
+  logandstreamConfigApplyFirmwareRules(p: Handle, c: Handle): number {
+    return this.x.shimmer_host_core_logandstream_config_apply_firmware_rules(p, c);
   }
 
-  audioModeRecordsSpeech(value: number): number {
-    return this.x.shimmer_host_core_audio_mode_records_speech(value);
+  logandstreamAudioModeRecordsSpeech(value: number): number {
+    return this.x.shimmer_host_core_logandstream_audio_mode_records_speech(value);
   }
 
-  buttonModeRecordsPresses(raw: number): number {
-    return this.x.shimmer_host_core_button_mode_records_presses(raw);
+  logandstreamButtonModeRecordsPresses(raw: number): number {
+    return this.x.shimmer_host_core_logandstream_button_mode_records_presses(raw);
   }
 
-  buttonModeLogging(raw: number): number {
-    return this.x.shimmer_host_core_button_mode_logging(raw);
+  logandstreamButtonModeLogging(raw: number): number {
+    return this.x.shimmer_host_core_logandstream_button_mode_logging(raw);
   }
 
-  joinButtonMode(recordsPresses: boolean, logging: number): number {
-    return this.x.shimmer_host_core_join_button_mode(recordsPresses ? 1 : 0, logging);
+  logandstreamJoinButtonMode(recordsPresses: boolean, logging: number): number {
+    return this.x.shimmer_host_core_logandstream_join_button_mode(recordsPresses ? 1 : 0, logging);
   }
 
-  canRecordPressesWith(logging: number): number {
-    return this.x.shimmer_host_core_can_record_presses_with(logging);
+  logandstreamCanRecordPressesWith(logging: number): number {
+    return this.x.shimmer_host_core_logandstream_can_record_presses_with(logging);
   }
 
-  withPressRecording(raw: number, userButtonEnable: boolean): number {
-    return this.x.shimmer_host_core_with_press_recording(raw, userButtonEnable ? 1 : 0);
+  logandstreamWithPressRecording(raw: number, userButtonEnable: boolean): number {
+    return this.x.shimmer_host_core_logandstream_with_press_recording(raw, userButtonEnable ? 1 : 0);
   }
 
-  buttonLoggingOptionCount(): number {
-    return this.x.shimmer_host_core_button_logging_option_count();
+  logandstreamButtonLoggingOptionCount(): number {
+    return this.x.shimmer_host_core_logandstream_button_logging_option_count();
   }
 
-  buttonLoggingOptionValue(i: number): number {
-    return this.x.shimmer_host_core_button_logging_option_value(i);
+  logandstreamButtonLoggingOptionValue(i: number): number {
+    return this.x.shimmer_host_core_logandstream_button_logging_option_value(i);
   }
 
-  buttonLoggingOptionLabel(i: number): string | null {
-    return this.text(this.x.shimmer_host_core_button_logging_option_label(i));
+  logandstreamButtonLoggingOptionLabel(i: number): string | null {
+    return this.text(this.x.shimmer_host_core_logandstream_button_logging_option_label(i));
   }
 
-  srBoardCount(hardware: number): number {
-    return this.x.shimmer_host_core_sr_board_count(hardware >>> 0);
+  logandstreamSrBoardCount(hardware: number): number {
+    return this.x.shimmer_host_core_logandstream_sr_board_count(hardware >>> 0);
   }
 
-  srBoardId(hardware: number, i: number): number {
-    return this.x.shimmer_host_core_sr_board_id(hardware >>> 0, i);
+  logandstreamSrBoardId(hardware: number, i: number): number {
+    return this.x.shimmer_host_core_logandstream_sr_board_id(hardware >>> 0, i);
   }
 
-  srBoardName(hardware: number, i: number): string | null {
-    return this.text(this.x.shimmer_host_core_sr_board_name(hardware >>> 0, i));
+  logandstreamSrBoardName(hardware: number, i: number): string | null {
+    return this.text(this.x.shimmer_host_core_logandstream_sr_board_name(hardware >>> 0, i));
   }
 
-  srBoardLabel(hardware: number, i: number): string | null {
-    return this.text(this.x.shimmer_host_core_sr_board_label(hardware >>> 0, i));
+  logandstreamSrBoardLabel(hardware: number, i: number): string | null {
+    return this.text(this.x.shimmer_host_core_logandstream_sr_board_label(hardware >>> 0, i));
   }
 
   // --- A Verisense's messages ------------------------------------------------------------------
@@ -2109,84 +2109,84 @@ export class WasmCore implements Core {
 
   // --- SD data files ---------------------------------------------------------------------------
 
-  sdDataFileNew(): Handle {
-    return this.x.shimmer_host_core_sd_data_file_new();
+  logandstreamSdDataFileNew(): Handle {
+    return this.x.shimmer_host_core_logandstream_sd_data_file_new();
   }
 
-  sdDataFileFree(f: Handle): void {
-    this.x.shimmer_host_core_sd_data_file_free(f);
+  logandstreamSdDataFileFree(f: Handle): void {
+    this.x.shimmer_host_core_logandstream_sd_data_file_free(f);
   }
 
-  sdDataFileReceive(f: Handle, data: Uint8Array): number {
-    return this.withBytes(data, (ptr, len) => this.x.shimmer_host_core_sd_data_file_receive(f, ptr, len));
+  logandstreamSdDataFileReceive(f: Handle, data: Uint8Array): number {
+    return this.withBytes(data, (ptr, len) => this.x.shimmer_host_core_logandstream_sd_data_file_receive(f, ptr, len));
   }
 
-  sdDataFileFinish(f: Handle): number {
-    return this.x.shimmer_host_core_sd_data_file_finish(f);
+  logandstreamSdDataFileFinish(f: Handle): number {
+    return this.x.shimmer_host_core_logandstream_sd_data_file_finish(f);
   }
 
-  sdDataFileSamplingRate(f: Handle): number {
-    return this.x.shimmer_host_core_sd_data_file_sampling_rate(f);
+  logandstreamSdDataFileSamplingRate(f: Handle): number {
+    return this.x.shimmer_host_core_logandstream_sd_data_file_sampling_rate(f);
   }
 
-  sdDataFileRecords(f: Handle): number {
-    return this.x.shimmer_host_core_sd_data_file_records(f);
+  logandstreamSdDataFileRecords(f: Handle): number {
+    return this.x.shimmer_host_core_logandstream_sd_data_file_records(f);
   }
 
-  sdDataFileDroppedRecords(f: Handle): number {
-    return this.x.shimmer_host_core_sd_data_file_dropped_records(f);
+  logandstreamSdDataFileDroppedRecords(f: Handle): number {
+    return this.x.shimmer_host_core_logandstream_sd_data_file_dropped_records(f);
   }
 
-  sdDataFileChannelCount(f: Handle): number {
-    return this.x.shimmer_host_core_sd_data_file_channel_count(f);
+  logandstreamSdDataFileChannelCount(f: Handle): number {
+    return this.x.shimmer_host_core_logandstream_sd_data_file_channel_count(f);
   }
 
-  sdDataFileChannelName(f: Handle, i: number): string | null {
-    return this.text(this.x.shimmer_host_core_sd_data_file_channel_name(f, i));
+  logandstreamSdDataFileChannelName(f: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_host_core_logandstream_sd_data_file_channel_name(f, i));
   }
 
-  sdDataFileChannelUnits(f: Handle, i: number): string | null {
-    return this.text(this.x.shimmer_host_core_sd_data_file_channel_units(f, i));
+  logandstreamSdDataFileChannelUnits(f: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_host_core_logandstream_sd_data_file_channel_units(f, i));
   }
 
-  sdDataFileChannelFormat(f: Handle, i: number): number {
-    return this.x.shimmer_host_core_sd_data_file_channel_format(f, i);
+  logandstreamSdDataFileChannelFormat(f: Handle, i: number): number {
+    return this.x.shimmer_host_core_logandstream_sd_data_file_channel_format(f, i);
   }
 
-  sdDataFileNextEvent(f: Handle): number {
-    return this.x.shimmer_host_core_sd_data_file_next_event(f);
+  logandstreamSdDataFileNextEvent(f: Handle): number {
+    return this.x.shimmer_host_core_logandstream_sd_data_file_next_event(f);
   }
 
-  sdDataFileEventText(f: Handle): string | null {
-    return this.text(this.x.shimmer_host_core_sd_data_file_event_text(f));
+  logandstreamSdDataFileEventText(f: Handle): string | null {
+    return this.text(this.x.shimmer_host_core_logandstream_sd_data_file_event_text(f));
   }
 
-  sdDataFileEventValues(f: Handle): Float64Array {
-    return this.doublesOut(this.x.shimmer_host_core_sd_data_file_event_values(f, this.scratch));
+  logandstreamSdDataFileEventValues(f: Handle): Float64Array {
+    return this.doublesOut(this.x.shimmer_host_core_logandstream_sd_data_file_event_values(f, this.scratch));
   }
 
-  sdDataFileEventPacket(f: Handle): Uint8Array<ArrayBuffer> | null {
-    return this.bytesOut(this.x.shimmer_host_core_sd_data_file_event_packet(f, this.scratch));
+  logandstreamSdDataFileEventPacket(f: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_host_core_logandstream_sd_data_file_event_packet(f, this.scratch));
   }
 
-  sdDataFileButtonLogMode(f: Handle): number {
-    return this.x.shimmer_host_core_sd_data_file_button_log_mode(f);
+  logandstreamSdDataFileButtonLogMode(f: Handle): number {
+    return this.x.shimmer_host_core_logandstream_sd_data_file_button_log_mode(f);
   }
 
-  sdDataFileAudioMode(f: Handle): number {
-    return this.x.shimmer_host_core_sd_data_file_audio_mode(f);
+  logandstreamSdDataFileAudioMode(f: Handle): number {
+    return this.x.shimmer_host_core_logandstream_sd_data_file_audio_mode(f);
   }
 
-  sdDataFileCalibrationWarningCount(f: Handle): number {
-    return this.x.shimmer_host_core_sd_data_file_calibration_warning_count(f);
+  logandstreamSdDataFileCalibrationWarningCount(f: Handle): number {
+    return this.x.shimmer_host_core_logandstream_sd_data_file_calibration_warning_count(f);
   }
 
-  sdDataFileCalibrationWarningKey(f: Handle, i: number): string | null {
-    return this.text(this.x.shimmer_host_core_sd_data_file_calibration_warning_key(f, i));
+  logandstreamSdDataFileCalibrationWarningKey(f: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_host_core_logandstream_sd_data_file_calibration_warning_key(f, i));
   }
 
-  sdDataFileCalibrationWarning(f: Handle, i: number): string | null {
-    return this.text(this.x.shimmer_host_core_sd_data_file_calibration_warning(f, i));
+  logandstreamSdDataFileCalibrationWarning(f: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_host_core_logandstream_sd_data_file_calibration_warning(f, i));
   }
 
   if820UpdateNew(image: Uint8Array, firstChunk: number): Handle {
@@ -2329,72 +2329,72 @@ export class WasmCore implements Core {
     return ptr ? this.doublesOut(ptr) : new Float64Array(0);
   }
 
-  planStreamResume(streamingBefore: number, sdLoggingBefore: number, streamingAfter: number, sdLoggingAfter: number): number {
-    return this.x.shimmer_host_core_plan_stream_resume(streamingBefore, sdLoggingBefore, streamingAfter, sdLoggingAfter);
+  logandstreamPlanStreamResume(streamingBefore: number, sdLoggingBefore: number, streamingAfter: number, sdLoggingAfter: number): number {
+    return this.x.shimmer_host_core_logandstream_plan_stream_resume(streamingBefore, sdLoggingBefore, streamingAfter, sdLoggingAfter);
   }
 
   // --- The dock protocol -----------------------------------------------------------------------
 
-  dockNew(): Handle {
-    return this.x.shimmer_host_core_dock_new();
+  logandstreamDockNew(): Handle {
+    return this.x.shimmer_host_core_logandstream_dock_new();
   }
 
-  dockFree(d: Handle): void {
-    this.x.shimmer_host_core_dock_free(d);
+  logandstreamDockFree(d: Handle): void {
+    this.x.shimmer_host_core_logandstream_dock_free(d);
   }
 
-  dockConnect(d: Handle, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_dock_connect(d, BigInt(monotonicMs), BigInt(wallMs));
+  logandstreamDockConnect(d: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_logandstream_dock_connect(d, BigInt(monotonicMs), BigInt(wallMs));
   }
 
-  dockReceive(d: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number {
+  logandstreamDockReceive(d: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number {
     return this.withBytes(data, (ptr, len) =>
-      this.x.shimmer_host_core_dock_receive(d, ptr, len, BigInt(monotonicMs), BigInt(wallMs)),
+      this.x.shimmer_host_core_logandstream_dock_receive(d, ptr, len, BigInt(monotonicMs), BigInt(wallMs)),
     );
   }
 
-  dockTick(d: Handle, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_dock_tick(d, BigInt(monotonicMs), BigInt(wallMs));
+  logandstreamDockTick(d: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_logandstream_dock_tick(d, BigInt(monotonicMs), BigInt(wallMs));
   }
 
-  dockLinkLost(d: Handle, reason: string, monotonicMs: number, wallMs: number): number {
+  logandstreamDockLinkLost(d: Handle, reason: string, monotonicMs: number, wallMs: number): number {
     return this.withText(reason, (r) =>
-      this.x.shimmer_host_core_dock_link_lost(d, r, BigInt(monotonicMs), BigInt(wallMs)),
+      this.x.shimmer_host_core_logandstream_dock_link_lost(d, r, BigInt(monotonicMs), BigInt(wallMs)),
     );
   }
 
-  dockReadBattery(d: Handle, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_dock_read_battery(d, BigInt(monotonicMs), BigInt(wallMs));
+  logandstreamDockReadBattery(d: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_logandstream_dock_read_battery(d, BigInt(monotonicMs), BigInt(wallMs));
   }
 
-  dockReadRealTimeClock(d: Handle, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_dock_read_real_time_clock(d, BigInt(monotonicMs), BigInt(wallMs));
+  logandstreamDockReadRealTimeClock(d: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_logandstream_dock_read_real_time_clock(d, BigInt(monotonicMs), BigInt(wallMs));
   }
 
-  dockSetRealTimeClock(d: Handle, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_dock_set_real_time_clock(d, BigInt(monotonicMs), BigInt(wallMs));
+  logandstreamDockSetRealTimeClock(d: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_logandstream_dock_set_real_time_clock(d, BigInt(monotonicMs), BigInt(wallMs));
   }
 
-  dockReadConfiguration(d: Handle, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_dock_read_configuration(d, BigInt(monotonicMs), BigInt(wallMs));
+  logandstreamDockReadConfiguration(d: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_logandstream_dock_read_configuration(d, BigInt(monotonicMs), BigInt(wallMs));
   }
 
-  dockWriteConfiguration(d: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number {
+  logandstreamDockWriteConfiguration(d: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number {
     return this.withBytes(data, (ptr, len) =>
-      this.x.shimmer_host_core_dock_write_configuration(d, ptr, len, BigInt(monotonicMs), BigInt(wallMs)),
+      this.x.shimmer_host_core_logandstream_dock_write_configuration(d, ptr, len, BigInt(monotonicMs), BigInt(wallMs)),
     );
   }
 
-  dockSetClockWithConfiguration(d: Handle, on: boolean): number {
-    return this.x.shimmer_host_core_dock_set_clock_with_configuration(d, on ? 1 : 0);
+  logandstreamDockSetClockWithConfiguration(d: Handle, on: boolean): number {
+    return this.x.shimmer_host_core_logandstream_dock_set_clock_with_configuration(d, on ? 1 : 0);
   }
 
-  dockClockWithConfiguration(d: Handle): number {
-    return this.x.shimmer_host_core_dock_clock_with_configuration(d);
+  logandstreamDockClockWithConfiguration(d: Handle): number {
+    return this.x.shimmer_host_core_logandstream_dock_clock_with_configuration(d);
   }
 
-  dockReadExpansionBoardMemory(d: Handle, offset: number, length: number, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_dock_read_expansion_board_memory(
+  logandstreamDockReadExpansionBoardMemory(d: Handle, offset: number, length: number, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_logandstream_dock_read_expansion_board_memory(
       d,
       offset,
       length,
@@ -2403,39 +2403,39 @@ export class WasmCore implements Core {
     );
   }
 
-  dockWriteExpansionBoardMemory(d: Handle, offset: number, data: Uint8Array, monotonicMs: number, wallMs: number): number {
+  logandstreamDockWriteExpansionBoardMemory(d: Handle, offset: number, data: Uint8Array, monotonicMs: number, wallMs: number): number {
     return this.withBytes(data, (ptr, len) =>
-      this.x.shimmer_host_core_dock_write_expansion_board_memory(d, offset, ptr, len, BigInt(monotonicMs), BigInt(wallMs)),
+      this.x.shimmer_host_core_logandstream_dock_write_expansion_board_memory(d, offset, ptr, len, BigInt(monotonicMs), BigInt(wallMs)),
     );
   }
 
-  dockReadBluetoothModuleVersion(d: Handle, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_dock_read_bluetooth_module_version(d, BigInt(monotonicMs), BigInt(wallMs));
+  logandstreamDockReadBluetoothModuleVersion(d: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_logandstream_dock_read_bluetooth_module_version(d, BigInt(monotonicMs), BigInt(wallMs));
   }
 
-  dockStartFactoryTest(d: Handle, suite: number, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_dock_start_factory_test(d, suite, BigInt(monotonicMs), BigInt(wallMs));
+  logandstreamDockStartFactoryTest(d: Handle, suite: number, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_logandstream_dock_start_factory_test(d, suite, BigInt(monotonicMs), BigInt(wallMs));
   }
 
-  dockReadClockSetTime(d: Handle, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_dock_read_clock_set_time(d, BigInt(monotonicMs), BigInt(wallMs));
+  logandstreamDockReadClockSetTime(d: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_logandstream_dock_read_clock_set_time(d, BigInt(monotonicMs), BigInt(wallMs));
   }
 
-  dockClockSetTime(d: Handle): number {
-    return this.x.shimmer_host_core_dock_clock_set_time(d);
+  logandstreamDockClockSetTime(d: Handle): number {
+    return this.x.shimmer_host_core_logandstream_dock_clock_set_time(d);
   }
 
-  dockWriteExpansionBoardId(d: Handle, offset: number, data: Uint8Array, monotonicMs: number, wallMs: number): number {
+  logandstreamDockWriteExpansionBoardId(d: Handle, offset: number, data: Uint8Array, monotonicMs: number, wallMs: number): number {
     return this.withBytes(data, (ptr, len) =>
-      this.x.shimmer_host_core_dock_write_expansion_board_id(d, offset, ptr, len, BigInt(monotonicMs), BigInt(wallMs)),
+      this.x.shimmer_host_core_logandstream_dock_write_expansion_board_id(d, offset, ptr, len, BigInt(monotonicMs), BigInt(wallMs)),
     );
   }
 
-  dockEnterBootloader(d: Handle, seconds: number, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_dock_enter_bootloader(d, seconds, BigInt(monotonicMs), BigInt(wallMs));
+  logandstreamDockEnterBootloader(d: Handle, seconds: number, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_logandstream_dock_enter_bootloader(d, seconds, BigInt(monotonicMs), BigInt(wallMs));
   }
 
-  dockWriteExpansionBoard(
+  logandstreamDockWriteExpansionBoard(
     d: Handle,
     boardId: number,
     revision: number,
@@ -2443,7 +2443,7 @@ export class WasmCore implements Core {
     monotonicMs: number,
     wallMs: number,
   ): number {
-    return this.x.shimmer_host_core_dock_write_expansion_board(
+    return this.x.shimmer_host_core_logandstream_dock_write_expansion_board(
       d,
       boardId,
       revision,
@@ -2453,124 +2453,124 @@ export class WasmCore implements Core {
     );
   }
 
-  dockState(d: Handle): number {
-    return this.x.shimmer_host_core_dock_state(d);
+  logandstreamDockState(d: Handle): number {
+    return this.x.shimmer_host_core_logandstream_dock_state(d);
   }
 
-  dockNextDeadline(d: Handle): number {
-    return Number(this.x.shimmer_host_core_dock_next_deadline(d));
+  logandstreamDockNextDeadline(d: Handle): number {
+    return Number(this.x.shimmer_host_core_logandstream_dock_next_deadline(d));
   }
 
-  dockMacAddress(d: Handle): string | null {
-    return this.text(this.x.shimmer_host_core_dock_mac_address(d));
+  logandstreamDockMacAddress(d: Handle): string | null {
+    return this.text(this.x.shimmer_host_core_logandstream_dock_mac_address(d));
   }
 
-  dockConfiguration(d: Handle): Uint8Array<ArrayBuffer> | null {
-    return this.bytesOut(this.x.shimmer_host_core_dock_configuration(d, this.scratch));
+  logandstreamDockConfiguration(d: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_host_core_logandstream_dock_configuration(d, this.scratch));
   }
 
-  dockDevice(d: Handle, item: number): number {
-    return this.x.shimmer_host_core_dock_device(d, item);
+  logandstreamDockDevice(d: Handle, item: number): number {
+    return this.x.shimmer_host_core_logandstream_dock_device(d, item);
   }
 
-  configNewFromDock(d: Handle): Handle {
-    return this.x.shimmer_host_core_config_new_from_dock(d);
+  logandstreamConfigNewFromDock(d: Handle): Handle {
+    return this.x.shimmer_host_core_logandstream_config_new_from_dock(d);
   }
 
-  dockCalibrationCount(d: Handle): number {
-    return this.x.shimmer_host_core_dock_calibration_count(d);
+  logandstreamDockCalibrationCount(d: Handle): number {
+    return this.x.shimmer_host_core_logandstream_dock_calibration_count(d);
   }
 
-  dockCalibrationSensorId(d: Handle, i: number): number {
-    return this.x.shimmer_host_core_dock_calibration_sensor_id(d, i);
+  logandstreamDockCalibrationSensorId(d: Handle, i: number): number {
+    return this.x.shimmer_host_core_logandstream_dock_calibration_sensor_id(d, i);
   }
 
-  dockCalibrationRange(d: Handle, i: number): number {
-    return this.x.shimmer_host_core_dock_calibration_range(d, i);
+  logandstreamDockCalibrationRange(d: Handle, i: number): number {
+    return this.x.shimmer_host_core_logandstream_dock_calibration_range(d, i);
   }
 
-  dockCalibrationSensorKey(d: Handle, i: number): string | null {
-    return this.text(this.x.shimmer_host_core_dock_calibration_sensor_key(d, i));
+  logandstreamDockCalibrationSensorKey(d: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_host_core_logandstream_dock_calibration_sensor_key(d, i));
   }
 
-  dockCalibrationRangeLabel(d: Handle, i: number): string | null {
-    return this.text(this.x.shimmer_host_core_dock_calibration_range_label(d, i));
+  logandstreamDockCalibrationRangeLabel(d: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_host_core_logandstream_dock_calibration_range_label(d, i));
   }
 
-  dockCalibrationValues(d: Handle, i: number): Float64Array {
-    return this.doublesOut(this.x.shimmer_host_core_dock_calibration_values(d, i, this.scratch));
+  logandstreamDockCalibrationValues(d: Handle, i: number): Float64Array {
+    return this.doublesOut(this.x.shimmer_host_core_logandstream_dock_calibration_values(d, i, this.scratch));
   }
 
-  dockCalibrationWarningCount(d: Handle): number {
-    return this.x.shimmer_host_core_dock_calibration_warning_count(d);
+  logandstreamDockCalibrationWarningCount(d: Handle): number {
+    return this.x.shimmer_host_core_logandstream_dock_calibration_warning_count(d);
   }
 
-  dockCalibrationWarningKey(d: Handle, i: number): string | null {
-    return this.text(this.x.shimmer_host_core_dock_calibration_warning_key(d, i));
+  logandstreamDockCalibrationWarningKey(d: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_host_core_logandstream_dock_calibration_warning_key(d, i));
   }
 
-  dockCalibrationWarning(d: Handle, i: number): string | null {
-    return this.text(this.x.shimmer_host_core_dock_calibration_warning(d, i));
+  logandstreamDockCalibrationWarning(d: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_host_core_logandstream_dock_calibration_warning(d, i));
   }
 
-  dockConfigRewrittenRangeCount(d: Handle): number {
-    return this.x.shimmer_host_core_dock_config_rewritten_range_count(d);
+  logandstreamDockConfigRewrittenRangeCount(d: Handle): number {
+    return this.x.shimmer_host_core_logandstream_dock_config_rewritten_range_count(d);
   }
 
-  dockConfigRewrittenRangeStart(d: Handle, i: number): number {
-    return this.x.shimmer_host_core_dock_config_rewritten_range_start(d, i);
+  logandstreamDockConfigRewrittenRangeStart(d: Handle, i: number): number {
+    return this.x.shimmer_host_core_logandstream_dock_config_rewritten_range_start(d, i);
   }
 
-  dockConfigRewrittenRangeLength(d: Handle, i: number): number {
-    return this.x.shimmer_host_core_dock_config_rewritten_range_length(d, i);
+  logandstreamDockConfigRewrittenRangeLength(d: Handle, i: number): number {
+    return this.x.shimmer_host_core_logandstream_dock_config_rewritten_range_length(d, i);
   }
 
-  dockConfigRewrittenRangeMask(d: Handle, i: number): number {
-    return this.x.shimmer_host_core_dock_config_rewritten_range_mask(d, i);
+  logandstreamDockConfigRewrittenRangeMask(d: Handle, i: number): number {
+    return this.x.shimmer_host_core_logandstream_dock_config_rewritten_range_mask(d, i);
   }
 
-  dockNextWrite(d: Handle): Uint8Array<ArrayBuffer> | null {
-    return this.bytesOut(this.x.shimmer_host_core_dock_next_write(d, this.scratch));
+  logandstreamDockNextWrite(d: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_host_core_logandstream_dock_next_write(d, this.scratch));
   }
 
-  dockNextEvent(d: Handle): number {
-    return this.x.shimmer_host_core_dock_next_event(d);
+  logandstreamDockNextEvent(d: Handle): number {
+    return this.x.shimmer_host_core_logandstream_dock_next_event(d);
   }
 
-  dockEventState(d: Handle): number {
-    return this.x.shimmer_host_core_dock_event_state(d);
+  logandstreamDockEventState(d: Handle): number {
+    return this.x.shimmer_host_core_logandstream_dock_event_state(d);
   }
 
-  dockEventText(d: Handle): string | null {
-    return this.text(this.x.shimmer_host_core_dock_event_text(d));
+  logandstreamDockEventText(d: Handle): string | null {
+    return this.text(this.x.shimmer_host_core_logandstream_dock_event_text(d));
   }
 
-  dockEventValues(d: Handle): Float64Array {
-    const ptr = this.x.shimmer_host_core_dock_event_values(d, this.scratch);
+  logandstreamDockEventValues(d: Handle): Float64Array {
+    const ptr = this.x.shimmer_host_core_logandstream_dock_event_values(d, this.scratch);
     return ptr ? this.doublesOut(ptr) : new Float64Array(0);
   }
 
-  dockEventBytes(d: Handle): Uint8Array<ArrayBuffer> | null {
-    return this.bytesOut(this.x.shimmer_host_core_dock_event_bytes(d, this.scratch));
+  logandstreamDockEventBytes(d: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_host_core_logandstream_dock_event_bytes(d, this.scratch));
   }
 
-  dockNamesUnsupported(d: Handle): string | null {
-    return this.text(this.x.shimmer_host_core_dock_names_unsupported(d));
+  logandstreamDockNamesUnsupported(d: Handle): string | null {
+    return this.text(this.x.shimmer_host_core_logandstream_dock_names_unsupported(d));
   }
 
-  dockReadNames(d: Handle, record: Uint8Array): number {
-    return this.withBytes(record, (ptr, len) => this.x.shimmer_host_core_dock_read_names(d, ptr, len));
+  logandstreamDockReadNames(d: Handle, record: Uint8Array): number {
+    return this.withBytes(record, (ptr, len) => this.x.shimmer_host_core_logandstream_dock_read_names(d, ptr, len));
   }
 
-  dockNames(d: Handle, field: number): string | null {
-    return this.text(this.x.shimmer_host_core_dock_names(d, field));
+  logandstreamDockNames(d: Handle, field: number): string | null {
+    return this.text(this.x.shimmer_host_core_logandstream_dock_names(d, field));
   }
 
-  dockNamesProblem(d: Handle): string | null {
-    return this.text(this.x.shimmer_host_core_dock_names_problem(d));
+  logandstreamDockNamesProblem(d: Handle): string | null {
+    return this.text(this.x.shimmer_host_core_logandstream_dock_names_problem(d));
   }
 
-  dockBuildNames(
+  logandstreamDockBuildNames(
     d: Handle,
     btClassic: string,
     ble: string,
@@ -2581,109 +2581,109 @@ export class WasmCore implements Core {
       this.withText(ble, (b) =>
         this.withText(usbProduct, (u) =>
           this.withText(usbManufacturer, (m) =>
-            this.bytesOut(this.x.shimmer_host_core_dock_build_names(d, c, b, u, m, this.scratch)),
+            this.bytesOut(this.x.shimmer_host_core_logandstream_dock_build_names(d, c, b, u, m, this.scratch)),
           ),
         ),
       ),
     );
   }
 
-  dockNameLimit(d: Handle, field: number): number {
-    return this.x.shimmer_host_core_dock_name_limit(d, field);
+  logandstreamDockNameLimit(d: Handle, field: number): number {
+    return this.x.shimmer_host_core_logandstream_dock_name_limit(d, field);
   }
 
-  dockNameProblem(d: Handle, field: number, text: string): string | null {
-    return this.withText(text, (t) => this.text(this.x.shimmer_host_core_dock_name_problem(d, field, t)));
+  logandstreamDockNameProblem(d: Handle, field: number, text: string): string | null {
+    return this.withText(text, (t) => this.text(this.x.shimmer_host_core_logandstream_dock_name_problem(d, field, t)));
   }
 
-  dockNamePreview(d: Handle, field: number, text: string): string | null {
-    return this.withText(text, (t) => this.text(this.x.shimmer_host_core_dock_name_preview(d, field, t)));
+  logandstreamDockNamePreview(d: Handle, field: number, text: string): string | null {
+    return this.withText(text, (t) => this.text(this.x.shimmer_host_core_logandstream_dock_name_preview(d, field, t)));
   }
 
-  dockStockName(d: Handle, field: number): string | null {
-    return this.text(this.x.shimmer_host_core_dock_stock_name(d, field));
+  logandstreamDockStockName(d: Handle, field: number): string | null {
+    return this.text(this.x.shimmer_host_core_logandstream_dock_stock_name(d, field));
   }
 
   // --- A multi-slot dock's own protocol ----------------------------------------------------------
 
-  smartDockNew(): Handle {
-    return this.x.shimmer_host_core_smart_dock_new();
+  smartdockNew(): Handle {
+    return this.x.shimmer_host_core_smartdock_new();
   }
 
-  smartDockFree(b: Handle): void {
-    this.x.shimmer_host_core_smart_dock_free(b);
+  smartdockFree(b: Handle): void {
+    this.x.shimmer_host_core_smartdock_free(b);
   }
 
-  smartDockConnect(b: Handle, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_smart_dock_connect(b, BigInt(monotonicMs), BigInt(wallMs));
+  smartdockConnect(b: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_smartdock_connect(b, BigInt(monotonicMs), BigInt(wallMs));
   }
 
-  smartDockReceive(b: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number {
+  smartdockReceive(b: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number {
     return this.withBytes(data, (ptr, len) =>
-      this.x.shimmer_host_core_smart_dock_receive(b, ptr, len, BigInt(monotonicMs), BigInt(wallMs)),
+      this.x.shimmer_host_core_smartdock_receive(b, ptr, len, BigInt(monotonicMs), BigInt(wallMs)),
     );
   }
 
-  smartDockTick(b: Handle, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_smart_dock_tick(b, BigInt(monotonicMs), BigInt(wallMs));
+  smartdockTick(b: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_smartdock_tick(b, BigInt(monotonicMs), BigInt(wallMs));
   }
 
-  smartDockLinkLost(b: Handle, reason: string, monotonicMs: number, wallMs: number): number {
+  smartdockLinkLost(b: Handle, reason: string, monotonicMs: number, wallMs: number): number {
     return this.withText(reason, (r) =>
-      this.x.shimmer_host_core_smart_dock_link_lost(b, r, BigInt(monotonicMs), BigInt(wallMs)),
+      this.x.shimmer_host_core_smartdock_link_lost(b, r, BigInt(monotonicMs), BigInt(wallMs)),
     );
   }
 
-  smartDockReadOccupancy(b: Handle, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_smart_dock_read_occupancy(b, BigInt(monotonicMs), BigInt(wallMs));
+  smartdockReadOccupancy(b: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_smartdock_read_occupancy(b, BigInt(monotonicMs), BigInt(wallMs));
   }
 
-  smartDockReadActiveSlot(b: Handle, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_smart_dock_read_active_slot(b, BigInt(monotonicMs), BigInt(wallMs));
+  smartdockReadActiveSlot(b: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_smartdock_read_active_slot(b, BigInt(monotonicMs), BigInt(wallMs));
   }
 
-  smartDockSelectSlot(b: Handle, slot: number, access: number, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_smart_dock_select_slot(b, slot, access, BigInt(monotonicMs), BigInt(wallMs));
+  smartdockSelectSlot(b: Handle, slot: number, access: number, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_smartdock_select_slot(b, slot, access, BigInt(monotonicMs), BigInt(wallMs));
   }
 
-  smartDockDisconnectAllSlots(b: Handle, monotonicMs: number, wallMs: number): number {
-    return this.x.shimmer_host_core_smart_dock_disconnect_all_slots(b, BigInt(monotonicMs), BigInt(wallMs));
+  smartdockDisconnectAllSlots(b: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_smartdock_disconnect_all_slots(b, BigInt(monotonicMs), BigInt(wallMs));
   }
 
-  smartDockState(b: Handle): number {
-    return this.x.shimmer_host_core_smart_dock_state(b);
+  smartdockState(b: Handle): number {
+    return this.x.shimmer_host_core_smartdock_state(b);
   }
 
-  smartDockNextDeadline(b: Handle): number {
-    return Number(this.x.shimmer_host_core_smart_dock_next_deadline(b));
+  smartdockNextDeadline(b: Handle): number {
+    return Number(this.x.shimmer_host_core_smartdock_next_deadline(b));
   }
 
-  smartDockBase(b: Handle, item: number): number {
-    return this.x.shimmer_host_core_smart_dock_base(b, item);
+  smartdockBase(b: Handle, item: number): number {
+    return this.x.shimmer_host_core_smartdock_base(b, item);
   }
 
-  smartDockSlotCount(b: Handle): number {
-    return this.x.shimmer_host_core_smart_dock_slot_count(b);
+  smartdockSlotCount(b: Handle): number {
+    return this.x.shimmer_host_core_smartdock_slot_count(b);
   }
 
-  smartDockNextWrite(b: Handle): Uint8Array<ArrayBuffer> | null {
-    return this.bytesOut(this.x.shimmer_host_core_smart_dock_next_write(b, this.scratch));
+  smartdockNextWrite(b: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_host_core_smartdock_next_write(b, this.scratch));
   }
 
-  smartDockNextEvent(b: Handle): number {
-    return this.x.shimmer_host_core_smart_dock_next_event(b);
+  smartdockNextEvent(b: Handle): number {
+    return this.x.shimmer_host_core_smartdock_next_event(b);
   }
 
-  smartDockEventState(b: Handle): number {
-    return this.x.shimmer_host_core_smart_dock_event_state(b);
+  smartdockEventState(b: Handle): number {
+    return this.x.shimmer_host_core_smartdock_event_state(b);
   }
 
-  smartDockEventText(b: Handle): string | null {
-    return this.text(this.x.shimmer_host_core_smart_dock_event_text(b));
+  smartdockEventText(b: Handle): string | null {
+    return this.text(this.x.shimmer_host_core_smartdock_event_text(b));
   }
 
-  smartDockEventValues(b: Handle): Float64Array {
-    const ptr = this.x.shimmer_host_core_smart_dock_event_values(b, this.scratch);
+  smartdockEventValues(b: Handle): Float64Array {
+    const ptr = this.x.shimmer_host_core_smartdock_event_values(b, this.scratch);
     return ptr ? this.doublesOut(ptr) : new Float64Array(0);
   }
 
@@ -3355,98 +3355,98 @@ export class WasmCore implements Core {
 
   // --- SD sessions ---------------------------------------------------------------------------
 
-  sdSessionNew(): Handle {
-    return this.x.shimmer_host_core_sd_session_new();
+  logandstreamSdSessionNew(): Handle {
+    return this.x.shimmer_host_core_logandstream_sd_session_new();
   }
 
-  sdSessionFree(s: Handle): void {
-    this.x.shimmer_host_core_sd_session_free(s);
+  logandstreamSdSessionFree(s: Handle): void {
+    this.x.shimmer_host_core_logandstream_sd_session_free(s);
   }
 
-  sdSessionChooseFiles(s: Handle, names: string): number {
-    return this.withText(names, (t) => this.x.shimmer_host_core_sd_session_choose_files(s, t));
+  logandstreamSdSessionChooseFiles(s: Handle, names: string): number {
+    return this.withText(names, (t) => this.x.shimmer_host_core_logandstream_sd_session_choose_files(s, t));
   }
 
-  sdSessionFileName(s: Handle, i: number): string | null {
-    return this.text(this.x.shimmer_host_core_sd_session_file_name(s, i));
+  logandstreamSdSessionFileName(s: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_host_core_logandstream_sd_session_file_name(s, i));
   }
 
-  sdSessionRefusal(s: Handle): string | null {
-    return this.text(this.x.shimmer_host_core_sd_session_refusal(s));
+  logandstreamSdSessionRefusal(s: Handle): string | null {
+    return this.text(this.x.shimmer_host_core_logandstream_sd_session_refusal(s));
   }
 
-  sdSessionStartFile(s: Handle, name: string): number {
-    return this.withText(name, (t) => this.x.shimmer_host_core_sd_session_start_file(s, t));
+  logandstreamSdSessionStartFile(s: Handle, name: string): number {
+    return this.withText(name, (t) => this.x.shimmer_host_core_logandstream_sd_session_start_file(s, t));
   }
 
-  sdSessionReceive(s: Handle, data: Uint8Array): number {
-    return this.withBytes(data, (ptr, len) => this.x.shimmer_host_core_sd_session_receive(s, ptr, len));
+  logandstreamSdSessionReceive(s: Handle, data: Uint8Array): number {
+    return this.withBytes(data, (ptr, len) => this.x.shimmer_host_core_logandstream_sd_session_receive(s, ptr, len));
   }
 
-  sdSessionFinishFile(s: Handle): number {
-    return this.x.shimmer_host_core_sd_session_finish_file(s);
+  logandstreamSdSessionFinishFile(s: Handle): number {
+    return this.x.shimmer_host_core_logandstream_sd_session_finish_file(s);
   }
 
-  sdSessionFinish(s: Handle): number {
-    return this.x.shimmer_host_core_sd_session_finish(s);
+  logandstreamSdSessionFinish(s: Handle): number {
+    return this.x.shimmer_host_core_logandstream_sd_session_finish(s);
   }
 
-  sdSessionSamplingRate(s: Handle): number {
-    return this.x.shimmer_host_core_sd_session_sampling_rate(s);
+  logandstreamSdSessionSamplingRate(s: Handle): number {
+    return this.x.shimmer_host_core_logandstream_sd_session_sampling_rate(s);
   }
 
-  sdSessionRecords(s: Handle): number {
-    return this.x.shimmer_host_core_sd_session_records(s);
+  logandstreamSdSessionRecords(s: Handle): number {
+    return this.x.shimmer_host_core_logandstream_sd_session_records(s);
   }
 
-  sdSessionDroppedRecords(s: Handle): number {
-    return this.x.shimmer_host_core_sd_session_dropped_records(s);
+  logandstreamSdSessionDroppedRecords(s: Handle): number {
+    return this.x.shimmer_host_core_logandstream_sd_session_dropped_records(s);
   }
 
-  sdSessionChannelCount(s: Handle): number {
-    return this.x.shimmer_host_core_sd_session_channel_count(s);
+  logandstreamSdSessionChannelCount(s: Handle): number {
+    return this.x.shimmer_host_core_logandstream_sd_session_channel_count(s);
   }
 
-  sdSessionChannelName(s: Handle, i: number): string | null {
-    return this.text(this.x.shimmer_host_core_sd_session_channel_name(s, i));
+  logandstreamSdSessionChannelName(s: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_host_core_logandstream_sd_session_channel_name(s, i));
   }
 
-  sdSessionChannelUnits(s: Handle, i: number): string | null {
-    return this.text(this.x.shimmer_host_core_sd_session_channel_units(s, i));
+  logandstreamSdSessionChannelUnits(s: Handle, i: number): string | null {
+    return this.text(this.x.shimmer_host_core_logandstream_sd_session_channel_units(s, i));
   }
 
-  sdSessionChannelFormat(s: Handle, i: number): number {
-    return this.x.shimmer_host_core_sd_session_channel_format(s, i);
+  logandstreamSdSessionChannelFormat(s: Handle, i: number): number {
+    return this.x.shimmer_host_core_logandstream_sd_session_channel_format(s, i);
   }
 
-  sdSessionNextEvent(s: Handle): number {
-    return this.x.shimmer_host_core_sd_session_next_event(s);
+  logandstreamSdSessionNextEvent(s: Handle): number {
+    return this.x.shimmer_host_core_logandstream_sd_session_next_event(s);
   }
 
-  sdSessionEventText(s: Handle): string | null {
-    return this.text(this.x.shimmer_host_core_sd_session_event_text(s));
+  logandstreamSdSessionEventText(s: Handle): string | null {
+    return this.text(this.x.shimmer_host_core_logandstream_sd_session_event_text(s));
   }
 
-  sdSessionEventValues(s: Handle): Float64Array {
-    return this.doublesOut(this.x.shimmer_host_core_sd_session_event_values(s, this.scratch));
+  logandstreamSdSessionEventValues(s: Handle): Float64Array {
+    return this.doublesOut(this.x.shimmer_host_core_logandstream_sd_session_event_values(s, this.scratch));
   }
 
-  sdSessionEventPacket(s: Handle): Uint8Array<ArrayBuffer> | null {
-    return this.bytesOut(this.x.shimmer_host_core_sd_session_event_packet(s, this.scratch));
+  logandstreamSdSessionEventPacket(s: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_host_core_logandstream_sd_session_event_packet(s, this.scratch));
   }
 
-  sdSessionButtonLogMode(s: Handle): number {
-    return this.x.shimmer_host_core_sd_session_button_log_mode(s);
+  logandstreamSdSessionButtonLogMode(s: Handle): number {
+    return this.x.shimmer_host_core_logandstream_sd_session_button_log_mode(s);
   }
 
-  sdSessionAudioMode(s: Handle): number {
-    return this.x.shimmer_host_core_sd_session_audio_mode(s);
+  logandstreamSdSessionAudioMode(s: Handle): number {
+    return this.x.shimmer_host_core_logandstream_sd_session_audio_mode(s);
   }
 
   // --- The factory test report -----------------------------------------------------------------
 
-  factoryTestReportParse(text: string): Handle {
-    return this.withText(text, (t) => this.x.shimmer_host_core_factory_test_report_parse(t));
+  logandstreamFactoryTestReportParse(text: string): Handle {
+    return this.withText(text, (t) => this.x.shimmer_host_core_logandstream_factory_test_report_parse(t));
   }
 
   factoryTestReportFree(r: Handle): void {
@@ -3863,18 +3863,18 @@ export class WasmCore implements Core {
 
   // --- The files written beside a data file ----------------------------------------------------
 
-  eventFileParse(data: Uint8Array): Handle {
-    return this.withBytes(data, (ptr, len) => this.x.shimmer_host_core_event_file_parse(ptr, len));
+  logandstreamEventFileParse(data: Uint8Array): Handle {
+    return this.withBytes(data, (ptr, len) => this.x.shimmer_host_core_logandstream_event_file_parse(ptr, len));
   }
 
-  audioWavHeaderParse(data: Uint8Array, fileLength: number): Handle {
+  logandstreamAudioWavHeaderParse(data: Uint8Array, fileLength: number): Handle {
     return this.withBytes(data, (ptr, len) =>
-      this.x.shimmer_host_core_audio_wav_header_parse(ptr, len, BigInt(fileLength)),
+      this.x.shimmer_host_core_logandstream_audio_wav_header_parse(ptr, len, BigInt(fileLength)),
     );
   }
 
-  audioFingerprintFileParse(data: Uint8Array): Handle {
-    return this.withBytes(data, (ptr, len) => this.x.shimmer_host_core_audio_fingerprint_file_parse(ptr, len));
+  logandstreamAudioFingerprintFileParse(data: Uint8Array): Handle {
+    return this.withBytes(data, (ptr, len) => this.x.shimmer_host_core_logandstream_audio_fingerprint_file_parse(ptr, len));
   }
 
   fileRecordsFree(r: Handle): void {

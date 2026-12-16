@@ -8,11 +8,12 @@
 // - /vendor/host-core/ is the binding's own build (bindings/typescript/dist) and the core's
 //   module (target/wasm32-unknown-unknown/release/shimmer_host_core.wasm, or the file
 //   SHIMMER_HOST_CORE_WASM names), so the page always runs what this checkout builds;
-// - /traces/ is conformance/traces, which the recorded sensor (?mock=1) answers from.
+// - /traces/<name>.trace is that trace from conformance/traces's family folders, which the recorded
+//   sensor (?mock=1) answers from.
 //
 // Only for trying the page on this machine: it listens on 127.0.0.1 alone.
 
-import { createReadStream } from "node:fs";
+import { createReadStream, existsSync, readdirSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { createServer } from "node:http";
 import { extname, join, normalize, sep } from "node:path";
@@ -21,6 +22,8 @@ import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL(".", import.meta.url));
 const dist = fileURLToPath(new URL("../../dist/", import.meta.url));
 const traces = fileURLToPath(new URL("../../../../conformance/traces/", import.meta.url));
+// conformance/traces has a folder for each product family; the page asks for a trace by its name.
+const traceFolders = readdirSync(traces, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
 const wasm =
   process.env.SHIMMER_HOST_CORE_WASM ??
   fileURLToPath(new URL("../../../../target/wasm32-unknown-unknown/release/shimmer_host_core.wasm", import.meta.url));
@@ -42,7 +45,8 @@ const inside = (file, dir) => file.startsWith(dir.endsWith(sep) ? dir : dir + se
 
 /** The file a path names, or null for none. */
 function resolve(path) {
-  const vendored = path.match(/^\/vendor\/host-core\/([\w.-]+)$/);
+  // dist/ has a folder per product family (dist/logandstream/protocol.js), which its modules import.
+  const vendored = path.match(/^\/vendor\/host-core\/((?:[\w-]+\/)*[\w.-]+)$/);
   if (vendored) {
     const name = vendored[1];
     if (name === "shimmer_host_core.wasm") return wasm;
@@ -51,8 +55,8 @@ function resolve(path) {
   }
   const trace = path.match(/^\/traces\/([\w.-]+\.trace)$/);
   if (trace) {
-    const file = normalize(join(traces, trace[1]));
-    return inside(file, traces) ? file : null;
+    const file = traceFolders.map((f) => normalize(join(traces, f, trace[1]))).find((f) => existsSync(f));
+    return file !== undefined && inside(file, traces) ? file : null;
   }
   const file = normalize(join(root, path.endsWith("/") ? path + "index.html" : path));
   return inside(file, root) ? file : null;

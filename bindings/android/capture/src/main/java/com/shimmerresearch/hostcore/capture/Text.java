@@ -5,8 +5,8 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 
-import com.shimmerresearch.hostcore.Calibration;
 import com.shimmerresearch.hostcore.Event;
+import com.shimmerresearch.hostcore.logandstream.Calibration;
 
 /**
  * Words and numbers as every Capture app shows them (bindings/CAPTURE.md), so that the apps compare:

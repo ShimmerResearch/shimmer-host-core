@@ -10,7 +10,7 @@ import { useEffect, useState } from 'react';
 import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { BleManager } from 'react-native-ble-plx';
 
-import type { LogAndStream } from '@shimmerresearch/host-core';
+import type { HostCore } from '@shimmerresearch/host-core';
 import { BlePlxLink, onMac, scanForShimmers, type BlePlxDevice, type BlePlxManager } from '@shimmerresearch/host-core-react-native';
 
 import { bluetoothGranted } from '../capture/ui/Capture';
@@ -50,7 +50,7 @@ function find(manager: BlePlxManager, unit: string): Promise<BlePlxDevice | null
   });
 }
 
-async function runHil(url: string, lib: LogAndStream, show: (line: string) => void): Promise<Report> {
+async function runHil(url: string, lib: HostCore, show: (line: string) => void): Promise<Report> {
   const say = (line: string) => {
     log(line);
     show(line);
@@ -81,7 +81,7 @@ async function runHil(url: string, lib: LogAndStream, show: (line: string) => vo
   return hil.run();
 }
 
-export default function HilMode({ url, lib }: { url: string; lib: LogAndStream }) {
+export default function HilMode({ url, lib }: { url: string; lib: HostCore }) {
   const [lines, setLines] = useState<string[]>([]);
   const [report, setReport] = useState<Report | null>(null);
 

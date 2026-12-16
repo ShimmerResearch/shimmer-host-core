@@ -18,8 +18,8 @@ import org.junit.rules.TemporaryFolder;
 
 import com.shimmerresearch.hostcore.Channel;
 import com.shimmerresearch.hostcore.Event;
-import com.shimmerresearch.hostcore.LogAndStreamProtocol;
 import com.shimmerresearch.hostcore.Output;
+import com.shimmerresearch.hostcore.logandstream.LogAndStreamProtocol;
 
 /** The recording's file, as bindings/CAPTURE.md ("Files") has every Capture app write it. */
 public class RecordingTest {
@@ -139,7 +139,7 @@ public class RecordingTest {
 	}
 
 	static List<String> lines(String trace) throws IOException {
-		return Files.readAllLines(new File(TRACES, trace + ".trace").toPath(), StandardCharsets.UTF_8);
+		return Files.readAllLines(RecordedSensor.find(TRACES, trace).toPath(), StandardCharsets.UTF_8);
 	}
 
 	private static int indexOf(List<Channel> channels, String name, Channel.Format format) {

@@ -8,18 +8,26 @@ use std::fs;
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
 
-use shimmer_host_core::audio::{AudioFingerprintFile, AudioWavHeader};
-use shimmer_host_core::calibration::{CalibrationView, CalibrationWarning, Matrix};
-use shimmer_host_core::dock::{DockEvent, DockOutput, DockProtocol};
-use shimmer_host_core::event_channel::{self, ButtonLogging, ButtonModeParts, EventFile};
-use shimmer_host_core::factory_test_report::FactoryTestReport;
-use shimmer_host_core::if820_update::{Characteristic, If820Update, Service, Step as UpdateStep};
-use shimmer_host_core::model::{Channel, Format, RewrittenBytes, SHIMMER_3, SHIMMER_3R};
-use shimmer_host_core::names::{self, NameField, NameRecord, Names};
-use shimmer_host_core::protocol::{Event, LogAndStreamProtocol, Output, State, Time};
-use shimmer_host_core::sd_data_file::SdDataFile;
-use shimmer_host_core::sd_session::{self, SdSession};
-use shimmer_host_core::smart_dock::{
+use shimmer_host_core::common::kinematic::Matrix;
+use shimmer_host_core::common::record::{Record, Value};
+use shimmer_host_core::common::state::State;
+use shimmer_host_core::common::time::Time;
+use shimmer_host_core::if820::{Characteristic, If820Update, Service, Step as UpdateStep};
+use shimmer_host_core::logandstream::audio::{AudioFingerprintFile, AudioWavHeader};
+use shimmer_host_core::logandstream::calibration::{CalibrationView, CalibrationWarning};
+use shimmer_host_core::logandstream::dock::{DockEvent, DockOutput, DockProtocol};
+use shimmer_host_core::logandstream::event_channel::{
+    self, ButtonLogging, ButtonModeParts, EventFile,
+};
+use shimmer_host_core::logandstream::factory_test_report::FactoryTestReport;
+use shimmer_host_core::logandstream::model::{
+    Channel, Format, RewrittenBytes, SHIMMER_3, SHIMMER_3R,
+};
+use shimmer_host_core::logandstream::names::{self, NameField, NameRecord, Names};
+use shimmer_host_core::logandstream::protocol::{Event, LogAndStreamProtocol, Output};
+use shimmer_host_core::logandstream::sd_data_file::SdDataFile;
+use shimmer_host_core::logandstream::sd_session::{self, SdSession};
+use shimmer_host_core::smartdock::{
     SlotAccess, SmartDockEvent, SmartDockOutput, SmartDockProtocol,
 };
 use shimmer_host_core::verisense::dfu::{
@@ -27,12 +35,11 @@ use shimmer_host_core::verisense::dfu::{
     Retry as DfuRetry, SecureDfu, Stage, Step as DfuStep, Transport,
 };
 use shimmer_host_core::verisense::factory_test_report::FactoryTestReport as VerisenseFactoryTestReport;
-use shimmer_host_core::verisense::fields::{self, Record, Value};
+use shimmer_host_core::verisense::fields;
 use shimmer_host_core::verisense::session::{
     AttemptEnd, Cause, ConnectRetry, DebugCommand as VDebugCommand, Event as VEvent,
-    Operation as VOperation,
-    OperationEvent as VOperationEvent, Output as VOutput, Query as VQuery, Request as VRequest,
-    Retry as VRetry, State as VState, VerisenseSession,
+    Operation as VOperation, OperationEvent as VOperationEvent, Output as VOutput, Query as VQuery,
+    Request as VRequest, Retry as VRetry, State as VState, VerisenseSession,
 };
 use shimmer_host_core::verisense::HardwareVersion;
 
@@ -87,11 +94,13 @@ fn format_name(format: Format) -> &'static str {
 /// Doubles as the 16 hex digits of their IEEE bits, separated by spaces.
 /// A calibration as a trace keeps it: `calibration  <sensor ID>  <range>  <sensor>  <range's
 /// label>  <33 values' bits>`, the values as calibration_values gives them.
-/// A stream's timeline as the C ABI gives it (`shimmer_host_core_timeline_values`, ABI 32): the
+/// A stream's timeline as the C ABI gives it (`shimmer_host_core_logandstream_timeline_values`, ABI 32): the
 /// source (0 not placed, 1 the host's clock, 2 estimated, 3 exact), the first sample's time in ms
 /// since 1970, its uncertainty in ms, the wraps added back, the wrap margin in ms, and (ABI 37)
 /// the device's clock minus the host's in ms.
-pub fn timeline_values(state: Option<shimmer_host_core::model::TimelineState>) -> [f64; 6] {
+pub fn timeline_values(
+    state: Option<shimmer_host_core::logandstream::model::TimelineState>,
+) -> [f64; 6] {
     match state {
         None => [0.0, f64::NAN, f64::NAN, 0.0, f64::NAN, f64::NAN],
         Some(s) => [
@@ -303,12 +312,73 @@ fn event_lines(events: &[Event], channels: &[Channel], lines: &mut Vec<String>) 
     }
 }
 
-pub fn trace_path(name: &str) -> PathBuf {
-    trace_path_in("traces", name)
+/// The folders of `conformance/traces`, one for each product family, and one for what more than
+/// one family uses.
+pub const FAMILIES: [&str; 6] = [
+    "common",
+    "if820",
+    "logandstream",
+    "neurolynq",
+    "smartdock",
+    "verisense",
+];
+
+/// The family a trace belongs to, the folder of `conformance/traces` it is in: from its kind (its
+/// header's first field), and for a factory test report, from its name too.
+pub fn family_of(header: &str, name: &str) -> &'static str {
+    match header.split('\t').next().unwrap_or_default() {
+        "shimmer-host-core-trace"
+        | "shimmer-host-core-dock-trace"
+        | "shimmer-host-core-sd-trace"
+        | "shimmer-host-core-sd-session-trace"
+        | "shimmer-host-core-file-records-trace"
+        | "shimmer-host-core-button-mode-trace" => "logandstream",
+        "shimmer-host-core-factory-report-trace"
+            if name.starts_with("factory_report_verisense") =>
+        {
+            "verisense"
+        }
+        "shimmer-host-core-factory-report-trace" => "logandstream",
+        "shimmer-host-core-smart-dock-trace" => "smartdock",
+        "shimmer-host-core-verisense-session-trace" | "shimmer-host-core-verisense-dfu-trace" => {
+            "verisense"
+        }
+        "shimmer-host-core-if820-trace" => "if820",
+        "shimmer-host-core-span-trace" => "neurolynq",
+        "shimmer-host-core-reconnect-trace" => "common",
+        kind => panic!("{name}: no family for the trace kind {kind:?}"),
+    }
 }
 
-/// A trace's file in `conformance/<dir>`: `traces`, which every binding replays, or
-/// `library-traces` for the library's calls the C ABI does not carry yet.
+/// A trace's file in `conformance/traces/<family>/`, which every binding replays.
+pub fn trace_path(header: &str, name: &str) -> PathBuf {
+    trace_path_in(&format!("traces/{}", family_of(header, name)), name)
+}
+
+/// The trace of this name in whichever family's folder holds it.
+pub fn find_trace(name: &str) -> PathBuf {
+    FAMILIES
+        .iter()
+        .map(|f| trace_path_in(&format!("traces/{f}"), name))
+        .find(|p| p.exists())
+        .unwrap_or_else(|| panic!("no trace {name} in any family's folder of conformance/traces"))
+}
+
+/// Every trace in `conformance/traces`, through the family folders, in the order of their names.
+pub fn all_traces() -> Vec<PathBuf> {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("conformance/traces");
+    let mut traces: Vec<PathBuf> = FAMILIES
+        .iter()
+        .flat_map(|f| fs::read_dir(root.join(f)).unwrap())
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "trace"))
+        .collect();
+    traces.sort_by(|a, b| a.file_name().cmp(&b.file_name()));
+    traces
+}
+
+/// A trace's file in `conformance/<dir>`: `traces/<family>`, which every binding replays,
+/// `library-traces` for the library's calls the C ABI does not carry yet, or `staged-traces/node`.
 pub fn trace_path_in(dir: &str, name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("conformance")
@@ -322,7 +392,7 @@ pub fn check_trace(name: &str, lines: &[String]) {
 }
 
 fn check_trace_with_header(header: &str, name: &str, lines: &[String]) {
-    check_file(&trace_path(name), header, lines)
+    check_file(&trace_path(header, name), header, lines)
 }
 
 /// Compares a file of conformance lines (its header, then the lines) with the one committed, or
@@ -456,8 +526,9 @@ impl Traced {
     /// config_new_from_older_device gives them to edit (C ABI 21), asked as a host asks them: a
     /// query, whose answer the trace keeps before the deadline: `olderconfig  <bytes, or none>`.
     pub fn older_configuration(&mut self, t: u64) -> Option<Vec<u8>> {
-        let bytes = shimmer_host_core::configure::Configuration::of_older(self.p.model())
-            .map(|c| c.bytes().to_vec());
+        let bytes =
+            shimmer_host_core::logandstream::configure::Configuration::of_older(self.p.model())
+                .map(|c| c.bytes().to_vec());
         self.lines.push(Self::call_line("olderconfig", time(t)));
         self.lines.push(format!(
             "olderconfig\t{}",
@@ -632,7 +703,7 @@ impl Traced {
     ///   joined by `|`.
     /// - `settinggate`: the key, the reason.
     pub fn config_view(&mut self, op: &str, edits: &str, key: &str, t: u64) -> String {
-        let mut c = shimmer_host_core::configure::Configuration::of(self.p.model())
+        let mut c = shimmer_host_core::logandstream::configure::Configuration::of(self.p.model())
             .expect("a configuration after the handshake");
         if edits != "-" {
             for edit in edits.split(',') {
@@ -716,10 +787,14 @@ impl Traced {
 
     /// How the stream's `RealTime` values were placed (C ABI 32), asked as a host asks it: a query
     /// whose answer is `timeline  <values>`, the six values of `timeline_values`.
-    pub fn timeline(&mut self, t: u64) -> Option<shimmer_host_core::model::TimelineState> {
+    pub fn timeline(
+        &mut self,
+        t: u64,
+    ) -> Option<shimmer_host_core::logandstream::model::TimelineState> {
         let state = self.p.model().timeline_state();
         self.lines.push(Self::call_line("timeline", time(t)));
-        self.lines.push(format!("timeline\t{}", bits(&timeline_values(state))));
+        self.lines
+            .push(format!("timeline\t{}", bits(&timeline_values(state))));
         let lines = output_lines(&Output::default(), &self.p);
         self.lines.extend(lines);
         state
@@ -866,8 +941,12 @@ impl Traced {
         let mac = self.p.model().mac_address();
         // None (a path that would leave the host's folder) is an empty line, as every binding
         // gives it.
-        let path = shimmer_host_core::sd_transfer::backup_path(card_path, mac.as_deref(), stamp)
-            .unwrap_or_default();
+        let path = shimmer_host_core::logandstream::sd_transfer::backup_path(
+            card_path,
+            mac.as_deref(),
+            stamp,
+        )
+        .unwrap_or_default();
         self.lines.push(format!(
             "{}\t{}\t{}",
             Self::call_line("sdbackuppath", time(t)),
@@ -1011,7 +1090,7 @@ impl Traced {
     /// after>`, or `firmwarerules  none` where the bytes make no configuration.
     pub fn firmware_rules(&mut self, bytes: &[u8], t: u64) -> Option<(usize, Vec<u8>)> {
         let m = self.p.model();
-        let answer = shimmer_host_core::configure::Configuration::for_device(
+        let answer = shimmer_host_core::logandstream::configure::Configuration::for_device(
             m.hardware_version,
             m.firmware_version,
             m.expansion_board,
@@ -1066,7 +1145,7 @@ impl Traced {
     pub fn if820_unsupported(&mut self, t: u64) -> Option<String> {
         let m = self.p.model();
         let known = m.hardware_version == SHIMMER_3 || m.hardware_version == SHIMMER_3R;
-        let why = shimmer_host_core::if820_update::unsupported(
+        let why = shimmer_host_core::if820::unsupported(
             known.then_some(m.hardware_version),
             known.then_some(m.firmware_identifier),
             known.then_some(m.firmware_version),
@@ -2260,7 +2339,7 @@ impl TracedSmartDock {
         self.record(Self::call_line("disconnectall", t), out)
     }
 
-    /// What a host reads of the base, as the C ABI's smart_dock_base and smart_dock_slot_count
+    /// What a host reads of the base, as the C ABI's smartdock_base and smartdock_slot_count
     /// give it: `base  <the five SHIMMER_DEVICE_ items, or none>  <slot count>`.
     pub fn base(&mut self, t: u64) {
         let version = match self.p.version() {
@@ -2743,7 +2822,10 @@ impl Deref for TracedVerisenseSession {
 impl Drop for TracedVerisenseSession {
     fn drop(&mut self) {
         if !self.name.is_empty() && !std::thread::panicking() {
-            let path = trace_path_in(self.dir, &self.name);
+            let path = match self.dir {
+                "traces" => trace_path(VERISENSE_SESSION_TRACE_HEADER, &self.name),
+                dir => trace_path_in(dir, &self.name),
+            };
             check_file(&path, VERISENSE_SESSION_TRACE_HEADER, &self.lines);
         }
     }
@@ -2991,14 +3073,14 @@ impl Drop for TracedVerisenseDfu {
 
 pub const RECONNECT_TRACE_HEADER: &str = "shimmer-host-core-reconnect-trace\t1";
 
-use shimmer_host_core::reconnect::{
-    plan_stream_resume, ActivityAtDrop, ReconnectAction, ReconnectPolicy, Reconnector, StatusAfter,
-    StreamResumeAction,
+use shimmer_host_core::common::reconnect::{ReconnectAction, ReconnectPolicy, Reconnector};
+use shimmer_host_core::logandstream::stream_resume::{
+    plan_stream_resume, ActivityAtDrop, StatusAfter, StreamResumeAction,
 };
 
 /// A reconnect's action as a trace writes it.
 pub fn reconnect_action_line(a: &ReconnectAction) -> String {
-    use shimmer_host_core::reconnect::{AbandonReason, ReconnectAction, ReconnectOutcome};
+    use shimmer_host_core::common::reconnect::{AbandonReason, ReconnectAction, ReconnectOutcome};
     match *a {
         ReconnectAction::StartAttempt { attempt } => format!("action\tstart\t{}", attempt),
         ReconnectAction::AbandonAttempt { attempt, reason } => format!(
@@ -3098,7 +3180,7 @@ impl TracedReconnector {
         streaming: bool,
         sd_logging: bool,
         after: Option<(Option<bool>, Option<bool>)>,
-    ) -> shimmer_host_core::reconnect::StreamResumeAction {
+    ) -> shimmer_host_core::logandstream::stream_resume::StreamResumeAction {
         let code = |v: Option<bool>| v.map_or(-1, i32::from);
         let (sa, la) = after.unwrap_or((None, None));
         let action = plan_stream_resume(
@@ -3147,7 +3229,7 @@ use shimmer_host_core::neurolynq::radio::RadioSettings;
 use shimmer_host_core::neurolynq::span::{Received, SpanEvent, SpanOutput, SpanProtocol};
 
 /// A Span, recording every call and its output (conformance/README.md, "Span traces"); checks the
-/// trace in `conformance/traces/` when dropped (unless the test already failed). Times are
+/// trace in `conformance/traces/neurolynq/` when dropped (unless the test already failed). Times are
 /// wall-clock milliseconds, as in the tests; see `time`.
 pub struct TracedSpan {
     p: SpanProtocol,
@@ -3434,7 +3516,7 @@ impl Deref for TracedSpan {
 impl Drop for TracedSpan {
     fn drop(&mut self) {
         if !self.name.is_empty() && !std::thread::panicking() {
-            let path = trace_path(&self.name);
+            let path = trace_path(SPAN_TRACE_HEADER, &self.name);
             check_file(&path, SPAN_TRACE_HEADER, &self.lines);
         }
     }

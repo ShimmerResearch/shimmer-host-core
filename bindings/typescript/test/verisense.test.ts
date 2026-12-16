@@ -7,8 +7,16 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
-import { VerisensePayloadKind, VerisenseRequest } from "../src/index.ts";
 import { loadWasm } from "../src/wasm.ts";
+import {
+  VerisenseDataStream,
+  VerisenseMessages,
+  VerisenseOperationalConfig,
+  VerisensePayloadKind,
+  VerisenseRequest,
+  readVerisenseFile,
+  recoverVerisenseRtc,
+} from "../src/verisense.ts";
 
 const root = new URL("../../../", import.meta.url);
 const wasm =
@@ -25,7 +33,7 @@ const DEFAULTS = unhex(
 );
 
 test("a host reads the production configuration and edits the operational one on its board", () => {
-  const m = lib.verisenseMessages();
+  const m = new VerisenseMessages(lib);
   try {
     assert.deepEqual(m.request(VerisenseRequest.READ_PRODUCTION_CONFIG), Uint8Array.from([0x13, 0, 0]));
     const received = m.receive(unhex("330d005a985801260918400101025b00"));
@@ -37,7 +45,7 @@ test("a host reads the production configuration and edits the operational one on
     assert.deepEqual(p.entries, []);
     assert.ok(!("charger_chip" in p.fields));
     const n = (key: string) => p.fields[key] as number;
-    const c = lib.verisenseOperationalConfig(DEFAULTS, {
+    const c = VerisenseOperationalConfig.fromBytes(lib, DEFAULTS, {
       hardwareMajor: n("hardware_major"),
       hardwareMinor: n("hardware_minor"),
       firmwareMajor: n("firmware_major"),
@@ -62,7 +70,7 @@ test("a host reads the production configuration and edits the operational one on
 });
 
 test("a request that takes something is built by its own method", () => {
-  const m = lib.verisenseMessages();
+  const m = new VerisenseMessages(lib);
   try {
     for (const r of [
       VerisenseRequest.WRITE_TIME,
@@ -78,11 +86,11 @@ test("a request that takes something is built by its own method", () => {
 });
 
 test("a closed object refuses every call", () => {
-  const m = lib.verisenseMessages();
+  const m = new VerisenseMessages(lib);
   m.close();
   m.close();
   assert.throws(() => m.reset(), /closed/);
-  const c = lib.verisenseOperationalConfig(DEFAULTS, {
+  const c = VerisenseOperationalConfig.fromBytes(lib, DEFAULTS, {
     hardwareMajor: 61,
     hardwareMinor: 1,
     firmwareMajor: 2,
@@ -93,7 +101,7 @@ test("a closed object refuses every call", () => {
   assert.throws(() => c.bytes, /closed/);
   assert.throws(
     () =>
-      lib.verisenseOperationalConfig(DEFAULTS, {
+      VerisenseOperationalConfig.fromBytes(lib, DEFAULTS, {
         hardwareMajor: 65,
         hardwareMinor: 1,
         firmwareMajor: 2,
@@ -112,7 +120,7 @@ function accel1Payload(ticks: number): Uint8Array {
 }
 
 test("a host decodes a stream with the configuration it was made with", () => {
-  const c = lib.verisenseOperationalConfig(DEFAULTS, {
+  const c = VerisenseOperationalConfig.fromBytes(lib, DEFAULTS, {
     hardwareMajor: 61,
     hardwareMinor: 4,
     firmwareMajor: 1,
@@ -121,7 +129,7 @@ test("a host decodes a stream with the configuration it was made with", () => {
   });
   try {
     c.setSensorEnabled("accel1", true);
-    const s = lib.verisenseDataStream(c);
+    const s = new VerisenseDataStream(lib, c);
     try {
       // The stream holds a copy: turning the sensor off afterwards does not reach it.
       c.setSensorEnabled("accel1", false);
@@ -150,15 +158,15 @@ test("a host decodes a stream with the configuration it was made with", () => {
 });
 
 test("a file is always read, with what it cannot read as its problems", () => {
-  const none = lib.readVerisenseFile(new Uint8Array(0));
+  const none = readVerisenseFile(lib, new Uint8Array(0));
   assert.deepEqual(none, { payloads: [], problems: [] });
-  const cut = lib.readVerisenseFile(Uint8Array.from([0, 0, 10, 0]));
+  const cut = readVerisenseFile(lib, Uint8Array.from([0, 0, 10, 0]));
   assert.deepEqual(cut.payloads, []);
   assert.deepEqual(
     cut.problems.map((p) => p["kind"]),
     ["CUT_SHORT"],
   );
   assert.equal(cut.problems[0]!["available"], 4);
-  assert.deepEqual(lib.recoverVerisenseRtc([]), []);
-  assert.equal(lib.recoverVerisenseRtc([new Uint8Array(0), new Uint8Array(0)]).length, 2);
+  assert.deepEqual(recoverVerisenseRtc(lib, []), []);
+  assert.equal(recoverVerisenseRtc(lib, [new Uint8Array(0), new Uint8Array(0)]).length, 2);
 });

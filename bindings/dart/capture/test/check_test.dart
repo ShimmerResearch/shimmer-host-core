@@ -9,6 +9,8 @@ import 'package:shimmer_capture/kit/check.dart';
 import 'package:shimmer_capture/kit/device.dart';
 import 'package:shimmer_capture/kit/recorded.dart';
 
+import 'conformance_traces.dart';
+
 Future<String> loadTrace(String name) => File('assets/traces/$name.trace').readAsString();
 
 void main() {
@@ -16,7 +18,7 @@ void main() {
     for (final name in recordedTraces) {
       expect(
         File('assets/traces/$name.trace').readAsStringSync(),
-        File('../../../conformance/traces/$name.trace').readAsStringSync(),
+        conformanceTrace(name).readAsStringSync(),
         reason: '$name: copy it again from conformance/traces',
       );
     }

@@ -1,14 +1,39 @@
 {
   "name": "@shimmerresearch/host-core",
   "version": "0.1.0",
-  "description": "The Shimmer LogAndStream protocol and device model, from the shimmer-host-core library: what every platform shares, the core built as WebAssembly (/wasm) for browsers and Node, and the browser's links (/web)",
+  "description": "The Shimmer devices' protocols and device models, from the shimmer-host-core library: what every family shares, a module per product family (/logandstream, /smartdock, /neurolynq, /verisense, /if820), the core built as WebAssembly (/wasm) for browsers and Node, and the browser's links (/web)",
   "private": true,
   "license": "LicenseRef-Shimmer-Hardware",
   "type": "module",
+  "types": "./dist/index.d.ts",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./logandstream": {
+      "types": "./dist/logandstream.d.ts",
+      "default": "./dist/logandstream.js"
+    },
+    "./smartdock": {
+      "types": "./dist/smartdock.d.ts",
+      "default": "./dist/smartdock.js"
+    },
+    "./neurolynq": {
+      "types": "./dist/neurolynq.d.ts",
+      "default": "./dist/neurolynq.js"
+    },
+    "./verisense": {
+      "types": "./dist/verisense.d.ts",
+      "default": "./dist/verisense.js"
+    },
+    "./if820": {
+      "types": "./dist/if820.d.ts",
+      "default": "./dist/if820.js"
+    },
+    "./gatt": {
+      "types": "./dist/gatt.d.ts",
+      "default": "./dist/gatt.js"
     },
     "./wasm": {
       "types": "./dist/wasm.d.ts",
@@ -21,6 +46,37 @@
     "./capture": {
       "types": "./dist/capture.d.ts",
       "default": "./dist/capture.js"
+    }
+  },
+  "typesVersions": {
+    "*": {
+      "logandstream": [
+        "./dist/logandstream.d.ts"
+      ],
+      "smartdock": [
+        "./dist/smartdock.d.ts"
+      ],
+      "neurolynq": [
+        "./dist/neurolynq.d.ts"
+      ],
+      "verisense": [
+        "./dist/verisense.d.ts"
+      ],
+      "if820": [
+        "./dist/if820.d.ts"
+      ],
+      "gatt": [
+        "./dist/gatt.d.ts"
+      ],
+      "wasm": [
+        "./dist/wasm.d.ts"
+      ],
+      "web": [
+        "./dist/web.d.ts"
+      ],
+      "capture": [
+        "./dist/capture.d.ts"
+      ]
     }
   },
   "files": [

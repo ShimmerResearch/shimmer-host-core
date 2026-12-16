@@ -11,6 +11,7 @@
 
 import Foundation
 import ShimmerHostCore
+import ShimmerLogAndStream
 
 setvbuf(stdout, nil, _IOLBF, 0)  // each line as it comes, also into a pipe
 

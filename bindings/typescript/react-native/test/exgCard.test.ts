@@ -10,8 +10,12 @@ import { readFile } from "node:fs/promises";
 import { registerHooks } from "node:module";
 import { test } from "node:test";
 
-import type { Configuration, DeviceIdentity } from "@shimmerresearch/host-core";
 import { loadWasm } from "@shimmerresearch/host-core/wasm";
+import {
+  Configuration,
+  type DeviceIdentity,
+  LogAndStreamProtocol,
+} from "@shimmerresearch/host-core/logandstream";
 
 import { handshakeUntilWrite } from "../../test/conformance/common.ts";
 
@@ -35,16 +39,16 @@ const card = await import("../example/src/capture/exgCard.ts");
 const wasm =
   process.env.SHIMMER_HOST_CORE_WASM ?? new URL("target/wasm32-unknown-unknown/release/shimmer_host_core.wasm", root);
 const lib = await loadWasm(await readFile(wasm));
-const trace = await readFile(new URL("conformance/traces/config_bytes_unchanged.trace", root), "utf8");
+const trace = await readFile(new URL("conformance/traces/logandstream/config_bytes_unchanged.trace", root), "utf8");
 
 /** The trace's configuration and identity, and the same bytes taken as an SR47-8-1 board's. */
 function boards(): { own: Configuration; exg: Configuration; sr47: DeviceIdentity } {
-  const p = lib.protocol();
+  const p = new LogAndStreamProtocol(lib);
   try {
     const held = handshakeUntilWrite(p, trace);
     const id = p.deviceIdentity!;
     const sr47 = { ...id, expansionBoardId: 47, expansionBoardRevision: 8, expansionBoardSpecial: 1 };
-    return { own: lib.configuration(held, id), exg: lib.configuration(held, sr47), sr47 };
+    return { own: Configuration.fromBytes(lib, held, id), exg: Configuration.fromBytes(lib, held, sr47), sr47 };
   } finally {
     p.close();
   }

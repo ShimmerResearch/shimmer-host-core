@@ -8,6 +8,7 @@ let package = Package(
     targets: [
         .executableTarget(name: "SwiftUsbHIL", dependencies: [
             .product(name: "ShimmerHostCore", package: "swift"),
+            .product(name: "ShimmerLogAndStream", package: "swift"),
         ], swiftSettings: [.swiftLanguageMode(.v5)]),
     ]
 )

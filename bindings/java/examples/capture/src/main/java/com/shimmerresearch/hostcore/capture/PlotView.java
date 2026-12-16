@@ -18,7 +18,7 @@ import java.util.Map;
 import javax.swing.JPanel;
 
 import com.shimmerresearch.hostcore.Channel;
-import com.shimmerresearch.hostcore.EventRecord;
+import com.shimmerresearch.hostcore.logandstream.EventRecord;
 
 /**
  * The plot of bindings/CAPTURE.md: the chosen device's channels in their panels (see

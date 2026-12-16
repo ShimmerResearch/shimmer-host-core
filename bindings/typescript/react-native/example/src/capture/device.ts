@@ -5,26 +5,17 @@
  * screen and the check drive the same commands.
  */
 
+
 import {
-  DockSession,
   EventType,
-  ShimmerSession,
   State,
   nameOf,
   startAutoReconnect,
   type AutoReconnect,
   type AutoReconnectResult,
-  type Calibration,
-  type CalibrationValues,
-  type Channel,
-  type Configuration,
-  type CalibrationWarning,
-  type DataRate,
-  type DeviceIdentity,
   type Event,
-  type LogAndStream,
+  type HostCore,
   type Link,
-  type ModuleUpdateResult,
   type ReconnectPolicy,
 } from '@shimmerresearch/host-core';
 import {
@@ -42,6 +33,24 @@ import {
   type HexRow,
   type OpenedFile,
 } from '@shimmerresearch/host-core/capture';
+import type { ModuleUpdateResult } from '@shimmerresearch/host-core/if820';
+import {
+  DataRate,
+  DeviceStatus,
+  DockResult,
+  DockSession,
+  EventStreamResult,
+  NamesResult,
+  SdResult,
+  ShimmerSession,
+  planStreamResume,
+  type Calibration,
+  type CalibrationValues,
+  type CalibrationWarning,
+  type Channel,
+  type Configuration,
+  type DeviceIdentity,
+} from '@shimmerresearch/host-core/logandstream';
 
 import { ClockDrift, clockDifference, clockReading } from './clock';
 import { imageSavedLine, loadImage, READ_CANCELLED, readQuestion } from './configImage';
@@ -120,7 +129,7 @@ export class Device {
   ring = new SampleRing(1);
   /** The event markers and audio view: what the probes said, the markers and the two statuses. */
   readonly markers = new MarkersView();
-  private readonly lib: LogAndStream;
+  private readonly lib: HostCore;
   private readonly onChange: () => void;
   private readonly onLog: (entry: LogEntry) => void;
   private readonly folder: () => string;
@@ -154,7 +163,7 @@ export class Device {
    * write, or a new connection, has replaced what it was compared with. */
   private heldBeforeRead: Uint8Array | null = null;
 
-  constructor(lib: LogAndStream, target: Target, options: DeviceOptions) {
+  constructor(lib: HostCore, target: Target, options: DeviceOptions) {
     this.lib = lib;
     this.target = target;
     this.onChange = options.onChange;
@@ -303,7 +312,7 @@ export class Device {
         this.say(LogLevel.INFO, `battery: ${e.message}`);
         break;
       case EventType.STATUS:
-        this.f.status = e.status;
+        this.f.status = DeviceStatus.of(e);
         this.say(LogLevel.INFO, `status: ${e.message}`);
         break;
       case EventType.ERROR:
@@ -319,10 +328,10 @@ export class Device {
         this.say(LogLevel.WARNING, `link lost: ${e.message}`);
         break;
       case EventType.DATA_RATE_PROGRESS:
-        this.dataRate(e.dataRate);
+        this.dataRate(DataRate.of(e));
         break;
       case EventType.DATA_RATE_RESULT:
-        this.dataRate(e.dataRate);
+        this.dataRate(DataRate.of(e));
         this.f.dataRateMessage = e.message;
         this.say(LogLevel.INFO, `data rate: ${e.message}`);
         break;
@@ -341,20 +350,22 @@ export class Device {
       case EventType.COMMAND_RESULT:
         this.say(e.values[0] !== 0 ? LogLevel.INFO : LogLevel.WARNING, e.message);
         break;
-      case EventType.SD_RESULT:
-        if (e.sd.status === null && !e.sd.complete) this.say(LogLevel.WARNING, `SD card: ${e.message}`);
+      case EventType.SD_RESULT: {
+        const sd = SdResult.of(e);
+        if (sd.status === null && !sd.complete) this.say(LogLevel.WARNING, `SD card: ${e.message}`);
         break;
+      }
       case EventType.NAMES_RESULT:
-        this.say(e.names.complete ? LogLevel.INFO : LogLevel.WARNING, `names: ${e.message}`);
+        this.say(NamesResult.of(e).complete ? LogLevel.INFO : LogLevel.WARNING, `names: ${e.message}`);
         break;
       case EventType.DOCK_RESULT:
-        if (!e.dock.complete) this.say(LogLevel.WARNING, `dock: ${e.message}`);
+        if (!DockResult.of(e).complete) this.say(LogLevel.WARNING, `dock: ${e.message}`);
         break;
       case EventType.AUDIO_SUPPORT:
         this.say(LogLevel.INFO, e.message);
         break;
       case EventType.EVENT_STREAM_RESULT:
-        this.say(e.eventStream.complete ? LogLevel.INFO : LogLevel.WARNING, e.message);
+        this.say(EventStreamResult.of(e).complete ? LogLevel.INFO : LogLevel.WARNING, e.message);
         break;
       case EventType.EVENT_CHANNEL_STATUS:
         this.say(LogLevel.INFO, `event status: ${e.message}`);
@@ -536,7 +547,7 @@ export class Device {
           this.say(LogLevel.WARNING, 'could not read whether the SD log is still running, so only the stream is restarted');
         }
       }
-      const action = this.lib.planStreamResume({ streaming: before.streaming, sdLogging: before.sdLogging }, status);
+      const action = planStreamResume(this.lib, { streaming: before.streaming, sdLogging: before.sdLogging }, status);
       const said = resumeLine(action, before);
       this.say(said.warn ? LogLevel.WARNING : LogLevel.INFO, said.text);
       if (action !== 'none') {

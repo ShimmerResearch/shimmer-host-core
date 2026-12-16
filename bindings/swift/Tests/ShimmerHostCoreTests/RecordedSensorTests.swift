@@ -7,11 +7,15 @@
 
 import Foundation
 import ShimmerHostCore
+import ShimmerIf820
 import Testing
 
 /// A trace's text, from conformance/traces or another folder of conformance/.
 private func recordedTrace(_ name: String, _ folder: String = "traces") throws -> String {
-    try String(contentsOf: repository.appendingPathComponent("conformance/\(folder)/\(name).trace"), encoding: .utf8)
+    let file = folder == "traces"
+        ? traces.appendingPathComponent(tracePath(name))
+        : repository.appendingPathComponent("conformance/\(folder)/\(name).trace")
+    return try String(contentsOf: file, encoding: .utf8)
 }
 
 /// What the recorded Verisense answers a host from: what a host does on connecting first, then the
@@ -114,7 +118,7 @@ private func crc32(_ bytes: Data) -> UInt32 {
         #expect(shimmer.answers == .logAndStream && shimmer.name == "Shimmer3R (recorded)")
         let verisense = try recordedVerisense()
         #expect(verisense.answers == .verisense && verisense.verisense && verisense.name == "Verisense (recorded)")
-        #expect(throws: LogAndStreamError.self) { try RecordedSensor(traces: ["hello"]) }
+        #expect(throws: ShimmerLibraryError.self) { try RecordedSensor(traces: ["hello"]) }
     }
 
     @Test func theHooksHoldARequestsAnswersFailTheNextOfAKindOnceAndDropTheLink() async throws {

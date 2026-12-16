@@ -16,8 +16,9 @@ import java.util.Map;
 import java.util.TimeZone;
 
 import com.shimmerresearch.hostcore.Event;
-import com.shimmerresearch.hostcore.LogAndStreamProtocol;
-import com.shimmerresearch.hostcore.LogAndStreamProtocol.State;
+import com.shimmerresearch.hostcore.State;
+import com.shimmerresearch.hostcore.logandstream.DeviceStatus;
+import com.shimmerresearch.hostcore.logandstream.LogAndStreamProtocol;
 
 /**
  * The HIL suite's items (hil/README.md) through the Java binding's LogAndStreamProtocol, over
@@ -237,7 +238,7 @@ public final class JavaClassicHil {
         }
         if (status == null) {
             problems.add("no status reply while streaming");
-        } else if (!status.status.streaming) {
+        } else if (!DeviceStatus.of(status).streaming) {
             problems.add("the status read while streaming does not say streaming");
         }
         if (!discarded.isEmpty()) {

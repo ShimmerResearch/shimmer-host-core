@@ -234,7 +234,7 @@ def drive_window(window, folder: Path) -> list:
         # the list; then cleared again.
         from links import TRACES
 
-        trace = (TRACES / "file_records_event_files.trace").read_text(encoding="utf-8").splitlines()
+        trace = (TRACES / "logandstream/file_records_event_files.trace").read_text(encoding="utf-8").splitlines()
         event_file = folder / "000"
         event_file.write_bytes(bytes.fromhex(next(line for line in trace if line.startswith("call\t")).split("\t")[2]))
         window._ask_file = lambda: str(event_file)

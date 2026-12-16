@@ -9,6 +9,7 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using ShimmerResearch.HostCore;
 using ShimmerResearch.HostCore.Interop;
+using ShimmerResearch.HostCore.NeuroLynq;
 using Xunit;
 
 namespace ShimmerResearch.HostCore.Tests
@@ -40,7 +41,7 @@ namespace ShimmerResearch.HostCore.Tests
             Assert.Equal("2403020103cadc", Hex(span.Connect(1000, T).Writes[0]));
             span.Receive(RxVer, 1005, T + 5);
             var output = span.Receive(RxSettingsTrial, 1010, T + 10);
-            Assert.Equal(new SpanSettings(19, 0x9BC8, 0, 820), Only(output, EventType.SpanSettings).SpanSettings);
+            Assert.Equal(new SpanSettings(19, 0x9BC8, 0, 820), SpanSettings.Of(Only(output, EventType.SpanSettings)));
             Assert.StartsWith("Span, firmware 2.1.0, channel 19", Only(output, EventType.Initialised).Message);
             Assert.Equal(State.Ready, span.State);
             return span;
@@ -67,8 +68,8 @@ namespace ShimmerResearch.HostCore.Tests
             span.WriteSettings(new SpanSettings(20, 0x9BC8, 0, 820), 1100, T + 100);
             span.Receive(RxAck, 1110, T + 110);
             var output = span.Receive(RxSettingsChannel20, 1120, T + 120);
-            Assert.Equal(20, Only(output, EventType.SpanSettings).SpanSettings!.Channel);
-            var result = Only(output, EventType.SpanResult).Span!;
+            Assert.Equal(20, SpanSettings.Of(Only(output, EventType.SpanSettings))!.Channel);
+            var result = SpanResult.Of(Only(output, EventType.SpanResult))!;
             Assert.Equal(SpanRequest.WriteSettings, result.Request);
             Assert.Equal(SpanOutcome.Complete, result.Outcome);
             Assert.True(result.Complete);
@@ -83,8 +84,8 @@ namespace ShimmerResearch.HostCore.Tests
             var sent = span.RequestStatus(SpanProtocol.Broadcast, 1100, T + 100);
             Assert.Equal("2401060905ffff9c0015cd", Hex(sent.Writes[0]));
             var status = Only(span.Receive(RxStatusNode1, 1105, T + 105), EventType.NodeStatus);
-            Assert.Equal(new NodeStatus(0, 0x09FB, 0xC0, 2240), status.NodeStatus);
-            var frame = status.Frame!;
+            Assert.Equal(new NodeStatus(0, 0x09FB, 0xC0, 2240), NodeStatus.Of(status));
+            var frame = RadioFrame.Of(status)!;
             Assert.Equal(1, frame.Source);
             Assert.Equal(0, frame.Destination);
             Assert.Equal(0x9D, frame.Am);
@@ -94,14 +95,14 @@ namespace ShimmerResearch.HostCore.Tests
             Assert.Equal(T + 105, frame.WallMs);
             Assert.Equal("00fb09c0c0080000", Hex(frame.Payload));
             // The highest node 0x0001: one slot of 131 ticks, a 4 ms sweep.
-            var swept = Only(span.Tick(1104, T + 104), EventType.SpanResult).Span!;
+            var swept = SpanResult.Of(Only(span.Tick(1104, T + 104), EventType.SpanResult))!;
             Assert.Equal(SpanRequest.RequestStatus, swept.Request);
             Assert.Equal("GET_STATUS: to every node; 1 node(s) answered within the 4 ms sweep", swept.Message);
 
             span.RequestData(1, 1200, T + 200);
             var output = span.Receive(RxDataNode1, 1205, T + 205);
-            Assert.Equal(new NodeData(0, 0x02A8, null), Only(output, EventType.NodeData).NodeData);
-            var answered = Only(output, EventType.SpanResult).Span!;
+            Assert.Equal(new NodeData(0, 0x02A8, null), NodeData.Of(Only(output, EventType.NodeData)));
+            var answered = SpanResult.Of(Only(output, EventType.SpanResult))!;
             Assert.Equal(SpanRequest.RequestData, answered.Request);
             Assert.Equal("GET_DATA: node 0x0001 answered RSP_DATA", answered.Message);
         }
@@ -118,7 +119,7 @@ namespace ShimmerResearch.HostCore.Tests
             Assert.Equal(-89.0, spectrum.Spectrum[0]);
             Assert.Equal(spectrum.Values!.ToArray(), spectrum.Spectrum.Select(point => point!.Value).ToArray());
             Assert.Equal(new SpanResult(SpanRequest.SpectrumScan, SpanOutcome.Complete, "spectrum scan: 86 points from 2400 MHz"),
-                Only(output, EventType.SpanResult).Span);
+                SpanResult.Of(Only(output, EventType.SpanResult)));
         }
 
         [Fact]
@@ -127,7 +128,7 @@ namespace ShimmerResearch.HostCore.Tests
             using var span = Ready();
             var output = span.TestCommand(SpanProtocol.Broadcast, (SpanTest)6, 0, 1100, T + 100);
             Assert.Empty(output.Writes);
-            var result = Only(output, EventType.SpanResult).Span!;
+            var result = SpanResult.Of(Only(output, EventType.SpanResult))!;
             Assert.Equal(SpanOutcome.NotSent, result.Outcome);
             Assert.False(result.Complete);
             Assert.Equal(State.Ready, span.State);

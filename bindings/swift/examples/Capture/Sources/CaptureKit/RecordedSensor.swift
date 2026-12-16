@@ -11,6 +11,7 @@
 
 import Foundation
 import ShimmerHostCore
+import ShimmerIf820
 import ShimmerHostCoreBLE
 
 public final class RecordedSensor: Link, @unchecked Sendable {

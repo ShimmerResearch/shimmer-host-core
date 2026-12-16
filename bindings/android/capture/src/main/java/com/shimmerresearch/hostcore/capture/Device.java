@@ -17,17 +17,23 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
-import com.shimmerresearch.hostcore.Calibration;
-import com.shimmerresearch.hostcore.CalibrationWarning;
 import com.shimmerresearch.hostcore.Channel;
-import com.shimmerresearch.hostcore.Configuration;
-import com.shimmerresearch.hostcore.DeviceIdentity;
 import com.shimmerresearch.hostcore.Event;
-import com.shimmerresearch.hostcore.LogAndStreamProtocol;
-import com.shimmerresearch.hostcore.LogAndStreamProtocol.State;
-import com.shimmerresearch.hostcore.LogAndStreamSession;
-import com.shimmerresearch.hostcore.Reconnector;
-import com.shimmerresearch.hostcore.StreamResumeAction;
+import com.shimmerresearch.hostcore.Setting;
+import com.shimmerresearch.hostcore.State;
+import com.shimmerresearch.hostcore.logandstream.Calibration;
+import com.shimmerresearch.hostcore.logandstream.CalibrationWarning;
+import com.shimmerresearch.hostcore.logandstream.Configuration;
+import com.shimmerresearch.hostcore.logandstream.DataRate;
+import com.shimmerresearch.hostcore.logandstream.DeviceIdentity;
+import com.shimmerresearch.hostcore.logandstream.DeviceStatus;
+import com.shimmerresearch.hostcore.logandstream.EventRecord;
+import com.shimmerresearch.hostcore.logandstream.EventStreamResult;
+import com.shimmerresearch.hostcore.logandstream.LogAndStreamProtocol;
+import com.shimmerresearch.hostcore.logandstream.LogAndStreamSession;
+import com.shimmerresearch.hostcore.logandstream.NamesResult;
+import com.shimmerresearch.hostcore.logandstream.SdResult;
+import com.shimmerresearch.hostcore.logandstream.StreamResumeAction;
 
 /**
  * One device in the app: the binding's {@link LogAndStreamSession} over a {@link CaptureLink}, and
@@ -294,7 +300,7 @@ final class Device implements LogAndStreamSession.Listener {
 	/**
 	 * Puts back what was running when the link dropped, on this device, which is the same sensor
 	 * connected again (bindings/CAPTURE.md, "Reconnecting automatically"). The status is read, and the
-	 * library's plan from it ({@link Reconnector#planStreamResume}) says what to start: the firmware
+	 * library's plan from it ({@link StreamResumeAction#plan}) says what to start: the firmware
 	 * stops the stream on a lost link and leaves an SD log running, so a stream is started again, and
 	 * the log too only if the status says it ended with the link (the stream first, then the log,
 	 * which the firmware takes while it streams: the binding's session has no command for both at
@@ -306,8 +312,8 @@ final class Device implements LogAndStreamSession.Listener {
 		if (status == null) {
 			say(LogEntry.Level.WARNING, "could not read the sensor's status, so what it still does is not known");
 		}
-		StreamResumeAction action = Reconnector.planStreamResume(before.streaming, before.sdLogging,
-				status == null ? null : status.status);
+		StreamResumeAction action = StreamResumeAction.plan(before.streaming, before.sdLogging,
+				status == null ? null : DeviceStatus.of(status));
 		if (before.streaming && before.sdLogging && status == null) {
 			say(LogEntry.Level.WARNING, "could not read whether the SD log is still running, so only the stream is restarted");
 		}
@@ -587,7 +593,7 @@ final class Device implements LogAndStreamSession.Listener {
 
 	/** A configuration's Audio Recording, as the library lists it; -1 where the device has no such setting. */
 	private static long audioMode(Configuration c) {
-		for (Configuration.Setting s : c.getSettings()) {
+		for (Setting s : c.getSettings()) {
 			if (s.key.equals("audio_mode")) {
 				return c.get(s.key);
 			}
@@ -620,7 +626,7 @@ final class Device implements LogAndStreamSession.Listener {
 			return false;
 		}
 		Event e = await(what, x -> x.type == Event.Type.EVENT_STREAM_RESULT, STEP_MS, s -> s.setEventStream(on));
-		return e != null && e.eventStream.complete;
+		return e != null && EventStreamResult.of(e).complete;
 	}
 
 	/** Reads the event channel's status, in the figures in the library's words; the library refuses it, saying why, where the firmware has none. */
@@ -1180,7 +1186,7 @@ final class Device implements LogAndStreamSession.Listener {
 				break;
 			case DATA_RATE_PROGRESS:
 			case DATA_RATE_RESULT: {
-				com.shimmerresearch.hostcore.DataRate r = e.dataRate;
+				com.shimmerresearch.hostcore.logandstream.DataRate r = DataRate.of(e);
 				if (mSteadyBytes < 0 && r.elapsedMs >= 1000) {
 					mSteadyBytes = r.bytes;
 					mSteadyElapsedMs = r.elapsedMs;
@@ -1223,7 +1229,7 @@ final class Device implements LogAndStreamSession.Listener {
 				logs.add(new Object[] { LogEntry.Level.INFO, "battery: " + e.message });
 				break;
 			case STATUS:
-				mF.status = e.status;
+				mF.status = DeviceStatus.of(e);
 				mF.statusText = e.message;
 				logs.add(new Object[] { LogEntry.Level.INFO, "status: " + e.message });
 				break;
@@ -1256,14 +1262,16 @@ final class Device implements LogAndStreamSession.Listener {
 				logs.add(new Object[] { e.values[0] == 1 ? LogEntry.Level.INFO : LogEntry.Level.WARNING,
 						e.message != null ? e.message : "SD logging" });
 				break;
-			case SD_RESULT:
+			case SD_RESULT: {
 				// A listing says itself in the view; each other result is logged.
-				if (e.sd.command != com.shimmerresearch.hostcore.SdResult.LIST_DIRECTORY || !e.sd.complete) {
-					logs.add(new Object[] { e.sd.complete ? LogEntry.Level.INFO : LogEntry.Level.WARNING, e.sd.message });
+				SdResult sd = SdResult.of(e);
+				if (sd.command != SdResult.LIST_DIRECTORY || !sd.complete) {
+					logs.add(new Object[] { sd.complete ? LogEntry.Level.INFO : LogEntry.Level.WARNING, sd.message });
 				}
 				break;
+			}
 			case NAMES_RESULT:
-				logs.add(new Object[] { e.names.complete ? LogEntry.Level.INFO : LogEntry.Level.WARNING,
+				logs.add(new Object[] { NamesResult.of(e).complete ? LogEntry.Level.INFO : LogEntry.Level.WARNING,
 						e.message != null ? e.message : "names" });
 				break;
 			case AUDIO_SUPPORT:
@@ -1272,30 +1280,33 @@ final class Device implements LogAndStreamSession.Listener {
 				}
 				logs.add(new Object[] { LogEntry.Level.INFO, e.message != null ? e.message : "audio recording asked" });
 				break;
-			case EVENT_STREAM_RESULT:
+			case EVENT_STREAM_RESULT: {
+				EventStreamResult result = EventStreamResult.of(e);
 				if (s != null) {
 					mF.eventChannel = s.getEventChannel();
 				}
 				mF.eventStream = e.message;
-				if (e.eventStream.complete) {
-					mF.eventMarkersOn = e.eventStream.enabled;
-					if (e.eventStream.enabled) {
+				if (result.complete) {
+					mF.eventMarkersOn = result.enabled;
+					if (result.enabled) {
 						mMarkers.turnedOn();
 					}
 				}
 				// The probe's refusal is the firmware's answer, not a fault; a refusal to turn them on is one.
-				logs.add(new Object[] { e.eventStream.complete || !e.eventStream.enabled ? LogEntry.Level.INFO : LogEntry.Level.WARNING,
+				logs.add(new Object[] { result.complete || !result.enabled ? LogEntry.Level.INFO : LogEntry.Level.WARNING,
 						e.message != null ? e.message : "event markers" });
 				break;
+			}
 			case EVENT_RECORD: {
-				EventMarkers.Marker m = new EventMarkers.Marker(e.eventRecord);
+				EventRecord eventRecord = EventRecord.of(e);
+				EventMarkers.Marker m = new EventMarkers.Marker(eventRecord);
 				mMarkers.add(m);
 				// While the device streams, an edge or a loss of edges is drawn on the plot too.
 				if (mF.streaming() && m.drawn() && mLatestTimestamp >= 0) {
 					marked = m;
 					markedMs = EventMarkers.placed(m.ticks, mLatestTimestamp, mLatestMs / 1000) * 1000;
 				}
-				logs.add(new Object[] { LogEntry.Level.INFO, "event marker " + e.eventRecord.seq + ": " + e.message });
+				logs.add(new Object[] { LogEntry.Level.INFO, "event marker " + eventRecord.seq + ": " + e.message });
 				break;
 			}
 			case EVENT_CHANNEL_STATUS:

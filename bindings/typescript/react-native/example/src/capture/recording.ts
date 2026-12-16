@@ -5,7 +5,6 @@
  * stream stops and when the link drops.
  */
 
-import type { Channel } from '@shimmerresearch/host-core';
 import {
   recordingColumns,
   recordingHeader,
@@ -13,6 +12,7 @@ import {
   recordingRow,
   type RecordingColumns,
 } from '@shimmerresearch/host-core/capture';
+import type { Channel } from '@shimmerresearch/host-core/logandstream';
 
 import { appendText, baseName, join, writeText } from './files';
 

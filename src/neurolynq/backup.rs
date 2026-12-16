@@ -34,12 +34,16 @@
 
 use std::fmt;
 
+use crate::common::file_name::name_problem;
 use crate::neurolynq::gq_file::{check_gq_file, GqFileCheck};
 use crate::neurolynq::storage::{
     StorageFileEntry, StorageSession, FLAG_ORPHANED, NAME_MAX, STATE_CHECKING, STATE_FORMATTING,
     STATE_LOGGING, STATE_READY, STATE_STOCK_DATA, STATE_UNFORMATTED,
 };
-use crate::sd_transfer::{name_problem, DATA_ROOT};
+
+/// The root a node's data files are under on its card, and so in the Backup tree: `data`, as
+/// on a Shimmer3's or Shimmer3R's card (`logandstream::sd_transfer::DATA_ROOT`).
+const DATA_ROOT: &str = "data";
 
 /// Why a node's storage cannot be downloaded, or a download stopped. Nothing it staged is
 /// published.

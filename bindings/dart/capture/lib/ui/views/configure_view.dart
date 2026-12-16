@@ -7,6 +7,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:shimmer_host_core/logandstream.dart';
 import 'package:shimmer_host_core/shimmer_host_core.dart' hide State;
 
 import '../../kit/capture_model.dart';
@@ -56,7 +57,7 @@ class _ConfigureViewState extends State<ConfigureView> {
         refused = null;
       } on Refused catch (e) {
         refused = e.reason;
-      } on LogAndStreamException catch (e) {
+      } on ShimmerLibraryException catch (e) {
         refused = '$e';
       }
     });
@@ -82,7 +83,7 @@ class _ConfigureViewState extends State<ConfigureView> {
         refused = "ExG chip ${chip + 1}'s registers: ${e.reason}";
       } on Refused catch (e) {
         refused = "ExG chip ${chip + 1}'s registers: ${e.reason}";
-      } on LogAndStreamException catch (e) {
+      } on ShimmerLibraryException catch (e) {
         refused = "ExG chip ${chip + 1}'s registers: $e";
       }
     });

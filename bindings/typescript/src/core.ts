@@ -6,9 +6,9 @@
  */
 
 /** The ABI version this binding is written for: SHIMMER_HOST_CORE_ABI_VERSION. */
-export const ABI_VERSION = 43;
+export const ABI_VERSION = 44;
 
-/** What `device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to SHIMMER_DEVICE_EXPANSION_BOARD_SPECIAL,
+/** What `device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to SHIMMER_LOGANDSTREAM_DEVICE_EXPANSION_BOARD_SPECIAL,
  * 1 to 8 in this order. */
 export const DEVICE_ITEMS = 8;
 
@@ -23,7 +23,7 @@ export const ERROR_INTERNAL = -2;
 export const ERROR_REFUSED = -3;
 
 /** `sdCompanionPath`'s extension for none: a folder, or a kind whose files have none
- * (SHIMMER_SD_COMPANION_NO_EXTENSION). */
+ * (SHIMMER_LOGANDSTREAM_SD_COMPANION_NO_EXTENSION). */
 export const SD_COMPANION_NO_EXTENSION = -1;
 
 /** What `recordedAnswers` returns: SHIMMER_RECORDED_LOGANDSTREAM to _VERISENSE; 0 before a trace. */
@@ -81,7 +81,7 @@ export type Handle = number;
 
 /**
  * The C ABI's functions, named without their `shimmer_host_core_` prefix (a protocol's
- * `shimmer_host_core_new` is `protocolNew`, a configuration's `config_*` are `config*`, an SD
+ * `shimmer_host_core_logandstream_new` is `protocolNew`, a configuration's `config_*` are `config*`, an SD
  * data file reader's `sd_data_file_*` are `sdDataFile*`, a Verisense's `verisense_*` are
  * `verisense*`, the Bluetooth module's update's `if820_update_*` are `if820Update*`, a dock's
  * `dock_*` are `dock*`, a base's `smart_dock_*` are `smartDock*`, an SD session's `sd_session_*`
@@ -100,22 +100,22 @@ export interface Core {
   abiVersion(): number;
   version(): string;
 
-  protocolNew(): Handle;
-  protocolFree(p: Handle): void;
-  connect(p: Handle, monotonicMs: number, wallMs: number): number;
-  receive(p: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number;
-  tick(p: Handle, monotonicMs: number, wallMs: number): number;
-  startStreaming(p: Handle, monotonicMs: number, wallMs: number): number;
-  stopStreaming(p: Handle, monotonicMs: number, wallMs: number): number;
-  startDataRateTest(p: Handle, durationMs: number, monotonicMs: number, wallMs: number): number;
-  setSamplingRate(p: Handle, rateHz: number, monotonicMs: number, wallMs: number): number;
-  readBattery(p: Handle, monotonicMs: number, wallMs: number): number;
-  readStatus(p: Handle, monotonicMs: number, wallMs: number): number;
-  linkLost(p: Handle, reason: string, monotonicMs: number, wallMs: number): number;
-  writeConfiguration(p: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number;
-  writeExgRegisters(p: Handle, registers: Uint8Array, monotonicMs: number, wallMs: number): number;
+  logandstreamNew(): Handle;
+  logandstreamFree(p: Handle): void;
+  logandstreamConnect(p: Handle, monotonicMs: number, wallMs: number): number;
+  logandstreamReceive(p: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number;
+  logandstreamTick(p: Handle, monotonicMs: number, wallMs: number): number;
+  logandstreamStartStreaming(p: Handle, monotonicMs: number, wallMs: number): number;
+  logandstreamStopStreaming(p: Handle, monotonicMs: number, wallMs: number): number;
+  logandstreamStartDataRateTest(p: Handle, durationMs: number, monotonicMs: number, wallMs: number): number;
+  logandstreamSetSamplingRate(p: Handle, rateHz: number, monotonicMs: number, wallMs: number): number;
+  logandstreamReadBattery(p: Handle, monotonicMs: number, wallMs: number): number;
+  logandstreamReadStatus(p: Handle, monotonicMs: number, wallMs: number): number;
+  logandstreamLinkLost(p: Handle, reason: string, monotonicMs: number, wallMs: number): number;
+  logandstreamWriteConfiguration(p: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number;
+  logandstreamWriteExgRegisters(p: Handle, registers: Uint8Array, monotonicMs: number, wallMs: number): number;
   /** The offset (3), sensitivity (3) and alignment (9) as C takes them. */
-  writeCalibration(
+  logandstreamWriteCalibration(
     p: Handle,
     sensorId: number,
     range: number,
@@ -125,65 +125,65 @@ export interface Core {
     monotonicMs: number,
     wallMs: number,
   ): number;
-  readRealTimeClock(p: Handle, monotonicMs: number, wallMs: number): number;
-  setRealTimeClock(p: Handle, monotonicMs: number, wallMs: number): number;
+  logandstreamReadRealTimeClock(p: Handle, monotonicMs: number, wallMs: number): number;
+  logandstreamSetRealTimeClock(p: Handle, monotonicMs: number, wallMs: number): number;
   /** ABI 27: the clock set to `atMs`, milliseconds since the Unix epoch, a whole number. */
-  setRealTimeClockAt(p: Handle, atMs: number, monotonicMs: number, wallMs: number): number;
+  logandstreamSetRealTimeClockAt(p: Handle, atMs: number, monotonicMs: number, wallMs: number): number;
   /** ABI 27: whether the core sets the device's clock on its own. */
-  setAutoClock(p: Handle, on: boolean): number;
+  logandstreamSetAutoClock(p: Handle, on: boolean): number;
   /** 1 or 0; -1 for a null handle. */
-  autoClock(p: Handle): number;
+  logandstreamAutoClock(p: Handle): number;
   /** ABI 38: whether the core keeps a quiet READY link awake with a status read. */
-  setKeepAlive(p: Handle, on: boolean): number;
+  logandstreamSetKeepAlive(p: Handle, on: boolean): number;
   /** 1 or 0; -1 for a null handle. */
-  keepAlive(p: Handle): number;
+  logandstreamKeepAlive(p: Handle): number;
   /** ABI 39: whether the core writes to the device every 2 s while streaming. */
-  setStreamKeepAlive(p: Handle, on: boolean): number;
+  logandstreamSetStreamKeepAlive(p: Handle, on: boolean): number;
   /** 1 or 0; -1 for a null handle. */
-  streamKeepAlive(p: Handle): number;
+  logandstreamStreamKeepAlive(p: Handle): number;
   /** ABI 40: whether a Shimmer3R's first command after the handshake waits for the host's side of
    * the link to be quiet. */
-  setFirstStreamQuiet(p: Handle, on: boolean): number;
+  logandstreamSetFirstStreamQuiet(p: Handle, on: boolean): number;
   /** 1 or 0; -1 for a null handle. */
-  firstStreamQuiet(p: Handle): number;
+  logandstreamFirstStreamQuiet(p: Handle): number;
   /** ABI 32: whether a stream gets the RealTime channel, each sample's time on the device's clock. */
-  setSensorClockTime(p: Handle, on: boolean): number;
+  logandstreamSetSensorClockTime(p: Handle, on: boolean): number;
   /** 1 or 0; -1 for a null handle. */
-  sensorClockTime(p: Handle): number;
+  logandstreamSensorClockTime(p: Handle): number;
   /** ABI 32: how the stream's RealTime values were placed, 5 values: the source (0 not placed yet,
    * 1 the host's clock, 2 estimated, 3 exact), the first sample's ms since 1970, its uncertainty in
    * ms (NaN the host's), the wraps added back, the exact anchor's wrap margin in ms (NaN otherwise).
    * Empty for a null handle. */
-  timelineValues(p: Handle): Float64Array;
-  startLogging(p: Handle, monotonicMs: number, wallMs: number): number;
-  stopLogging(p: Handle, monotonicMs: number, wallMs: number): number;
+  logandstreamTimelineValues(p: Handle): Float64Array;
+  logandstreamStartLogging(p: Handle, monotonicMs: number, wallMs: number): number;
+  logandstreamStopLogging(p: Handle, monotonicMs: number, wallMs: number): number;
   /** ABI 19. */
-  startStreamingAndLogging(p: Handle, monotonicMs: number, wallMs: number): number;
-  stopStreamingAndLogging(p: Handle, monotonicMs: number, wallMs: number): number;
-  startFactoryTest(p: Handle, suite: number, monotonicMs: number, wallMs: number): number;
-  readBluetoothModuleVersion(p: Handle, monotonicMs: number, wallMs: number): number;
-  toggleLed(p: Handle, monotonicMs: number, wallMs: number): number;
-  updateSdLogConfig(p: Handle, monotonicMs: number, wallMs: number): number;
+  logandstreamStartStreamingAndLogging(p: Handle, monotonicMs: number, wallMs: number): number;
+  logandstreamStopStreamingAndLogging(p: Handle, monotonicMs: number, wallMs: number): number;
+  logandstreamStartFactoryTest(p: Handle, suite: number, monotonicMs: number, wallMs: number): number;
+  logandstreamReadBluetoothModuleVersion(p: Handle, monotonicMs: number, wallMs: number): number;
+  logandstreamToggleLed(p: Handle, monotonicMs: number, wallMs: number): number;
+  logandstreamUpdateSdLogConfig(p: Handle, monotonicMs: number, wallMs: number): number;
   /** ABI 21: the last small commands, and a Shimmer3 before LogAndStream v0.5.4. */
-  setCrcMode(p: Handle, mode: number, monotonicMs: number, wallMs: number): number;
-  crcMode(p: Handle): number;
+  logandstreamSetCrcMode(p: Handle, mode: number, monotonicMs: number, wallMs: number): number;
+  logandstreamCrcMode(p: Handle): number;
   /** ABI 28: the checksum mode the handshake turns on, 0, 1 or 2. */
-  setHandshakeCrcMode(p: Handle, mode: number): number;
+  logandstreamSetHandshakeCrcMode(p: Handle, mode: number): number;
   /** 0, 1 or 2; -1 for a null handle. */
-  handshakeCrcMode(p: Handle): number;
+  logandstreamHandshakeCrcMode(p: Handle): number;
   /** A whole number, as the times are. */
-  crcFailures(p: Handle): number;
-  updateCalibrationDump(p: Handle, monotonicMs: number, wallMs: number): number;
+  logandstreamCrcFailures(p: Handle): number;
+  logandstreamUpdateCalibrationDump(p: Handle, monotonicMs: number, wallMs: number): number;
   /** ABI 34: the configuration read again from the unit. */
-  readConfiguration(p: Handle, monotonicMs: number, wallMs: number): number;
+  logandstreamReadConfiguration(p: Handle, monotonicMs: number, wallMs: number): number;
   /** ABI 26: a whole calibration dump, in `calibrationDump`'s form. */
-  writeCalibrationDump(p: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number;
+  logandstreamWriteCalibrationDump(p: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number;
   /** ABI 27: the inquiry and the calibration dump read again. */
-  inquire(p: Handle, monotonicMs: number, wallMs: number): number;
-  readCalibrationDump(p: Handle, monotonicMs: number, wallMs: number): number;
+  logandstreamInquire(p: Handle, monotonicMs: number, wallMs: number): number;
+  logandstreamReadCalibrationDump(p: Handle, monotonicMs: number, wallMs: number): number;
   /** ABI 35: `sensors` is empty (unchanged) or three bytes; -1 leaves `gsrRange` or `internalExpPower`
    * as it is. */
-  writeRunningSettings(
+  logandstreamWriteRunningSettings(
     p: Handle,
     rateHz: number,
     sensors: Uint8Array,
@@ -193,7 +193,7 @@ export interface Core {
     wallMs: number,
   ): number;
   /** ABI 24: the SR number, each value a byte. */
-  writeExpansionBoard(
+  logandstreamWriteExpansionBoard(
     p: Handle,
     boardId: number,
     revision: number,
@@ -201,33 +201,33 @@ export interface Core {
     monotonicMs: number,
     wallMs: number,
   ): number;
-  readConfigurationMemory(p: Handle, offset: number, length: number, monotonicMs: number, wallMs: number): number;
-  writeConfigurationMemory(p: Handle, offset: number, data: Uint8Array, monotonicMs: number, wallMs: number): number;
-  readExpansionBoardMemory(p: Handle, offset: number, length: number, monotonicMs: number, wallMs: number): number;
-  writeExpansionBoardMemory(p: Handle, offset: number, data: Uint8Array, monotonicMs: number, wallMs: number): number;
+  logandstreamReadConfigurationMemory(p: Handle, offset: number, length: number, monotonicMs: number, wallMs: number): number;
+  logandstreamWriteConfigurationMemory(p: Handle, offset: number, data: Uint8Array, monotonicMs: number, wallMs: number): number;
+  logandstreamReadExpansionBoardMemory(p: Handle, offset: number, length: number, monotonicMs: number, wallMs: number): number;
+  logandstreamWriteExpansionBoardMemory(p: Handle, offset: number, data: Uint8Array, monotonicMs: number, wallMs: number): number;
   /** Null before a read by address. */
-  memoryRead(p: Handle): Uint8Array<ArrayBuffer> | null;
+  logandstreamMemoryRead(p: Handle): Uint8Array<ArrayBuffer> | null;
   /** Its command and offset; empty before one. */
-  memoryReadValues(p: Handle): Float64Array;
-  configure(p: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number;
+  logandstreamMemoryReadValues(p: Handle): Float64Array;
+  logandstreamConfigure(p: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number;
   /** ABI 22: the event channel and audio recording. */
-  probeEventChannel(p: Handle, monotonicMs: number, wallMs: number): number;
-  setEventStream(p: Handle, enabled: boolean, monotonicMs: number, wallMs: number): number;
-  readEventChannelStatus(p: Handle, monotonicMs: number, wallMs: number): number;
-  probeAudio(p: Handle, monotonicMs: number, wallMs: number): number;
-  readAudioStatus(p: Handle, monotonicMs: number, wallMs: number): number;
+  logandstreamProbeEventChannel(p: Handle, monotonicMs: number, wallMs: number): number;
+  logandstreamSetEventStream(p: Handle, enabled: boolean, monotonicMs: number, wallMs: number): number;
+  logandstreamReadEventChannelStatus(p: Handle, monotonicMs: number, wallMs: number): number;
+  logandstreamProbeAudio(p: Handle, monotonicMs: number, wallMs: number): number;
+  logandstreamReadAudioStatus(p: Handle, monotonicMs: number, wallMs: number): number;
   /** 1 yes, 0 no, -1 not known yet. */
-  eventChannel(p: Handle): number;
-  audio(p: Handle): number;
-  sdFreeSpace(p: Handle, monotonicMs: number, wallMs: number): number;
-  sdListDirectory(p: Handle, path: string, start: number, monotonicMs: number, wallMs: number): number;
-  sdFileInfo(p: Handle, path: string, monotonicMs: number, wallMs: number): number;
-  sdDelete(p: Handle, path: string, monotonicMs: number, wallMs: number): number;
+  logandstreamEventChannel(p: Handle): number;
+  logandstreamAudio(p: Handle): number;
+  logandstreamSdFreeSpace(p: Handle, monotonicMs: number, wallMs: number): number;
+  logandstreamSdListDirectory(p: Handle, path: string, start: number, monotonicMs: number, wallMs: number): number;
+  logandstreamSdFileInfo(p: Handle, path: string, monotonicMs: number, wallMs: number): number;
+  logandstreamSdDelete(p: Handle, path: string, monotonicMs: number, wallMs: number): number;
   /** The offset a whole number, as the times are. */
-  sdDownload(p: Handle, path: string, offset: number, monotonicMs: number, wallMs: number): number;
-  sdAbort(p: Handle, monotonicMs: number, wallMs: number): number;
-  readNames(p: Handle, monotonicMs: number, wallMs: number): number;
-  writeNames(
+  logandstreamSdDownload(p: Handle, path: string, offset: number, monotonicMs: number, wallMs: number): number;
+  logandstreamSdAbort(p: Handle, monotonicMs: number, wallMs: number): number;
+  logandstreamReadNames(p: Handle, monotonicMs: number, wallMs: number): number;
+  logandstreamWriteNames(
     p: Handle,
     btClassic: string,
     ble: string,
@@ -236,85 +236,85 @@ export interface Core {
     monotonicMs: number,
     wallMs: number,
   ): number;
-  restoreStockNames(p: Handle, monotonicMs: number, wallMs: number): number;
-  setRebootOnDisconnect(p: Handle, arm: boolean, monotonicMs: number, wallMs: number): number;
+  logandstreamRestoreStockNames(p: Handle, monotonicMs: number, wallMs: number): number;
+  logandstreamSetRebootOnDisconnect(p: Handle, arm: boolean, monotonicMs: number, wallMs: number): number;
 
-  state(p: Handle): number;
+  logandstreamState(p: Handle): number;
   /** On the monotonic clock; negative if nothing is pending. */
-  nextDeadline(p: Handle): number;
-  samplingRate(p: Handle): number;
-  channelCount(p: Handle): number;
-  channelName(p: Handle, i: number): string | null;
-  channelUnits(p: Handle, i: number): string | null;
-  channelFormat(p: Handle, i: number): number;
-  configuration(p: Handle): Uint8Array<ArrayBuffer> | null;
+  logandstreamNextDeadline(p: Handle): number;
+  logandstreamSamplingRate(p: Handle): number;
+  logandstreamChannelCount(p: Handle): number;
+  logandstreamChannelName(p: Handle, i: number): string | null;
+  logandstreamChannelUnits(p: Handle, i: number): string | null;
+  logandstreamChannelFormat(p: Handle, i: number): number;
+  logandstreamConfiguration(p: Handle): Uint8Array<ArrayBuffer> | null;
   /** ABI 26: the bytes the protocol last read; null until read. The channel IDs are empty, not
    * null, for an inquiry that lists none. */
-  calibrationDump(p: Handle): Uint8Array<ArrayBuffer> | null;
-  inquiryResponse(p: Handle): Uint8Array<ArrayBuffer> | null;
-  inquiryChannelIds(p: Handle): Uint8Array<ArrayBuffer> | null;
-  statusBytes(p: Handle): Uint8Array<ArrayBuffer> | null;
+  logandstreamCalibrationDump(p: Handle): Uint8Array<ArrayBuffer> | null;
+  logandstreamInquiryResponse(p: Handle): Uint8Array<ArrayBuffer> | null;
+  logandstreamInquiryChannelIds(p: Handle): Uint8Array<ArrayBuffer> | null;
+  logandstreamStatusBytes(p: Handle): Uint8Array<ArrayBuffer> | null;
   /** 1 pushed, 0 a reply, -1 before a status. */
-  statusPushed(p: Handle): number;
+  logandstreamStatusPushed(p: Handle): number;
   /** ABI 34: the configuration bytes the firmware rewrites on a write, as runs; each of start,
    * length and mask is -1 past the count. */
-  configRewrittenRangeCount(p: Handle): number;
-  configRewrittenRangeStart(p: Handle, i: number): number;
-  configRewrittenRangeLength(p: Handle, i: number): number;
-  configRewrittenRangeMask(p: Handle, i: number): number;
-  device(p: Handle, item: number): number;
+  logandstreamConfigRewrittenRangeCount(p: Handle): number;
+  logandstreamConfigRewrittenRangeStart(p: Handle, i: number): number;
+  logandstreamConfigRewrittenRangeLength(p: Handle, i: number): number;
+  logandstreamConfigRewrittenRangeMask(p: Handle, i: number): number;
+  logandstreamDevice(p: Handle, item: number): number;
   /** Null when there is none. */
-  macAddress(p: Handle): string | null;
+  logandstreamMacAddress(p: Handle): string | null;
   /** The calibrations listed afresh; the other calibration calls read that list. */
-  calibrationCount(p: Handle): number;
+  logandstreamCalibrationCount(p: Handle): number;
   /** -1 out of range. */
-  calibrationSensorId(p: Handle, i: number): number;
-  calibrationRange(p: Handle, i: number): number;
-  calibrationSensorKey(p: Handle, i: number): string | null;
-  calibrationRangeLabel(p: Handle, i: number): string | null;
+  logandstreamCalibrationSensorId(p: Handle, i: number): number;
+  logandstreamCalibrationRange(p: Handle, i: number): number;
+  logandstreamCalibrationSensorKey(p: Handle, i: number): string | null;
+  logandstreamCalibrationRangeLabel(p: Handle, i: number): string | null;
   /** Its 33 values; empty out of range. */
-  calibrationValues(p: Handle, i: number): Float64Array;
+  logandstreamCalibrationValues(p: Handle, i: number): Float64Array;
   /** ABI 30: what to tell a person about the device's calibrations, found afresh (0 before the
    * handshake); the other calibration warning calls read that list. Null out of range. */
-  calibrationWarningCount(p: Handle): number;
-  calibrationWarningKey(p: Handle, i: number): string | null;
-  calibrationWarning(p: Handle, i: number): string | null;
+  logandstreamCalibrationWarningCount(p: Handle): number;
+  logandstreamCalibrationWarningKey(p: Handle, i: number): string | null;
+  logandstreamCalibrationWarning(p: Handle, i: number): string | null;
   /** The current SD_RESULT's entries. */
-  sdEntryCount(p: Handle): number;
-  sdEntryName(p: Handle, i: number): string | null;
+  logandstreamSdEntryCount(p: Handle): number;
+  logandstreamSdEntryName(p: Handle, i: number): string | null;
   /** Its 4 values; empty out of range. */
-  sdEntryValues(p: Handle, i: number): Float64Array;
-  sdBackupPath(p: Handle, cardPath: string, importStamp: string): string | null;
+  logandstreamSdEntryValues(p: Handle, i: number): Float64Array;
+  logandstreamSdBackupPath(p: Handle, cardPath: string, importStamp: string): string | null;
   /** ABI 22: the files written beside a data file. The kinds and their extensions; null or 0 out
    * of range. */
-  sdCompanionKindCount(): number;
-  sdCompanionKindName(kind: number): string | null;
-  sdCompanionExtensionCount(kind: number): number;
-  sdCompanionExtension(kind: number, i: number): string | null;
+  logandstreamSdCompanionKindCount(): number;
+  logandstreamSdCompanionKindName(kind: number): string | null;
+  logandstreamSdCompanionExtensionCount(kind: number): number;
+  logandstreamSdCompanionExtension(kind: number, i: number): string | null;
   /** `extension`: an index into the kind's, or SD_COMPANION_NO_EXTENSION. Null where there is none. */
-  sdCompanionPath(p: Handle, dataPath: string, kind: number, extension: number): string | null;
-  sdDataPathForCompanion(p: Handle, path: string): string | null;
+  logandstreamSdCompanionPath(p: Handle, dataPath: string, kind: number, extension: number): string | null;
+  logandstreamSdDataPathForCompanion(p: Handle, path: string): string | null;
   /** A name of the record last read; null before one is read. */
-  names(p: Handle, field: number): string | null;
+  logandstreamNames(p: Handle, field: number): string | null;
   /** 1 valid, 0 not, -1 none read. */
-  namesValid(p: Handle): number;
-  nameLimit(p: Handle, field: number): number;
+  logandstreamNamesValid(p: Handle): number;
+  logandstreamNameLimit(p: Handle, field: number): number;
   /** Null if the text can be the name. */
-  nameProblem(p: Handle, field: number, text: string): string | null;
-  namePreview(p: Handle, field: number, text: string): string | null;
-  stockName(p: Handle, field: number): string | null;
+  logandstreamNameProblem(p: Handle, field: number, text: string): string | null;
+  logandstreamNamePreview(p: Handle, field: number, text: string): string | null;
+  logandstreamStockName(p: Handle, field: number): string | null;
 
-  nextWrite(p: Handle): Uint8Array<ArrayBuffer> | null;
-  nextEvent(p: Handle): number;
-  eventState(p: Handle): number;
-  eventText(p: Handle): string | null;
-  eventValues(p: Handle): Float64Array;
-  eventPacket(p: Handle): Uint8Array<ArrayBuffer> | null;
+  logandstreamNextWrite(p: Handle): Uint8Array<ArrayBuffer> | null;
+  logandstreamNextEvent(p: Handle): number;
+  logandstreamEventState(p: Handle): number;
+  logandstreamEventText(p: Handle): string | null;
+  logandstreamEventValues(p: Handle): Float64Array;
+  logandstreamEventPacket(p: Handle): Uint8Array<ArrayBuffer> | null;
 
-  configNewFromDevice(p: Handle): Handle;
+  logandstreamConfigNewFromDevice(p: Handle): Handle;
   /** ABI 21. */
-  configNewFromOlderDevice(p: Handle): Handle;
-  configNew(
+  logandstreamConfigNewFromOlderDevice(p: Handle): Handle;
+  logandstreamConfigNew(
     hardware: number,
     firmwareMajor: number,
     firmwareMinor: number,
@@ -324,72 +324,72 @@ export interface Core {
     boardSpecial: number,
     data: Uint8Array,
   ): Handle;
-  configFree(c: Handle): void;
-  configBytes(c: Handle): Uint8Array<ArrayBuffer> | null;
-  configSamplingRate(c: Handle): number;
-  configSetSamplingRate(c: Handle, rateHz: number): number;
-  configSettingCount(c: Handle): number;
-  configSettingKey(c: Handle, i: number): string | null;
-  configSettingLabel(c: Handle, i: number): string | null;
-  configSettingIsText(c: Handle, i: number): number;
-  configSettingReadOnly(c: Handle, i: number): string | null;
-  configSettingOptionCount(c: Handle, i: number): number;
-  configSettingOptionValue(c: Handle, i: number, j: number): number;
-  configSettingOptionLabel(c: Handle, i: number, j: number): string | null;
+  logandstreamConfigFree(c: Handle): void;
+  logandstreamConfigBytes(c: Handle): Uint8Array<ArrayBuffer> | null;
+  logandstreamConfigSamplingRate(c: Handle): number;
+  logandstreamConfigSetSamplingRate(c: Handle, rateHz: number): number;
+  logandstreamConfigSettingCount(c: Handle): number;
+  logandstreamConfigSettingKey(c: Handle, i: number): string | null;
+  logandstreamConfigSettingLabel(c: Handle, i: number): string | null;
+  logandstreamConfigSettingIsText(c: Handle, i: number): number;
+  logandstreamConfigSettingReadOnly(c: Handle, i: number): string | null;
+  logandstreamConfigSettingOptionCount(c: Handle, i: number): number;
+  logandstreamConfigSettingOptionValue(c: Handle, i: number, j: number): number;
+  logandstreamConfigSettingOptionLabel(c: Handle, i: number, j: number): string | null;
   /** The return code, and the value C writes out (meaningful only for OK). */
-  configGet(c: Handle, key: string): [code: number, value: number];
-  configSet(c: Handle, key: string, value: number): number;
-  configGetText(c: Handle, key: string): string | null;
-  configSetText(c: Handle, key: string, text: string): number;
-  configSensorCount(c: Handle): number;
-  configSensorKey(c: Handle, i: number): string | null;
-  configSensorEnabled(c: Handle, key: string): number;
-  configSetSensorEnabled(c: Handle, key: string, on: boolean): number;
-  configNoteCount(c: Handle): number;
-  configNote(c: Handle, i: number): string | null;
-  configProblemCount(c: Handle): number;
-  configProblem(c: Handle, i: number): string | null;
-  configMessage(c: Handle): string | null;
+  logandstreamConfigGet(c: Handle, key: string): [code: number, value: number];
+  logandstreamConfigSet(c: Handle, key: string, value: number): number;
+  logandstreamConfigGetText(c: Handle, key: string): string | null;
+  logandstreamConfigSetText(c: Handle, key: string, text: string): number;
+  logandstreamConfigSensorCount(c: Handle): number;
+  logandstreamConfigSensorKey(c: Handle, i: number): string | null;
+  logandstreamConfigSensorEnabled(c: Handle, key: string): number;
+  logandstreamConfigSetSensorEnabled(c: Handle, key: string, on: boolean): number;
+  logandstreamConfigNoteCount(c: Handle): number;
+  logandstreamConfigNote(c: Handle, i: number): string | null;
+  logandstreamConfigProblemCount(c: Handle): number;
+  logandstreamConfigProblem(c: Handle, i: number): string | null;
+  logandstreamConfigMessage(c: Handle): string | null;
   /** ABI 22: configuration bytes 232 and 233. */
   /** ABI 34: why a sensor cannot be turned on; null when it can. */
-  configSensorUnavailable(c: Handle, key: string): string | null;
-  configExgModeCount(c: Handle): number;
-  configExgModeLabel(c: Handle, i: number): string | null;
-  configExgModeSensor(c: Handle, i: number): string | null;
+  logandstreamConfigSensorUnavailable(c: Handle, key: string): string | null;
+  logandstreamConfigExgModeCount(c: Handle): number;
+  logandstreamConfigExgModeLabel(c: Handle, i: number): string | null;
+  logandstreamConfigExgModeSensor(c: Handle, i: number): string | null;
   /** The ExG mode the chips are in: its index, -1 for none. */
-  configExgMode(c: Handle): number;
+  logandstreamConfigExgMode(c: Handle): number;
   /** Puts the chips in mode `i`, or off for -1. */
-  configSetExgMode(c: Handle, i: number): number;
-  configRateRowCount(c: Handle): number;
+  logandstreamConfigSetExgMode(c: Handle, i: number): number;
+  logandstreamConfigRateRowCount(c: Handle): number;
   /** The return code, the sensor's key, its rate in hertz and whether it covers the sampling rate (1) or not (0). */
-  configRateRow(c: Handle, i: number): [code: number, sensor: string | null, hz: number, covers: number];
+  logandstreamConfigRateRow(c: Handle, i: number): [code: number, sensor: string | null, hz: number, covers: number];
   /** Why a setting is held or hidden; null when it is free. */
-  configSettingGate(c: Handle, key: string): string | null;
-  configSetEventChannel(c: Handle, on: boolean): number;
-  configSetAudio(c: Handle, on: boolean): number;
+  logandstreamConfigSettingGate(c: Handle, key: string): string | null;
+  logandstreamConfigSetEventChannel(c: Handle, on: boolean): number;
+  logandstreamConfigSetAudio(c: Handle, on: boolean): number;
   /** How many bytes the connected device's firmware's checks changed. */
-  configApplyFirmwareRules(p: Handle, c: Handle): number;
+  logandstreamConfigApplyFirmwareRules(p: Handle, c: Handle): number;
   /** 1 if the value of byte 233 keeps raw audio, else 0. */
-  audioModeRecordsSpeech(value: number): number;
+  logandstreamAudioModeRecordsSpeech(value: number): number;
   /** ABI 23: byte 232's button mode in two parts, whether presses are recorded (1 or 0) and what a
    * press does to logging (SHIMMER_BUTTON_LOGGING_*), and joined (SHIMMER_BUTTON_MODE_*, or
    * ERROR_REFUSED where the firmware has no mode for the two). ERROR_ARGUMENT for a value that is
    * not a byte, or a logging that is not one. */
-  buttonModeRecordsPresses(raw: number): number;
-  buttonModeLogging(raw: number): number;
-  joinButtonMode(recordsPresses: boolean, logging: number): number;
-  canRecordPressesWith(logging: number): number;
-  withPressRecording(raw: number, userButtonEnable: boolean): number;
+  logandstreamButtonModeRecordsPresses(raw: number): number;
+  logandstreamButtonModeLogging(raw: number): number;
+  logandstreamJoinButtonMode(recordsPresses: boolean, logging: number): number;
+  logandstreamCanRecordPressesWith(logging: number): number;
+  logandstreamWithPressRecording(raw: number, userButtonEnable: boolean): number;
   /** The choices of what a press does: -1 and null out of range. */
-  buttonLoggingOptionCount(): number;
-  buttonLoggingOptionValue(i: number): number;
-  buttonLoggingOptionLabel(i: number): string | null;
+  logandstreamButtonLoggingOptionCount(): number;
+  logandstreamButtonLoggingOptionValue(i: number): number;
+  logandstreamButtonLoggingOptionLabel(i: number): string | null;
   /** ABI 24: the boards a host offers for the SR number, for a hardware version (10 a Shimmer3R,
    * any other the Shimmer3's): -1 and null out of range. */
-  srBoardCount(hardware: number): number;
-  srBoardId(hardware: number, i: number): number;
-  srBoardName(hardware: number, i: number): string | null;
-  srBoardLabel(hardware: number, i: number): string | null;
+  logandstreamSrBoardCount(hardware: number): number;
+  logandstreamSrBoardId(hardware: number, i: number): number;
+  logandstreamSrBoardName(hardware: number, i: number): string | null;
+  logandstreamSrBoardLabel(hardware: number, i: number): string | null;
 
   verisenseNew(): Handle;
   verisenseFree(m: Handle): void;
@@ -482,29 +482,29 @@ export interface Core {
   verisenseBlockCalibrated(b: Handle): Float64Array;
   verisenseBlockRaw(b: Handle): Float64Array;
 
-  sdDataFileNew(): Handle;
-  sdDataFileFree(f: Handle): void;
-  sdDataFileReceive(f: Handle, data: Uint8Array): number;
-  sdDataFileFinish(f: Handle): number;
-  sdDataFileSamplingRate(f: Handle): number;
-  sdDataFileRecords(f: Handle): number;
-  sdDataFileDroppedRecords(f: Handle): number;
-  sdDataFileChannelCount(f: Handle): number;
-  sdDataFileChannelName(f: Handle, i: number): string | null;
-  sdDataFileChannelUnits(f: Handle, i: number): string | null;
-  sdDataFileChannelFormat(f: Handle, i: number): number;
-  sdDataFileNextEvent(f: Handle): number;
-  sdDataFileEventText(f: Handle): string | null;
-  sdDataFileEventValues(f: Handle): Float64Array;
-  sdDataFileEventPacket(f: Handle): Uint8Array<ArrayBuffer> | null;
+  logandstreamSdDataFileNew(): Handle;
+  logandstreamSdDataFileFree(f: Handle): void;
+  logandstreamSdDataFileReceive(f: Handle, data: Uint8Array): number;
+  logandstreamSdDataFileFinish(f: Handle): number;
+  logandstreamSdDataFileSamplingRate(f: Handle): number;
+  logandstreamSdDataFileRecords(f: Handle): number;
+  logandstreamSdDataFileDroppedRecords(f: Handle): number;
+  logandstreamSdDataFileChannelCount(f: Handle): number;
+  logandstreamSdDataFileChannelName(f: Handle, i: number): string | null;
+  logandstreamSdDataFileChannelUnits(f: Handle, i: number): string | null;
+  logandstreamSdDataFileChannelFormat(f: Handle, i: number): number;
+  logandstreamSdDataFileNextEvent(f: Handle): number;
+  logandstreamSdDataFileEventText(f: Handle): string | null;
+  logandstreamSdDataFileEventValues(f: Handle): Float64Array;
+  logandstreamSdDataFileEventPacket(f: Handle): Uint8Array<ArrayBuffer> | null;
   /** ABI 22: the header's bytes 225 and 226, raw; -1 until the header is read. */
-  sdDataFileButtonLogMode(f: Handle): number;
-  sdDataFileAudioMode(f: Handle): number;
+  logandstreamSdDataFileButtonLogMode(f: Handle): number;
+  logandstreamSdDataFileAudioMode(f: Handle): number;
   /** ABI 30: the header's calibration warnings, as `calibrationWarningCount` and the rest; 0 until
    * the header is read. */
-  sdDataFileCalibrationWarningCount(f: Handle): number;
-  sdDataFileCalibrationWarningKey(f: Handle, i: number): string | null;
-  sdDataFileCalibrationWarning(f: Handle, i: number): string | null;
+  logandstreamSdDataFileCalibrationWarningCount(f: Handle): number;
+  logandstreamSdDataFileCalibrationWarningKey(f: Handle, i: number): string | null;
+  logandstreamSdDataFileCalibrationWarning(f: Handle, i: number): string | null;
 
   /** The Bluetooth module's update (ABI 16): 0 for a null image, which a Uint8Array never is. */
   if820UpdateNew(image: Uint8Array, firstChunk: number): Handle;
@@ -555,37 +555,37 @@ export interface Core {
   /** The current action's 3 values: the attempt, the detail, the next try's wait or -1. */
   reconnectorActionValues(r: Handle): Float64Array;
   /** STREAM_RESUME_*: before, 0 or not; after, 1, 0, or -1 for unknown (both -1: no status). */
-  planStreamResume(streamingBefore: number, sdLoggingBefore: number, streamingAfter: number, sdLoggingAfter: number): number;
+  logandstreamPlanStreamResume(streamingBefore: number, sdLoggingBefore: number, streamingAfter: number, sdLoggingAfter: number): number;
 
   /** The dock protocol (ABI 17): a handle per serial port, fed and drained as a protocol is. */
-  dockNew(): Handle;
-  dockFree(d: Handle): void;
-  dockConnect(d: Handle, monotonicMs: number, wallMs: number): number;
-  dockReceive(d: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number;
-  dockTick(d: Handle, monotonicMs: number, wallMs: number): number;
-  dockLinkLost(d: Handle, reason: string, monotonicMs: number, wallMs: number): number;
-  dockReadBattery(d: Handle, monotonicMs: number, wallMs: number): number;
-  dockReadRealTimeClock(d: Handle, monotonicMs: number, wallMs: number): number;
-  dockSetRealTimeClock(d: Handle, monotonicMs: number, wallMs: number): number;
-  dockReadConfiguration(d: Handle, monotonicMs: number, wallMs: number): number;
-  dockWriteConfiguration(d: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number;
+  logandstreamDockNew(): Handle;
+  logandstreamDockFree(d: Handle): void;
+  logandstreamDockConnect(d: Handle, monotonicMs: number, wallMs: number): number;
+  logandstreamDockReceive(d: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number;
+  logandstreamDockTick(d: Handle, monotonicMs: number, wallMs: number): number;
+  logandstreamDockLinkLost(d: Handle, reason: string, monotonicMs: number, wallMs: number): number;
+  logandstreamDockReadBattery(d: Handle, monotonicMs: number, wallMs: number): number;
+  logandstreamDockReadRealTimeClock(d: Handle, monotonicMs: number, wallMs: number): number;
+  logandstreamDockSetRealTimeClock(d: Handle, monotonicMs: number, wallMs: number): number;
+  logandstreamDockReadConfiguration(d: Handle, monotonicMs: number, wallMs: number): number;
+  logandstreamDockWriteConfiguration(d: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number;
   /** ABI 31: whether a configuration write sets the device's clock first (on by default). Sends
    * nothing. */
-  dockSetClockWithConfiguration(d: Handle, on: boolean): number;
+  logandstreamDockSetClockWithConfiguration(d: Handle, on: boolean): number;
   /** 1 or 0; -1 for a null handle. */
-  dockClockWithConfiguration(d: Handle): number;
-  dockReadExpansionBoardMemory(d: Handle, offset: number, length: number, monotonicMs: number, wallMs: number): number;
-  dockWriteExpansionBoardMemory(d: Handle, offset: number, data: Uint8Array, monotonicMs: number, wallMs: number): number;
-  dockReadBluetoothModuleVersion(d: Handle, monotonicMs: number, wallMs: number): number;
-  dockStartFactoryTest(d: Handle, suite: number, monotonicMs: number, wallMs: number): number;
+  logandstreamDockClockWithConfiguration(d: Handle): number;
+  logandstreamDockReadExpansionBoardMemory(d: Handle, offset: number, length: number, monotonicMs: number, wallMs: number): number;
+  logandstreamDockWriteExpansionBoardMemory(d: Handle, offset: number, data: Uint8Array, monotonicMs: number, wallMs: number): number;
+  logandstreamDockReadBluetoothModuleVersion(d: Handle, monotonicMs: number, wallMs: number): number;
+  logandstreamDockStartFactoryTest(d: Handle, suite: number, monotonicMs: number, wallMs: number): number;
   /** ABI 21. */
-  dockReadClockSetTime(d: Handle, monotonicMs: number, wallMs: number): number;
+  logandstreamDockReadClockSetTime(d: Handle, monotonicMs: number, wallMs: number): number;
   /** NaN before it is read. */
-  dockClockSetTime(d: Handle): number;
-  dockWriteExpansionBoardId(d: Handle, offset: number, data: Uint8Array, monotonicMs: number, wallMs: number): number;
-  dockEnterBootloader(d: Handle, seconds: number, monotonicMs: number, wallMs: number): number;
+  logandstreamDockClockSetTime(d: Handle): number;
+  logandstreamDockWriteExpansionBoardId(d: Handle, offset: number, data: Uint8Array, monotonicMs: number, wallMs: number): number;
+  logandstreamDockEnterBootloader(d: Handle, seconds: number, monotonicMs: number, wallMs: number): number;
   /** ABI 24: the SR number, each value a byte. */
-  dockWriteExpansionBoard(
+  logandstreamDockWriteExpansionBoard(
     d: Handle,
     boardId: number,
     revision: number,
@@ -593,78 +593,78 @@ export interface Core {
     monotonicMs: number,
     wallMs: number,
   ): number;
-  dockState(d: Handle): number;
+  logandstreamDockState(d: Handle): number;
   /** On the monotonic clock; negative if nothing is pending. */
-  dockNextDeadline(d: Handle): number;
-  dockMacAddress(d: Handle): string | null;
-  dockConfiguration(d: Handle): Uint8Array<ArrayBuffer> | null;
-  dockDevice(d: Handle, item: number): number;
-  configNewFromDock(d: Handle): Handle;
+  logandstreamDockNextDeadline(d: Handle): number;
+  logandstreamDockMacAddress(d: Handle): string | null;
+  logandstreamDockConfiguration(d: Handle): Uint8Array<ArrayBuffer> | null;
+  logandstreamDockDevice(d: Handle, item: number): number;
+  logandstreamConfigNewFromDock(d: Handle): Handle;
   /** ABI 36: the docked device's calibrations, warnings and rewritten bytes, as the protocol's
    * calls give a connection's; the calibrations and warnings 0 before the configuration is read. */
-  dockCalibrationCount(d: Handle): number;
-  dockCalibrationSensorId(d: Handle, i: number): number;
-  dockCalibrationRange(d: Handle, i: number): number;
-  dockCalibrationSensorKey(d: Handle, i: number): string | null;
-  dockCalibrationRangeLabel(d: Handle, i: number): string | null;
-  dockCalibrationValues(d: Handle, i: number): Float64Array;
-  dockCalibrationWarningCount(d: Handle): number;
-  dockCalibrationWarningKey(d: Handle, i: number): string | null;
-  dockCalibrationWarning(d: Handle, i: number): string | null;
-  dockConfigRewrittenRangeCount(d: Handle): number;
-  dockConfigRewrittenRangeStart(d: Handle, i: number): number;
-  dockConfigRewrittenRangeLength(d: Handle, i: number): number;
-  dockConfigRewrittenRangeMask(d: Handle, i: number): number;
-  dockNextWrite(d: Handle): Uint8Array<ArrayBuffer> | null;
-  dockNextEvent(d: Handle): number;
-  dockEventState(d: Handle): number;
-  dockEventText(d: Handle): string | null;
+  logandstreamDockCalibrationCount(d: Handle): number;
+  logandstreamDockCalibrationSensorId(d: Handle, i: number): number;
+  logandstreamDockCalibrationRange(d: Handle, i: number): number;
+  logandstreamDockCalibrationSensorKey(d: Handle, i: number): string | null;
+  logandstreamDockCalibrationRangeLabel(d: Handle, i: number): string | null;
+  logandstreamDockCalibrationValues(d: Handle, i: number): Float64Array;
+  logandstreamDockCalibrationWarningCount(d: Handle): number;
+  logandstreamDockCalibrationWarningKey(d: Handle, i: number): string | null;
+  logandstreamDockCalibrationWarning(d: Handle, i: number): string | null;
+  logandstreamDockConfigRewrittenRangeCount(d: Handle): number;
+  logandstreamDockConfigRewrittenRangeStart(d: Handle, i: number): number;
+  logandstreamDockConfigRewrittenRangeLength(d: Handle, i: number): number;
+  logandstreamDockConfigRewrittenRangeMask(d: Handle, i: number): number;
+  logandstreamDockNextWrite(d: Handle): Uint8Array<ArrayBuffer> | null;
+  logandstreamDockNextEvent(d: Handle): number;
+  logandstreamDockEventState(d: Handle): number;
+  logandstreamDockEventText(d: Handle): string | null;
   /** Empty for an event without values. */
-  dockEventValues(d: Handle): Float64Array;
-  dockEventBytes(d: Handle): Uint8Array<ArrayBuffer> | null;
-  dockNamesUnsupported(d: Handle): string | null;
+  logandstreamDockEventValues(d: Handle): Float64Array;
+  logandstreamDockEventBytes(d: Handle): Uint8Array<ArrayBuffer> | null;
+  logandstreamDockNamesUnsupported(d: Handle): string | null;
   /** 1 valid, 0 not. */
-  dockReadNames(d: Handle, record: Uint8Array): number;
+  logandstreamDockReadNames(d: Handle, record: Uint8Array): number;
   /** A name of the record last read; null before one is read. */
-  dockNames(d: Handle, field: number): string | null;
-  dockNamesProblem(d: Handle): string | null;
+  logandstreamDockNames(d: Handle, field: number): string | null;
+  logandstreamDockNamesProblem(d: Handle): string | null;
   /** Null before the device is identified, or for a name it would not take. */
-  dockBuildNames(
+  logandstreamDockBuildNames(
     d: Handle,
     btClassic: string,
     ble: string,
     usbProduct: string,
     usbManufacturer: string,
   ): Uint8Array<ArrayBuffer> | null;
-  dockNameLimit(d: Handle, field: number): number;
-  dockNameProblem(d: Handle, field: number, text: string): string | null;
-  dockNamePreview(d: Handle, field: number, text: string): string | null;
-  dockStockName(d: Handle, field: number): string | null;
+  logandstreamDockNameLimit(d: Handle, field: number): number;
+  logandstreamDockNameProblem(d: Handle, field: number, text: string): string | null;
+  logandstreamDockNamePreview(d: Handle, field: number, text: string): string | null;
+  logandstreamDockStockName(d: Handle, field: number): string | null;
 
   /** A multi-slot dock's own protocol (ABI 18): a handle per base's command port, fed and drained
    * as a dock is. */
-  smartDockNew(): Handle;
-  smartDockFree(b: Handle): void;
-  smartDockConnect(b: Handle, monotonicMs: number, wallMs: number): number;
-  smartDockReceive(b: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number;
-  smartDockTick(b: Handle, monotonicMs: number, wallMs: number): number;
-  smartDockLinkLost(b: Handle, reason: string, monotonicMs: number, wallMs: number): number;
-  smartDockReadOccupancy(b: Handle, monotonicMs: number, wallMs: number): number;
-  smartDockReadActiveSlot(b: Handle, monotonicMs: number, wallMs: number): number;
-  smartDockSelectSlot(b: Handle, slot: number, access: number, monotonicMs: number, wallMs: number): number;
-  smartDockDisconnectAllSlots(b: Handle, monotonicMs: number, wallMs: number): number;
-  smartDockState(b: Handle): number;
+  smartdockNew(): Handle;
+  smartdockFree(b: Handle): void;
+  smartdockConnect(b: Handle, monotonicMs: number, wallMs: number): number;
+  smartdockReceive(b: Handle, data: Uint8Array, monotonicMs: number, wallMs: number): number;
+  smartdockTick(b: Handle, monotonicMs: number, wallMs: number): number;
+  smartdockLinkLost(b: Handle, reason: string, monotonicMs: number, wallMs: number): number;
+  smartdockReadOccupancy(b: Handle, monotonicMs: number, wallMs: number): number;
+  smartdockReadActiveSlot(b: Handle, monotonicMs: number, wallMs: number): number;
+  smartdockSelectSlot(b: Handle, slot: number, access: number, monotonicMs: number, wallMs: number): number;
+  smartdockDisconnectAllSlots(b: Handle, monotonicMs: number, wallMs: number): number;
+  smartdockState(b: Handle): number;
   /** On the monotonic clock; negative if nothing is pending. */
-  smartDockNextDeadline(b: Handle): number;
+  smartdockNextDeadline(b: Handle): number;
   /** A SHIMMER_DEVICE_ item of the base's version, 1 to 5; -1 before SDV$ is answered. */
-  smartDockBase(b: Handle, item: number): number;
-  smartDockSlotCount(b: Handle): number;
-  smartDockNextWrite(b: Handle): Uint8Array<ArrayBuffer> | null;
-  smartDockNextEvent(b: Handle): number;
-  smartDockEventState(b: Handle): number;
-  smartDockEventText(b: Handle): string | null;
+  smartdockBase(b: Handle, item: number): number;
+  smartdockSlotCount(b: Handle): number;
+  smartdockNextWrite(b: Handle): Uint8Array<ArrayBuffer> | null;
+  smartdockNextEvent(b: Handle): number;
+  smartdockEventState(b: Handle): number;
+  smartdockEventText(b: Handle): string | null;
   /** Empty for an event without values. */
-  smartDockEventValues(b: Handle): Float64Array;
+  smartdockEventValues(b: Handle): Float64Array;
   /** The NeuroLynQ Span (ABI 41): a handle per Span's port, fed and drained as a dock is. */
   neurolynqSpanNew(): Handle;
   neurolynqSpanFree(s: Handle): void;
@@ -873,34 +873,34 @@ export interface Core {
   neurolynqPortProbeStepCount(p: Handle): number;
   neurolynqPortProbeStepText(p: Handle, step: number, item: number): string | null;
   /** An SD session's reader (ABI 19): fed and drained as an SD data file's reader is. */
-  sdSessionNew(): Handle;
-  sdSessionFree(s: Handle): void;
+  logandstreamSdSessionNew(): Handle;
+  logandstreamSdSessionFree(s: Handle): void;
   /** The names one per line: how many files chosen, or ERROR_REFUSED (`sdSessionRefusal`). */
-  sdSessionChooseFiles(s: Handle, names: string): number;
-  sdSessionFileName(s: Handle, i: number): string | null;
-  sdSessionRefusal(s: Handle): string | null;
-  sdSessionStartFile(s: Handle, name: string): number;
-  sdSessionReceive(s: Handle, data: Uint8Array): number;
-  sdSessionFinishFile(s: Handle): number;
-  sdSessionFinish(s: Handle): number;
-  sdSessionSamplingRate(s: Handle): number;
-  sdSessionRecords(s: Handle): number;
-  sdSessionDroppedRecords(s: Handle): number;
-  sdSessionChannelCount(s: Handle): number;
-  sdSessionChannelName(s: Handle, i: number): string | null;
-  sdSessionChannelUnits(s: Handle, i: number): string | null;
-  sdSessionChannelFormat(s: Handle, i: number): number;
-  sdSessionNextEvent(s: Handle): number;
-  sdSessionEventText(s: Handle): string | null;
-  sdSessionEventValues(s: Handle): Float64Array;
-  sdSessionEventPacket(s: Handle): Uint8Array<ArrayBuffer> | null;
+  logandstreamSdSessionChooseFiles(s: Handle, names: string): number;
+  logandstreamSdSessionFileName(s: Handle, i: number): string | null;
+  logandstreamSdSessionRefusal(s: Handle): string | null;
+  logandstreamSdSessionStartFile(s: Handle, name: string): number;
+  logandstreamSdSessionReceive(s: Handle, data: Uint8Array): number;
+  logandstreamSdSessionFinishFile(s: Handle): number;
+  logandstreamSdSessionFinish(s: Handle): number;
+  logandstreamSdSessionSamplingRate(s: Handle): number;
+  logandstreamSdSessionRecords(s: Handle): number;
+  logandstreamSdSessionDroppedRecords(s: Handle): number;
+  logandstreamSdSessionChannelCount(s: Handle): number;
+  logandstreamSdSessionChannelName(s: Handle, i: number): string | null;
+  logandstreamSdSessionChannelUnits(s: Handle, i: number): string | null;
+  logandstreamSdSessionChannelFormat(s: Handle, i: number): number;
+  logandstreamSdSessionNextEvent(s: Handle): number;
+  logandstreamSdSessionEventText(s: Handle): string | null;
+  logandstreamSdSessionEventValues(s: Handle): Float64Array;
+  logandstreamSdSessionEventPacket(s: Handle): Uint8Array<ArrayBuffer> | null;
   /** ABI 22: as an SD data file's, of the session's last file whose header was accepted. */
-  sdSessionButtonLogMode(s: Handle): number;
-  sdSessionAudioMode(s: Handle): number;
+  logandstreamSdSessionButtonLogMode(s: Handle): number;
+  logandstreamSdSessionAudioMode(s: Handle): number;
 
   /** A factory test report (ABI 19), read from its text; 0 for none. Its records' fields are read
    * as a Verisense payload's are: record 0 the report, then a record per test. */
-  factoryTestReportParse(text: string): Handle;
+  logandstreamFactoryTestReportParse(text: string): Handle;
   factoryTestReportFree(r: Handle): void;
   factoryTestReportRecordCount(r: Handle): number;
   factoryTestReportFieldCount(r: Handle, record: number): number;
@@ -1033,9 +1033,9 @@ export interface Core {
    * whole file's length, a whole number, or 0 where it is not known) or an audio fingerprint file,
    * read from its bytes into records of fields, read as a factory test report's are. A file that
    * does not read has no records, and a refusal. */
-  eventFileParse(data: Uint8Array): Handle;
-  audioWavHeaderParse(data: Uint8Array, fileLength: number): Handle;
-  audioFingerprintFileParse(data: Uint8Array): Handle;
+  logandstreamEventFileParse(data: Uint8Array): Handle;
+  logandstreamAudioWavHeaderParse(data: Uint8Array, fileLength: number): Handle;
+  logandstreamAudioFingerprintFileParse(data: Uint8Array): Handle;
   fileRecordsFree(r: Handle): void;
   /** Null for a file that reads. */
   fileRecordsRefusal(r: Handle): string | null;

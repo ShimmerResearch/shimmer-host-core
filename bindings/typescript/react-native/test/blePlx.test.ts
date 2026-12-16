@@ -11,15 +11,9 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { after, test } from "node:test";
 
-import {
-  IF820_UPDATE_GATT,
-  SHIMMER3R_GATT,
-  SHIMMER3_GATT,
-  ShimmerSession,
-  TraceSensor,
-  UpdateChannelError,
-  type UpdateChannel,
-} from "@shimmerresearch/host-core";
+import { TraceSensor, UpdateChannelError, type UpdateChannel } from "@shimmerresearch/host-core";
+import { IF820_UPDATE_GATT } from "@shimmerresearch/host-core/if820";
+import { SHIMMER3R_GATT, SHIMMER3_GATT, ShimmerSession } from "@shimmerresearch/host-core/logandstream";
 import { loadWasm } from "@shimmerresearch/host-core/wasm";
 
 import { fromBase64, toBase64 } from "../src/base64.ts";
@@ -30,7 +24,7 @@ const wasm =
   process.env.SHIMMER_HOST_CORE_WASM ??
   new URL("target/wasm32-unknown-unknown/release/shimmer_host_core.wasm", root);
 const lib = await loadWasm(await readFile(wasm));
-const recorded = await readFile(new URL("conformance/traces/if820_shimmer3r_v1_01_022.trace", root), "utf8");
+const recorded = await readFile(new URL("conformance/traces/logandstream/if820_shimmer3r_v1_01_022.trace", root), "utf8");
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 const PREPARE = 1;

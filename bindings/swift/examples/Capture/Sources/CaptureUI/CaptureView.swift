@@ -4,6 +4,7 @@
 
 import CaptureKit
 import ShimmerHostCore
+import ShimmerLogAndStream
 import SwiftUI
 
 public struct CaptureView: View {

@@ -6,9 +6,10 @@ use std::collections::BinaryHeap;
 use std::fs;
 use std::path::PathBuf;
 
-use shimmer_host_core::names::{FEATURE_LOG_START_NACK, SET_FEATURE_COMMAND};
-use shimmer_host_core::protocol::{
-    Event, Output, State, NACK_COMMAND_PROCESSED, SET_CRC_COMMAND, SET_RWC_COMMAND,
+use shimmer_host_core::common::state::State;
+use shimmer_host_core::logandstream::names::{FEATURE_LOG_START_NACK, SET_FEATURE_COMMAND};
+use shimmer_host_core::logandstream::protocol::{
+    Event, Output, NACK_COMMAND_PROCESSED, SET_CRC_COMMAND, SET_RWC_COMMAND,
 };
 
 pub mod companion_files;
@@ -115,7 +116,7 @@ pub enum OptInReply {
 /// The NACK firmware without FEATURE_LOG_START_NACK sends it, with `crc_bytes` checksum bytes.
 pub fn log_start_nack_refusal(crc_bytes: usize) -> Vec<u8> {
     let mut nack = vec![NACK_COMMAND_PROCESSED];
-    let crc = shimmer_host_core::crc::crc(&nack);
+    let crc = shimmer_host_core::common::crc::crc(&nack);
     nack.extend_from_slice(&crc[..crc_bytes]);
     nack
 }
@@ -163,7 +164,7 @@ impl SessionResponder {
                 OptInReply::Nack => log_start_nack_refusal(self.crc_bytes),
                 OptInReply::Ack => {
                     let mut ack = vec![0xFF];
-                    let crc = shimmer_host_core::crc::crc(&ack);
+                    let crc = shimmer_host_core::common::crc::crc(&ack);
                     ack.extend_from_slice(&crc[..self.crc_bytes]);
                     ack
                 }

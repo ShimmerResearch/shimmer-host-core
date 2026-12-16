@@ -8,13 +8,15 @@ import java.util.List;
 
 import com.sun.jna.Pointer;
 
+import com.shimmerresearch.hostcore.internal.NativeLibrary;
+
 /**
  * A Shimmer3's or Shimmer3R's factory test report, read test by test by the shimmer-host-core
  * library from the text the firmware printed: a {@link Event.Type#FACTORY_TEST_RESULT}'s
  * {@link Event#message}, whole or cut short. Nothing is refused, and text that is no report reads as
  * a report not started.
  * <p>
- * Its results are records of named fields, as a {@link VerisensePayload}'s are: an enum's value is
+ * Its results are records of named fields, as a {@link com.shimmerresearch.hostcore.verisense.VerisensePayload}'s are: an enum's value is
  * text, its name in capitals, a flag is 1 or 0, and a value the report did not print is not there.
  * {@link #getFields()} is the report: started and complete; board (SHIMMER3R, SHIMMER3 or
  * VERISENSE); firmware, date, time_utc, temperature_low_c and temperature_high_c; model_name and
@@ -31,9 +33,9 @@ public final class FactoryTestReport {
 
 	/** One test as the report printed it. */
 	public static final class TestResult {
-		private final VerisensePayload.Record mFields;
+		private final FieldRecord mFields;
 
-		TestResult(VerisensePayload.Record fields) {
+		TestResult(FieldRecord fields) {
 			mFields = fields;
 		}
 
@@ -63,7 +65,7 @@ public final class FactoryTestReport {
 		 * temperature_c, ...), and for a test the reader does not know each "name = number" it printed,
 		 * as printed_name.
 		 */
-		public VerisensePayload.Record getFields() {
+		public FieldRecord getFields() {
 			return mFields;
 		}
 
@@ -91,11 +93,11 @@ public final class FactoryTestReport {
 		}
 	}
 
-	private final VerisensePayload.Record mFields;
+	private final FieldRecord mFields;
 	private final List<TestResult> mTests;
 	private final List<FailedTest> mFailed;
 
-	private FactoryTestReport(VerisensePayload.Record fields, List<TestResult> tests, List<FailedTest> failed) {
+	private FactoryTestReport(FieldRecord fields, List<TestResult> tests, List<FailedTest> failed) {
 		mFields = fields;
 		mTests = Collections.unmodifiableList(tests);
 		mFailed = Collections.unmodifiableList(failed);
@@ -104,7 +106,7 @@ public final class FactoryTestReport {
 	/** Reads a report, or as much of one as the text holds. */
 	public static FactoryTestReport parse(String text) {
 		NativeLibrary lib = NativeLibrary.Holder.LIB;
-		return read(lib, lib.shimmer_host_core_factory_test_report_parse(text));
+		return read(lib, lib.shimmer_host_core_logandstream_factory_test_report_parse(text));
 	}
 
 	/**
@@ -140,7 +142,7 @@ public final class FactoryTestReport {
 	}
 
 	/** The report's own fields (record 0). */
-	public VerisensePayload.Record getFields() {
+	public FieldRecord getFields() {
 		return mFields;
 	}
 
@@ -154,7 +156,7 @@ public final class FactoryTestReport {
 		return mFailed;
 	}
 
-	private static VerisensePayload.Record record(NativeLibrary lib, Pointer r, int record) {
+	private static FieldRecord record(NativeLibrary lib, Pointer r, int record) {
 		LinkedHashMap<String, Object> fields = new LinkedHashMap<String, Object>();
 		int count = lib.shimmer_host_core_factory_test_report_field_count(r, record);
 		for (int i = 0; i < count; i++) {
@@ -162,7 +164,7 @@ public final class FactoryTestReport {
 			Pointer t = lib.shimmer_host_core_factory_test_report_field_text(r, record, i);
 			fields.put(key, t != null ? (Object) text(t) : (Object) lib.shimmer_host_core_factory_test_report_field_number(r, record, i));
 		}
-		return VerisensePayload.record(fields);
+		return new FieldRecord(fields);
 	}
 
 	private static String text(Pointer p) {

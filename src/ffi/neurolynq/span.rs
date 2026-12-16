@@ -10,6 +10,7 @@ use std::collections::VecDeque;
 use std::ffi::{c_char, CStr, CString};
 use std::ptr;
 
+use crate::common::time::Time;
 use crate::ffi::{
     bytes, c_string, state_code, with, Handle, SHIMMER_DEVICE_FIRMWARE_IDENTIFIER,
     SHIMMER_DEVICE_FIRMWARE_INTERNAL, SHIMMER_DEVICE_FIRMWARE_MAJOR, SHIMMER_DEVICE_FIRMWARE_MINOR,
@@ -21,7 +22,6 @@ use crate::neurolynq::radio::RadioSettings;
 use crate::neurolynq::span::{
     Received, SpanEvent, SpanOutcome, SpanOutput, SpanProtocol, SpanRequest,
 };
-use crate::protocol::Time;
 
 /// The Span's radio settings: values `[channel, group, address, window_ticks]`.
 pub const SHIMMER_EVENT_NEUROLYNQ_SPAN_SETTINGS: i32 = 43;
@@ -495,7 +495,7 @@ pub extern "C" fn shimmer_host_core_neurolynq_span_set_sweep(
     })
 }
 
-/// The state, as `shimmer_host_core_state` gives a protocol's; or an error code.
+/// The state, as `shimmer_host_core_logandstream_state` gives a protocol's; or an error code.
 #[no_mangle]
 pub extern "C" fn shimmer_host_core_neurolynq_span_state(s: *mut ShimmerNeuroLynqSpan) -> i32 {
     if s.is_null() {

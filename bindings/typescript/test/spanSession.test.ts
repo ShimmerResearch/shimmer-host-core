@@ -11,16 +11,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
-import {
-  EventType,
-  SPAN_BROADCAST,
-  SpanOutcome,
-  SpanRequest,
-  SpanSession,
-  State,
-  type Event,
-  type Link,
-} from "../src/index.ts";
+import { EventType, State, type Event, type Link } from "../src/index.ts";
 import { loadWasm } from "../src/wasm.ts";
 import {
   SPAN_SERIAL_OPTIONS,
@@ -30,6 +21,15 @@ import {
   notASpanPort,
   type SerialPortLike,
 } from "../src/web.ts";
+import {
+  NodeData,
+  NodeStatus,
+  RadioFrame,
+  SPAN_BROADCAST,
+  SpanOutcome,
+  SpanRequest,
+  SpanSession,
+} from "../src/neurolynq.ts";
 
 const root = new URL("../../../", import.meta.url);
 const wasm =
@@ -98,7 +98,7 @@ class ScriptedSpan implements Link {
 /** The Span as captured: its version and settings, a spectrum, node 1's status to a broadcast, and
  * its reading to a GET_DATA addressed to it. */
 async function capturedSpan(): Promise<ScriptedSpan> {
-  const trace = await readFile(new URL("conformance/traces/span_spectrum_scan.trace", root), "utf8");
+  const trace = await readFile(new URL("conformance/traces/neurolynq/span_spectrum_scan.trace", root), "utf8");
   const spectrum = trace.split("\n").find((l) => l.startsWith("call\treceive\t1500\t"))!.split("\t")[4]!;
   const rxSpectrum = spectrum.match(/../g)!.join(" ");
   return new ScriptedSpan((w) => {
@@ -145,9 +145,9 @@ test("a broadcast resolves after its sweep, with the node's answer and when it w
     assert.equal(reply.frames.length, 1);
     const [status] = reply.frames;
     assert.ok(status?.type === EventType.NODE_STATUS);
-    assert.equal(status.frame.source, 1);
-    assert.deepEqual(status.nodeStatus, { status: 0, batteryAdc: 0x09fb, charger: 0xc0, usedKib: 2240 });
-    assert.ok(reply.sentMs !== null && status.frame.monotonicMs >= reply.sentMs, "the slot is measured from the send");
+    assert.equal(RadioFrame.of(status).source, 1);
+    assert.deepEqual(NodeStatus.of(status), { status: 0, batteryAdc: 0x09fb, charger: 0xc0, usedKib: 2240 });
+    assert.ok(reply.sentMs !== null && RadioFrame.of(status).monotonicMs >= reply.sentMs, "the slot is measured from the send");
   } finally {
     await span.close();
   }
@@ -163,7 +163,7 @@ test("a command to one node resolves with its answer; a spectrum scan fills the 
     assert.equal(reply.result.message, "GET_DATA: node 0x0001 answered RSP_DATA");
     const [data] = reply.frames;
     assert.ok(data?.type === EventType.NODE_DATA);
-    assert.deepEqual(data.nodeData, { gsrRange: 0, gsrAdc: 0x02a8, heartRate: null });
+    assert.deepEqual(NodeData.of(data), { gsrRange: 0, gsrAdc: 0x02a8, heartRate: null });
 
     const before = span.spectrum;
     assert.equal(before, null);

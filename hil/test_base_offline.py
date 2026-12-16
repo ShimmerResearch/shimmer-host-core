@@ -236,7 +236,7 @@ def test_write_reports_its_item_not_covered():
     ("smart_dock_connect_base15", "Base15", 15, None),
 ])
 def test_base_connect_on_a_recorded_base(trace, name, slots, held):
-    from shimmer_host_core import SmartDockProtocol
+    from shimmer_host_core.smartdock import SmartDockProtocol
 
     report = Report()
     hil = BaseHil(lambda: TraceLink(trace, pace=0.0), lambda: None, report)

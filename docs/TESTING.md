@@ -34,8 +34,8 @@ A conformance trace records a run through the library: every call made into it, 
 each call produced. Every binding replays every trace identically, and the nine Verisense vector
 files too ([VERISENSE.md](VERISENSE.md)).
 
-At C ABI 43 there are 412 traces. The C ABI's own replay (`tests/abi.rs`), the WebAssembly
-interpreter and each binding below replay them all, each at C ABI 43.
+At C ABI 44 there are 412 traces. The C ABI's own replay (`tests/ffi/abi.rs`), the WebAssembly
+interpreter and each binding below replay them all, each at C ABI 44.
 
 | Traces of | Count |
 |---|---|
@@ -60,7 +60,7 @@ library has those calls but the C ABI does not yet, so no binding replays them.
 
 A staged trace is one of calls the C ABI carries that not every binding has yet. It is kept in
 `conformance/staged-traces/`, and replayed by the C ABI's own replay, the WebAssembly interpreter
-and each binding that has its calls. It moves to `conformance/traces/` once every binding does, as
+and each binding that has its calls. It moves to `conformance/traces/<family>/` once every binding does, as
 the NeuroLynQ Span's eight did.
 
 There are 16 staged traces now, of a NeuroLynQ node over its own link (C ABI 42), in
@@ -81,7 +81,7 @@ or a phone, the iOS Simulator, a unit) are local and recorded in `bindings/test-
 
 | Binding | Where CI runs it in the whole matrix |
 |---|---|
-| C ABI, called as a C host would (`tests/abi.rs`) | Windows, macOS, Linux |
+| C ABI, called as a C host would (`tests/ffi/abi.rs`) | Windows, macOS, Linux |
 | Java (JNA), also loaded from its jar alone | Windows, macOS, Linux |
 | Python (ctypes) 3.13 and 3.9, also installed from its wheel alone | Windows, macOS, Linux |
 | WebAssembly, in Node (`conformance/run_traces.mjs`) | Linux |

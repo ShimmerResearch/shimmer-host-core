@@ -1,0 +1,340 @@
+import 'dart:ffi';
+import 'dart:typed_data';
+
+import 'package:ffi/ffi.dart';
+
+import '../core.dart' as core;
+import '../core.dart' show bytesIn, bytesOf, string, stringIn;
+import '../errors.dart';
+import '../native.dart';
+import '../setting.dart';
+import 'protocol.dart' show LogAndStreamProtocol, protocolHandle;
+import 'types.dart';
+
+final _finalizer = NativeFinalizer(
+  Native.addressOf<NativeFunction<Void Function(Pointer<ShimmerLogAndStreamConfiguration>)>>(
+    shimmer_host_core_logandstream_config_free,
+  ).cast(),
+);
+
+/// A device's configuration bytes under edit, changed as the Java driver changes them: a connected
+/// device's (`LogAndStreamProtocol.editConfiguration()`), or bytes read some other way with the
+/// device's hardware, firmware and expansion board ([Configuration.new]).
+///
+/// Each change is edited into the bytes; only the fields it owns change, and nothing reaches the
+/// device until the host writes [bytes] with `LogAndStreamProtocol.writeConfiguration`. Settings
+/// are numbers or text, by name ("gyro_range", "gsr_range", "device_name", ...): [settings] lists
+/// those this device has. Sensors are turned on and off by name ("gyro", "gsr", ...) with the
+/// driver's rules: [setSensorEnabled] returns what else it changed. [problems] says what the bytes
+/// as they stand break. A change that is refused throws [Refused] with the core's reason, and
+/// changes nothing. The settings and their options can change with an edit: list them again after
+/// one.
+///
+/// Configuration byte 232 holds the event channel's settings (`button_mode`, `log_triggers`,
+/// `ttl_input`) and byte 233 a Shimmer3R's `audio_mode` and `sound_level` (C ABI 22). They are
+/// offered only where the firmware has the byte: a connected device's where the device had said so
+/// when the configuration was taken (probe first), and bytes read some other way once the host
+/// says so with [setEventChannel] and [setAudio]. [applyFirmwareRules] makes the firmware's own
+/// checks before a write.
+///
+/// ```dart
+/// final c = protocol.editConfiguration()!;
+/// c.set('gsr_range', 1);
+/// final notes = c.setSensorEnabled('gsr', true); // what else the rules changed
+/// final out = protocol.writeConfiguration(c.bytes);
+/// ```
+final class Configuration implements Finalizable {
+  /// Configuration bytes read some other way (a docked device's, a file's), from a LogAndStream
+  /// device with this hardware, firmware and expansion board. Throws [InvalidArgument] for bytes
+  /// too short to be a configuration, or hardware or firmware this library does not support.
+  factory Configuration(List<int> data, DeviceIdentity device) {
+    final handle = using(
+      (a) => shimmer_host_core_logandstream_config_new(
+        device.hardwareVersion,
+        device.firmwareMajor,
+        device.firmwareMinor,
+        device.firmwareInternal,
+        device.expansionBoardId,
+        device.expansionBoardRevision,
+        device.expansionBoardSpecial,
+        bytesIn(a, data),
+        data.length,
+      ),
+    );
+    if (handle == nullptr) {
+      throw const InvalidArgument(
+        'bytes too short to be a configuration, or hardware or firmware this library does not support',
+      );
+    }
+    return Configuration.fromHandle(handle);
+  }
+
+  /// Takes ownership of a handle the core made.
+  Configuration.fromHandle(this._c) {
+    _finalizer.attach(this, _c.cast(), detach: this);
+  }
+
+  Pointer<ShimmerLogAndStreamConfiguration> _c;
+
+  /// Frees the core's configuration now. The object cannot be used afterwards.
+  void dispose() {
+    if (_c == nullptr) return;
+    _finalizer.detach(this);
+    shimmer_host_core_logandstream_config_free(_c);
+    _c = nullptr;
+  }
+
+  Pointer<ShimmerLogAndStreamConfiguration> get _handle {
+    if (_c == nullptr) throw StateError('this configuration has been disposed of');
+    return _c;
+  }
+
+  /// The bytes as edited so far.
+  Uint8List get bytes => using((a) {
+    final count = a<Uint32>();
+    return bytesOf(shimmer_host_core_logandstream_config_bytes(_handle, count), count.value);
+  });
+
+  /// The sampling rate the bytes hold, in Hz.
+  double get samplingRate => shimmer_host_core_logandstream_config_sampling_rate(_handle);
+
+  /// Sets the sampling rate as the Java driver does: corrected to one the device's clock divides
+  /// to, and every sensor's own rate re-derived from it.
+  void setSamplingRate(double rateHz) => _check(shimmer_host_core_logandstream_config_set_sampling_rate(_handle, rateHz));
+
+  /// The settings this device has, as they stand: read them again after an edit.
+  List<Setting> get settings {
+    final c = _handle;
+    return List.generate(shimmer_host_core_logandstream_config_setting_count(c), (i) {
+      final options = List.generate(
+        shimmer_host_core_logandstream_config_setting_option_count(c, i),
+        (j) => SettingOption(
+          shimmer_host_core_logandstream_config_setting_option_value(c, i, j),
+          string(shimmer_host_core_logandstream_config_setting_option_label(c, i, j)) ?? '',
+        ),
+      );
+      return Setting(
+        key: string(shimmer_host_core_logandstream_config_setting_key(c, i)) ?? '',
+        label: string(shimmer_host_core_logandstream_config_setting_label(c, i)) ?? '',
+        isText: shimmer_host_core_logandstream_config_setting_is_text(c, i) == 1,
+        readOnly: string(shimmer_host_core_logandstream_config_setting_read_only(c, i)),
+        options: options,
+      );
+    });
+  }
+
+  /// A number setting's value: an option's value, or the number itself. Throws for a setting this
+  /// configuration does not have, or a text one.
+  int get(String key) => using((a) {
+    final value = a<Int64>();
+    _check(shimmer_host_core_logandstream_config_get(_handle, stringIn(a, key), value));
+    return value.value;
+  });
+
+  /// Sets a number setting as the Java driver sets it. Throws [Refused] with why for a setting
+  /// this configuration does not have, one that is read-only, or a value it does not take.
+  void set(String key, int value) =>
+      using((a) => _check(shimmer_host_core_logandstream_config_set(_handle, stringIn(a, key), value)));
+
+  /// A text setting's value. Throws for a setting this configuration does not have, or a number
+  /// one.
+  String getText(String key) =>
+      using((a) => string(shimmer_host_core_logandstream_config_get_text(_handle, stringIn(a, key)))) ??
+      (throw Refused('no text setting $key'));
+
+  /// Sets a text setting as the Java driver sets it. Throws with why, as [set].
+  void setText(String key, String text) =>
+      using((a) => _check(shimmer_host_core_logandstream_config_set_text(_handle, stringIn(a, key), stringIn(a, text))));
+
+  /// The sensors this device can turn on, by name (e.g. "gyro", "gsr").
+  List<String> get sensors => List.generate(
+    shimmer_host_core_logandstream_config_sensor_count(_handle),
+    (i) => string(shimmer_host_core_logandstream_config_sensor_key(_handle, i)) ?? '',
+  );
+
+  /// Whether a sensor is on. Throws for a sensor this device does not have.
+  bool sensorEnabled(String key) {
+    final on = using((a) => shimmer_host_core_logandstream_config_sensor_enabled(_handle, stringIn(a, key)));
+    if (on < 0) throw Refused('this device has no sensor $key');
+    return on == 1;
+  }
+
+  /// Turns a sensor on or off with the Java driver's rules; what else that changed (a conflicting
+  /// sensor turned off, the expansion power), one note each. Throws [Refused] with why for a
+  /// sensor this device does not have.
+  List<String> setSensorEnabled(String key, bool on) {
+    using((a) => _check(shimmer_host_core_logandstream_config_set_sensor_enabled(_handle, stringIn(a, key), on ? 1 : 0)));
+    return List.generate(
+      shimmer_host_core_logandstream_config_note_count(_handle),
+      (i) => string(shimmer_host_core_logandstream_config_note(_handle, i)) ?? '',
+    );
+  }
+
+  /// Why a sensor cannot be turned on, or null when it can (C ABI 34): the board does not carry it
+  /// (the boards that do, and this one, are named), the hardware has no such part, or this release
+  /// has no command that writes it. A sensor that conflicts with one that is on can be turned on.
+  String? sensorUnavailable(String key) =>
+      using((a) => string(shimmer_host_core_logandstream_config_sensor_unavailable(_handle, stringIn(a, key))));
+
+  /// The ExG modes this device has, in a picker's order (C ABI 34); none without ExG.
+  List<ExgMode> get exgModes => List.generate(
+    shimmer_host_core_logandstream_config_exg_mode_count(_handle),
+    (i) => ExgMode(
+      label: string(shimmer_host_core_logandstream_config_exg_mode_label(_handle, i)) ?? '',
+      sensor: string(shimmer_host_core_logandstream_config_exg_mode_sensor(_handle, i)) ?? '',
+    ),
+  );
+
+  /// The index in [exgModes] of the mode the chips are in; -1 for none.
+  int get exgMode => shimmer_host_core_logandstream_config_exg_mode(_handle);
+
+  /// Puts the ExG chips in mode [i] of [exgModes], or off for -1, as the Java driver sets them when
+  /// the mode's sensor is turned on; two modes are never on together. What else that changed, one
+  /// note each. Throws [Refused] for a mode this device does not have.
+  List<String> setExgMode(int i) {
+    if (i < -0x80000000 || i > 0x7fffffff) {
+      throw Refused('no ExG mode $i');
+    }
+    _check(shimmer_host_core_logandstream_config_set_exg_mode(_handle, i));
+    return List.generate(
+      shimmer_host_core_logandstream_config_note_count(_handle),
+      (n) => string(shimmer_host_core_logandstream_config_note(_handle, n)) ?? '',
+    );
+  }
+
+  /// Each enabled sensor's own rate against the sampling rate (C ABI 34): the gyroscope, the
+  /// wide-range accelerometer and the magnetometer, in that order; one that is off or powered down
+  /// has no row.
+  List<RateRow> get rateRows => List.generate(shimmer_host_core_logandstream_config_rate_row_count(_handle), (i) {
+    return using((a) {
+      final sensor = a<Pointer<Char>>(), hz = a<Double>(), covers = a<Int32>();
+      final rc = shimmer_host_core_logandstream_config_rate_row(_handle, i, sensor, hz, covers);
+      if (rc != SHIMMER_OK) throw StateError('config_rate_row failed: $rc');
+      return RateRow(sensor: string(sensor.value) ?? '', hz: hz.value, covers: covers.value != 0);
+    });
+  });
+
+  /// Why a setting is held or hidden on this configuration, or null when it is free (C ABI 34): the
+  /// event channel's and the audio ones until the device has said it has them, and "tcxo", always.
+  String? settingGate(String key) =>
+      using((a) => string(shimmer_host_core_logandstream_config_setting_gate(_handle, stringIn(a, key))));
+
+  /// What the bytes as they stand break: sensors on that conflict, a sensor the board lacks, an
+  /// IMU slower than the sampling rate. Empty if nothing.
+  List<String> get problems => List.generate(
+    shimmer_host_core_logandstream_config_problem_count(_handle),
+    (i) => string(shimmer_host_core_logandstream_config_problem(_handle, i)) ?? '',
+  );
+
+  /// Says whether the firmware the bytes are for has the event channel (C ABI 22), which brings
+  /// configuration byte 232's settings in or takes them out: list [settings] again after. For
+  /// bytes read some other way; ignored for bytes too short to hold the byte.
+  void setEventChannel(bool on) => _check(shimmer_host_core_logandstream_config_set_event_channel(_handle, on ? 1 : 0));
+
+  /// The same for audio recording and configuration byte 233's settings (C ABI 22). Ignored on a
+  /// Shimmer3.
+  void setAudio(bool on) => _check(shimmer_host_core_logandstream_config_set_audio(_handle, on ? 1 : 0));
+
+  /// Makes on the configuration the checks the connected device's firmware will make when it takes
+  /// it (C ABI 22), so that what is written is what reads back: the TCXO setting cleared, always;
+  /// where the device has said it has the event channel, byte 232 corrected, single touch cleared
+  /// and Start Logging On Button Press held at the button mode's nearest equivalent; where it has
+  /// said it records audio, byte 233 corrected. Returns how many bytes it changed. Call it before
+  /// `LogAndStreamProtocol.writeConfiguration`, with the protocol the device is connected through.
+  int applyFirmwareRules(LogAndStreamProtocol protocol) {
+    final changed = shimmer_host_core_logandstream_config_apply_firmware_rules(protocolHandle(protocol), _handle);
+    _check(changed);
+    return changed;
+  }
+
+  /// Whether a value of configuration byte 233, or of its `audio_mode` setting, keeps raw audio
+  /// (modes 2 and 3; C ABI 22). Raw audio records speech: ask the user before writing such a mode,
+  /// and everyone near the device needs to know. Throws [InvalidArgument] for a value that is not a
+  /// byte.
+  static bool audioModeRecordsSpeech(int value) {
+    core.checkAbi();
+    if (value < 0 || value > 255) throw InvalidArgument('an audio mode is a byte, not $value');
+    final answer = shimmer_host_core_logandstream_audio_mode_records_speech(value);
+    core.check(answer);
+    return answer == 1;
+  }
+
+  // The button mode in two parts (C ABI 23): configuration byte 232's `button_mode` (bits 0-2) holds
+  // whether every press and release is recorded and what a press does to logging, which a host can
+  // offer apart and join into the mode it sets.
+
+  /// A value of configuration byte 232, or of its `button_mode` setting, as its two settings, read as
+  /// the firmware reads the byte (corrected first: a reserved mode, or a byte with bit 7 set, is as
+  /// before). Throws [InvalidArgument] for a value that is not a byte.
+  static ButtonModeParts splitButtonMode(int raw) {
+    core.checkAbi();
+    _byte(raw);
+    final records = shimmer_host_core_logandstream_button_mode_records_presses(raw);
+    core.check(records);
+    return ButtonModeParts(records == 1, _logging(shimmer_host_core_logandstream_button_mode_logging(raw)));
+  }
+
+  /// The button mode ([ButtonMode]) for the two settings, to set as `button_mode`; null where the
+  /// firmware has no mode for them together: presses are recorded only with no press or a double
+  /// press ([canRecordPressesWith]).
+  static int? joinButtonMode(bool recordsPresses, ButtonLogging logging) {
+    core.checkAbi();
+    final mode = shimmer_host_core_logandstream_join_button_mode(recordsPresses ? 1 : 0, logging.code);
+    if (mode == SHIMMER_ERROR_REFUSED) return null;
+    core.check(mode);
+    return mode;
+  }
+
+  /// Whether presses can be recorded while a press does [logging]: with no press or a double press
+  /// only.
+  static bool canRecordPressesWith(ButtonLogging logging) {
+    core.checkAbi();
+    final answer = shimmer_host_core_logandstream_can_record_presses_with(logging.code);
+    core.check(answer);
+    return answer == 1;
+  }
+
+  /// A value of configuration byte 232, corrected, with press recording turned on: a single press
+  /// becomes a double press, and as before becomes what Start Logging On Button Press
+  /// ([userButtonEnable], byte 217 bit 5) made of it: on, a recorded double press; off, recording
+  /// alone. The log triggers of a byte that was not as before, and the TTL input, stand. Throws
+  /// [InvalidArgument] for a value that is not a byte.
+  static int withPressRecording(int raw, bool userButtonEnable) {
+    core.checkAbi();
+    _byte(raw);
+    final byte = shimmer_host_core_logandstream_with_press_recording(raw, userButtonEnable ? 1 : 0);
+    core.check(byte);
+    return byte;
+  }
+
+  /// The choices of what a press does to logging, with their labels, as before first, as a setting
+  /// offers them.
+  static List<ButtonLoggingOption> buttonLoggingOptions() {
+    core.checkAbi();
+    return List.generate(
+      shimmer_host_core_logandstream_button_logging_option_count(),
+      (i) => ButtonLoggingOption(
+        _logging(shimmer_host_core_logandstream_button_logging_option_value(i)),
+        string(shimmer_host_core_logandstream_button_logging_option_label(i)) ?? '',
+      ),
+    );
+  }
+
+  static void _byte(int raw) {
+    if (raw < 0 || raw > 255) throw InvalidArgument('a button mode is a byte, not $raw');
+  }
+
+  /// A SHIMMER_BUTTON_LOGGING_* the core returned.
+  static ButtonLogging _logging(int code) {
+    core.check(code);
+    return ButtonLogging.fromCode(code) ?? (throw ShimmerLibraryException.refusedCall(code));
+  }
+
+  /// A change's outcome: a refusal throws with the core's reason, read at once.
+  void _check(int code) {
+    if (code == SHIMMER_ERROR_REFUSED) {
+      throw Refused(string(shimmer_host_core_logandstream_config_message(_handle)) ?? '');
+    }
+    core.check(code);
+  }
+}

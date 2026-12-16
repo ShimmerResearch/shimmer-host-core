@@ -15,7 +15,8 @@ import java.util.function.Function;
 
 import org.junit.Test;
 
-import com.shimmerresearch.hostcore.Configuration;
+import com.shimmerresearch.hostcore.Setting;
+import com.shimmerresearch.hostcore.logandstream.Configuration;
 
 /**
  * The ExG card's logic (bindings/CAPTURE.md, "The ExG card") and the editor's held rows, on the JVM:
@@ -36,7 +37,7 @@ public class ExgCardTest {
 	}
 
 	private static String gain(Configuration c) {
-		for (Configuration.Setting s : ExgCard.front(c)) {
+		for (Setting s : ExgCard.front(c)) {
 			if (s.key.equals("exg_gain")) {
 				return ExgCard.shownValue(c, s);
 			}
@@ -99,12 +100,12 @@ public class ExgCardTest {
 			assertEquals("Off,ECG,EMG,Test signal,Respiration,Three unipolar inputs", String.join(",", labels));
 			assertEquals("The chips hold: Off.", ExgCard.holds(c, Text::sensorName));
 			List<String> front = new ArrayList<String>();
-			for (Configuration.Setting s : ExgCard.front(c)) {
+			for (Setting s : ExgCard.front(c)) {
 				front.add(s.key);
 			}
 			assertEquals("exg_gain,exg_resolution", String.join(",", front));
 			List<String> advanced = new ArrayList<String>();
-			for (Configuration.Setting s : ExgCard.advanced(c)) {
+			for (Setting s : ExgCard.advanced(c)) {
 				advanced.add(s.key);
 			}
 			assertTrue(advanced.toString(), advanced.contains("exg_rate") && advanced.contains("exg_reference_electrode")

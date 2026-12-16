@@ -16,14 +16,13 @@
 
 import {
   GattLink,
-  isShimmer,
-  matchesShimmerName,
   whenGattIdle,
   type GattCharacteristic,
   type GattDevice,
   type GattService,
   type OpenOptions,
-} from '@shimmerresearch/host-core';
+} from '@shimmerresearch/host-core/gatt';
+import { isShimmer, matchesShimmerName } from '@shimmerresearch/host-core/logandstream';
 
 import { fromBase64, toBase64 } from './base64.ts';
 

@@ -8,8 +8,8 @@ import 'package:ffi/ffi.dart';
 
 import 'core.dart';
 import 'errors.dart';
+import 'fields.dart';
 import 'native.dart';
-import 'verisense.dart' show VerisenseField, VerisenseRecord;
 
 /// A kind of file the firmware writes beside a data file: [all] lists them, and
 /// `LogAndStreamProtocol.sdCompanionPath` and `sdDataPathForCompanion` give the paths either way.
@@ -30,13 +30,13 @@ final class SdCompanionKind {
   static List<SdCompanionKind> get all {
     checkAbi();
     return List.generate(
-      shimmer_host_core_sd_companion_kind_count(),
+      shimmer_host_core_logandstream_sd_companion_kind_count(),
       (kind) => SdCompanionKind(
         kind,
-        string(shimmer_host_core_sd_companion_kind_name(kind)) ?? '',
+        string(shimmer_host_core_logandstream_sd_companion_kind_name(kind)) ?? '',
         List.generate(
-          shimmer_host_core_sd_companion_extension_count(kind),
-          (i) => string(shimmer_host_core_sd_companion_extension(kind, i)) ?? '',
+          shimmer_host_core_logandstream_sd_companion_extension_count(kind),
+          (i) => string(shimmer_host_core_logandstream_sd_companion_extension(kind, i)) ?? '',
         ),
       ),
     );
@@ -45,7 +45,7 @@ final class SdCompanionKind {
 
 /// A file the firmware wrote beside a data file (an event file, an audio WAV's header, an audio
 /// fingerprint file), read once from its bytes into records of named fields, as a factory test
-/// report is ([VerisenseRecord]): a flag is 1 or 0, ticks are the Shimmer clock's, 32768 a second,
+/// report is ([FieldRecord]): a flag is 1 or 0, ticks are the Shimmer clock's, 32768 a second,
 /// and a value the file does not give is not there. A file that does not read throws [Refused]
 /// with the library's reason.
 ///
@@ -58,10 +58,10 @@ final class FileRecords {
   const FileRecords(this.records);
 
   /// The file's header first (record 0), then a record for each the file holds, in its order.
-  final List<VerisenseRecord> records;
+  final List<FieldRecord> records;
 
   /// The file's header: record 0.
-  VerisenseRecord get header => records.first;
+  FieldRecord get header => records.first;
 
   /// Reads an event file, whole. The header: `version`, `header_length`, `record_length`,
   /// `hardware_version`, `file_open_ticks` (the data file's initial timestamp), `rtc_offset_ticks`
@@ -73,7 +73,7 @@ final class FileRecords {
   /// `channel`, `state` and `dropped`, as an `EventRecord`'s, then `describe`, text, what it says.
   static FileRecords parseEventFile(List<int> data) {
     checkAbi();
-    return _read(using((a) => shimmer_host_core_event_file_parse(bytesIn(a, data), data.length)));
+    return _read(using((a) => shimmer_host_core_logandstream_event_file_parse(bytesIn(a, data), data.length)));
   }
 
   /// Reads an audio WAV's header, from the file's first 512 bytes or more of it. [fileLength] is
@@ -90,7 +90,7 @@ final class FileRecords {
   static FileRecords parseAudioWavHeader(List<int> data, {int? fileLength}) {
     checkAbi();
     final length = fileLength ?? 0;
-    return _read(using((a) => shimmer_host_core_audio_wav_header_parse(bytesIn(a, data), data.length, length)));
+    return _read(using((a) => shimmer_host_core_logandstream_audio_wav_header_parse(bytesIn(a, data), data.length, length)));
   }
 
   /// Reads an audio fingerprint file, whole. The header: the same fields as a WAV's from
@@ -105,7 +105,7 @@ final class FileRecords {
   /// occurred).
   static FileRecords parseAudioFingerprintFile(List<int> data) {
     checkAbi();
-    return _read(using((a) => shimmer_host_core_audio_fingerprint_file_parse(bytesIn(a, data), data.length)));
+    return _read(using((a) => shimmer_host_core_logandstream_audio_fingerprint_file_parse(bytesIn(a, data), data.length)));
   }
 
   static FileRecords _read(Pointer<ShimmerFileRecords> r) {
@@ -115,7 +115,7 @@ final class FileRecords {
       if (refusal != null) throw Refused(refusal);
       return FileRecords([
         for (var record = 0; record < shimmer_host_core_file_records_record_count(r); record++)
-          VerisenseRecord([
+          FieldRecord([
             for (var i = 0; i < shimmer_host_core_file_records_field_count(r, record); i++)
               _field(
                 string(shimmer_host_core_file_records_field_key(r, record, i)) ?? '',
@@ -130,5 +130,5 @@ final class FileRecords {
   }
 }
 
-VerisenseField _field(String key, String? text, double number) =>
-    text != null ? VerisenseField.text(key, text) : VerisenseField.number(key, number);
+Field _field(String key, String? text, double number) =>
+    text != null ? Field.text(key, text) : Field.number(key, number);

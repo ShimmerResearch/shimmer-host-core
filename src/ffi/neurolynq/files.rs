@@ -13,6 +13,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::ptr;
 use std::sync::{Mutex, OnceLock};
 
+use crate::common::record::{Record, Value};
 use crate::ffi::{
     bytes, c_record, c_string, field_key, field_number, field_text, host_str, with, CRecord,
     Handle, SHIMMER_ERROR_ARGUMENT, SHIMMER_ERROR_INTERNAL, SHIMMER_ERROR_REFUSED, SHIMMER_OK,
@@ -22,7 +23,6 @@ use crate::neurolynq::backup::{
 };
 use crate::neurolynq::gq_file::{check_gq_file, node_records, GqFileCheck, NodeRecord};
 use crate::neurolynq::storage::{StorageFileEntry, StorageSession, SESSION_STATE_CLOSED};
-use crate::verisense::fields::{Record, Value};
 
 /// `neurolynq_gq_file_records`'s columns: each record's 24-bit timestamp.
 pub const SHIMMER_NEUROLYNQ_GQ_RECORD_TIMESTAMP: i32 = 0;

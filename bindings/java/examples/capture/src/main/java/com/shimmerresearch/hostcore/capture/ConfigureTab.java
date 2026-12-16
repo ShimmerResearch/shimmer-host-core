@@ -29,7 +29,9 @@ import javax.swing.JTextField;
 import javax.swing.JToggleButton;
 import javax.swing.SwingUtilities;
 
-import com.shimmerresearch.hostcore.Configuration;
+import com.shimmerresearch.hostcore.Setting;
+import com.shimmerresearch.hostcore.SettingOption;
+import com.shimmerresearch.hostcore.logandstream.Configuration;
 
 /**
  * The configuration editor of bindings/CAPTURE.md: the device's configuration, taken from what the
@@ -331,7 +333,7 @@ final class ConfigureTab extends JPanel {
 		JPanel settings = new JPanel(new GridBagLayout());
 		settings.setBorder(BorderFactory.createTitledBorder("Settings"));
 		int row = 0;
-		for (Configuration.Setting s : c.getSettings()) {
+		for (Setting s : c.getSettings()) {
 			// On an ExG board the ExG card shows the ExG settings.
 			if (ExgCard.onCard(card, s.key)) {
 				continue;
@@ -402,14 +404,14 @@ final class ConfigureTab extends JPanel {
 		card.add(leftAligned(new JLabel("<html>" + escape(ExgCard.holds(c, Configure::sensorName)) + "</html>")));
 		JPanel front = new JPanel(new GridBagLayout());
 		int row = 0;
-		for (Configuration.Setting s : ExgCard.front(c)) {
+		for (Setting s : ExgCard.front(c)) {
 			addSetting(front, row++, c, s);
 		}
 		card.add(leftAligned(front));
 		JToggleButton fold = new JToggleButton("Advanced", exgAdvanced);
 		JPanel advanced = new JPanel(new GridBagLayout());
 		row = 0;
-		for (Configuration.Setting s : ExgCard.advanced(c)) {
+		for (Setting s : ExgCard.advanced(c)) {
 			addSetting(advanced, row++, c, s);
 		}
 		byte[] bytes = c.getBytes();
@@ -475,14 +477,14 @@ final class ConfigureTab extends JPanel {
 	}
 
 	/** A setting as a label and its control: a choice of its options, a number, or text; a read-only one shown, not changed, with why. */
-	private void addSetting(JPanel panel, int row, Configuration c, Configuration.Setting s) {
+	private void addSetting(JPanel panel, int row, Configuration c, Setting s) {
 		String label = Configure.plainLabel(s.label);
 		JComponent control;
 		if (!s.options.isEmpty()) {
 			JComboBox<Option> choice = new JComboBox<Option>();
 			long value = c.get(s.key);
 			Option current = null;
-			for (Configuration.SettingOption o : s.options) {
+			for (SettingOption o : s.options) {
 				Option option = new Option(o.value, o.label);
 				choice.addItem(option);
 				if (o.value == value) {
@@ -525,7 +527,7 @@ final class ConfigureTab extends JPanel {
 	}
 
 	/** A number or text typed into a setting, once it differs from the setting's value. */
-	private void edited(Configuration c, Configuration.Setting s, String label, String text) {
+	private void edited(Configuration c, Setting s, String label, String text) {
 		if (edit != c || text.equals(s.isText ? c.getText(s.key) : Long.toString(c.get(s.key)))) {
 			return;
 		}

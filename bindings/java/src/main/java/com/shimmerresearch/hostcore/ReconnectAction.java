@@ -3,6 +3,8 @@ package com.shimmerresearch.hostcore;
 import java.util.Arrays;
 import java.util.Locale;
 
+import com.shimmerresearch.hostcore.internal.NativeLibrary;
+
 /**
  * What a host does next in a reconnect (C ABI 33), as {@link Reconnector} returns it: its
  * {@link #kind}, and what that kind carries. Immutable.

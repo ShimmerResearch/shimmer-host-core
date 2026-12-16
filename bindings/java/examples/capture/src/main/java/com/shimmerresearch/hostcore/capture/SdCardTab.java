@@ -18,7 +18,7 @@ import javax.swing.JTable;
 import javax.swing.SwingUtilities;
 import javax.swing.table.AbstractTableModel;
 
-import com.shimmerresearch.hostcore.SdEntry;
+import com.shimmerresearch.hostcore.logandstream.SdEntry;
 
 /**
  * The SD card view of bindings/CAPTURE.md: a Shimmer3R's card over Bluetooth. Read the card (its free

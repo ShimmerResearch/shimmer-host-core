@@ -4,62 +4,94 @@
  * for an SD trace through SdDataFile, for a module update's through If820Update, for a dock's
  * through DockProtocol, for a base's through SmartDockProtocol (and a DockProtocol on its Shimmer's
  * UART), for an SD session's through SdSession, for a factory report's through
- * `LogAndStream.parseFactoryTestReport`, for a file records trace's through
- * `LogAndStream.parseEventFile`, `parseAudioWavHeader` and `parseAudioFingerprintFile`, for a
- * button mode trace's through `LogAndStream.splitButtonMode` and the rest of the button mode's
+ * `parseFactoryTestReport`, for a file records trace's through
+ * `parseEventFile`, `parseAudioWavHeader` and `parseAudioFingerprintFile`, for a
+ * button mode trace's through `splitButtonMode` and the rest of the button mode's
  * calls, for a Verisense session's through VerisenseSession (its operations among them), for a
  * Verisense DFU's through VerisenseDfu, or for a reconnect's through Reconnector and
- * `LogAndStream.planStreamResume`, and what it produced written back in the trace's form, must be the trace's
+ * `planStreamResume`, and what it produced written back in the trace's form, must be the trace's
  * lines exactly. Values are compared
  * as their IEEE bits. The Node tests (test/traces.test.ts) run it on the WebAssembly core, and the
  * React Native example app on the native one.
  */
 
 import {
-  ButtonLogging,
-  ButtonMode,
   EventType,
-  Format,
-  SdDataFile,
-  SdDataFileError,
+  FactoryTestReport,
+  FileRecords,
+  Reconnector,
   State,
   nameOf,
+  type Event,
+  type HostCore,
+  type Output,
+  type ReconnectAction,
+} from "../../src/index.ts";
+import { If820Update, type UpdateStep } from "../../src/if820.ts";
+import type { RewrittenRange } from "../../src/logandstream/types.ts";
+import {
+  AudioStatus,
+  AudioSupport,
+  ButtonLogging,
+  ButtonMode,
+  Configuration,
+  DeviceStatus,
+  DockProtocol,
+  DockResult,
+  EventChannelStatus,
+  EventRecord,
+  EventStreamResult,
+  Format,
+  LogAndStreamProtocol,
+  NamesResult,
+  SdDataFile,
+  SdDataFileError,
+  SdResult,
+  SdSession,
+  buttonLoggingOptions,
+  canRecordPressesWith,
+  chooseSessionFiles,
+  joinButtonMode,
+  planStreamResume,
+  splitButtonMode,
+  withPressRecording,
   type Calibration,
   type CalibrationWarning,
   type Channel,
-  type DockProtocol,
-  type FactoryTestReport,
-  type FileRecords,
-  type SdSession,
-  type Event,
-  type LogAndStream,
-  type LogAndStreamProtocol,
   type NameField,
-  type Output,
-  type ReconnectAction,
-  type RadioFrame,
-  type SmartDockProtocol,
-  type NodeLed,
-  type NodeProtocol,
-  type NodeStorageErase,
-  type NodeStorageFormat,
-  type SpanProtocol,
-  type SpanTest,
   type StreamResume,
   type Timeline,
-  type UpdateStep,
-  type VerisenseConnectRetry,
-  type VerisenseDfu,
-  type VerisenseDfuAttempts,
-  type VerisenseDfuStep,
-  type VerisenseSession,
-  type VerisenseDebugCommand,
-  type VerisenseSessionOutput,
+} from "../../src/logandstream.ts";
+import {
+  VerisenseConnectRetry,
+  VerisenseDfu,
+  VerisenseDfuAttempts,
+  VerisenseSession,
   verisenseDebugCommandName,
   verisenseOperationName,
   verisensePpgLedTestFailureName,
-} from "../../src/index.ts";
-import type { RewrittenRange } from "../../src/types.ts";
+  type VerisenseDebugCommand,
+  type VerisenseDfuStep,
+  type VerisenseSessionOutput,
+} from "../../src/verisense.ts";
+import { ActiveSlot, SmartDockProtocol, SmartDockResult } from "../../src/smartdock.ts";
+import {
+  NodeData,
+  NodeProtocol,
+  NodeResult,
+  NodeStatus,
+  NodeStorageFile,
+  NodeStorageProgress,
+  NodeStorageSession,
+  RadioFrame,
+  SpanProtocol,
+  SpanResult,
+  SpanSettings,
+  type NodeLed,
+  type NodeStorageErase,
+  type NodeStorageFormat,
+  type SpanTest,
+} from "../../src/neurolynq.ts";
 import { bits, expectedAfter, fileLines, hex, unhex, utf8, type Equal } from "./common.ts";
 
 const HEADER = "shimmer-host-core-trace\t1";
@@ -118,7 +150,7 @@ function eventLines(events: readonly Event[], channels: readonly Channel[]): str
         break;
       case EventType.STATUS: {
         // From the typed status, so that its reading of the eleven values is checked too.
-        const s = e.status;
+        const s = DeviceStatus.of(e);
         const values = [
           s.docked,
           s.sensing,
@@ -152,18 +184,18 @@ function eventLines(events: readonly Event[], channels: readonly Channel[]): str
         break;
       // The event channel's and audio recording's, each from its typed fields.
       case EventType.EVENT_STREAM_RESULT: {
-        const r = e.eventStream;
+        const r = EventStreamResult.of(e);
         lines.push(`event\teventstream\t${[flag(r.complete), flag(r.enabled)].map(bits).join(" ")}\t${r.message}`);
         break;
       }
       case EventType.EVENT_RECORD: {
-        const r = e.record;
+        const r = EventRecord.of(e);
         const values = [r.kind, r.flags, r.seq, r.ticks, r.channel, r.state, r.dropped];
         lines.push(`event\teventrecord\t${values.map(bits).join(" ")}\t${r.message}`);
         break;
       }
       case EventType.EVENT_CHANNEL_STATUS: {
-        const s = e.eventChannelStatus;
+        const s = EventChannelStatus.of(e);
         const values = [
           s.inputsEnabled,
           flag(s.streaming),
@@ -180,10 +212,10 @@ function eventLines(events: readonly Event[], channels: readonly Channel[]): str
         break;
       }
       case EventType.AUDIO_SUPPORT:
-        lines.push(`event\taudiosupport\t${bits(flag(e.audioSupport.supported))}\t${e.audioSupport.message}`);
+        lines.push(`event\taudiosupport\t${bits(flag(AudioSupport.of(e).supported))}\t${AudioSupport.of(e).message}`);
         break;
       case EventType.AUDIO_STATUS: {
-        const s = e.audioStatus;
+        const s = AudioStatus.of(e);
         const values = [
           s.version,
           s.mode,
@@ -203,7 +235,7 @@ function eventLines(events: readonly Event[], channels: readonly Channel[]): str
       }
       case EventType.SD_RESULT: {
         // From the typed result, so that its reading of the values is checked too.
-        const r = e.sd;
+        const r = SdResult.of(e);
         const values = [r.complete ? 1 : 0, r.command, r.status ?? -1, ...r.figures];
         lines.push(`event\tsdresult\t${values.map(bits).join(" ")}\t${r.message}`);
         for (const entry of r.entries) {
@@ -213,7 +245,7 @@ function eventLines(events: readonly Event[], channels: readonly Channel[]): str
         break;
       }
       case EventType.NAMES_RESULT: {
-        const n = e.names;
+        const n = NamesResult.of(e);
         const values = [n.complete ? 1 : 0, n.command, n.valid === null ? -1 : n.valid ? 1 : 0];
         lines.push(`event\tnamesresult\t${values.map(bits).join(" ")}\t${n.message}`);
         break;
@@ -226,26 +258,29 @@ function eventLines(events: readonly Event[], channels: readonly Channel[]): str
         break;
       case EventType.DOCK_RESULT:
         // From the typed result, so that its reading of the codes is checked too.
-        lines.push(`event\tdockresult\t${bits(e.dock.request)} ${bits(e.dock.outcome)}\t${e.dock.message}`);
+        lines.push(`event\tdockresult\t${bits(DockResult.of(e).request)} ${bits(DockResult.of(e).outcome)}\t${DockResult.of(e).message}`);
         break;
       // A base's, from the typed fields too.
       case EventType.OCCUPANCY:
         lines.push(`event\toccupancy\t${e.occupancy.map((held) => bits(held ? 1 : 0)).join(" ")}`);
         break;
       case EventType.ACTIVE_SLOT: {
-        const a = e.activeSlot;
+        const a = ActiveSlot.of(e);
         lines.push(`event\tactiveslot\t${a === null ? `${bits(0)} ${bits(-1)}` : `${bits(a.slot)} ${bits(a.access)}`}`);
         break;
       }
-      case EventType.BASE_RESTARTED:
+      case EventType.SMARTDOCK_RESTARTED:
         lines.push("event\trestarted");
         break;
-      case EventType.BASE_RESULT:
-        lines.push(`event\tbaseresult\t${bits(e.base.request)} ${bits(e.base.outcome)}\t${e.base.message}`);
+      case EventType.SMARTDOCK_RESULT: {
+        // The trace format names it baseresult.
+        const r = SmartDockResult.of(e);
+        lines.push(`event\tbaseresult\t${bits(r.request)} ${bits(r.outcome)}\t${r.message}`);
         break;
+      }
       // A Span's, from the typed fields too.
       case EventType.SPAN_SETTINGS: {
-        const st = e.settings;
+        const st = SpanSettings.of(e);
         lines.push(`event\tspansettings\t${[st.channel, st.group, st.address, st.windowTicks].map(bits).join(" ")}`);
         break;
       }
@@ -253,25 +288,25 @@ function eventLines(events: readonly Event[], channels: readonly Channel[]): str
         lines.push(`event\tspectrum\t${e.spectrum.map((v) => bits(v ?? Number.NaN)).join(" ")}`);
         break;
       case EventType.NODE_DATA: {
-        const d = e.nodeData;
-        const values = [...frameValues(e.frame), d.gsrRange, d.gsrAdc, d.heartRate ?? -1];
-        lines.push(`event\tnodedata\t${values.map(bits).join(" ")}\t${hex(e.frame.payload)}`);
+        const d = NodeData.of(e);
+        const values = [...frameValues(RadioFrame.of(e)), d.gsrRange, d.gsrAdc, d.heartRate ?? -1];
+        lines.push(`event\tnodedata\t${values.map(bits).join(" ")}\t${hex(RadioFrame.of(e).payload)}`);
         break;
       }
       case EventType.NODE_STATUS: {
-        const st = e.nodeStatus;
-        const values = [...frameValues(e.frame), st.status, st.batteryAdc, st.charger, st.usedKib ?? -1];
-        lines.push(`event\tnodestatus\t${values.map(bits).join(" ")}\t${hex(e.frame.payload)}`);
+        const st = NodeStatus.of(e);
+        const values = [...frameValues(RadioFrame.of(e)), st.status, st.batteryAdc, st.charger, st.usedKib ?? -1];
+        lines.push(`event\tnodestatus\t${values.map(bits).join(" ")}\t${hex(RadioFrame.of(e).payload)}`);
         break;
       }
       case EventType.RADIO_FRAME:
-        lines.push(`event\tradioframe\t${frameValues(e.frame).map(bits).join(" ")}\t${hex(e.frame.payload)}`);
+        lines.push(`event\tradioframe\t${frameValues(RadioFrame.of(e)).map(bits).join(" ")}\t${hex(RadioFrame.of(e).payload)}`);
         break;
       case EventType.POWER_ON_RESET:
         lines.push("event\tpoweronreset");
         break;
       case EventType.SPAN_RESULT:
-        lines.push(`event\tspanresult\t${bits(e.span.request)} ${bits(e.span.outcome)}\t${e.span.message}`);
+        lines.push(`event\tspanresult\t${bits(SpanResult.of(e).request)} ${bits(SpanResult.of(e).outcome)}\t${SpanResult.of(e).message}`);
         break;
       case EventType.NODE_INFOMEM:
         lines.push(`event\tnodeinfomem\t${allBits(e.values)}\t${hex(e.bytes)}`);
@@ -280,22 +315,22 @@ function eventLines(events: readonly Event[], channels: readonly Channel[]): str
         lines.push(`event\tnoderadiosettings\t${allBits(e.values)}`);
         break;
       case EventType.NODE_RESULT:
-        lines.push(`event\tnoderesult\t${bits(e.node.request)} ${bits(e.node.outcome)}\t${e.node.message}`);
+        lines.push(`event\tnoderesult\t${bits(NodeResult.of(e).request)} ${bits(NodeResult.of(e).outcome)}\t${NodeResult.of(e).message}`);
         break;
       case EventType.NODE_STORAGE_INFO:
         lines.push(`event\tnodestorageinfo\t${allBits(e.values)}`);
         break;
       case EventType.NODE_STORAGE_SESSION:
-        lines.push(`event\tnodestoragesession\t${allBits(e.values)}\t${e.session.trialFolder}/${e.session.sessionFolder}`);
+        lines.push(`event\tnodestoragesession\t${allBits(e.values)}\t${NodeStorageSession.of(e).trialFolder}/${NodeStorageSession.of(e).sessionFolder}`);
         break;
       case EventType.NODE_STORAGE_FILES:
-        lines.push(`event\tnodestoragefiles\t${[e.handle, ...e.files.flatMap((f) => [f.file, f.size])].map(bits).join(" ")}`);
+        lines.push(`event\tnodestoragefiles\t${[e.handle, ...NodeStorageFile.of(e).flatMap((f) => [f.file, f.size])].map(bits).join(" ")}`);
         break;
       case EventType.NODE_STORAGE_WINDOW:
         lines.push(`event\tnodestoragewindow\t${allBits(e.values)}\t${hex(e.bytes)}`);
         break;
       case EventType.NODE_STORAGE_PROGRESS: {
-        const p = e.progress;
+        const p = NodeStorageProgress.of(e);
         lines.push(`event\tnodestorageprogress\t${[p.handle, p.file, p.fileBytes, p.fileSize, p.bytes, p.total].map(bits).join(" ")}`);
         break;
       }
@@ -469,12 +504,12 @@ const CALLS: Record<string, Call> = {
 /** A `firmwarerules` query's answer: a configuration of the trace's bytes for the connected device,
  * the firmware's checks made on it, and its bytes afterwards; none where the bytes make no
  * configuration. */
-function firmwareRules(lib: LogAndStream, p: LogAndStreamProtocol, bytes: Uint8Array): string {
+function firmwareRules(lib: HostCore, p: LogAndStreamProtocol, bytes: Uint8Array): string {
   const device = p.deviceIdentity;
   if (device === null) return "firmwarerules\tnone";
   let c;
   try {
-    c = lib.configuration(bytes, device);
+    c = Configuration.fromBytes(lib, bytes, device);
   } catch (e) {
     if (!(e instanceof RangeError)) throw e;
     return "firmwarerules\tnone";
@@ -526,7 +561,7 @@ function configView(p: LogAndStreamProtocol, op: string, edits: string, key: str
   }
 }
 
-function replay(lib: LogAndStream, p: LogAndStreamProtocol, lines: string[], equal: Equal): void {
+function replay(lib: HostCore, p: LogAndStreamProtocol, lines: string[], equal: Equal): void {
   equal([lines[0]!], [HEADER], "the header");
   for (let i = 1; i < lines.length; ) {
     const [kind, op, mono, wall, arg = "", ...more] = lines[i]!.split("\t");
@@ -683,9 +718,9 @@ function stepLines(steps: readonly UpdateStep[]): string[] {
 }
 
 /** A module update's trace through If820Update. */
-function replayIf820Update(lib: LogAndStream, lines: string[], equal: Equal): void {
+function replayIf820Update(lib: HostCore, lines: string[], equal: Equal): void {
   const [, image = "", chunk = "0"] = lines[1]!.split("\t");
-  const u = lib.if820Update(unhex(image), Number(chunk));
+  const u = new If820Update(lib, unhex(image), Number(chunk));
   try {
     for (let i = 2; i < lines.length; ) {
       const [kind, op, ...a] = lines[i]!.split("\t");
@@ -788,8 +823,8 @@ function dockAnswer(d: DockProtocol, op: string, args: string[]): string[] {
 }
 
 /** A dock trace through one DockProtocol. Its state at the end is the last the trace reported. */
-function replayDock(lib: LogAndStream, lines: string[], equal: Equal): void {
-  const d = lib.dock();
+function replayDock(lib: HostCore, lines: string[], equal: Equal): void {
+  const d = new DockProtocol(lib);
   let last = "DISCONNECTED";
   try {
     for (let i = 1; i < lines.length; ) {
@@ -829,15 +864,15 @@ const SMART_DOCK_CALLS: Record<string, SmartDockCall> = {
 /** A base's query's answer, the trace's lines before the deadline. */
 function smartDockAnswer(b: SmartDockProtocol, op: string): string[] {
   if (op !== "base") return [];
-  const v = b.baseVersion;
+  const v = b.smartDockVersion;
   const version = v === null ? "none" : [v.hardware, v.firmwareIdentifier, v.major, v.minor, v.internal].join("\t");
   return [`base\t${version}\t${b.slotCount}`];
 }
 
 /** A smart dock trace through one SmartDockProtocol, and a DockProtocol for its Shimmer's UART: a
  * new one at each `uartconnect`, as a host makes one per slot. */
-function replaySmartDock(lib: LogAndStream, lines: string[], equal: Equal): void {
-  const b = lib.smartDock();
+function replaySmartDock(lib: HostCore, lines: string[], equal: Equal): void {
+  const b = new SmartDockProtocol(lib);
   let uart: DockProtocol | null = null;
   try {
     for (let i = 1; i < lines.length; ) {
@@ -849,7 +884,7 @@ function replaySmartDock(lib: LogAndStream, lines: string[], equal: Equal): void
         const dockOp = op.slice("uart".length);
         if (dockOp === "connect") {
           uart?.close();
-          uart = lib.dock();
+          uart = new DockProtocol(lib);
         }
         const call = DOCK_CALLS[dockOp] ?? unknownCall(i, op);
         const out = call(uart!, Number(mono), Number(wall), args);
@@ -918,8 +953,8 @@ function spanAnswer(s: SpanProtocol, op: string): string[] {
 }
 
 /** A Span trace through one SpanProtocol. */
-function replaySpan(lib: LogAndStream, lines: string[], equal: Equal): void {
-  const s = lib.span();
+function replaySpan(lib: HostCore, lines: string[], equal: Equal): void {
+  const s = new SpanProtocol(lib);
   try {
     for (let i = 1; i < lines.length; ) {
       const [kind, op = "", mono = "", wall = "", ...args] = lines[i]!.split("\t");
@@ -985,8 +1020,8 @@ function nodeAnswer(p: NodeProtocol, op: string): string[] {
 }
 
 /** A node trace through one NodeProtocol. */
-function replayNode(lib: LogAndStream, lines: string[], equal: Equal): void {
-  const p = lib.node();
+function replayNode(lib: HostCore, lines: string[], equal: Equal): void {
+  const p = new NodeProtocol(lib);
   try {
     for (let i = 1; i < lines.length; ) {
       const [kind, op = "", mono = "", wall = "", ...args] = lines[i]!.split("\t");
@@ -1008,8 +1043,8 @@ function replayNode(lib: LogAndStream, lines: string[], equal: Equal): void {
 }
 
 /** An SD session's trace through one SdSession; the files chosen through the library. */
-function replaySdSession(lib: LogAndStream, lines: string[], equal: Equal): void {
-  const s: SdSession = lib.sdSession();
+function replaySdSession(lib: HostCore, lines: string[], equal: Equal): void {
+  const s: SdSession = new SdSession(lib);
   try {
     for (let i = 1; i < lines.length; ) {
       const [kind, op, ...args] = lines[i]!.split("\t");
@@ -1017,7 +1052,7 @@ function replaySdSession(lib: LogAndStream, lines: string[], equal: Equal): void
       let got: string[];
       if (op === "choosefiles") {
         try {
-          got = [["files", ...lib.chooseSessionFiles(args)].join("\t")];
+          got = [["files", ...chooseSessionFiles(lib, args)].join("\t")];
         } catch (e) {
           got = [`refused\t${(e as Error).message}`];
         }
@@ -1055,16 +1090,16 @@ function reportLines(r: FactoryTestReport): string[] {
   return lines;
 }
 
-/** A factory report trace: each text read through `LogAndStream.parseFactoryTestReport`, each test's
+/** A factory report trace: each text read through `parseFactoryTestReport`, each test's
  * own members checked against its fields. */
-function replayFactoryReports(lib: LogAndStream, lines: string[], equal: Equal): void {
+function replayFactoryReports(lib: HostCore, lines: string[], equal: Equal): void {
   for (let i = 1; i < lines.length; ) {
     const [kind, op, arg = ""] = lines[i]!.split("\t");
     equal([kind!], ["call"], `line ${i + 1}`);
     const text = utf8(unhex(arg));
     const r =
-      op === "parse" ? lib.parseFactoryTestReport(text)
-      : op === "verisenseparse" ? lib.parseVerisenseFactoryTestReport(text)
+      op === "parse" ? FactoryTestReport.parse(lib, text)
+      : op === "verisenseparse" ? FactoryTestReport.parseVerisense(lib, text)
       : unknownCall(i, op);
     for (const t of r.tests) {
       equal(
@@ -1094,16 +1129,16 @@ function fileRecordsLines(r: FileRecords): string[] {
   return lines;
 }
 
-/** A file records trace: each file's bytes read through `LogAndStream.parseEventFile`,
+/** A file records trace: each file's bytes read through `parseEventFile`,
  * `parseAudioWavHeader` or `parseAudioFingerprintFile`. A file that does not read has no records. */
-function replayFileRecords(lib: LogAndStream, lines: string[], equal: Equal): void {
+function replayFileRecords(lib: HostCore, lines: string[], equal: Equal): void {
   for (let i = 1; i < lines.length; ) {
     const [kind, op, ...args] = lines[i]!.split("\t");
     equal([kind!], ["call"], `line ${i + 1}`);
     const r =
-      op === "eventfile" ? lib.parseEventFile(unhex(args[0] ?? ""))
-      : op === "audiowav" ? lib.parseAudioWavHeader(unhex(args[1] ?? ""), Number(args[0]))
-      : op === "audiofingerprint" ? lib.parseAudioFingerprintFile(unhex(args[0] ?? ""))
+      op === "eventfile" ? FileRecords.parseEventFile(lib, unhex(args[0] ?? ""))
+      : op === "audiowav" ? FileRecords.parseAudioWavHeader(lib, unhex(args[1] ?? ""), Number(args[0]))
+      : op === "audiofingerprint" ? FileRecords.parseAudioFingerprintFile(lib, unhex(args[0] ?? ""))
       : unknownCall(i, op);
     if (r.refusal !== null) equal([String(r.records.length)], ["0"], `the records of the file refused on line ${i + 1}`);
     const [expected, end] = expectedAfter(lines, i);
@@ -1123,21 +1158,21 @@ const modeCode = (mode: ButtonMode): number =>
   BUTTON_MODE_CODES.indexOf(nameOf(ButtonMode, mode) as (typeof BUTTON_MODE_CODES)[number]);
 
 /** A button mode trace: each call through the library's button mode calls. */
-function replayButtonMode(lib: LogAndStream, lines: string[], equal: Equal): void {
+function replayButtonMode(lib: HostCore, lines: string[], equal: Equal): void {
   for (let i = 1; i < lines.length; ) {
     const [kind, op, ...args] = lines[i]!.split("\t");
     equal([kind!], ["call"], `line ${i + 1}`);
     const n = (k: number): number => Number(args[k]);
     let got: string[];
     if (op === "split") {
-      const parts = lib.splitButtonMode(n(0));
+      const parts = splitButtonMode(lib, n(0));
       got = [`split\t${parts.recordsPresses ? 1 : 0}\t${loggingCode(parts.logging)}`];
     } else if (op === "join") {
-      const mode = lib.joinButtonMode(n(0) === 1, toLogging(n(1)));
+      const mode = joinButtonMode(lib, n(0) === 1, toLogging(n(1)));
       got = [`join\t${mode === null ? "none" : modeCode(mode)}`];
-    } else if (op === "canrecord") got = [`canrecord\t${lib.canRecordPressesWith(toLogging(n(0))) ? 1 : 0}`];
-    else if (op === "withrecording") got = [`withrecording\t${lib.withPressRecording(n(0), n(1) === 1)}`];
-    else if (op === "options") got = lib.buttonLoggingOptions().map((o) => `option\t${loggingCode(o.value)}\t${o.label}`);
+    } else if (op === "canrecord") got = [`canrecord\t${canRecordPressesWith(lib, toLogging(n(0))) ? 1 : 0}`];
+    else if (op === "withrecording") got = [`withrecording\t${withPressRecording(lib, n(0), n(1) === 1)}`];
+    else if (op === "options") got = buttonLoggingOptions(lib).map((o) => `option\t${loggingCode(o.value)}\t${o.label}`);
     else unknownCall(i, op);
     const [expected, end] = expectedAfter(lines, i);
     equal(got, expected, `the output of the call on line ${i + 1}`);
@@ -1227,8 +1262,8 @@ function verisenseSessionLines(out: VerisenseSessionOutput, s: VerisenseSession)
 }
 
 /** A Verisense session trace: a session (made afresh at each `new`) and a connection's retries. */
-function replayVerisenseSession(lib: LogAndStream, lines: string[], equal: Equal): void {
-  let s: VerisenseSession = lib.verisenseSession();
+function replayVerisenseSession(lib: HostCore, lines: string[], equal: Equal): void {
+  let s: VerisenseSession = new VerisenseSession(lib);
   let r: VerisenseConnectRetry | null = null;
   try {
     for (let i = 1; i < lines.length; ) {
@@ -1256,10 +1291,10 @@ function replayVerisenseSession(lib: LogAndStream, lines: string[], equal: Equal
       } else if (op === "factorytestreport") got = output(s.runFactoryTestReport(n(3), n(4), n(5), n(6), n(7), ms));
       else if (op === "new") {
         s.close();
-        s = lib.verisenseSession();
+        s = new VerisenseSession(lib);
       } else if (op === "retry") {
         r?.close();
-        r = lib.verisenseConnectRetry(Number(t));
+        r = new VerisenseConnectRetry(lib, Number(t));
       } else if (op === "retrybegin") r!.begin();
       else if (op === "retrycancel") r!.cancel();
       else if (op === "retryfailed") {
@@ -1302,7 +1337,7 @@ function verisenseDfuLines(steps: readonly VerisenseDfuStep[]): string[] {
 
 /** A Verisense DFU trace: an attempt or buttonless entry (each made afresh at its call) and a run
  * of attempts. */
-function replayVerisenseDfu(lib: LogAndStream, lines: string[], equal: Equal): void {
+function replayVerisenseDfu(lib: HostCore, lines: string[], equal: Equal): void {
   let d: VerisenseDfu | null = null;
   let a: VerisenseDfuAttempts | null = null;
   try {
@@ -1318,7 +1353,7 @@ function replayVerisenseDfu(lib: LogAndStream, lines: string[], equal: Equal): v
       let got: string[] = [];
       if (op === "secure") {
         d?.close();
-        d = lib.verisenseDfu({
+        d = new VerisenseDfu(lib, {
           transport: args[0] === "serial" ? { kind: "serial" } : { kind: "ble", writeSize: n(1), packetGapMs: n(2) },
           pingId: n(3),
           objectAttempts: n(4),
@@ -1328,7 +1363,7 @@ function replayVerisenseDfu(lib: LogAndStream, lines: string[], equal: Equal): v
         });
       } else if (op === "buttonless") {
         d?.close();
-        d = lib.verisenseButtonlessEntry();
+        d = VerisenseDfu.buttonlessEntry(lib);
       } else if (op === "start") got = steps(d!.start(n(0)));
       else if (op === "received") got = steps(d!.received(unhex(args[1] ?? ""), n(0)));
       else if (op === "written") got = steps(d!.written(n(0), n(1) === 1, n(2)));
@@ -1338,7 +1373,7 @@ function replayVerisenseDfu(lib: LogAndStream, lines: string[], equal: Equal): v
       else if (op === "writesize") got = [`writesize\t${d!.writeSize}`];
       else if (op === "attempts") {
         a?.close();
-        a = lib.verisenseDfuAttempts(args[0] === "enterdfumode" ? "enterDfuMode" : "transfer", n(1));
+        a = new VerisenseDfuAttempts(lib, args[0] === "enterdfumode" ? "enterDfuMode" : "transfer", n(1));
         got = [attempt()];
       } else if (op === "attemptfailed") {
         const retry = a!.failed({ complete: n(0) === 1, cancelled: n(1) === 1, transient: n(2) === 1 });
@@ -1378,13 +1413,13 @@ const RESUME_WORDS: Record<StreamResume, string> = {
 };
 
 /** A reconnect trace (C ABI 33): its calls through a Reconnector made with the trace's policy, and
- * what to send once back through `LogAndStream.planStreamResume`. */
-function replayReconnect(lib: LogAndStream, lines: string[], equal: Equal): void {
+ * what to send once back through `planStreamResume`. */
+function replayReconnect(lib: HostCore, lines: string[], equal: Equal): void {
   const [kind, ...p] = lines[1]!.split("\t");
   equal([kind!], ["new"], "line 2");
   const n = (k: number): number => Number(p[k]);
   const limit = (k: number): number | null => (n(k) < 0 ? null : n(k));
-  const r = lib.reconnector(n(8), {
+  const r = new Reconnector(lib, n(8), {
     initialDelayMs: n(0),
     retryDelayMs: n(1),
     backoffFactor: n(2),
@@ -1403,7 +1438,7 @@ function replayReconnect(lib: LogAndStream, lines: string[], equal: Equal): void
       if (op === "resume") {
         const known = (k: number): boolean | null => (v(k) < 0 ? null : v(k) === 1);
         const after = v(2) < 0 && v(3) < 0 ? null : { streaming: known(2), sdLogging: known(3) };
-        got = [`resume\t${RESUME_WORDS[lib.planStreamResume({ streaming: v(0) === 1, sdLogging: v(1) === 1 }, after)]}`];
+        got = [`resume\t${RESUME_WORDS[planStreamResume(lib, { streaming: v(0) === 1, sdLogging: v(1) === 1 }, after)]}`];
       } else {
         const actions =
           op === "tick" ? r.tick(v(0))
@@ -1423,7 +1458,7 @@ function replayReconnect(lib: LogAndStream, lines: string[], equal: Equal): void
 }
 
 /** Replays one trace's text; `equal` compares each call's output with the trace's. */
-export function replayTrace(lib: LogAndStream, text: string, equal: Equal): void {
+export function replayTrace(lib: HostCore, text: string, equal: Equal): void {
   const lines = fileLines(text);
   if (lines[0] === IF820_HEADER) return replayIf820Update(lib, lines, equal);
   if (lines[0] === RECONNECT_HEADER) return replayReconnect(lib, lines, equal);
@@ -1438,7 +1473,7 @@ export function replayTrace(lib: LogAndStream, text: string, equal: Equal): void
   if (lines[0] === VERISENSE_SESSION_HEADER) return replayVerisenseSession(lib, lines, equal);
   if (lines[0] === VERISENSE_DFU_HEADER) return replayVerisenseDfu(lib, lines, equal);
   // One protocol serves the whole trace; for an SD trace, one reader.
-  const handle = lines[0] === SD_HEADER ? lib.sdDataFile() : lib.protocol();
+  const handle = lines[0] === SD_HEADER ? new SdDataFile(lib) : new LogAndStreamProtocol(lib);
   try {
     if (handle instanceof SdDataFile) replaySdDataFile(handle, lines, equal);
     else replay(lib, handle, lines, equal);

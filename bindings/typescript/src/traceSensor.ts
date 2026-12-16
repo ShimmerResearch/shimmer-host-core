@@ -46,10 +46,10 @@ import {
   type Core,
   type Handle,
 } from "./core.ts";
-import type { UpdateService } from "./if820Update.ts";
-import type { LogAndStream } from "./library.ts";
 import type { Link, UpdateChannel } from "./link.ts";
+import type { HostCore } from "./library.ts";
 import { monotonicMs } from "./types.ts";
+import type { UpdateService } from "./if820/gatt.ts";
 
 /** Which writes a hook acts on: a byte, the write's first (a LogAndStream opcode, a Verisense
  * request's header), or the bytes it starts with. */
@@ -108,7 +108,7 @@ export class RecordedSensor {
   private update: RecordedUpdateChannel | null = null;
 
   /** @param traces the text of each trace, the first taking precedence where two record a write */
-  constructor(lib: LogAndStream | Core, traces: string[], options: RecordedSensorOptions = {}) {
+  constructor(lib: HostCore | Core, traces: string[], options: RecordedSensorOptions = {}) {
     this.core = "core" in lib ? lib.core : lib;
     this.handle = this.core.recordedNew();
     if (!this.handle) throw new Error("the shimmer-host-core library could not make a recorded sensor");
@@ -307,8 +307,8 @@ export class TraceSensor implements Link {
   private isClosed = false;
 
   constructor(sensor: RecordedSensor);
-  constructor(lib: LogAndStream | Core, traces: string[], options?: RecordedSensorOptions);
-  constructor(lib: RecordedSensor | LogAndStream | Core, traces?: string[], options?: RecordedSensorOptions) {
+  constructor(lib: HostCore | Core, traces: string[], options?: RecordedSensorOptions);
+  constructor(lib: RecordedSensor | HostCore | Core, traces?: string[], options?: RecordedSensorOptions) {
     this.sensor = lib instanceof RecordedSensor ? lib : new RecordedSensor(lib, traces ?? [], options);
     this.name = this.sensor.name;
     this.verisense = this.sensor.verisense;

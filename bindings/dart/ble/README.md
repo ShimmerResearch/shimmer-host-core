@@ -18,6 +18,9 @@ the recorded sensor.
   service, plain or secure) on the same connection, for `ShimmerSession.updateModule`.
 
 ```dart
+import 'package:shimmer_host_core/logandstream.dart';   // ShimmerSession
+import 'package:shimmer_host_core_ble/shimmer_host_core_ble.dart';
+
 final scanner = BleScanner();
 await BleScanner.ready();
 await scanner.start((found) => print('${found.name} ${found.id}'));

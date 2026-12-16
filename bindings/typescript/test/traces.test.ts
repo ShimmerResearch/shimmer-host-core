@@ -11,15 +11,16 @@ import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import { test } from "node:test";
 
-import { If820Update, type LogAndStream } from "../src/index.ts";
+import { type HostCore } from "../src/index.ts";
+import { If820Update } from "../src/if820.ts";
 import { loadWasm } from "../src/wasm.ts";
 import type { Equal } from "./conformance/common.ts";
 import { replayTrace } from "./conformance/traces.ts";
+import { traceFiles } from "./traceFiles.ts";
 
 const root = new URL("../../../", import.meta.url);
-const TRACES = new URL("conformance/traces/", root);
 
-export async function loadLibrary(): Promise<LogAndStream> {
+export async function loadLibrary(): Promise<HostCore> {
   const path =
     process.env.SHIMMER_HOST_CORE_WASM ??
     new URL("target/wasm32-unknown-unknown/release/shimmer_host_core.wasm", root);
@@ -29,7 +30,7 @@ export async function loadLibrary(): Promise<LogAndStream> {
 const equal: Equal = (got, expected, where) => assert.deepEqual(got, expected, where);
 
 const lib = await loadLibrary();
-const names = (await readdir(TRACES)).filter((n) => n.endsWith(".trace")).sort();
+const names = [...traceFiles.keys()];
 
 test("there are traces", () => {
   assert.ok(names.length >= 20);
@@ -54,14 +55,14 @@ test("there are traces", () => {
 
 test("a chunk size that is not a whole positive number is refused before anything", () => {
   for (const bad of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
-    assert.throws(() => lib.if820Update(new Uint8Array(4), bad), RangeError);
+    assert.throws(() => new If820Update(lib, new Uint8Array(4), bad), RangeError);
   }
-  assert.ok(lib.if820Update(new Uint8Array(4), 0) instanceof If820Update);
+  assert.ok(new If820Update(lib, new Uint8Array(4), 0) instanceof If820Update);
 });
 
 for (const name of names) {
   test(name.replace(/\.trace$/, ""), async () => {
-    replayTrace(lib, await readFile(new URL(name, TRACES), "utf8"), equal);
+    replayTrace(lib, await readFile(traceFiles.get(name)!, "utf8"), equal);
   });
 }
 

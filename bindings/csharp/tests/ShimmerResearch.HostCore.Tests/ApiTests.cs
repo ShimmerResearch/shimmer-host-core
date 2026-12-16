@@ -8,14 +8,18 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using ShimmerResearch.HostCore;
+using ShimmerResearch.HostCore.If820;
 using ShimmerResearch.HostCore.Interop;
+using ShimmerResearch.HostCore.LogAndStream;
+using ShimmerResearch.HostCore.SmartDock;
+using ShimmerResearch.HostCore.Verisense;
 using Xunit;
 
 namespace ShimmerResearch.HostCore.Tests
 {
     public class ApiTests
     {
-        private static string Trace(string name) => Path.Combine(TraceReplayTests.Root, "conformance", "traces", name + ".trace");
+        private static string Trace(string name) => TraceReplayTests.TracePath(name);
 
         private static string Sd(string name) => Path.Combine(TraceReplayTests.Root, "tests", "data", "sd", name);
 
@@ -345,10 +349,10 @@ namespace ShimmerResearch.HostCore.Tests
         }
 
         [Fact]
-        public void ABaseRefusesWhatItsCommandsCannotCarry()
+        public void ASmartDockRefusesWhatItsCommandsCannotCarry()
         {
             using var b = new SmartDockProtocol();
-            Assert.Null(b.BaseVersion);
+            Assert.Null(b.SmartDockVersion);
             Assert.Equal(0, b.SlotCount);
             b.Connect(1000, 0);
             Assert.Throws<ShimmerLibraryException>(() => b.SelectSlot(256, SlotAccess.WithoutSdCard, 1010, 0));
@@ -360,7 +364,7 @@ namespace ShimmerResearch.HostCore.Tests
         }
 
         [Fact]
-        public void EachBaseCodeIsReadAsTheNameItStandsFor()
+        public void EachSmartDockCodeIsReadAsTheNameItStandsFor()
         {
             // The traces compare the codes as the binding writes them back; here each is read by name.
             static byte[] Ascii(string text) => System.Text.Encoding.ASCII.GetBytes(text);
@@ -369,13 +373,13 @@ namespace ShimmerResearch.HostCore.Tests
             b.Receive(Ascii("V,2,3,0,5,0\r\n"), 1000, 0);
             var connected = b.Receive(Ascii("Q,110100\r\n"), 1000, 0);
             Assert.Equal(new[] { true, true, false, true, false, false }, connected.Events.First(e => e.Type == EventType.Occupancy).Occupancy);
-            Assert.Equal(new BaseVersion(BaseVersion.Base6, 3, 0, 5, 0), b.BaseVersion);
+            Assert.Equal(new SmartDockVersion(SmartDockVersion.Base6, 3, 0, 5, 0), b.SmartDockVersion);
             Assert.Equal("SDC,04$", System.Text.Encoding.ASCII.GetString(b.SelectSlot(4, SlotAccess.WithSdCard, 1000, 0).Writes[0]));
             b.Receive(Ascii("C,04\r\n"), 1000, 0);
             var settled = b.Tick(7000, 0);
-            Assert.Equal(new ActiveSlot(4, SlotAccess.WithSdCard), settled.Events.First(e => e.Type == EventType.ActiveSlot).ActiveSlot);
-            Assert.Equal(new BaseResult(BaseRequest.SelectSlot, BaseOutcome.Complete, "slot 4 with its SD card routed, settled 6000 ms; the Shimmer's UART is its Shimmer's"),
-                settled.Events.First(e => e.Type == EventType.BaseResult).Base);
+            Assert.Equal(new ActiveSlot(4, SlotAccess.WithSdCard), ActiveSlot.Of(settled.Events.First(e => e.Type == EventType.ActiveSlot)));
+            Assert.Equal(new SmartDockResult(SmartDockRequest.SelectSlot, SmartDockOutcome.Complete, "slot 4 with its SD card routed, settled 6000 ms; the Shimmer's UART is its Shimmer's"),
+                SmartDockResult.Of(settled.Events.First(e => e.Type == EventType.SmartDockResult)));
             // A command whose try fails is sent again 2000 ms later, 15 tries in all; each failed try
             // but the last is a Discarded saying which, and the last try's failure is the result.
             long now = 7000;
@@ -401,27 +405,27 @@ namespace ShimmerResearch.HostCore.Tests
                 }
             }
             b.ReadOccupancy(now, 0);
-            var refused = EveryTry("E\r\n").Single().Base!;
-            Assert.Equal(new BaseResult(BaseRequest.ReadOccupancy, BaseOutcome.Refused, "occupancy read: SDQ$: refused (E), try 15 of 15"), refused);
+            var refused = SmartDockResult.Of(EveryTry("E\r\n").Single())!;
+            Assert.Equal(new SmartDockResult(SmartDockRequest.ReadOccupancy, SmartDockOutcome.Refused, "occupancy read: SDQ$: refused (E), try 15 of 15"), refused);
             Assert.Equal(7000 + 14 * 2000, now);
             b.ReadActiveSlot(now, 0);
-            var unanswered = EveryTry(null).Single().Base!;
-            Assert.Equal((BaseRequest.ReadActiveSlot, BaseOutcome.Unanswered), (unanswered.Request, unanswered.Outcome));
+            var unanswered = SmartDockResult.Of(EveryTry(null).Single())!;
+            Assert.Equal((SmartDockRequest.ReadActiveSlot, SmartDockOutcome.Unanswered), (unanswered.Request, unanswered.Outcome));
             b.DisconnectAllSlots(now, 0);
             var other = EveryTry("P,05\r\n");
-            Assert.Equal(new ActiveSlot(5, SlotAccess.WithoutSdCard), other.First(e => e.Type == EventType.ActiveSlot).ActiveSlot);
-            Assert.Equal((BaseRequest.DisconnectAllSlots, BaseOutcome.OtherSlot), (other.Last().Base!.Request, other.Last().Base!.Outcome));
+            Assert.Equal(new ActiveSlot(5, SlotAccess.WithoutSdCard), ActiveSlot.Of(other.First(e => e.Type == EventType.ActiveSlot)));
+            Assert.Equal((SmartDockRequest.DisconnectAllSlots, SmartDockOutcome.OtherSlot), (SmartDockResult.Of(other.Last())!.Request, SmartDockResult.Of(other.Last())!.Outcome));
             // Refused once, then taken on the second try.
             b.ReadOccupancy(now, 0);
             Assert.EndsWith("try 1 of 15; sent again in 2000 ms", b.Receive(Ascii("E\r\n"), now, 0).Events.Single().Message);
             Assert.Equal("SDQ$", System.Text.Encoding.ASCII.GetString(b.Tick(now + 2000, 0).Writes.Single()));
-            var taken = b.Receive(Ascii("Q,110100\r\n"), now + 2000, 0).Events.Last().Base!;
-            Assert.Equal(new BaseResult(BaseRequest.ReadOccupancy, BaseOutcome.Complete, "slot(s) 1, 2, 4 hold a Shimmer, read on try 2 of 15"), taken);
+            var taken = SmartDockResult.Of(b.Receive(Ascii("Q,110100\r\n"), now + 2000, 0).Events.Last())!;
+            Assert.Equal(new SmartDockResult(SmartDockRequest.ReadOccupancy, SmartDockOutcome.Complete, "slot(s) 1, 2, 4 hold a Shimmer, read on try 2 of 15"), taken);
             now += 2000;
             b.ReadOccupancy(now, 0);
-            Assert.Equal(BaseOutcome.MalformedReply, b.Receive(Ascii("Q,1101\r\n"), now, 0).Events.Single().Base!.Outcome);
+            Assert.Equal(SmartDockOutcome.MalformedReply, SmartDockResult.Of(b.Receive(Ascii("Q,1101\r\n"), now, 0).Events.Single())!.Outcome);
             b.ReadOccupancy(now, 0);
-            Assert.Equal(BaseOutcome.Unfinished, b.LinkLost("unplugged", now, 0).Events.First().Base!.Outcome);
+            Assert.Equal(SmartDockOutcome.Unfinished, SmartDockResult.Of(b.LinkLost("unplugged", now, 0).Events.First())!.Outcome);
         }
 
         [Fact]
@@ -965,15 +969,15 @@ namespace ShimmerResearch.HostCore.Tests
         public void OnlyAStreamIsPutBackAndALogOnlyWhenTheStatusSaysItEnded(bool streaming, bool logging, bool? streamingAfter, bool? loggingAfter,
             StreamResumeAction expected)
         {
-            Assert.Equal(expected, Reconnector.PlanStreamResume(streaming, logging, streamingAfter, loggingAfter));
+            Assert.Equal(expected, StreamResume.Plan(streaming, logging, streamingAfter, loggingAfter));
             if (streamingAfter != null && loggingAfter != null)
             {
                 var status = new DeviceStatus(false, streamingAfter.Value || loggingAfter.Value, true, loggingAfter.Value, streamingAfter.Value,
                     true, false, false, null, null, null);
-                Assert.Equal(expected, Reconnector.PlanStreamResume(streaming, logging, status));
+                Assert.Equal(expected, StreamResume.Plan(streaming, logging, status));
             }
             if (streamingAfter == null && loggingAfter == null)
-                Assert.Equal(expected, Reconnector.PlanStreamResume(streaming, logging, (DeviceStatus?)null));
+                Assert.Equal(expected, StreamResume.Plan(streaming, logging, (DeviceStatus?)null));
         }
 
         // --- ABI 22 ------------------------------------------------------------------------------
@@ -1026,18 +1030,19 @@ namespace ShimmerResearch.HostCore.Tests
         public void TheEventChannelsAndTheRecordersEventsAreReadByName()
         {
             var events = EventsOf("event_channel_opted_in_and_out");
-            var optIn = events.First(e => e.Type == EventType.EventStreamResult);
-            Assert.Equal((true, true), (optIn.EventStream!.Complete, optIn.EventStream.Enabled));
-            Assert.StartsWith("event stream on: acknowledged", optIn.EventStream.Message);
-            Assert.Equal(optIn.Message, optIn.EventStream.Message);
-            var optOut = events.Last(e => e.Type == EventType.EventStreamResult).EventStream!;
+            var optInEvent = events.First(e => e.Type == EventType.EventStreamResult);
+            var optIn = EventStreamResult.Of(optInEvent)!;
+            Assert.Equal((true, true), (optIn.Complete, optIn.Enabled));
+            Assert.StartsWith("event stream on: acknowledged", optIn.Message);
+            Assert.Equal(optInEvent.Message, optIn.Message);
+            var optOut = EventStreamResult.Of(events.Last(e => e.Type == EventType.EventStreamResult))!;
             Assert.Equal((true, false), (optOut.Complete, optOut.Enabled));
-            var record = events.First(e => e.Type == EventType.EventRecord).EventRecord!;
+            var record = EventRecord.Of(events.First(e => e.Type == EventType.EventRecord))!;
             Assert.Equal(new EventRecord(EventRecord.KindInputsState, 0, 0, 1000, EventRecord.ChannelNone, 0, 0, "Initial state"), record);
             Assert.Equal((false, false), (record.ButtonHeld, record.TtlHigh));
             Assert.True((record with { State = 3 }).ButtonHeld && (record with { State = 2 }).TtlHigh);
 
-            var status = EventsOf("event_channel_status_read").Single(e => e.Type == EventType.EventChannelStatus).EventChannelStatus!;
+            var status = EventChannelStatus.Of(EventsOf("event_channel_status_read").Single(e => e.Type == EventType.EventChannelStatus))!;
             Assert.Equal(
                 new EventChannelStatus(3, true, false, false, true, false, 1, 4, 0, 2,
                     "inputs 0x03, streaming, TTL armed, state 0x01, next seq 4, 0 dropped this session, 2 lost on the link"),
@@ -1045,8 +1050,8 @@ namespace ShimmerResearch.HostCore.Tests
 
             var audio = EventsOf("audio_status_read");
             Assert.Equal(new AudioSupport(true, "audio recording: answered GET_AUDIO_STATUS; the firmware records audio"),
-                audio.Single(e => e.Type == EventType.AudioSupport).AudioSupport);
-            var recorder = audio.Single(e => e.Type == EventType.AudioStatus).AudioStatus!;
+                AudioSupport.Of(audio.Single(e => e.Type == EventType.AudioSupport)));
+            var recorder = AudioStatus.Of(audio.Single(e => e.Type == EventType.AudioStatus))!;
             Assert.Equal((1, 2, 2, 4), (recorder.Version, recorder.Mode, recorder.State, recorder.Fault));
             Assert.Equal((240L, 65536L, 140L, 0L), (recorder.Seconds, recorder.SilenceSamples, recorder.EscapeDrains, recorder.WriteErrors));
             Assert.Equal((270L, 266L, 59L, 3L), (recorder.AdfErrors, recorder.AdfSaturation, recorder.FingerprintChunks, recorder.FingerprintChunksSkipped));
@@ -1054,18 +1059,18 @@ namespace ShimmerResearch.HostCore.Tests
 
             // A probe the link's loss cut short found nothing either way.
             Assert.Equal(new AudioSupport(null, "audio recording: not finished; the link was lost"),
-                EventsOf("audio_probe_link_lost").Single(e => e.Type == EventType.AudioSupport).AudioSupport);
+                AudioSupport.Of(EventsOf("audio_probe_link_lost").Single(e => e.Type == EventType.AudioSupport)));
         }
 
         [Fact]
         public void TheStatusCarriesTheRecordersTwoFlagsWhereTheFirmwareSendsThem()
         {
-            var pushed = EventsOf("audio_status_pushed_with_its_bits").Where(e => e.Type == EventType.Status).Select(e => e.Status!).ToList();
+            var pushed = EventsOf("audio_status_pushed_with_its_bits").Where(e => e.Type == EventType.Status).Select(e => DeviceStatus.Of(e)!).ToList();
             Assert.Equal(
                 new (bool?, bool?, bool?)[] { (false, false, false), (false, true, false), (true, false, true), (false, false, false) },
                 pushed.Select(s => (s.UsbPluggedIn, s.AudioRecording, s.AudioFault)));
             // A Shimmer3 sends one status byte, which holds none of the three.
-            var shimmer3 = EventsOf("status_read_shimmer3").Where(e => e.Type == EventType.Status).Select(e => e.Status!).ToList();
+            var shimmer3 = EventsOf("status_read_shimmer3").Where(e => e.Type == EventType.Status).Select(e => DeviceStatus.Of(e)!).ToList();
             Assert.NotEmpty(shimmer3);
             Assert.All(shimmer3, s => Assert.Equal(((bool?)null, (bool?)null, (bool?)null), (s.UsbPluggedIn, s.AudioRecording, s.AudioFault)));
         }

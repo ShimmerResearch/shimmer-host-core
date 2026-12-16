@@ -11,6 +11,24 @@
       "@shimmerresearch/host-core": [
         "../../src/index.ts"
       ],
+      "@shimmerresearch/host-core/logandstream": [
+        "../../src/logandstream.ts"
+      ],
+      "@shimmerresearch/host-core/smartdock": [
+        "../../src/smartdock.ts"
+      ],
+      "@shimmerresearch/host-core/neurolynq": [
+        "../../src/neurolynq.ts"
+      ],
+      "@shimmerresearch/host-core/verisense": [
+        "../../src/verisense.ts"
+      ],
+      "@shimmerresearch/host-core/if820": [
+        "../../src/if820.ts"
+      ],
+      "@shimmerresearch/host-core/gatt": [
+        "../../src/gatt.ts"
+      ],
       "@shimmerresearch/host-core-react-native": [
         "../src/index.ts"
       ],

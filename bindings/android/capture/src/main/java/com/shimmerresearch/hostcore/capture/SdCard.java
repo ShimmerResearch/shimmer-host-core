@@ -18,12 +18,12 @@ import java.util.Set;
 import java.util.function.Consumer;
 
 import com.shimmerresearch.hostcore.Event;
-import com.shimmerresearch.hostcore.LogAndStreamSession;
-import com.shimmerresearch.hostcore.SdCompanionKind;
-import com.shimmerresearch.hostcore.SdDataFile;
-import com.shimmerresearch.hostcore.SdDataFileException;
-import com.shimmerresearch.hostcore.SdEntry;
-import com.shimmerresearch.hostcore.SdResult;
+import com.shimmerresearch.hostcore.logandstream.LogAndStreamSession;
+import com.shimmerresearch.hostcore.logandstream.SdCompanionKind;
+import com.shimmerresearch.hostcore.logandstream.SdDataFile;
+import com.shimmerresearch.hostcore.logandstream.SdDataFileException;
+import com.shimmerresearch.hostcore.logandstream.SdEntry;
+import com.shimmerresearch.hostcore.logandstream.SdResult;
 
 /**
  * The SD card view's state (bindings/CAPTURE.md, The SD card): a Shimmer3R's card over Bluetooth,
@@ -780,8 +780,8 @@ final class SdCard {
 
 	/** An SD call: its result, or null if the session could not finish it. */
 	private SdResult sd(String what, int command, long timeoutMs, Consumer<LogAndStreamSession> call) {
-		Event e = mDevice.await(what, x -> x.type == Event.Type.SD_RESULT && x.sd.command == command, timeoutMs, call);
-		return e == null ? null : e.sd;
+		Event e = mDevice.await(what, x -> x.type == Event.Type.SD_RESULT && SdResult.of(x).command == command, timeoutMs, call);
+		return e == null ? null : SdResult.of(e);
 	}
 
 	/** Why an SD call did not complete: its result's message, or why the session could not finish it. */

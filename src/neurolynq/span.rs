@@ -49,19 +49,21 @@
 //! of `SpanOutput::writes` as one write. Nothing here blocks, sleeps or calls back into the host.
 //! One object serves one connection: after `link_lost` it stays DISCONNECTED.
 
+use crate::common::frame;
 use std::collections::{BTreeSet, VecDeque};
 
-use crate::dock::{
-    self, request_frame, Frame, Front, ACK_RESPONSE, COMPONENT_MAIN_PROCESSOR, DATA_RESPONSE,
+use crate::common::frame::{
+    request_frame, Frame, Front, ACK_RESPONSE, COMPONENT_MAIN_PROCESSOR, DATA_RESPONSE,
     PROPERTY_VER, READ, WRITE,
 };
+use crate::common::state::State;
+use crate::common::time::Time;
 use crate::neurolynq::radio::{
     self, am, NodeData, NodeStatus, RadioSettings, RxFrame, SpanVersion, BROADCAST,
     COMPONENT_RADIO_802154, MAX_NODES_PER_SPAN, MAX_RADIO_PAYLOAD, PROPERTY_POR, PROPERTY_RX_DATA,
     PROPERTY_SETTINGS, PROPERTY_SPECTRUM_SCAN, SPAN_ADDRESS, SPECTRUM_POINTS,
     WINDOW_TICKS_NEUROLYNQ,
 };
-use crate::protocol::{State, Time};
 
 /// How long a request waits for what ends it (AmCommandDetails.TIMEOUT_RESPONSE_STANDARD, which
 /// every Span instruction uses: SpanInstructionDetails.getExpectedTimeoutMillis).
@@ -112,7 +114,7 @@ impl SpanRequest {
 }
 
 /// How a call ended; each code is fixed, for the C ABI. Codes 0 to 7 are the dock protocol's
-/// (`dock::DockOutcome`).
+/// (`frame::DockOutcome`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SpanOutcome {
     Complete = 0,
@@ -142,9 +144,9 @@ pub enum SpanOutcome {
 
 impl SpanOutcome {
     fn of_error_reply(command: u8) -> Option<Self> {
-        dock::DockOutcome::of_error_reply(command).map(|o| match o {
-            dock::DockOutcome::BadCommand => SpanOutcome::BadCommand,
-            dock::DockOutcome::BadArgument => SpanOutcome::BadArgument,
+        frame::DockOutcome::of_error_reply(command).map(|o| match o {
+            frame::DockOutcome::BadCommand => SpanOutcome::BadCommand,
+            frame::DockOutcome::BadArgument => SpanOutcome::BadArgument,
             _ => SpanOutcome::BadCrc,
         })
     }
@@ -595,7 +597,7 @@ impl SpanProtocol {
         self.rx.extend_from_slice(data);
         let mut at = 0;
         while at < self.rx.len() && self.state != State::Failed {
-            match dock::front(&self.rx[at..]) {
+            match frame::front(&self.rx[at..]) {
                 Front::Partial => break,
                 Front::Junk | Front::Damaged => {
                     at += 1;

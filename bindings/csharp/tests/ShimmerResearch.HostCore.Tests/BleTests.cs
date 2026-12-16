@@ -12,13 +12,15 @@ using System.Threading;
 using System.Threading.Tasks;
 using ShimmerResearch.HostCore;
 using ShimmerResearch.HostCore.Ble;
+using ShimmerResearch.HostCore.If820;
+using ShimmerResearch.HostCore.LogAndStream;
 using Xunit;
 
 namespace ShimmerResearch.HostCore.Tests
 {
     public class BleTests
     {
-        private static string Trace(string name) => File.ReadAllText(Path.Combine(TraceReplayTests.Root, "conformance", "traces", name + ".trace"));
+        private static string Trace(string name) => File.ReadAllText(TraceReplayTests.TracePath(name));
 
         private static FakeShimmer Shimmer3R(params string[] traces) =>
             new FakeShimmer(new RecordedSensor((traces.Length == 0 ? new[] { "if820_shimmer3r_v1_01_022", "shimmer3r_session" } : traces).Select(Trace)));
@@ -214,7 +216,7 @@ namespace ShimmerResearch.HostCore.Tests
             public List<(Guid Characteristic, byte[] Bytes, bool WithResponse)> SerialWrites { get; } = new List<(Guid, byte[], bool)>();
             public List<(Guid Characteristic, byte[] Bytes, bool WithResponse)> OtaWrites { get; } = new List<(Guid, byte[], bool)>();
             public byte[] Received { get { lock (_gate) return _received.ToArray(); } }
-            public int ControlPointSubscribers => Current?.Subscribed(ShimmerGatt.If820ControlPoint) ?? 0;
+            public int ControlPointSubscribers => Current?.Subscribed(If820Gatt.ControlPoint) ?? 0;
 
             public GattProfile Serial => Shimmer3 ? GattProfile.Shimmer3 : GattProfile.Shimmer3R;
 
@@ -223,7 +225,7 @@ namespace ShimmerResearch.HostCore.Tests
                 Connections++;
                 var services = new List<Guid>();
                 if (Connections > WithheldConnections) services.Add(Serial.Service);
-                if (HasOta && !Shimmer3) services.Add(ShimmerGatt.If820UpdateService);
+                if (HasOta && !Shimmer3) services.Add(If820Gatt.UpdateService);
                 Current = new FakeConnection(this, services);
                 return Task.FromResult<IBleConnection>(Current);
             }
@@ -238,7 +240,7 @@ namespace ShimmerResearch.HostCore.Tests
                     return _sensor.WriteAsync(value);
                 }
                 lock (_gate) OtaWrites.Add((characteristic, value, withResponse));
-                if (characteristic == ShimmerGatt.If820Data)
+                if (characteristic == If820Gatt.Data)
                 {
                     if (StallsOver != null && value.Length > StallsOver) return new TaskCompletionSource<bool>().Task;
                     lock (_gate) _received.AddRange(value);
@@ -257,7 +259,7 @@ namespace ShimmerResearch.HostCore.Tests
                     _ = Task.Run(async () =>
                     {
                         await Task.Delay(5);
-                        c.Notify(service, ShimmerGatt.If820ControlPoint, new[] { (byte)status.Value });
+                        c.Notify(service, If820Gatt.ControlPoint, new[] { (byte)status.Value });
                         // The module restarts on its new image, dropping the link.
                         if (command == 3 && status == 0) { await Task.Delay(50); c.DropFromTheDevice(); }
                     });

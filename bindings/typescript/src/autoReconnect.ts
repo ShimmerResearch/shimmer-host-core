@@ -14,9 +14,15 @@
  *     const { outcome } = await run.done;        // "connected", "cancelled" or "gaveUp"; never rejects
  */
 
-import type { LogAndStream } from "./library.ts";
-import type { ReconnectAbandonReason, ReconnectAction, ReconnectOutcome, ReconnectPolicy } from "./reconnect.ts";
-import type { ReconnectClock } from "./reconnectingSession.ts";
+import type { HostCore } from "./library.ts";
+import {
+  type ReconnectAbandonReason,
+  type ReconnectAction,
+  type ReconnectClock,
+  Reconnector,
+  type ReconnectOutcome,
+  type ReconnectPolicy,
+} from "./reconnect.ts";
 import { monotonicMs } from "./types.ts";
 
 export interface AutoReconnectOptions {
@@ -69,10 +75,10 @@ const PLATFORM_CLOCK: ReconnectClock = {
  * Starts a reconnect for a link lost now: the first try comes after the policy's first wait. It ends
  * when a try connects, `cancel()` is called, or the policy gives up.
  */
-export function startAutoReconnect(lib: LogAndStream, options: AutoReconnectOptions): AutoReconnect {
+export function startAutoReconnect(lib: HostCore, options: AutoReconnectOptions): AutoReconnect {
   const clock = options.clock ?? PLATFORM_CLOCK;
   const startedMs = clock.now();
-  const reconnector = lib.reconnector(startedMs, options.policy ?? {});
+  const reconnector = new Reconnector(lib, startedMs, options.policy ?? {});
   const errors = new Map<number, unknown>();
   let attempts = 0;
   let lastError: unknown;

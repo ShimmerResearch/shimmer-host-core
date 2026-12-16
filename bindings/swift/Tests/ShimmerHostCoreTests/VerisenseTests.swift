@@ -3,6 +3,7 @@
 
 import Foundation
 import ShimmerHostCore
+import ShimmerVerisense
 import Testing
 
 /// The Java driver's default operational configuration, with Bluetooth, USB, the device and
@@ -39,7 +40,7 @@ let verisenseDefaults = bytes(
         let write = try m.writeOperationalConfig(c.bytes)
         #expect(write.first == 0x24 && write.count == 95)
         // Firmware v1.02.091 has no BLE link reads.
-        #expect(throws: LogAndStreamError.self) {
+        #expect(throws: ShimmerLibraryError.self) {
             try m.readBleLinkParameters(bytes(hex: "5a985801260918400101025b00"))
         }
     }
@@ -47,7 +48,7 @@ let verisenseDefaults = bytes(
     @Test func aRequestThatTakesSomethingIsBuiltByItsOwnMethod() throws {
         let m = VerisenseMessages()
         for r in [VerisenseRequest.writeTime, .writeOperationalConfig, .readBleLinkParameters] {
-            #expect(throws: LogAndStreamError.self) { try m.request(r) }
+            #expect(throws: ShimmerLibraryError.self) { try m.request(r) }
         }
         #expect(try m.writeTime(0).count == 10)
     }
@@ -55,7 +56,7 @@ let verisenseDefaults = bytes(
     @Test func aBoardThatIsNotAVerisensesIsRefused() {
         let board = VerisenseBoard(
             hardwareMajor: 65, hardwareMinor: 1, firmwareMajor: 2, firmwareMinor: 1, firmwareInternal: 3)
-        #expect(throws: LogAndStreamError.self) {
+        #expect(throws: ShimmerLibraryError.self) {
             try VerisenseOperationalConfig(verisenseDefaults, board: board)
         }
     }
@@ -89,7 +90,7 @@ let verisenseDefaults = bytes(
         #expect(first.rawValues("Accel1_Z") == [Double](repeating: 0, count: 32))
         #expect(first.values("Gyro_X") == nil)
         #expect(try s.decode(accel1Payload(32768 + 1311)).fields["continuous"] != nil)
-        #expect(throws: LogAndStreamError.self) { try s.decode(Data(count: 5)) }
+        #expect(throws: ShimmerLibraryError.self) { try s.decode(Data(count: 5)) }
     }
 
     @Test func aFileIsAlwaysReadWithWhatItCannotReadAsItsProblems() {

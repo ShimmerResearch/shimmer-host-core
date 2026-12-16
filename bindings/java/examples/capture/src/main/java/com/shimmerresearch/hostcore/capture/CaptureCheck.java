@@ -10,10 +10,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
 
-import com.shimmerresearch.hostcore.Calibration;
-import com.shimmerresearch.hostcore.Configuration;
-import com.shimmerresearch.hostcore.Names;
-import com.shimmerresearch.hostcore.SdEntry;
+import com.shimmerresearch.hostcore.Setting;
+import com.shimmerresearch.hostcore.SettingOption;
+import com.shimmerresearch.hostcore.logandstream.Calibration;
+import com.shimmerresearch.hostcore.logandstream.Configuration;
+import com.shimmerresearch.hostcore.logandstream.Names;
+import com.shimmerresearch.hostcore.logandstream.SdEntry;
 
 /**
  * The check bindings/CAPTURE.md asks of every Capture app ("Checked with no hardware"): every command
@@ -224,7 +226,7 @@ final class CaptureCheck {
 				step("the configuration: none to edit", false);
 				return;
 			}
-			List<Configuration.Setting> settings = c.getSettings();
+			List<Setting> settings = c.getSettings();
 			List<String> sensors = c.getSensors();
 			step("the configuration: " + settings.size() + " settings, " + sensors.size() + " sensors, problems ["
 					+ String.join("; ", c.getProblems()) + "]", !settings.isEmpty() && !sensors.isEmpty());
@@ -239,10 +241,10 @@ final class CaptureCheck {
 				}
 			}
 			List<String> noted = off == null ? new ArrayList<String>() : c.setSensorEnabled(off, true);
-			for (Configuration.Setting s : c.getSettings()) {
+			for (Setting s : c.getSettings()) {
 				if (s.key.equals("gyro_range") && s.readOnly == null) {
 					long now = c.get(s.key);
-					for (Configuration.SettingOption o : s.options) {
+					for (SettingOption o : s.options) {
 						if (o.value != now) {
 							c.set(s.key, o.value);
 							break;

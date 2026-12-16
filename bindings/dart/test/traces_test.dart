@@ -10,15 +10,17 @@
 // the trace's form, must be the trace's lines exactly. Values are compared as their IEEE bits.
 
 import 'dart:convert';
-import 'dart:io';
 
+import 'package:shimmer_host_core/if820.dart';
+import 'package:shimmer_host_core/logandstream.dart';
+import 'package:shimmer_host_core/neurolynq.dart';
 import 'package:shimmer_host_core/shimmer_host_core.dart';
+import 'package:shimmer_host_core/smartdock.dart';
+import 'package:shimmer_host_core/verisense.dart';
 import 'package:test/test.dart';
 
 import 'trace_format.dart';
 
-/// The checkout's traces; `dart test` runs from the package's root, bindings/dart.
-final traces = Directory('../../conformance/traces');
 const header = 'shimmer-host-core-trace\t1';
 const sdHeader = 'shimmer-host-core-sd-trace\t1';
 const if820Header = 'shimmer-host-core-if820-trace\t1';
@@ -34,8 +36,8 @@ const reconnectHeader = 'shimmer-host-core-reconnect-trace\t1';
 const spanHeader = 'shimmer-host-core-span-trace\t1';
 
 void main() {
-  final names = traces.listSync().map((f) => f.uri.pathSegments.last).where((n) => n.endsWith('.trace')).toList()
-    ..sort();
+  final files = {for (final f in allTraceFiles()) f.uri.pathSegments.last: f};
+  final names = files.keys.toList();
 
   test('there are traces, of every kind', () {
     expect(names.length, greaterThanOrEqualTo(20));
@@ -65,7 +67,7 @@ void main() {
   });
 
   for (final name in names) {
-    test(name, () => replay(File('${traces.path}/$name').readAsLinesSync()));
+    test(name, () => replay(files[name]!.readAsLinesSync()));
   }
 }
 
@@ -516,7 +518,7 @@ void replaySmartDock(List<String> lines) {
       got.addAll(outputLines(dockCall(d, op, m, w, args), d.nextDeadline));
     } else {
       if (fields[1] == 'base') {
-        final v = b.baseVersion;
+        final v = b.smartDockVersion;
         final version = v == null
             ? 'none'
             : '${v.hardware}\t${v.firmwareIdentifier}\t${v.major}\t${v.minor}\t${v.internalVersion}';
@@ -873,10 +875,10 @@ List<String> eventLines(List<Event> events, List<Channel> channels) {
         final slot = e.activeSlot;
         final v = slot == null ? [0.0, -1.0] : [slot.slot.toDouble(), slot.access.code.toDouble()];
         lines.add('event\tactiveslot\t${v.map(bits).join(' ')}');
-      case EventType.baseRestarted:
+      case EventType.smartDockRestarted:
         lines.add('event\trestarted');
-      case EventType.baseResult:
-        final r = e.base!;
+      case EventType.smartDockResult:
+        final r = e.smartDock!;
         lines.add('event\tbaseresult\t${r.values.map(bits).join(' ')}\t${r.message}');
       // The event channel's and the audio recorder's (C ABI 22), each from its typed result, so
       // that its reading of the values is checked too.
@@ -1125,7 +1127,7 @@ List<String> verisenseEventLines(Event e, VerisenseSession s) {
   final message = e.message ?? '';
   switch (e.type) {
     case EventType.verisenseReady:
-      final production = s.production ?? const VerisenseRecord([]);
+      final production = s.production ?? const FieldRecord([]);
       final operational = s.operational;
       return [
         'event\tready',

@@ -8,23 +8,23 @@ from pathlib import Path
 
 import pytest
 
-from shimmer_host_core import (
+from shimmer_host_core import FactoryTestOutcome, State, _native
+from shimmer_host_core.logandstream import (
     ButtonLogging,
     ButtonMode,
-    FactoryTestOutcome,
-    State,
+    button_logging_options,
+    can_record_presses_with,
+    join_button_mode,
+    split_button_mode,
+    with_press_recording,
+)
+from shimmer_host_core.verisense import (
     VerisenseDebugCommand,
     VerisenseEventType,
     VerisenseOperation,
     VerisensePpgLedTestFailure,
     VerisenseSession,
-    _native,
-    button_logging_options,
-    can_record_presses_with,
-    join_button_mode,
-    split_button_mode,
-    verisense_utilities,
-    with_press_recording,
+    utilities as verisense_utilities,
 )
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -52,7 +52,7 @@ def ready_session() -> VerisenseSession:
     v2.1.8, a board with a MAX86xxx): close it when done."""
     received = [
         line.split("\t")
-        for line in (TRACES / "verisense_session_debug_commands.trace").read_text(encoding="utf-8").splitlines()
+        for line in (TRACES / "verisense/verisense_session_debug_commands.trace").read_text(encoding="utf-8").splitlines()
         if line.startswith("call\treceive\t")
     ][:2]
     s = VerisenseSession()
@@ -65,7 +65,7 @@ def ready_session() -> VerisenseSession:
 
 def test_the_operations_button_mode_and_utilities_codes_are_the_header_s() -> None:
     defined = header_defines()
-    assert defined["SHIMMER_HOST_CORE_ABI_VERSION"] == _native.ABI_VERSION == 43
+    assert defined["SHIMMER_HOST_CORE_ABI_VERSION"] == _native.ABI_VERSION == 44
     for t, name in (
         (VerisenseEventType.CALIBRATION, "CALIBRATION"),
         (VerisenseEventType.PPG_LED_TEST_FAILED, "PPG_LED_TEST_FAILED"),
@@ -86,9 +86,9 @@ def test_the_operations_button_mode_and_utilities_codes_are_the_header_s() -> No
     for command in VerisenseDebugCommand:
         assert defined[f"SHIMMER_VERISENSE_DEBUG_{command.name}"] == command
     for mode in ButtonMode:
-        assert defined[f"SHIMMER_BUTTON_MODE_{mode.name}"] == mode
+        assert defined[f"SHIMMER_LOGANDSTREAM_BUTTON_MODE_{mode.name}"] == mode
     for logging in ButtonLogging:
-        assert defined[f"SHIMMER_BUTTON_LOGGING_{logging.name}"] == logging
+        assert defined[f"SHIMMER_LOGANDSTREAM_BUTTON_LOGGING_{logging.name}"] == logging
     assert defined["SHIMMER_VERISENSE_PAYLOAD_CRC_CHECK_MOST"] == VerisenseSession.PAYLOAD_CRC_CHECK_MOST == 4
     assert defined["SHIMMER_VERISENSE_REPORT_QUIET_MS"] == VerisenseSession.REPORT_QUIET_MS == 120000
     assert defined["SHIMMER_VERISENSE_REPORT_QUIET_MIN_MS"] == VerisenseSession.REPORT_QUIET_MIN_MS == 1000

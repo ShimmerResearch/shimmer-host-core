@@ -4,6 +4,7 @@
 import ClassicHILCore
 import Foundation
 import ShimmerHostCore
+import ShimmerLogAndStream
 
 /// Between two links, a unit's rest: the Python suite's SETTLE_S.
 let settleS = 8.0

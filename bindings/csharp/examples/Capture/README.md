@@ -87,7 +87,7 @@ remembered (a file in the user's application data).
 - **A banner on the chosen device** says the link dropped, which try is running and the wait after a
   failed one, with Cancel. Disconnect reads Cancel for the whole reconnect, Connect is held, and the
   device's state reads `reconnecting`. Cancel ends it for good.
-- **What comes back** is the library's plan (`Reconnector.PlanStreamResume`) from the status read
+- **What comes back** is the library's plan (`StreamResume.Plan`) from the status read
   once the handshake is done: a stream is started again, and the SD log too only if its status says
   it ended with the link (the log is started first, then the stream, as two commands: the binding's
   session has no single start for both). A recording that was open is saved whole when the link

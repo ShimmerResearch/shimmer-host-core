@@ -9,19 +9,17 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
+import { EventType, State, TraceSensor } from "../src/index.ts";
+import { loadWasm } from "../src/wasm.ts";
+import { SMARTDOCK_SERIAL_REQUEST_OPTIONS } from "../src/web.ts";
 import {
-  BaseOutcome,
-  BaseRequest,
-  EventType,
   SETTLE_WITHOUT_SD_CARD_MS,
   SETTLE_WITH_SD_CARD_MS,
   SlotAccess,
+  SmartDockOutcome,
+  SmartDockRequest,
   SmartDockSession,
-  State,
-  TraceSensor,
-} from "../src/index.ts";
-import { loadWasm } from "../src/wasm.ts";
-import { BASE_SERIAL_REQUEST_OPTIONS } from "../src/web.ts";
+} from "../src/smartdock.ts";
 
 const root = new URL("../../../", import.meta.url);
 const wasm =
@@ -29,7 +27,7 @@ const wasm =
   new URL("target/wasm32-unknown-unknown/release/shimmer_host_core.wasm", root);
 const lib = await loadWasm(await readFile(wasm));
 const recordedBase = async () =>
-  new TraceSensor(lib, [await readFile(new URL("conformance/traces/smart_dock_capture_view.trace", root), "utf8")], {
+  new TraceSensor(lib, [await readFile(new URL("conformance/traces/smartdock/smart_dock_capture_view.trace", root), "utf8")], {
     name: "Base6 (recorded)",
   });
 
@@ -37,19 +35,19 @@ test("each of the base's codes is the header's", async () => {
   const header = await readFile(new URL("include/shimmer_host_core.h", root), "utf8");
   const defined = (name: string) => Number(header.match(new RegExp(`^#define ${name} (\\d+)`, "m"))?.[1]);
   const codes: [string, number][] = [
-    ["SHIMMER_EVENT_OCCUPANCY", EventType.OCCUPANCY],
-    ["SHIMMER_EVENT_ACTIVE_SLOT", EventType.ACTIVE_SLOT],
-    ["SHIMMER_EVENT_BASE_RESTARTED", EventType.BASE_RESTARTED],
-    ["SHIMMER_EVENT_BASE_RESULT", EventType.BASE_RESULT],
-    ...Object.entries(BaseRequest).map(([k, v]): [string, number] => [`SHIMMER_BASE_REQUEST_${k}`, v]),
-    ...Object.entries(BaseOutcome).map(([k, v]): [string, number] => [`SHIMMER_BASE_${k}`, v]),
-    ...Object.entries(SlotAccess).map(([k, v]): [string, number] => [`SHIMMER_SLOT_${k}`, v]),
+    ["SHIMMER_EVENT_SMARTDOCK_OCCUPANCY", EventType.OCCUPANCY],
+    ["SHIMMER_EVENT_SMARTDOCK_ACTIVE_SLOT", EventType.ACTIVE_SLOT],
+    ["SHIMMER_EVENT_SMARTDOCK_RESTARTED", EventType.SMARTDOCK_RESTARTED],
+    ["SHIMMER_EVENT_SMARTDOCK_RESULT", EventType.SMARTDOCK_RESULT],
+    ...Object.entries(SmartDockRequest).map(([k, v]): [string, number] => [`SHIMMER_SMARTDOCK_REQUEST_${k}`, v]),
+    ...Object.entries(SmartDockOutcome).map(([k, v]): [string, number] => [`SHIMMER_SMARTDOCK_${k}`, v]),
+    ...Object.entries(SlotAccess).map(([k, v]): [string, number] => [`SHIMMER_SMARTDOCK_SLOT_${k}`, v]),
   ];
   for (const [name, code] of codes) assert.equal(defined(name), code, name);
 });
 
 test("a base's ports are asked for by the FT4232H's USB ids", () => {
-  assert.deepEqual(BASE_SERIAL_REQUEST_OPTIONS.filters, [{ usbVendorId: 0x0403, usbProductId: 0x6011 }]);
+  assert.deepEqual(SMARTDOCK_SERIAL_REQUEST_OPTIONS.filters, [{ usbVendorId: 0x0403, usbProductId: 0x6011 }]);
 });
 
 test("the recorded base: identified, a slot selected once settled, then every slot released", async () => {
@@ -66,7 +64,10 @@ test("the recorded base: identified, a slot selected once settled, then every sl
     const asked = performance.now();
     const r = await s.selectSlot(1, SlotAccess.WITHOUT_SD_CARD);
     assert.ok(performance.now() - asked >= SETTLE_WITHOUT_SD_CARD_MS - 50, "not before it has settled");
-    assert.deepEqual([r.request, r.outcome, r.complete], [BaseRequest.SELECT_SLOT, BaseOutcome.COMPLETE, true]);
+    assert.deepEqual(
+      [r.request, r.outcome, r.complete],
+      [SmartDockRequest.SELECT_SLOT, SmartDockOutcome.COMPLETE, true],
+    );
     assert.deepEqual(s.activeSlot, { slot: 1, access: SlotAccess.WITHOUT_SD_CARD });
     assert.equal(SETTLE_WITH_SD_CARD_MS, 6000);
 

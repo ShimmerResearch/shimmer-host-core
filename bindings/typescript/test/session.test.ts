@@ -1,9 +1,9 @@
 /**
  * ShimmerSession, the host over a link, against TraceSensor answering from the recorded Shimmer3R
- * session (conformance/traces/shimmer3r_session.trace): the handshake, a stream, a stop, the
+ * session (conformance/traces/logandstream/shimmer3r_session.trace): the handshake, a stream, a stop, the
  * battery and status, the device's clock, a dropped link, a link that does not open, and bytes a
  * byte at a time; the event markers and audio view against the recorded v1.01.026
- * (events_and_audio_view.trace); and BleLink over a stand-in for Web Bluetooth, to
+ * (logandstream/events_and_audio_view.trace); and BleLink over a stand-in for Web Bluetooth, to
  * bindings/HOST.md's rules.
  */
 
@@ -15,22 +15,21 @@ import {
   EventType,
   FactoryTestOutcome,
   FactoryTestVerdict,
-  SdCommand,
-  ShimmerSession,
   State,
-  TimelineSource,
   TraceSensor,
   type Link,
 } from "../src/index.ts";
 import { loadWasm } from "../src/wasm.ts";
 import { BleLink, type BleDevice } from "../src/web.ts";
+import { EventRecord, SdCommand, ShimmerSession, TimelineSource, audioModeRecordsSpeech } from "../src/logandstream.ts";
+import { traceUrl } from "./traceFiles.ts";
 
 const root = new URL("../../../", import.meta.url);
 const wasm =
   process.env.SHIMMER_HOST_CORE_WASM ??
   new URL("target/wasm32-unknown-unknown/release/shimmer_host_core.wasm", root);
 const lib = await loadWasm(await readFile(wasm));
-const trace = (name: string) => readFile(new URL(`conformance/traces/${name}.trace`, root), "utf8");
+const trace = (name: string) => readFile(traceUrl(name), "utf8");
 const sensor = async () =>
   new TraceSensor(lib, [await trace("shimmer3r_session"), await trace("status_read_on_demand_while_ready")]);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -73,7 +72,7 @@ test("the event markers and audio view against the recorded v1.01.026: the probe
   const records: string[] = [];
   const s = new ShimmerSession(lib, new TraceSensor(lib, [view]), {
     onEvent: (e) => {
-      if (e.type === EventType.EVENT_RECORD) records.push(`${e.record.seq} ${e.record.message}`);
+      if (e.type === EventType.EVENT_RECORD) records.push(`${EventRecord.of(e).seq} ${EventRecord.of(e).message}`);
     },
   });
   try {
@@ -97,7 +96,7 @@ test("the event markers and audio view against the recorded v1.01.026: the probe
     c.set("button_mode", 5);
     c.set("ttl_input", 1);
     c.set("audio_mode", 1);
-    assert.equal(lib.audioModeRecordsSpeech(c.get("audio_mode")), false, "the fingerprint keeps no audio");
+    assert.equal(audioModeRecordsSpeech(lib, c.get("audio_mode")), false, "the fingerprint keeps no audio");
     c.applyFirmwareRules(s.protocol);
     assert.equal(c.applyFirmwareRules(s.protocol), 0, "nothing left to correct");
     const written = view.split("\n").find((line) => line.startsWith("call\twriteconfig\t"))!.split("\t")[4]!;

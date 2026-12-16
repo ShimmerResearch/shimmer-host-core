@@ -4,14 +4,13 @@
  * timers, as everywhere in the core. `ReconnectingSession` runs it over a `ShimmerSession`
  * (bindings/HOST.md, the session's reconnect).
  *
- *     const r = lib.reconnector(monotonicMs());      // the link was lost now
+ *     const r = new Reconnector(lib, monotonicMs());  // the link was lost now
  *     r.tick(monotonicMs());                         // at r.nextDeadline: [{ kind: "start", attempt: 1 }]
  *     r.attemptSucceeded(1, monotonicMs());          // [{ kind: "finished", outcome: "connected" }]
  *     r.close();
  */
 
 import {
-  check,
   RECONNECT_ABANDONED_CANCELLED,
   RECONNECT_ABANDONED_TIMEOUT,
   RECONNECT_ACTION_ABANDON_ATTEMPT,
@@ -23,13 +22,11 @@ import {
   RECONNECT_OUTCOME_CANCELLED,
   RECONNECT_OUTCOME_CONNECTED,
   RECONNECT_OUTCOME_GAVE_UP,
-  STREAM_RESUME_NONE,
-  STREAM_RESUME_START_STREAMING,
-  STREAM_RESUME_START_STREAMING_AND_LOGGING,
+  check,
   type Core,
   type Handle,
 } from "./core.ts";
-import type { LogAndStream } from "./library.ts";
+import type { HostCore } from "./library.ts";
 
 /**
  * When to try, and when to stop, in milliseconds. What is not given is the library's default: the
@@ -55,7 +52,7 @@ export interface ReconnectPolicy {
   maxDurationMs?: number | null;
 }
 
-/** The library's own policy (`ReconnectPolicy::default`): what `lib.reconnector()` uses unless given
+/** The library's own policy (`ReconnectPolicy::default`): what a `Reconnector` uses unless given
  * another. */
 export const DEFAULT_RECONNECT_POLICY: Readonly<Required<ReconnectPolicy>> = Object.freeze({
   initialDelayMs: 1000,
@@ -90,24 +87,6 @@ export type ReconnectAction =
   /** The reconnect is over. */
   | { readonly kind: "finished"; readonly outcome: ReconnectOutcome };
 
-/** What the device was doing for the host when the link was lost. */
-export interface ActivityAtDrop {
-  /** Streaming to this host. */
-  readonly streaming: boolean;
-  /** Logging to its SD card, as its last status said. */
-  readonly sdLogging: boolean;
-}
-
-/** What the status read once the link is back says; null or left out for what it does not. */
-export interface StatusAfter {
-  readonly streaming?: boolean | null;
-  readonly sdLogging?: boolean | null;
-}
-
-/** What to send once the link is back: nothing, a stream start, or a start of streaming and logging
- * together. */
-export type StreamResume = "none" | "startStreaming" | "startStreamingAndLogging";
-
 const wholeMs = (value: number, what: string): number => {
   if (!Number.isInteger(value) || value < 0) throw new RangeError(`a reconnect's ${what} is a whole number of ms, not ${value}`);
   return value;
@@ -130,7 +109,7 @@ const OUTCOMES: Record<number, ReconnectOutcome> = {
 
 /**
  * One reconnect, from the lost link to its outcome, as the library runs it (C ABI 33,
- * `reconnector_*`). Made when the link is lost (`LogAndStream.reconnector()`); its first try is due
+ * `reconnector_*`). Made when the link is lost; its first try is due
  * at `nextDeadline`. The host passes its monotonic time to every call, calls `tick` when
  * `nextDeadline` is due, reports how each try it started ended, and carries out the actions each
  * call returns, in order. A report about a try that is not the current one is ignored, but for one
@@ -140,8 +119,11 @@ export class Reconnector {
   private readonly core: Core;
   private r: Handle;
 
-  /** @internal Use `LogAndStream.reconnector()`. */
-  constructor(core: Core, nowMs: number, policy?: ReconnectPolicy) {
+  /** A reconnect after a link lost at `nowMs`, on the monotonic clock (C ABI 33): the library's
+   * policy, or `policy` with the default's in what it leaves out. `ReconnectingSession` runs one over
+   * a session. Close it when done. */
+  constructor(lib: HostCore, nowMs: number, policy?: ReconnectPolicy) {
+    const core = lib.core;
     this.core = core;
     if (policy === undefined) {
       this.r = core.reconnectorNew(wholeMs(nowMs, "time"));
@@ -233,30 +215,11 @@ export class Reconnector {
   }
 }
 
-const RESUMES: Record<number, StreamResume> = {
-  [STREAM_RESUME_NONE]: "none",
-  [STREAM_RESUME_START_STREAMING]: "startStreaming",
-  [STREAM_RESUME_START_STREAMING_AND_LOGGING]: "startStreamingAndLogging",
-};
-
-/**
- * What to send to a Shimmer3 or Shimmer3R once reconnected, to put back what was running when the
- * link was lost (C ABI 33, `plan_stream_resume`; also `LogAndStream.planStreamResume`). The
- * firmware stops the stream on a lost link and leaves an SD log running (log-and-stream-common
- * `Comms/shimmer_bt_uart.c`, `Sensing/shimmer_sensing.c`), so a stream comes back as a stream, and
- * as stream and log only when the status read after the reconnect says the log ended too. With no
- * status (`after` null) it never starts a second log; a log running on its own is left alone.
- */
-export function planStreamResume(lib: LogAndStream | Core, before: ActivityAtDrop, after: StatusAfter | null): StreamResume {
-  const core = "core" in lib ? lib.core : lib;
-  const known = (v: boolean | null | undefined): number => (v === null || v === undefined ? -1 : v ? 1 : 0);
-  const code = core.planStreamResume(
-    before.streaming ? 1 : 0,
-    before.sdLogging ? 1 : 0,
-    after === null ? -1 : known(after.streaming),
-    after === null ? -1 : known(after.sdLogging),
-  );
-  const resume = RESUMES[code];
-  if (!resume) throw new Error(`unknown stream resume ${code} from the shimmer-host-core library`);
-  return resume;
+/** The monotonic clock and timers the reconnect runs on: the platform's unless a test gives its own.
+ * The sessions themselves always run on the platform's. */
+export interface ReconnectClock {
+  /** Milliseconds on a clock that never jumps. */
+  now(): number;
+  setTimeout(run: () => void, ms: number): unknown;
+  clearTimeout(timer: unknown): void;
 }

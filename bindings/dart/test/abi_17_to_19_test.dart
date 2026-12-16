@@ -5,7 +5,9 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:shimmer_host_core/logandstream.dart';
 import 'package:shimmer_host_core/shimmer_host_core.dart';
+import 'package:shimmer_host_core/smartdock.dart';
 import 'package:test/test.dart';
 
 import 'trace_format.dart';
@@ -14,7 +16,7 @@ List<String> traceLines(String name) => File('../../conformance/traces/$name').r
 
 void main() {
   test('the library is the C ABI version this binding was built for', () {
-    expect(bindingAbiVersion, 43);
+    expect(bindingAbiVersion, 44);
     expect(libraryAbiVersion(), bindingAbiVersion);
   });
 
@@ -57,7 +59,7 @@ void main() {
     test('before connect, it has no version and no slots', () {
       final b = SmartDockProtocol();
       expect(b.state, State.disconnected);
-      expect(b.baseVersion, isNull);
+      expect(b.smartDockVersion, isNull);
       expect(b.slotCount, 0);
       b.dispose();
     });
@@ -66,7 +68,7 @@ void main() {
       expect(Event(EventType.activeSlot, values: [3, 1]).activeSlot, const ActiveSlot(3, SlotAccess.withSdCard));
       expect(Event(EventType.activeSlot, values: [0, -1]).activeSlot, isNull);
       expect(Event(EventType.occupancy, values: [1, 0, 1]).occupancy, [true, false, true]);
-      expect(BaseResult.fromValues([2, 4], 'slot 4')?.outcome, BaseOutcome.otherSlot);
+      expect(SmartDockResult.fromValues([2, 4], 'slot 4')?.outcome, SmartDockOutcome.otherSlot);
     });
   });
 
@@ -93,7 +95,7 @@ void main() {
     test('a refused file is an ERROR event, and the session goes on', () {
       final s = SdSession();
       final events = <Event>[];
-      for (final line in traceLines('sd_session_a_file_refused.trace')) {
+      for (final line in traceLines('logandstream/sd_session_a_file_refused.trace')) {
         final call = line.split('\t');
         if (call[0] != 'call') continue;
         events.addAll(switch (call[1]) {
@@ -117,7 +119,7 @@ void main() {
   group('factory test reports (C ABI 19)', () {
     test("the factory test's report is read test by test", () {
       final line = traceLines(
-        'factory_test_everything_fail.trace',
+        'logandstream/factory_test_everything_fail.trace',
       ).firstWhere((l) => l.startsWith('event\tfactorytest\t'));
       final report = FactoryTestReport.parse(utf8.decode(bytes(line.split('\t')[3])));
       expect(report.verdict, 'FAIL');

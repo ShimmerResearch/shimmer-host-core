@@ -1,8 +1,31 @@
 // The traces' and vectors' forms: lines up to the next call, bytes as hex, doubles as their bits.
 
+import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:shimmer_host_core/shimmer_host_core.dart' show VerisenseRecord;
+import 'package:shimmer_host_core/shimmer_host_core.dart' show FieldRecord;
+
+/// The checkout's conformance traces, a folder for each product family (conformance/README.md); `dart test` runs
+/// from the package's root, bindings/dart.
+const tracesPath = '../../conformance/traces';
+
+/// Every trace's file, through the family folders, in the order of their names.
+List<File> allTraceFiles() =>
+    Directory(tracesPath)
+        .listSync()
+        .whereType<Directory>()
+        .expand((d) => d.listSync().whereType<File>().where((f) => f.path.endsWith('.trace')))
+        .toList()
+      ..sort((a, b) => a.uri.pathSegments.last.compareTo(b.uri.pathSegments.last));
+
+/// A trace's file by its name alone, with or without `.trace`, from whichever family's folder holds it.
+File traceFile(String name) {
+  final file = name.endsWith('.trace') ? name : '$name.trace';
+  return allTraceFiles().firstWhere(
+    (f) => f.uri.pathSegments.last == file,
+    orElse: () => throw StateError('no trace $name in $tracesPath'),
+  );
+}
 
 /// Where the next call's line is: the end of what the call on line [i] produced.
 int nextCall(List<String> lines, int i) {
@@ -32,6 +55,6 @@ double double_(String bits) {
 }
 
 /// A record's fields as the vectors and traces write them.
-List<String> fieldLines(VerisenseRecord record) => [
+List<String> fieldLines(FieldRecord record) => [
   for (final f in record.fields) f.text != null ? 'text\t${f.key}\t${f.text}' : 'number\t${f.key}\t${bits(f.number!)}',
 ];

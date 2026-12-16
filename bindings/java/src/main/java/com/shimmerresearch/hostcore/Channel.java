@@ -18,7 +18,8 @@ public final class Channel {
 	public final Format format;
 	public final String units;
 
-	Channel(String name, Format format, String units) {
+	/** A channel as a family's protocol or reader lists it. */
+	public Channel(String name, Format format, String units) {
 		this.name = name;
 		this.format = format;
 		this.units = units;

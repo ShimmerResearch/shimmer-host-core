@@ -8,8 +8,10 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from trace_link import trace_path
 
-from shimmer_host_core import (
+from shimmer_host_core import EventType, FileRecords, State, _native
+from shimmer_host_core.logandstream import (
     AudioStatus,
     AudioSupport,
     Configuration,
@@ -17,14 +19,10 @@ from shimmer_host_core import (
     EventChannelStatus,
     EventRecord,
     EventStreamResult,
-    EventType,
-    FileRecords,
     LogAndStreamProtocol,
     SdCompanionKind,
     SdDataFile,
     SdSession,
-    State,
-    _native,
     audio_mode_records_speech,
     sd_companion_kinds,
 )
@@ -56,7 +54,7 @@ def replayed(name: str) -> tuple:
     """A protocol after a trace's calls, and the events they gave: close it when done."""
     p = LogAndStreamProtocol()
     events = []
-    for line in (TRACES / f"{name}.trace").read_text(encoding="utf-8").splitlines():
+    for line in trace_path(name).read_text(encoding="utf-8").splitlines():
         call = line.split("\t")
         if call[0] != "call" or call[1] in QUERIES:
             continue
@@ -81,11 +79,11 @@ def test_the_event_channel_and_audio_codes_are_the_header_s() -> None:
         fields = line.split()
         if len(fields) >= 3 and fields[0] == "#define" and fields[2].strip("()").lstrip("-").isdigit():
             defined[fields[1]] = int(fields[2].strip("()"))
-    assert defined["SHIMMER_HOST_CORE_ABI_VERSION"] == _native.ABI_VERSION == 43
+    assert defined["SHIMMER_HOST_CORE_ABI_VERSION"] == _native.ABI_VERSION == 44
     for name in ("EVENT_STREAM_RESULT", "EVENT_RECORD", "EVENT_CHANNEL_STATUS", "AUDIO_SUPPORT", "AUDIO_STATUS"):
-        assert defined[f"SHIMMER_EVENT_{name}"] == EventType[name].value
+        assert defined[f"SHIMMER_EVENT_LOGANDSTREAM_{name}"] == EventType[name].value
     assert EventType.AUDIO_STATUS.value == 34
-    assert defined["SHIMMER_SD_COMPANION_NO_EXTENSION"] == _native.SD_COMPANION_NO_EXTENSION == -1
+    assert defined["SHIMMER_LOGANDSTREAM_SD_COMPANION_NO_EXTENSION"] == _native.SD_COMPANION_NO_EXTENSION == -1
 
 
 def test_the_event_channel_and_audio_calls_before_the_handshake() -> None:
@@ -116,19 +114,19 @@ def test_an_opt_in_gives_its_result_then_each_record() -> None:
     with p:
         assert p.event_channel is True and p.state is State.READY
         results = [e for e in events if e.type is EventType.EVENT_STREAM_RESULT]
-        assert [e.event_stream for e in results] == [EventStreamResult(True, True, results[0].message)]
+        assert [EventStreamResult.of(e) for e in results] == [EventStreamResult(True, True, results[0].message)]
         assert results[0].message.startswith("event stream on: acknowledged")
         assert results[0].values == (1.0, 1.0)
         records = [e for e in events if e.type is EventType.EVENT_RECORD]
-        assert [e.event_record for e in records] == [
+        assert [EventRecord.of(e) for e in records] == [
             EventRecord(kind=2, flags=0, seq=0, ticks=1000, channel=255, state=0, dropped=0, describe="Initial state"),
             EventRecord(kind=1, flags=0, seq=1, ticks=5000, channel=0, state=1, dropped=0, describe="Button pressed"),
             EventRecord(kind=1, flags=0, seq=2, ticks=6000, channel=0, state=0, dropped=0, describe="Button released"),
             EventRecord(kind=1, flags=0, seq=3, ticks=7000, channel=0, state=1, dropped=0, describe="Button pressed"),
         ]
-        assert [e.message for e in records] == [e.event_record.describe for e in records]
+        assert [e.message for e in records] == [EventRecord.of(e).describe for e in records]
         assert records[1].values == (1.0, 0.0, 1.0, 5000.0, 0.0, 1.0, 0.0)
-        assert all(e.event_stream is None and e.audio_status is None for e in records)
+        assert all(EventStreamResult.of(e) is None and AudioStatus.of(e) is None for e in records)
 
 
 def test_the_event_channel_s_status_is_read_once_the_device_has_said_it_has_one() -> None:
@@ -143,10 +141,10 @@ def test_the_event_channel_s_status_is_read_once_the_device_has_said_it_has_one(
             EventType.EVENT_CHANNEL_STATUS,
         ]
         assert told[0].message.startswith("read_event_channel_status() not sent; the device has not said")
-        assert told[1].event_stream == EventStreamResult(
+        assert EventStreamResult.of(told[1]) == EventStreamResult(
             True, False, "event stream off: acknowledged; the firmware has the event channel"
         )
-        assert told[2].event_channel_status == EventChannelStatus(
+        assert EventChannelStatus.of(told[2]) == EventChannelStatus(
             inputs_enabled=3,
             streaming=True,
             file_open=False,
@@ -172,7 +170,7 @@ def test_the_event_channel_s_status_is_read_once_the_device_has_said_it_has_one(
 def test_a_firmware_without_the_event_channel_says_so(trace: str, why: str) -> None:
     p, events = replayed(trace)
     with p:
-        result = next(e.event_stream for e in events if e.type is EventType.EVENT_STREAM_RESULT)
+        result = next(EventStreamResult.of(e) for e in events if e.type is EventType.EVENT_STREAM_RESULT)
         assert (result.complete, result.enabled) == (False, False)
         assert result.message.startswith(why)
         assert p.event_channel is False and p.audio is None
@@ -187,11 +185,11 @@ def test_the_audio_probe_and_the_recorder_s_status() -> None:
         told = [e for e in events if e.type in (EventType.DISCARDED, EventType.AUDIO_SUPPORT, EventType.AUDIO_STATUS)]
         assert [e.type for e in told] == [EventType.DISCARDED, EventType.AUDIO_SUPPORT, EventType.AUDIO_STATUS]
         assert told[0].message.startswith("read_audio_status() not sent; the device has not said")
-        assert told[1].audio_support == AudioSupport(
+        assert AudioSupport.of(told[1]) == AudioSupport(
             True, "audio recording: answered GET_AUDIO_STATUS; the firmware records audio"
         )
         assert told[1].values == (1.0,)
-        assert told[2].audio_status == AudioStatus(
+        assert AudioStatus.of(told[2]) == AudioStatus(
             version=1,
             mode=2,
             state=2,
@@ -206,7 +204,7 @@ def test_the_audio_probe_and_the_recorder_s_status() -> None:
             fingerprint_chunks_skipped=3,
         )
         assert told[2].message.startswith("mode 2, Recording")
-        assert audio_mode_records_speech(told[2].audio_status.mode)
+        assert audio_mode_records_speech(AudioStatus.of(told[2]).mode)
 
 
 def test_an_audio_probe_answers_yes_no_or_not_finished() -> None:
@@ -218,7 +216,7 @@ def test_an_audio_probe_answers_yes_no_or_not_finished() -> None:
     ):
         p, events = replayed(trace)
         with p:
-            answer = next(e.audio_support for e in events if e.type is EventType.AUDIO_SUPPORT)
+            answer = next(AudioSupport.of(e) for e in events if e.type is EventType.AUDIO_SUPPORT)
             assert answer.supported is supported, trace
             assert p.audio is audio, trace
     assert answer.message == "audio recording: not finished; the link was lost"
@@ -231,7 +229,8 @@ def test_the_status_carries_the_recorder_s_two_flags() -> None:
     p, events = replayed("audio_status_pushed_with_its_bits")
     with p:
         statuses = [e for e in events if e.type is EventType.STATUS][-3:]
-        assert [(e.status.sd_logging, e.status.usb_plugged_in, e.status.audio_recording, e.status.audio_fault) for e in statuses] == [
+        flags = [DeviceStatus.of(e) for e in statuses]
+        assert [(f.sd_logging, f.usb_plugged_in, f.audio_recording, f.audio_fault) for f in flags] == [
             (True, False, True, False),
             (False, True, False, True),
             (False, False, False, False),
@@ -241,7 +240,7 @@ def test_the_status_carries_the_recorder_s_two_flags() -> None:
     with p:
         status = next(e for e in events if e.type is EventType.STATUS)
         assert status.values[8:] == (-1.0, -1.0, -1.0)
-        s = status.status
+        s = DeviceStatus.of(status)
         assert (s.usb_plugged_in, s.audio_recording, s.audio_fault) == (None, None, None)
         assert s.sd_present and s.rtc_set
     # Nine values, as before C ABI 22, leave the audio two unsaid.
@@ -402,7 +401,7 @@ def test_an_sd_header_s_button_log_mode_and_audio_mode(name: str, shimmer3r: boo
 
 def calls_of(trace: str) -> list:
     """A file records trace's calls, each its fields after ``call``."""
-    lines = (TRACES / f"{trace}.trace").read_text(encoding="utf-8").splitlines()
+    lines = trace_path(trace).read_text(encoding="utf-8").splitlines()
     return [line.split("\t")[1:] for line in lines if line.startswith("call\t")]
 
 

@@ -11,17 +11,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
-import {
-  EventType,
-  NodeKind,
-  NodeLed,
-  NodeOutcome,
-  NodeRequest,
-  NodeSession,
-  PROBE_TIMEOUT_MS,
-  State,
-  type Link,
-} from "../src/index.ts";
+import { EventType, State, type Link } from "../src/index.ts";
 import { loadWasm } from "../src/wasm.ts";
 import {
   DOCK_SERIAL_OPTIONS,
@@ -29,6 +19,15 @@ import {
   NodeSerialLink,
   type SerialPortLike,
 } from "../src/web.ts";
+import {
+  NodeKind,
+  NodeLed,
+  NodeOutcome,
+  NodeRequest,
+  NodeSession,
+  NodeStorageProgress,
+  PROBE_TIMEOUT_MS,
+} from "../src/neurolynq.ts";
 
 const root = new URL("../../../", import.meta.url);
 const wasm =
@@ -156,7 +155,7 @@ test("a Verisense node's sessions are downloaded into the Backup tree", async ()
   const progress: number[] = [];
   const node = new NodeSession(lib, await tracedVerisense(), {
     onEvent: (e) => {
-      if (e.type === EventType.NODE_STORAGE_PROGRESS) progress.push(e.progress.bytes);
+      if (e.type === EventType.NODE_STORAGE_PROGRESS) progress.push(NodeStorageProgress.of(e).bytes);
     },
   });
   await node.start();

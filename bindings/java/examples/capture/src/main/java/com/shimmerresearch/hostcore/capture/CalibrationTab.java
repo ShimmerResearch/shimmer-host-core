@@ -16,7 +16,7 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JTextField;
 
-import com.shimmerresearch.hostcore.Calibration;
+import com.shimmerresearch.hostcore.logandstream.Calibration;
 
 /**
  * The calibration view of bindings/CAPTURE.md: each inertial sensor's calibration at each range, as

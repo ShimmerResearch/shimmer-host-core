@@ -6,7 +6,8 @@
  * (`planStreamResume`); a device runs them (device.ts).
  */
 
-import type { Link, StreamResume } from '@shimmerresearch/host-core';
+import type { Link } from '@shimmerresearch/host-core';
+import type { StreamResume } from '@shimmerresearch/host-core/logandstream';
 
 /** What was running when the link dropped, to put back. */
 export interface RunningAtDrop {

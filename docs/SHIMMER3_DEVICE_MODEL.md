@@ -10,8 +10,9 @@ The byte layouts are the firmware's, and this page does not repeat them: see log
 [streaming data format](https://github.com/ShimmerResearch/log-and-stream-common/blob/main/docs/SHIMMER3_STREAMING_DATA_FORMAT.md),
 [calibration](https://github.com/ShimmerResearch/log-and-stream-common/blob/main/docs/SHIMMER3_CALIBRATION.md) and
 [configuration memory](https://github.com/ShimmerResearch/log-and-stream-common/blob/main/docs/SHIMMER3_CONFIGURATION_INFOMEM.md).
-The code is `src/model.rs` (identity, firmware rules, packet layout and decoding),
-`src/calibration.rs` (the inertial sensors' calibration) and `src/sensors.rs` (the other sensors'
+The code is `src/logandstream/model.rs` (identity, firmware rules, packet layout and decoding),
+`src/logandstream/calibration.rs` (the inertial sensors' calibration, over the maths in
+`src/common/kinematic.rs`) and `src/logandstream/sensors.rs` (the other sensors'
 conversions).
 
 ## The channels decoded
@@ -49,7 +50,7 @@ carry them, at their default calibrations.
 
 Checked against the Java driver, every value to the last bit:
 
-- **The 16 Java protocol tests**, ported (`tests/javapc_*.rs`).
+- **The 16 Java protocol tests**, ported (`tests/logandstream/javapc_*.rs`).
 - **Two recorded sessions**, a Shimmer3R and a Shimmer3 whose stream has gaps, replayed through
   the whole state machine, also split one byte at a time, or corrupted. The channel list is the
   Java export's, column for column, and every value of every sample equals the Java decoder's (493
@@ -104,8 +105,8 @@ configuration's blocks for the ranges in use), over each sensor's defaults. Each
   read, and when it was calibrated.
 
 They are the model's own, which decodes to the Java driver's output to the bit.
-`tests/calibration_read.rs` holds them to the model, and the `calibrations_read` trace holds every
-binding to them.
+`tests/logandstream/calibration_read.rs` holds them to the model, and the `calibrations_read` trace
+holds every binding to them.
 
 *Added in C ABI 13 (DEV-1134). Not yet run on a device.*
 
@@ -125,9 +126,9 @@ read from the device counts. The record stays in force, so decoded values are un
 only warns.
 
 The recorded Shimmer3 (3E36) holds the record in its calibration dump, and its SD recording in its
-header. Both are warned of (`tests/calibration_warnings.rs`, three traces). Its configuration's
-low-noise accel block holds the same record, so it is warned of over the dock too (`tests/dock.rs`,
-one trace).
+header. Both are warned of (`tests/logandstream/calibration_warnings.rs`, three traces). Its
+configuration's low-noise accel block holds the same record, so it is warned of over the dock too
+(`tests/logandstream/dock.rs`, one trace).
 
 *Added in C ABI 30 (DEV-1527); over the dock in C ABI 36.*
 
@@ -155,5 +156,5 @@ The Java driver drops the link instead, as it does for any command not answered 
 (`NUMBER_OF_TX_RETRIES_LIMIT` 0).
 
 *DEV-1614. Checked on scripted devices and the recorded Shimmer3R's handshake
-(`tests/pressure_coefficients_unserved.rs`; traces `pressure_raw_only_*`). Not yet run on a unit
-that refuses it.*
+(`tests/logandstream/pressure_coefficients_unserved.rs`; traces `pressure_raw_only_*`). Not yet run
+on a unit that refuses it.*

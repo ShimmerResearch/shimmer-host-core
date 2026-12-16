@@ -4,7 +4,7 @@
  * against the recorded sensor on USB. The test mode runs it on the native core.
  */
 
-import { FactoryTestOutcome, type LogAndStream } from '@shimmerresearch/host-core';
+import { FactoryTestOutcome, type HostCore } from '@shimmerresearch/host-core';
 import { EVENTS_CSV_COLUMNS, askedText, factoryVerdict } from '@shimmerresearch/host-core/capture';
 
 import conformance from '../conformance.generated.json';
@@ -55,7 +55,7 @@ function firstFile(trace: string): Uint8Array {
   return Uint8Array.from({ length: hex.length / 2 }, (_, i) => parseInt(hex.slice(2 * i, 2 * i + 2), 16));
 }
 
-export async function captureCheck(lib: LogAndStream): Promise<CheckStep[]> {
+export async function captureCheck(lib: HostCore): Promise<CheckStep[]> {
   const folder = join(appFolder(), 'check');
   const model = new CaptureModel(lib, { traces: conformance.traces as Record<string, string>, folder: () => folder, platform: 'the check' });
   const results: CheckStep[] = [];

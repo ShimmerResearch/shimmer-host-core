@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
-import { DockOutcome, DockSession, FactoryTestVerdict, NameField, State, TraceSensor } from "../src/index.ts";
+import { FactoryTestVerdict, State, TraceSensor } from "../src/index.ts";
 import { loadWasm } from "../src/wasm.ts";
 import {
   DOCK_SERIAL_OPTIONS,
@@ -18,13 +18,15 @@ import {
   type SerialOpenSettings,
   type SerialPortLike,
 } from "../src/web.ts";
+import { DockOutcome, DockSession, NameField, srBoards } from "../src/logandstream.ts";
+import { traceUrl } from "./traceFiles.ts";
 
 const root = new URL("../../../", import.meta.url);
 const wasm =
   process.env.SHIMMER_HOST_CORE_WASM ??
   new URL("target/wasm32-unknown-unknown/release/shimmer_host_core.wasm", root);
 const lib = await loadWasm(await readFile(wasm));
-const trace = (name: string) => readFile(new URL(`conformance/traces/${name}.trace`, root), "utf8");
+const trace = (name: string) => readFile(traceUrl(name), "utf8");
 
 /** A serial port in front of `device`, keeping how it was opened and its control lines; with
  * `usbVendorId`, it gives that as Web Serial's getInfo() does for a USB port. */
@@ -291,7 +293,7 @@ test("the SR number over USB: the boards offered, one written and read back, a n
   try {
     await s.start();
     const boards = s.srBoards();
-    assert.deepEqual(boards, lib.srBoards(s.protocol.deviceIdentity!.hardwareVersion));
+    assert.deepEqual(boards, srBoards(lib, s.protocol.deviceIdentity!.hardwareVersion));
     assert.ok(boards.length > 0);
     const r = await s.writeExpansionBoard(48, 8, 1);
     assert.ok(r.complete, r.message);

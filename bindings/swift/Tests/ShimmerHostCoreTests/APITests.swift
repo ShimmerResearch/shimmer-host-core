@@ -3,6 +3,8 @@
 
 import Foundation
 import ShimmerHostCore
+import ShimmerLogAndStream
+import ShimmerVerisense
 import Testing
 
 let mono: UInt64 = 1000
@@ -50,7 +52,7 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
     @Test func theLibraryIsTheVersionThisBindingWasBuiltFor() {
         #expect(libraryVersion() == "0.1.0")
         // The ABI this binding covers: a new one needs the binding brought up to it.
-        #expect(libraryAbiVersion() == 43)
+        #expect(libraryAbiVersion() == 44)
     }
 
     @Test func theDefaultReconnectPolicyTriesASecondAfterTheLossAndAllowsATryThirtySeconds() throws {
@@ -140,7 +142,7 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
     @Test func aFactoryTestEndsWithItsReport() throws {
         // The chips suite after the recorded handshake: the result, its outcome and the report.
         let p = LogAndStreamProtocol()
-        try handshake(p, from: "factory_test_chips_pass.trace", until: "factorytest")
+        try handshake(p, from: "logandstream/factory_test_chips_pass.trace", until: "factorytest")
         // The device's status is read first (C ABI 19); an idle device is then sent the test.
         #expect(try p.startFactoryTest(suite: 2, monotonicMs: 4000, wallMs: 1_790_960_003_000).writes
             == [Data([0x72])])
@@ -217,11 +219,11 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
         #expect(out.writes.isEmpty)
         #expect(out.events.first?.message == "write_expansion_board() not sent; called in state Connecting")
         #expect(try p.state == .connecting)
-        #expect(throws: LogAndStreamError.self) {
+        #expect(throws: ShimmerLibraryError.self) {
             try LogAndStreamProtocol().writeExpansionBoard(
                 boardId: 256, revision: 8, specialRevision: 1, monotonicMs: 1000, wallMs: 2000)
         }
-        #expect(throws: LogAndStreamError.self) {
+        #expect(throws: ShimmerLibraryError.self) {
             try DockProtocol().writeExpansionBoard(
                 boardId: 47, revision: 8, specialRevision: 256, monotonicMs: 1000, wallMs: 2000)
         }
@@ -275,13 +277,13 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
 
     @Test func aHostReadsTheMacAddressAfterTheHandshake() throws {
         let p = LogAndStreamProtocol()
-        try handshake(p, from: "bt_version_read.trace", until: "readbtversion")
+        try handshake(p, from: "logandstream/bt_version_read.trace", until: "readbtversion")
         #expect(p.macAddress == "E747AA7D2F31")
     }
 
     @Test func aCalibrationOfTheWrongSizeIsNotPassedOn() {
         let p = LogAndStreamProtocol()
-        #expect(throws: LogAndStreamError.invalidArgument("a calibration's alignment is 9 values, not 3")) {
+        #expect(throws: ShimmerLibraryError.invalidArgument("a calibration's alignment is 9 values, not 3")) {
             try p.writeCalibration(
                 sensorId: 2, range: 0, offset: [0, 0, 0], sensitivity: [1, 1, 1], alignment: [1, 0, 0])
         }
@@ -290,7 +292,7 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
     @Test func aHostReadsTheConfigurationAndTheDeviceItCameFrom() throws {
         // In this trace, the handshake's configuration is then written back unchanged.
         let p = LogAndStreamProtocol()
-        let written = try #require(try handshake(p, from: "config_bytes_unchanged.trace", until: "writeconfig"))
+        let written = try #require(try handshake(p, from: "logandstream/config_bytes_unchanged.trace", until: "writeconfig"))
         #expect(p.configuration.count == 384)
         #expect(p.configuration == bytes(hex: written))
         #expect(p.deviceIdentity?.description == "hardware 10, firmware 3 v1.01.016, expansion board SR48-8-1")
@@ -304,12 +306,12 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
 @Suite struct HostViewTests {
     @Test func theHostViewsAnswerForTheGsrBoard() throws {
         let p = LogAndStreamProtocol()
-        try handshake(p, from: "config_host_views_gsr.trace", until: "sensorunavailable")
+        try handshake(p, from: "logandstream/config_host_views_gsr.trace", until: "sensorunavailable")
         let c = try #require(p.editConfiguration())
         #expect(c.sensorUnavailable("ecg")?.contains("GSR+ (SR48)") == true)
         #expect(c.sensorUnavailable("gsr") == nil)
         #expect(c.exgModes.isEmpty && c.exgMode == -1)
-        #expect(throws: LogAndStreamError.self) { try c.setExgMode(0) }
+        #expect(throws: ShimmerLibraryError.self) { try c.setExgMode(0) }
         #expect(try c.setExgMode(-1).isEmpty)
         let gyro = try #require(c.rateRows.first { $0.sensor == "gyro" })
         #expect(gyro.hz == 60.0 && gyro.covers)
@@ -323,7 +325,7 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
 @Suite struct EventChannelAndAudioTests {
     @Test func aProbeAnsweredBringsByte232sSettingsAndItsFirmwaresChecks() throws {
         let p = LogAndStreamProtocol()
-        try handshake(p, from: "event_channel_probe_answered.trace", until: "eventchannel")
+        try handshake(p, from: "logandstream/event_channel_probe_answered.trace", until: "eventchannel")
         #expect(p.eventChannel == nil && p.audio == nil)
         let before = try #require(p.editConfiguration())
         let keysBefore: [String] = before.settings.map(\.key)
@@ -363,7 +365,7 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
 
     @Test func theEventChannelsRecordsAndStatusAreReadIntoTheirFields() throws {
         let p = LogAndStreamProtocol()
-        let idle = try replay("event_channel_records_while_idle.trace", into: p)
+        let idle = try replay("logandstream/event_channel_records_while_idle.trace", into: p)
         // An opt-in acknowledged says the firmware has the event channel, as a probe does.
         #expect(p.eventChannel == true)
         let results: [EventStreamResult] = idle.compactMap { $0.eventStream }
@@ -378,7 +380,7 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
         ]
         #expect(records == expected)
 
-        let statusRead = try replay("event_channel_status_read.trace", into: LogAndStreamProtocol())
+        let statusRead = try replay("logandstream/event_channel_status_read.trace", into: LogAndStreamProtocol())
         let status: [EventChannelStatus] = statusRead.compactMap { $0.eventChannelStatus }
         let summary: String =
             "inputs 0x03, streaming, TTL armed, state 0x01, next seq 4, 0 dropped this session, 2 lost on the link"
@@ -394,7 +396,7 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
 
         // A probe refused: the firmware has none.
         let refused = LogAndStreamProtocol()
-        let nack: [EventStreamResult] = try replay("event_channel_probe_refused.trace", into: refused)
+        let nack: [EventStreamResult] = try replay("logandstream/event_channel_probe_refused.trace", into: refused)
             .compactMap { $0.eventStream }
         let refusal = EventStreamResult(
             complete: false, enabled: false,
@@ -405,7 +407,7 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
 
     @Test func theAudioProbeAndTheRecordersStatusAreReadIntoTheirFields() throws {
         let p = LogAndStreamProtocol()
-        let events = try replay("audio_status_read.trace", into: p)
+        let events = try replay("logandstream/audio_status_read.trace", into: p)
         #expect(p.audio == true && p.eventChannel == nil)
         let support: [AudioSupport] = events.compactMap { $0.audioSupport }
         let answered = AudioSupport(
@@ -423,14 +425,14 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
 
         // Silence for a second says no, and leaves the link READY.
         let silent = LogAndStreamProtocol()
-        let no: [AudioSupport] = try replay("audio_probe_unanswered.trace", into: silent).compactMap { $0.audioSupport }
+        let no: [AudioSupport] = try replay("logandstream/audio_probe_unanswered.trace", into: silent).compactMap { $0.audioSupport }
         #expect(no.count == 1 && no[0].supported == false)
         #expect(silent.audio == false)
         #expect(try silent.state == .ready)
 
         // A probe the link's loss ended did not finish: neither yes nor no.
         let lost = LogAndStreamProtocol()
-        let unfinished: [AudioSupport] = try replay("audio_probe_link_lost.trace", into: lost)
+        let unfinished: [AudioSupport] = try replay("logandstream/audio_probe_link_lost.trace", into: lost)
             .compactMap { $0.audioSupport }
         let notFinished = AudioSupport(supported: nil, message: "audio recording: not finished; the link was lost")
         #expect(unfinished == [notFinished])
@@ -438,7 +440,7 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
     }
 
     @Test func theStatusCarriesTheAudioRecorder() throws {
-        let pushed: [DeviceStatus] = try replay("audio_status_pushed_with_its_bits.trace", into: LogAndStreamProtocol())
+        let pushed: [DeviceStatus] = try replay("logandstream/audio_status_pushed_with_its_bits.trace", into: LogAndStreamProtocol())
             .compactMap { $0.status }
         // The handshake's, one pushed with audio recording set, one pushed with audio fault and USB
         // set, and one read with neither.
@@ -448,7 +450,7 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
         #expect(pushed.map(\.sdLogging) == [false, true, false, false])
 
         // A Shimmer3 sends one status byte: the firmware does not say.
-        let shimmer3: [DeviceStatus] = try replay("status_read_shimmer3.trace", into: LogAndStreamProtocol())
+        let shimmer3: [DeviceStatus] = try replay("logandstream/status_read_shimmer3.trace", into: LogAndStreamProtocol())
             .compactMap { $0.status }
         #expect(shimmer3.count == 2)
         #expect(shimmer3.allSatisfy { $0.audioRecording == nil && $0.audioFault == nil && $0.usbPluggedIn == nil })
@@ -489,13 +491,13 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
     }
 
     @Test func aFileThatDoesNotReadIsRefusedWithWhy() {
-        #expect(throws: LogAndStreamError.refused("too short to be an event file")) {
+        #expect(throws: ShimmerLibraryError.refused("too short to be an event file")) {
             _ = try FileRecords.parseEventFile(Data())
         }
-        #expect(throws: LogAndStreamError.refused("an audio WAV's header is 512 bytes; got 2")) {
+        #expect(throws: ShimmerLibraryError.refused("an audio WAV's header is 512 bytes; got 2")) {
             _ = try FileRecords.parseAudioWavHeader(Data([0x52, 0x49]))
         }
-        #expect(throws: LogAndStreamError.refused("too short to be a fingerprint file")) {
+        #expect(throws: ShimmerLibraryError.refused("too short to be a fingerprint file")) {
             _ = try FileRecords.parseAudioFingerprintFile(Data())
         }
     }
@@ -521,7 +523,7 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
     @Test func aWavCutShortHasItsSampleCountFromTheFilesLength() throws {
         // The trace's WAV that was cut short, which it reads with the file's length: 1000 samples
         // and a byte over.
-        let calls: [[String]] = try lines(of: "file_records_audio_wav_headers.trace")
+        let calls: [[String]] = try lines(of: "logandstream/file_records_audio_wav_headers.trace")
             .filter { $0.hasPrefix("call\taudiowav\t") }
             .map { $0.split(separator: "\t", omittingEmptySubsequences: false).map(String.init) }
         let cutShort = try #require(calls.first { $0[2] == "2513" })
@@ -538,7 +540,7 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
     }
 
     @Test func aFingerprintFilesChunksAndLandmarks() throws {
-        let line = try #require(try lines(of: "file_records_audio_fingerprint_files.trace")
+        let line = try #require(try lines(of: "logandstream/file_records_audio_fingerprint_files.trace")
             .first { $0.hasPrefix("call\taudiofingerprint\t") })
         let file = try FileRecords.parseAudioFingerprintFile(bytes(hex: String(line.split(separator: "\t")[2])))
         #expect(file.header.number("chunks") == 2 && file.header.number("chunks_skipped") == 1)
@@ -558,7 +560,7 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
     let config: Configuration
 
     init() throws {
-        held = bytes(hex: try #require(try handshake(p, from: "config_bytes_unchanged.trace", until: "writeconfig")))
+        held = bytes(hex: try #require(try handshake(p, from: "logandstream/config_bytes_unchanged.trace", until: "writeconfig")))
         config = try #require(p.editConfiguration())
     }
 
@@ -590,10 +592,10 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
         #expect {
             try config.set("no_such_setting", to: 1)
         } throws: { error in
-            guard case LogAndStreamError.refused(let why) = error else { return false }
+            guard case ShimmerLibraryError.refused(let why) = error else { return false }
             return !why.isEmpty
         }
-        #expect(throws: LogAndStreamError.self) { try config.sensorEnabled("no_such_sensor") }
+        #expect(throws: ShimmerLibraryError.self) { try config.sensorEnabled("no_such_sensor") }
         #expect(config.bytes == held)
     }
 
@@ -610,7 +612,7 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
         let copy = try Configuration(held, device: identity)
         #expect(copy.bytes == held)
         #expect(copy.samplingRate == 51.2)
-        #expect(throws: LogAndStreamError.self) { try Configuration(Data([1, 2, 3]), device: identity) }
+        #expect(throws: ShimmerLibraryError.self) { try Configuration(Data([1, 2, 3]), device: identity) }
     }
 
     @Test func bytes232And233sSettingsComeInWhereTheHostSaysTheFirmwareHasThem() throws {
@@ -675,10 +677,10 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
     }
 
     @Test func aValueThatIsNotAByteIsAnArgumentError() {
-        #expect(throws: LogAndStreamError.invalidArgument("256 is not a byte, as a value of configuration byte 232 is")) {
+        #expect(throws: ShimmerLibraryError.invalidArgument("256 is not a byte, as a value of configuration byte 232 is")) {
             _ = try Configuration.splitButtonMode(256)
         }
-        #expect(throws: LogAndStreamError.invalidArgument("-1 is not a byte, as a value of configuration byte 232 is")) {
+        #expect(throws: ShimmerLibraryError.invalidArgument("-1 is not a byte, as a value of configuration byte 232 is")) {
             _ = try Configuration.withPressRecording(-1, userButtonEnable: true)
         }
     }
@@ -762,20 +764,20 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
 @Suite struct SdSessionTests {
     @Test func theFilesAreChosenByNumberAndAnyOtherNameIsRefused() throws {
         #expect(try SdSession.chooseFiles(["1000", "999", "Calib.ini"]) == ["999", "1000"])
-        #expect(throws: LogAndStreamError.refused("file 0 is given twice, as \"0\" and \"000\"")) {
+        #expect(throws: ShimmerLibraryError.refused("file 0 is given twice, as \"0\" and \"000\"")) {
             try SdSession.chooseFiles(["000", "0"])
         }
-        #expect(throws: LogAndStreamError.refused(
+        #expect(throws: ShimmerLibraryError.refused(
             "no data file: a session's files are named by their numbers, 000, 001, ...")) {
             try SdSession.chooseFiles([])
         }
-        #expect(throws: LogAndStreamError.self) { try SdSession.chooseFiles(["00\n1"]) }
+        #expect(throws: ShimmerLibraryError.self) { try SdSession.chooseFiles(["00\n1"]) }
     }
 
     @Test func aRefusedFileIsAnErrorEventAndTheSessionGoesOn() throws {
         let s = SdSession()
         var events: [Event] = []
-        for line in try lines(of: "sd_session_a_file_refused.trace") {
+        for line in try lines(of: "logandstream/sd_session_a_file_refused.trace") {
             let call = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
             guard call[0] == "call" else { continue }
             switch call[1] {
@@ -796,7 +798,7 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
 
 @Suite struct FactoryTestReportTests {
     @Test func theFactoryTestResultsReportIsReadTestByTest() throws {
-        let line = try #require(try lines(of: "factory_test_everything_fail.trace")
+        let line = try #require(try lines(of: "logandstream/factory_test_everything_fail.trace")
             .first { $0.hasPrefix("event\tfactorytest\t") })
         let text = try #require(String(data: bytes(hex: String(line.split(separator: "\t")[3])), encoding: .utf8))
         let report = FactoryTestReport.parse(text)
@@ -821,7 +823,7 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
 
 @Suite struct VerisenseFactoryTestReportTests {
     @Test func aVerisensesReportReadsIntoTheSameShape() throws {
-        let line = try #require(try lines(of: "factory_report_verisense_sr68_9_0.trace")
+        let line = try #require(try lines(of: "verisense/factory_report_verisense_sr68_9_0.trace")
             .first { $0.hasPrefix("call\tverisenseparse\t") })
         let text = try #require(String(data: bytes(hex: String(line.split(separator: "\t")[2])), encoding: .utf8))
         let report = FactoryTestReport.parseVerisense(text)
@@ -868,16 +870,16 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
 
     @Test func anOperationsNumbersOutOfRangeAreArgumentErrorsThatLeaveTheSessionAsItWas() throws {
         let s = VerisenseSession()
-        #expect(throws: LogAndStreamError.invalidArgument("led_test's arguments 256 and 0 are out of their range")) {
+        #expect(throws: ShimmerLibraryError.invalidArgument("led_test's arguments 256 and 0 are out of their range")) {
             _ = try s.debugCommand(.ledTest, arg0: 256)
         }
         for (arg0, arg1) in [(65536, 0), (0, 65536), (-1, 0)] {
-            #expect(throws: LogAndStreamError.self) {
+            #expect(throws: ShimmerLibraryError.self) {
                 _ = try s.debugCommand(.icPowerConsumptionTest, arg0: arg0, arg1: arg1)
             }
         }
         for (major, minor, version, suite) in [(256, 9, 0, 0), (68, 256, 0, 0), (68, 9, 65536, 0), (68, 9, 0, 256)] {
-            #expect(throws: LogAndStreamError.self) {
+            #expect(throws: ShimmerLibraryError.self) {
                 _ = try s.runFactoryTestReport(
                     hardwareMajor: major, hardwareMinor: minor, hardwareInternal: version, suite: suite)
             }
@@ -956,7 +958,7 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
     }
 
     @Test func aBlobWhoseLengthsDoNotAddUpIsRefused() {
-        #expect(throws: LogAndStreamError.refused("a calibration blob is at least 12 bytes; this is 4")) {
+        #expect(throws: ShimmerLibraryError.refused("a calibration blob is at least 12 bytes; this is 4")) {
             _ = try VerisenseCalibration(Data([0, 0, 0, 0]))
         }
     }
@@ -974,36 +976,36 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
 /// library's and a number out of its field's range the binding's argument error.
 @Suite struct VerisenseUtilitiesTests {
     @Test func aRefusalSaysTheLibrarysReason() {
-        #expect(throws: LogAndStreamError.refused("the ID \"2107150\" is not a Verisense ID: at least 8 hex digits")) {
+        #expect(throws: ShimmerLibraryError.refused("the ID \"2107150\" is not a Verisense ID: at least 8 hex digits")) {
             _ = try VerisenseUtilities.pairingPin("2107150")
         }
-        #expect(throws: LogAndStreamError.refused("a duplicate's index is 2 or more, not 1")) {
+        #expect(throws: ShimmerLibraryError.refused("a duplicate's index is 2 or more, not 1")) {
             _ = try VerisenseUtilities.applyDuplicateSuffix("a.csv", duplicateIndex: 1)
         }
     }
 
     @Test func aNumberOutOfItsFieldsRangeIsAnArgumentError() {
-        #expect(throws: LogAndStreamError.invalidArgument("a first payload index is 0 to 65535, not 65536")) {
+        #expect(throws: ShimmerLibraryError.invalidArgument("a first payload index is 0 to 65535, not 65536")) {
             _ = try VerisenseUtilities.uploadBinaryFileName(uploadTimeMs: 0, firstPayloadIndex: 65536)
         }
-        #expect(throws: LogAndStreamError.invalidArgument("a calibration's CRC is 0 to 65535, not -1")) {
+        #expect(throws: ShimmerLibraryError.invalidArgument("a calibration's CRC is 0 to 65535, not -1")) {
             _ = try VerisenseUtilities.calibrationFileName(readTimeMs: 0, calibrationCrc: -1)
         }
-        #expect(throws: LogAndStreamError.self) { _ = try VerisenseUtilities.firmwareVersionText(major: 256, minor: 0, internal: 0) }
-        #expect(throws: LogAndStreamError.self) { _ = try VerisenseUtilities.firmwareVersionText(major: 0, minor: 0, internal: 65536) }
-        #expect(throws: LogAndStreamError.self) {
+        #expect(throws: ShimmerLibraryError.self) { _ = try VerisenseUtilities.firmwareVersionText(major: 256, minor: 0, internal: 0) }
+        #expect(throws: ShimmerLibraryError.self) { _ = try VerisenseUtilities.firmwareVersionText(major: 0, minor: 0, internal: 65536) }
+        #expect(throws: ShimmerLibraryError.self) {
             _ = try VerisenseUtilities.chargerStatusText(hardwareMajor: 68, hardwareMinor: 9, hardwareInternal: 0, statusValue: 256)
         }
-        #expect(throws: LogAndStreamError.self) {
+        #expect(throws: ShimmerLibraryError.self) {
             _ = try VerisenseUtilities.chargerStatusText(hardwareMajor: 68, hardwareMinor: 9, hardwareInternal: 65536, statusValue: 2)
         }
-        #expect(throws: LogAndStreamError.self) { _ = try VerisenseUtilities.applyDuplicateSuffix("a.csv", duplicateIndex: -2) }
+        #expect(throws: ShimmerLibraryError.self) { _ = try VerisenseUtilities.applyDuplicateSuffix("a.csv", duplicateIndex: -2) }
     }
 
     @Test func theNamesAlreadyThereAreEachTheirOwn() throws {
         #expect(try VerisenseUtilities.nextAvailableDuplicateFileName("a.csv", existing: ["a.csv"]) == "a (2).csv")
         #expect(try VerisenseUtilities.nextAvailableDuplicateFileName("a.csv", existing: []) == "a.csv")
-        #expect(throws: LogAndStreamError.invalidArgument("\"a.csv\0b\" holds a NUL, which no file name does")) {
+        #expect(throws: ShimmerLibraryError.invalidArgument("\"a.csv\0b\" holds a NUL, which no file name does")) {
             _ = try VerisenseUtilities.nextAvailableDuplicateFileName("a.csv", existing: ["a.csv\0b"])
         }
     }

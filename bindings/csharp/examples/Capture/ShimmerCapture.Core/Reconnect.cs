@@ -11,6 +11,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using ShimmerResearch.HostCore;
+using ShimmerResearch.HostCore.LogAndStream;
 
 namespace ShimmerCapture
 {
@@ -92,7 +93,7 @@ namespace ShimmerCapture
             ". The sensor did not come back: connect again by hand";
 
         /// <summary>
-        /// What the app says of the library's plan (<see cref="Reconnector.PlanStreamResume(bool, bool, bool?, bool?)"/>)
+        /// What the app says of the library's plan (<see cref="StreamResume.Plan(bool, bool, bool?, bool?)"/>)
         /// before acting on it; null when there is nothing to say. The firmware stops the stream on a
         /// lost link and leaves an SD log running, so a stream is started again, and the log too only
         /// if the status says it ended with the link.

@@ -59,7 +59,7 @@
 //!    stock Verisense data no host has fetched (INFO STOCK_DATA), a FORMAT is what hands the
 //!    flash to the node, and destroys that data. Refused while logging.
 
-use crate::dock::{request_frame as dock_frame, READ, WRITE};
+use crate::common::frame::{request_frame as dock_frame, READ, WRITE};
 
 // --- The component and its properties ----------------------------------------------------------
 

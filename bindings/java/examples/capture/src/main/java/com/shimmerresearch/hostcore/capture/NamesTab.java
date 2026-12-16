@@ -14,7 +14,7 @@ import javax.swing.SwingUtilities;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 
-import com.shimmerresearch.hostcore.Names;
+import com.shimmerresearch.hostcore.logandstream.Names;
 
 /**
  * The names view of bindings/CAPTURE.md: the names the device advertises over Bluetooth Classic and

@@ -8,7 +8,7 @@
  * this does the folders and the files.
  */
 
-import { ShimmerSession, type LogAndStream, type SdEntry } from '@shimmerresearch/host-core';
+import { type HostCore } from '@shimmerresearch/host-core';
 import {
   fmtBytes,
   importStamp,
@@ -23,6 +23,7 @@ import {
   sdUnverified,
   type SdFile,
 } from '@shimmerresearch/host-core/capture';
+import { ShimmerSession, type SdEntry } from '@shimmerresearch/host-core/logandstream';
 
 import { NOT_OVER_USB, type Device } from './device';
 import { ByteFile, inside, join, readBytes, sizeOf } from './files';
@@ -74,11 +75,11 @@ export class SdCard {
   progress: SdProgress | null = null;
   /** Consensys' backup layout: `<stamp>/<MAC>/<the card's path>`. */
   consensys = true;
-  private readonly lib: LogAndStream;
+  private readonly lib: HostCore;
   private readonly folder: () => string;
   private readonly onChange: () => void;
 
-  constructor(lib: LogAndStream, device: Device, folder: () => string, onChange: () => void) {
+  constructor(lib: HostCore, device: Device, folder: () => string, onChange: () => void) {
     this.lib = lib;
     this.device = device;
     this.folder = folder;

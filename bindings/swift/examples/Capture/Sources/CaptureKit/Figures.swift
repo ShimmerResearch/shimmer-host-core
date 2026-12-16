@@ -3,6 +3,8 @@
 
 import Foundation
 import ShimmerHostCore
+import ShimmerIf820
+import ShimmerLogAndStream
 
 /// A device's reception over the window since the last one ended: a point of the Reception chart.
 public struct ReceptionPoint: Sendable {

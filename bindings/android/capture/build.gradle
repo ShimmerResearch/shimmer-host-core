@@ -47,10 +47,13 @@ android {
     }
 }
 
-// The recorded sensor's traces, copied from conformance/traces for the app's assets.
+// The recorded sensor's traces, copied from conformance/traces (a folder for each family) into one
+// folder of the app's assets.
 def recordedSensorTraces = tasks.register('recordedSensorTraces', Sync) {
     from file('../../../conformance/traces')
-    include '*.trace'
+    include '**/*.trace'
+    eachFile { path = name }
+    includeEmptyDirs = false
     into layout.buildDirectory.dir('recordedSensor/traces')
 }
 tasks.named('preBuild') {
@@ -69,9 +72,11 @@ dependencies {
 }
 
 // -PnativeDir=<the folder of a desktop build of the library>: the check against the recorded sensor
-// runs on the JVM too, with the conformance traces read from the checkout.
+// runs on the JVM too, with the conformance traces the app has.
 tasks.withType(Test).configureEach {
-    systemProperty 'shimmer.traces', file('../../../conformance/traces').absolutePath
+    // The traces as the app has them: one folder, copied from the family folders.
+    dependsOn recordedSensorTraces
+    systemProperty 'shimmer.traces', layout.buildDirectory.dir('recordedSensor/traces').get().asFile.absolutePath
     if (project.hasProperty('nativeDir')) {
         systemProperty 'jna.library.path', file(project.property('nativeDir')).absolutePath
         systemProperty 'shimmer.nativeDir', file(project.property('nativeDir')).absolutePath

@@ -19,10 +19,13 @@ import org.junit.Test;
 
 import com.sun.jna.ptr.IntByReference;
 
+import com.shimmerresearch.hostcore.internal.NativeLibrary;
+import com.shimmerresearch.hostcore.logandstream.StreamResumeAction;
+
 /**
  * Reconnecting after a lost link (C ABI 33): {@link Reconnector}, its {@link ReconnectPolicy} and
- * {@link ReconnectAction}s, and {@link Reconnector#planStreamResume}. The traces replay the same
- * through {@link TraceReplayTest}; these check the binding's own types and arguments.
+ * {@link ReconnectAction}s (StreamResumeActionTest checks what to send once back). The traces replay
+ * the same through {@link TraceReplayTest}; these check the binding's own types and arguments.
  */
 public class ReconnectorTest {
 
@@ -246,32 +249,6 @@ public class ReconnectorTest {
 		assertEquals(failed.hashCode(), ReconnectAction.attemptFailed(3, true, 8000).hashCode());
 	}
 
-	/**
-	 * What to send once back, the core's table: a stream comes back as a stream, and as stream and
-	 * log only when the status says the log ended too; never a second log on a guess.
-	 */
-	@Test
-	public void theStreamComesBackAndALogOnlyWhenTheStatusSaysItEnded() {
-		assertEquals(StreamResumeAction.NONE, Reconnector.planStreamResume(false, false, null, null));
-		assertEquals(StreamResumeAction.NONE, Reconnector.planStreamResume(false, true, false, false));
-		assertEquals(StreamResumeAction.NONE, Reconnector.planStreamResume(true, false, true, false));
-		assertEquals(StreamResumeAction.NONE, Reconnector.planStreamResume(true, true, true, null));
-		assertEquals(StreamResumeAction.START_STREAMING, Reconnector.planStreamResume(true, false, false, false));
-		assertEquals(StreamResumeAction.START_STREAMING, Reconnector.planStreamResume(true, true, false, true));
-		assertEquals(StreamResumeAction.START_STREAMING_AND_LOGGING, Reconnector.planStreamResume(true, true, false, false));
-		assertEquals(StreamResumeAction.START_STREAMING, Reconnector.planStreamResume(true, true, null, null));
-		assertEquals(StreamResumeAction.START_STREAMING, Reconnector.planStreamResume(true, true, false, null));
-		assertEquals(StreamResumeAction.START_STREAMING_AND_LOGGING, Reconnector.planStreamResume(true, true, null, false));
-		// From a STATUS event's status: docked, sensing, rtcSet, sdLogging, streaming, then the rest.
-		DeviceStatus loggingOnly = new DeviceStatus(new double[] { 0, 1, 1, 1, 0, 1, 0, 0, -1, -1, -1 });
-		DeviceStatus idle = new DeviceStatus(new double[] { 0, 0, 1, 0, 0, 1, 0, 0, -1, -1, -1 });
-		DeviceStatus streaming = new DeviceStatus(new double[] { 0, 1, 1, 0, 1, 1, 0, 0, -1, -1, -1 });
-		assertEquals(StreamResumeAction.START_STREAMING, Reconnector.planStreamResume(true, true, loggingOnly));
-		assertEquals(StreamResumeAction.START_STREAMING_AND_LOGGING, Reconnector.planStreamResume(true, true, idle));
-		assertEquals(StreamResumeAction.NONE, Reconnector.planStreamResume(true, false, streaming));
-		assertEquals(StreamResumeAction.START_STREAMING, Reconnector.planStreamResume(true, true, (DeviceStatus) null));
-	}
-
 	/** A closed reconnector refuses every call, and closing twice is harmless. */
 	@Test
 	public void aClosedReconnectorRefusesEveryCall() {
@@ -319,7 +296,8 @@ public class ReconnectorTest {
 				"RECONNECT_OUTCOME_CANCELLED", "RECONNECT_OUTCOME_GAVE_UP", "STREAM_RESUME_NONE",
 				"STREAM_RESUME_START_STREAMING", "STREAM_RESUME_START_STREAMING_AND_LOGGING" };
 		for (String name : names) {
-			Matcher m = Pattern.compile("#define SHIMMER_" + name + " +(\\d+)\\b").matcher(header);
+			Matcher m = Pattern.compile("#define SHIMMER_" + (name.startsWith("STREAM_RESUME_") ? "LOGANDSTREAM_" : "")
+					+ name + " +(\\d+)\\b").matcher(header);
 			assertTrue(name, m.find());
 			assertEquals(name, Integer.parseInt(m.group(1)), NativeLibrary.class.getField(name).getInt(null));
 		}
@@ -334,7 +312,7 @@ public class ReconnectorTest {
 	/** The reconnect traces are there to replay, each of the reconnect kind. */
 	@Test
 	public void theReconnectTracesAreThere() throws Exception {
-		File dir = new File(System.getProperty("shimmer.traces", "../../conformance/traces"));
+		File dir = new File(TraceReplayTest.tracesDir(), "common");
 		File[] files = dir.listFiles((d, name) -> name.startsWith("reconnect_") && name.endsWith(".trace"));
 		assertTrue("no reconnect traces in " + dir.getAbsolutePath(), files != null);
 		assertTrue("only " + files.length + " reconnect traces", files.length >= 5);

@@ -5,8 +5,8 @@ import 'dart:ffi';
 import 'package:ffi/ffi.dart';
 
 import 'core.dart';
+import 'fields.dart';
 import 'native.dart';
-import 'verisense.dart' show VerisenseField, VerisenseRecord;
 
 /// One test, as the report printed it.
 final class FactoryTestReportTest {
@@ -33,7 +33,7 @@ final class FactoryTestReportTest {
   /// All its fields: the four above, then the values its lines give (`vref_mv`, `temperature_c`,
   /// ...), and for a test the reader does not know each `name = number` it printed, as
   /// `printed_<name>`.
-  final VerisenseRecord fields;
+  final FieldRecord fields;
 }
 
 /// A test that failed, as the mask the firmware meant names it.
@@ -57,7 +57,7 @@ final class FactoryTestFailedTest {
 /// whole or cut short), read test by test. Nothing is refused: text that is no report reads as a
 /// report not started.
 ///
-/// Every part is named fields, as a Verisense payload's are ([VerisenseRecord]): an enum's value is
+/// Every part is named fields, as a Verisense payload's are ([FieldRecord]): an enum's value is
 /// text, its name in capitals, a flag is 1 or 0, and a value the report did not print is not there.
 /// [fields] are the report's own: `started` and `complete`; `board` (SHIMMER3R, SHIMMER3 or
 /// VERISENSE); `firmware`, `date`, `time_utc`; the model, the MCU's lines and its I/O status; the
@@ -68,7 +68,7 @@ final class FactoryTestFailedTest {
 final class FactoryTestReport {
   const FactoryTestReport(this.fields, this.tests, this.failed);
 
-  final VerisenseRecord fields;
+  final FieldRecord fields;
 
   /// In the order printed.
   final List<FactoryTestReportTest> tests;
@@ -80,7 +80,7 @@ final class FactoryTestReport {
   /// Reads a report from the text a Shimmer3 or Shimmer3R printed.
   static FactoryTestReport parse(String text) {
     checkAbi();
-    return using((a) => _read(shimmer_host_core_factory_test_report_parse(stringIn(a, text))));
+    return using((a) => _read(shimmer_host_core_logandstream_factory_test_report_parse(stringIn(a, text))));
   }
 
   /// Reads a report from the text a Verisense printed over USB (C ABI 20), into the same fields:
@@ -95,7 +95,7 @@ final class FactoryTestReport {
     try {
       final records = [
         for (var record = 0; record < shimmer_host_core_factory_test_report_record_count(r); record++)
-          VerisenseRecord([
+          FieldRecord([
             for (var i = 0; i < shimmer_host_core_factory_test_report_field_count(r, record); i++)
               _field(
                 string(shimmer_host_core_factory_test_report_field_key(r, record, i)) ?? '',
@@ -128,5 +128,5 @@ final class FactoryTestReport {
   }
 }
 
-VerisenseField _field(String key, String? text, double number) =>
-    text != null ? VerisenseField.text(key, text) : VerisenseField.number(key, number);
+Field _field(String key, String? text, double number) =>
+    text != null ? Field.text(key, text) : Field.number(key, number);

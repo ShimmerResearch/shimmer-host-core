@@ -23,16 +23,7 @@ use super::payloads::{
     BleLinkParameters, EventLogEntry, LogEvent, MemoryLookupTable, PendingEvents, ProductionConfig,
     RecordBufferDetails, RwcSchedule, StatusPayload, TimePayload,
 };
-
-/// A field's value.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Value {
-    Number(f64),
-    Text(String),
-}
-
-/// One record: its fields, in order.
-pub type Record = Vec<(&'static str, Value)>;
+use crate::common::record::{Record, Value};
 
 /// The payloads `read` reads, each as `payloads` parses it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

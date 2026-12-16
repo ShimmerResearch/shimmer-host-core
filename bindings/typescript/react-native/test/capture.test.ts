@@ -9,12 +9,14 @@
  */
 
 import assert from "node:assert/strict";
-import { readFile, readdir } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { registerHooks } from "node:module";
 import { test } from "node:test";
 
 import { EventType } from "@shimmerresearch/host-core";
 import { loadWasm } from "@shimmerresearch/host-core/wasm";
+import { Configuration } from "@shimmerresearch/host-core/logandstream";
+import { traceFiles, traceUrl } from "../../test/traceFiles.ts";
 
 const root = new URL("../../../../", import.meta.url);
 const example = new URL("../example/src/", import.meta.url).href;
@@ -27,11 +29,8 @@ const modules: Record<string, URL> = {
 /** The conformance bundle the app's check imports (scripts/bundle-conformance.mjs writes it for the
  * app): every trace, by its file name. */
 const BUNDLE = "conformance:bundle";
-const traceFolder = new URL("conformance/traces/", root);
 const allTraces: Record<string, string> = {};
-for (const name of (await readdir(traceFolder)).filter((n) => n.endsWith(".trace")).sort()) {
-  allTraces[name] = await readFile(new URL(name, traceFolder), "utf8");
-}
+for (const [name, url] of traceFiles) allTraces[name] = await readFile(url, "utf8");
 // The app's own imports, as Metro resolves them: its modules by name without their extension, the
 // platform's modules by the stubs, and the conformance bundle from the traces.
 registerHooks({
@@ -59,7 +58,7 @@ const fs = await import("./stubs/react-native-fs.ts");
 const wasm =
   process.env.SHIMMER_HOST_CORE_WASM ?? new URL("target/wasm32-unknown-unknown/release/shimmer_host_core.wasm", root);
 const lib = await loadWasm(await readFile(wasm));
-const trace = (name: string) => readFile(new URL(`conformance/traces/${name}.trace`, root), "utf8");
+const trace = (name: string) => readFile(traceUrl(name), "utf8");
 const FOLDER = "/documents/Shimmer Capture/check";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -106,7 +105,8 @@ test("a record is drawn by its distance from the latest sample the device stream
     const raw = last.values[capture.rawTimestampAt(d.channels)]!;
     const hear = (ticks: number, channel: number, kind = 1) =>
       d.markers.onEvent(
-        { type: EventType.EVENT_RECORD, values: new Float64Array(0), record: { kind, flags: 0, seq: 0, ticks, channel, state: 1, dropped: 0, message: "Button pressed" }, message: "" },
+        // As a protocol gives it: kind, flags, seq, ticks, channel, state and dropped, then its text.
+        { type: EventType.EVENT_RECORD, values: Float64Array.of(kind, 0, 0, ticks, channel, 1, 0), message: "Button pressed" },
         { eventChannel: true },
       );
     // A second after the latest sample, across the 24-bit wrap of its raw Timestamp.
@@ -252,7 +252,7 @@ test("the device's identity, its calibration warnings, and an ExG bank edited th
     assert.deepEqual(d.calibrationWarnings, [], "a Shimmer3R has no pre-2025 accelerometer default");
     const own = d.editConfiguration()!;
     const sr47 = { ...id, expansionBoardId: 47, expansionBoardRevision: 8, expansionBoardSpecial: 1 };
-    const edit = lib.configuration(own.bytes, sr47);
+    const edit = Configuration.fromBytes(lib, own.bytes, sr47);
     own.close();
     const bank = [...edit.bytes.subarray(10, 20)];
     bank[3] = 0x05;

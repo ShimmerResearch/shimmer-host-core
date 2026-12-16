@@ -50,16 +50,16 @@ itself. Every other language uses the C ABI's handle, which its binding wraps.
 
 | Object | Speaks to | Over | Code | C ABI handle |
 |---|---|---|---|---|
-| `LogAndStreamProtocol` | A Shimmer3 or Shimmer3R | Bluetooth Classic, BLE | `src/protocol.rs` | `ShimmerHostCore` |
-| `DockProtocol` | A Shimmer3R's USB-C port, or a Shimmer3 in its dock | Serial | `src/dock.rs` | `ShimmerDock` |
-| `SmartDockProtocol` | A Base6 or Base15's command port | Serial | `src/smart_dock.rs` | `ShimmerSmartDock` |
-| `If820Update` | A Shimmer3R's Bluetooth module, updating it | BLE (the module's update service) | `src/if820_update.rs` | `ShimmerIf820Update` |
+| `LogAndStreamProtocol` | A Shimmer3 or Shimmer3R | Bluetooth Classic, BLE | `src/logandstream/protocol.rs` | `ShimmerLogAndStream` |
+| `DockProtocol` | A Shimmer3R's USB-C port, or a Shimmer3 in its dock | Serial | `src/logandstream/dock.rs` | `ShimmerLogAndStreamDock` |
+| `SmartDockProtocol` | A Base6 or Base15's command port | Serial | `src/smartdock/mod.rs` | `ShimmerSmartDock` |
+| `If820Update` | A Shimmer3R's Bluetooth module, updating it | BLE (the module's update service) | `src/if820/mod.rs` | `ShimmerIf820Update` |
 | `VerisenseSession` | A Verisense | BLE | `src/verisense/session.rs` | `ShimmerVerisenseSession` |
 | `SecureDfu` | A Verisense's bootloader, updating its firmware | BLE, USB | `src/verisense/dfu.rs` | `ShimmerVerisenseDfu` |
-| `Reconnector` | Nothing: when to try again after a lost link | The host's clock | `src/reconnect.rs` | `ShimmerReconnector` |
-| `SdDataFile`, `SdSession` | The files a Shimmer logs to its SD card | Bytes the host passes in | `src/sd_data_file.rs`, `src/sd_session.rs` | `ShimmerSdDataFile`, `ShimmerSdSession` |
-| `Configuration` | A Shimmer's configuration bytes, under edit | Nothing | `src/configure.rs` | `ShimmerConfiguration` |
-| `RecordedSensor` | A host, an app or a page, answering from the traces with no hardware | Any | `src/recorded.rs` | `ShimmerRecordedSensor` |
+| `Reconnector` | Nothing: when to try again after a lost link | The host's clock | `src/common/reconnect.rs` | `ShimmerReconnector` |
+| `SdDataFile`, `SdSession` | The files a Shimmer logs to its SD card | Bytes the host passes in | `src/logandstream/sd_data_file.rs`, `src/logandstream/sd_session.rs` | `ShimmerLogAndStreamSdDataFile`, `ShimmerLogAndStreamSdSession` |
+| `Configuration` | A Shimmer's configuration bytes, under edit | Nothing | `src/logandstream/configure.rs` | `ShimmerLogAndStreamConfiguration` |
+| `RecordedSensor` | A host, an app or a page, answering from the traces with no hardware | Any | `src/recorded/mod.rs` | `ShimmerRecordedSensor` |
 | `SpanProtocol` | A NeuroLynQ Span, and through it the nodes on its channel | Serial | `src/neurolynq/span.rs` | `ShimmerNeuroLynqSpan` |
 | `NodeProtocol` | A NeuroLynQ node over its own link: a docked ShimmerGQ, or a Verisense node over USB, and its storage | Serial | `src/neurolynq/node.rs` | `ShimmerNeuroLynqNode` |
 | `PortProbe` | Whatever is on a serial port, before anything else speaks to it | Serial | `src/neurolynq/probe.rs` | `ShimmerNeuroLynqPortProbe` |
@@ -124,9 +124,16 @@ The [Bluetooth session](SHIMMER3_BLUETOOTH_SESSION.md) page has each command's r
 
 ## The C ABI
 
-`include/shimmer_host_core.h` is the one interface every language binds, and `src/ffi.rs`
-implements it.
+`include/shimmer_host_core.h` is the one interface every language binds, and `src/ffi.rs` and
+`src/ffi/` implement it.
 
+- **Each name says its family** (C ABI 44): `shimmer_host_core_logandstream_*`,
+  `ShimmerLogAndStream*`, `SHIMMER_LOGANDSTREAM_*` and `SHIMMER_EVENT_LOGANDSTREAM_*` for a
+  Shimmer3 or Shimmer3R; `smartdock`, `verisense`, `neurolynq` and `if820` likewise. What more
+  than one family shares has no family in its name. [C_ABI_RENAMES.md](C_ABI_RENAMES.md) lists
+  what C ABI 44 renamed. The pages here name a LogAndStream call as the header does, without
+  `shimmer_host_core_logandstream_`: `dock_connect` is
+  `shimmer_host_core_logandstream_dock_connect`.
 - **No callbacks and no shared structs.** Writes and events are drained by polling, and each
   event's fields are read with accessors, so a binding needs nothing beyond calling C functions.
 - **Errors are codes and events.** An input call returns `SHIMMER_OK` (0) or a negative code. A
@@ -164,31 +171,47 @@ The library is checked against references, never against itself:
 
 ## Where things are
 
+The code is grouped by product family, a folder each under `src/`. A family imports only
+`common` and its own modules, with two exceptions: `neurolynq`'s port probe knows a Verisense
+by its USB IDs and status, and `if820` knows the Shimmer3R whose module it updates.
+`recorded`, which answers as any family from the traces, and `ffi`, the C ABI, sit over the
+families. `tests/library/family_dependencies.rs` fails on an import that breaks the rule.
+
+| Family | Devices |
+|---|---|
+| `logandstream` | A Shimmer3 or Shimmer3R, over Bluetooth or its dock: the LogAndStream firmware |
+| `smartdock` | A Consensys Base6 or Base15's own command port |
+| `verisense` | A Verisense |
+| `neurolynq` | NeuroLynQ: the Span and the nodes it polls |
+| `if820` | A Shimmer3R's Bluetooth module (IF820) |
+| `common` | What more than one family uses: the checksum, the `$` frame, a device's state and clock, the battery, the inertial sensors' calibration maths, a setting's value, a factory test's verdict, a record of named fields, a file name a host can create, and reconnecting |
+
 | Path | What it is |
 |---|---|
-| `src/protocol.rs` | The state machine: the handshake, commands and timeouts, a device left streaming, link loss, the data-rate test and the factory test. |
-| `src/factory_test.rs` | The firmware's factory self-test: its suites, its report as cut from the link, and the report's verdict and failure mask. |
-| `src/factory_test_report.rs` | The Shimmer3's and Shimmer3R's factory test report, read test by test (C ABI 19). |
-| `src/dock.rs` | The dock protocol, a second protocol object beside the Bluetooth one, for a Shimmer3R over its USB-C port or a Shimmer3 in its dock. Identity, configuration, battery, clock, expansion board memory, the Bluetooth module's version and the factory test (C ABI 17). |
-| `src/smart_dock.rs` | A multi-slot dock's own protocol (Base6, Base15), a third protocol object, on the base's command port. Its version and slots, and a slot routed to the Shimmer's UART, with or without its SD card, for a `DockProtocol` there (C ABI 18). |
-| `src/model.rs`, `src/calibration.rs`, `src/sensors.rs` | The device: identity and firmware rules, configuration, packet layout, calibration and decoding. |
-| `src/sd_data_file.rs` | The files the firmware logs to its SD card, read as Consensys imports them. |
-| `src/sd_session.rs` | A logging session's files (`000`, `001`, ...) read as one recording (C ABI 19). |
-| `src/event_channel.rs` | The Shimmer3's and Shimmer3R's event channel: configuration byte 232's rules, the records of the button and the TTL input, the event file and the Bluetooth frame (DEV-971; C ABI 22). |
-| `src/audio.rs` | A Shimmer3R's audio recording: configuration byte 233's rule, the recorder's status, and the WAV and fingerprint files it writes under `audio/` (DEV-99; C ABI 22). Also the sound-level channel 0x38, which bit 4 of byte 233 turns on (DEV-1413). |
-| `src/reconnect.rs` | Reconnecting after a lost link: when to try and when to give up, the tries as a state machine on the host's clock, and what to send once the link is back (DEV-1484; in the C ABI from 33). |
-| `src/framing.rs`, `src/crc.rs` | The streams: data packets, the data-rate test's packets, checksums, and resynchronising after corruption. |
+| `src/common/` | What more than one family uses. `crc.rs`, the checksum; `frame.rs`, the dock protocol's `$` frame, which a NeuroLynQ Span and node speak too; `state.rs` and `time.rs`, a device's state and clock; `battery.rs`; `kinematic.rs`, the inertial sensors' calibration maths, which a Verisense's IMU uses too; `maths.rs`, arithmetic as the Java driver does it; `setting.rs`, a setting's value; `factory_test.rs`, a factory test's verdict; `record.rs`, a record of named fields; `file_name.rs`, the names a host can create a file by; `reconnect.rs`, reconnecting after a lost link. |
+| `src/logandstream/protocol.rs` | The state machine: the handshake, commands and timeouts, a device left streaming, link loss, the data-rate test and the factory test. |
+| `src/logandstream/factory_test.rs` | The firmware's factory self-test: its report as cut from the link, over the suites, the verdict and the failure mask that a Verisense's test shares (`src/common/factory_test.rs`). |
+| `src/logandstream/factory_test_report.rs` | The Shimmer3's and Shimmer3R's factory test report, read test by test (C ABI 19). |
+| `src/logandstream/dock.rs` | The dock protocol, over the `$` frame (`src/common/frame.rs`), a second protocol object beside the Bluetooth one, for a Shimmer3R over its USB-C port or a Shimmer3 in its dock. Identity, configuration, battery, clock, expansion board memory, the Bluetooth module's version and the factory test (C ABI 17). |
+| `src/smartdock/mod.rs` | A multi-slot dock's own protocol (Base6, Base15), a third protocol object, on the base's command port. Its version and slots, and a slot routed to the Shimmer's UART, with or without its SD card, for a `DockProtocol` there (C ABI 18). |
+| `src/logandstream/model.rs`, `src/logandstream/calibration.rs`, `src/logandstream/sensors.rs` | The device: identity and firmware rules, configuration, packet layout, calibration and decoding. |
+| `src/logandstream/sd_data_file.rs` | The files the firmware logs to its SD card, read as Consensys imports them. |
+| `src/logandstream/sd_session.rs` | A logging session's files (`000`, `001`, ...) read as one recording (C ABI 19). |
+| `src/logandstream/event_channel.rs` | The Shimmer3's and Shimmer3R's event channel: configuration byte 232's rules, the records of the button and the TTL input, the event file and the Bluetooth frame (DEV-971; C ABI 22). |
+| `src/logandstream/audio.rs` | A Shimmer3R's audio recording: configuration byte 233's rule, the recorder's status, and the WAV and fingerprint files it writes under `audio/` (DEV-99; C ABI 22). Also the sound-level channel 0x38, which bit 4 of byte 233 turns on (DEV-1413). |
+| `src/common/reconnect.rs`, `src/logandstream/stream_resume.rs` | Reconnecting after a lost link: when to try and when to give up, the tries as a state machine on the host's clock, and what to send once a Shimmer3's or Shimmer3R's link is back (DEV-1484; in the C ABI from 33). |
+| `src/logandstream/framing.rs`, `src/common/crc.rs` | The streams: data packets, the data-rate test's packets, checksums, and resynchronising after corruption. |
 | `src/neurolynq/` | NeuroLynQ ([NEUROLYNQ.md](NEUROLYNQ.md)). `radio.rs`, the Span's radio commands and the nodes' replies, as bytes; `span.rs`, the Span (C ABI 41); `node.rs`, a node over its own link, and `node/storage_job.rs` its storage calls (C ABI 42); `storage.rs`, `gq_file.rs` and `backup.rs`, a node's storage, its files and the Backup tree; `channels.rs`, `pairing.rs` and `slots.rs`, a trial's plan; `probe.rs`, the port probe (C ABI 42). |
 | `src/verisense/` | Verisense. Its BLE messages and their checksum. The payloads a host reads (status, production configuration, time, pending events, the debug reads), each as named fields. The operational configuration as named settings. The sensors' data blocks decoded into samples, and the binary files it logs read into samples and calibrated with its calibration blob. Its factory test report, read line by line. Its session on one link, and its firmware update, for application-only packages only (C ABI 11, 12 and 20). |
-| `src/configure.rs`, `src/settings.rs`, `src/sensor_rules.rs`, `src/exg.rs` | A configuration under edit (`Configuration`): settings by name, sensors turned on and off by the Java driver's rules, and the ExG chips' registers. |
-| `src/setting_commands.rs` | A configuration written one setting per command, for a Shimmer3 release without configuration memory. |
-| `src/names.rs` | The device's names: the brand record in the expansion board's EEPROM. |
-| `src/expansion_board.rs` | The board's identity (its SR number), and the page that programs it. |
-| `src/sd_transfer.rs` | The SD card over Bluetooth: listing, downloading and deleting a Shimmer3R's files. |
-| `src/if820_update.rs` | Updating a Shimmer3R's Bluetooth module (IF820) over BLE. |
-| `src/recorded.rs` | The recorded sensor: a Shimmer, dock, base or Verisense that answers from the traces, for trying a host with no hardware. |
-| `src/ffi.rs`, `include/shimmer_host_core.h` | The C ABI. |
-| `tests/` | Tests against the Java driver's output (`tests/data/`), and the tests that write the traces. |
+| `src/logandstream/configure.rs`, `src/logandstream/settings.rs`, `src/logandstream/sensor_rules.rs`, `src/logandstream/exg.rs` | A configuration under edit (`Configuration`): settings by name, sensors turned on and off by the Java driver's rules, and the ExG chips' registers. |
+| `src/logandstream/setting_commands.rs` | A configuration written one setting per command, for a Shimmer3 release without configuration memory. |
+| `src/logandstream/names.rs` | The device's names: the brand record in the expansion board's EEPROM. |
+| `src/logandstream/expansion_board.rs` | The board's identity (its SR number), and the page that programs it. |
+| `src/logandstream/sd_transfer.rs` | The SD card over Bluetooth: listing, downloading and deleting a Shimmer3R's files. |
+| `src/if820/mod.rs` | Updating a Shimmer3R's Bluetooth module (IF820) over BLE. |
+| `src/recorded/mod.rs` | The recorded sensor: a Shimmer, dock, base or Verisense that answers from the traces, for trying a host with no hardware. |
+| `src/ffi.rs`, `src/ffi/`, `include/shimmer_host_core.h` | The C ABI: `ffi.rs` the handles, the strings and the library's own calls, and `ffi/` each family's calls, by family. |
+| `tests/` | Tests against the Java driver's output (`tests/data/`), and the tests that write the traces. One test binary per family, `tests/<family>/main.rs` with a module per file; `tests/library/` for the library as a whole and the `common` family's checksum; `tests/common/` the helpers they share. |
 | `conformance/` | The traces and the Verisense vectors, their format, and the WebAssembly interpreter that replays them (`run_traces.mjs`). |
 | `bindings/java/` | The Java binding (JNA), as Java 8 bytecode with the native libraries in its jar. Java Shimmer Capture, a Swing app over it (`examples/capture/`). |
 | `bindings/python/` | The Python binding (ctypes), Python 3.9 on, a wheel per platform. A BLE link over bleak (`BleLink`), a synchronous host (`Session`), a bleak example, and Shimmer Capture (BLE and Bluetooth Classic). |

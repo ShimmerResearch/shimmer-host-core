@@ -8,7 +8,7 @@
  * from what each app does over USB.
  */
 
-import { RecordedSensor, TraceSensor, type LogAndStream } from '@shimmerresearch/host-core';
+import { RecordedSensor, TraceSensor, type HostCore } from '@shimmerresearch/host-core';
 
 export const RECORDED_TRACES = [
   'events_and_audio_view',
@@ -43,18 +43,18 @@ function traced(traces: Readonly<Record<string, string>>, names: readonly string
 }
 
 /** A new recorded sensor, from the traces bundled by name. */
-export function recordedSensor(lib: LogAndStream, traces: Readonly<Record<string, string>>): TraceSensor {
+export function recordedSensor(lib: HostCore, traces: Readonly<Record<string, string>>): TraceSensor {
   return new TraceSensor(lib, traced(traces, RECORDED_TRACES), { name: 'Shimmer3R (recorded)' });
 }
 
 /** The recorded sensor as a device, which an app keeps across its connections (bindings/CAPTURE.md,
  * the recorded sensor): `link()` is a new link to it, answered afresh, with what was written to it
  * kept; `drop()` ends the open link as a device going out of range would. */
-export function recordedDevice(lib: LogAndStream, traces: Readonly<Record<string, string>>): RecordedSensor {
+export function recordedDevice(lib: HostCore, traces: Readonly<Record<string, string>>): RecordedSensor {
   return new RecordedSensor(lib, traced(traces, RECORDED_TRACES), { name: 'Shimmer3R (recorded)' });
 }
 
 /** The recorded sensor on USB: the dock protocol, answered from `dock_capture_view`. */
-export function recordedUsbSensor(lib: LogAndStream, traces: Readonly<Record<string, string>>): TraceSensor {
+export function recordedUsbSensor(lib: HostCore, traces: Readonly<Record<string, string>>): TraceSensor {
   return new TraceSensor(lib, traced(traces, RECORDED_USB_TRACES), { name: 'Shimmer3R (recorded, USB)' });
 }

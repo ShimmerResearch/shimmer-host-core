@@ -25,17 +25,11 @@
  */
 
 import {
-  DockSession,
   EventType,
   FactoryTestOutcome,
   FactoryTestVerdict,
-  Format,
-  LogAndStream,
-  NameField,
+  HostCore,
   RawByteLines,
-  ShimmerSession,
-  SlotAccess,
-  SmartDockSession,
   State,
   TraceSensor,
   monotonicMs,
@@ -49,9 +43,9 @@ import {
   SerialLink,
   UsbSerialLink,
   allowedSerialPorts,
-  requestBasePort,
   requestSerialPort,
   requestShimmer,
+  requestSmartDockPort,
   requestUsbSerialPort,
 } from "./vendor/host-core/web.js";
 import {
@@ -125,6 +119,19 @@ import {
   transportAdvice,
   writeChecked,
 } from "./vendor/host-core/capture.js";
+import { SlotAccess, SmartDockSession } from "./vendor/host-core/smartdock.js";
+import {
+  Configuration,
+  DataRate,
+  DeviceStatus,
+  DockSession,
+  EventStreamResult,
+  Format,
+  NameField,
+  SdResult,
+  ShimmerSession,
+  planStreamResume,
+} from "./vendor/host-core/logandstream.js";
 import { createStreamPlot } from "./common/plot.js";
 import { initThemeToggle } from "./common/theme.js";
 import {
@@ -789,28 +796,32 @@ function onEvent(e, s) {
       $("idBatt").textContent = e.battery ? batteryText(e.battery) : e.message;
       $("idBatt").title = `Read at ${new Date().toLocaleTimeString()}`;
       break;
-    case EventType.STATUS:
-      showStatus(e.status);
+    case EventType.STATUS: {
+      const status = DeviceStatus.of(e);
+      showStatus(status);
       // A status that says the sensor has stopped sensing ends the wait for a stop to finish.
-      if (stopping && stopping.s === s && !e.status.sensing) finishStopping();
+      if (stopping && stopping.s === s && !status.sensing) finishStopping();
       else render(); // what is held follows the status: logging, docked, USB, the card
       break;
+    }
     case EventType.DISCARDED:
       if (stream) stream.discarded++;
       log.warn(`discarded: ${e.message}`);
       break;
     case EventType.DATA_RATE_PROGRESS: {
-      const d = e.dataRate;
+      const d = DataRate.of(e);
       if (rateTest && !rateTest.from && d.elapsedMs >= STEADY_FROM_MS) rateTest.from = { bytes: d.bytes, elapsedMs: d.elapsedMs };
       const steady = steadyKibPerS(rateTest?.from, d);
       $("rateTestPill").textContent =
         `${d.kibPerS.toFixed(1)} KiB/s average so far${Number.isFinite(steady) ? `, ${steady.toFixed(1)} steady` : ""}, ${d.packets} packets`;
       break;
     }
-    case EventType.SD_RESULT:
+    case EventType.SD_RESULT: {
       // Each SD call says how it ended where it is made; a refusal before sending is said here.
-      if (e.sd.status === null && !e.sd.complete) log.warn(e.message);
+      const sd = SdResult.of(e);
+      if (sd.status === null && !sd.complete) log.warn(e.message);
       break;
+    }
     // The event markers and audio recording. A record is listed, not logged: a TTL input sends many.
     case EventType.AUDIO_SUPPORT:
       log.log(e.message);
@@ -818,7 +829,7 @@ function onEvent(e, s) {
       if (s.status) showStatus(s.status);
       break;
     case EventType.EVENT_STREAM_RESULT:
-      if (e.eventStream.complete) log.log(e.message);
+      if (EventStreamResult.of(e).complete) log.log(e.message);
       else log.warn(e.message);
       break;
     case EventType.EVENT_CHANNEL_STATUS:
@@ -1440,7 +1451,7 @@ async function resumeAfterReconnect(before) {
     } catch (e) {
       log.warn(`could not read the sensor's status (${e instanceof Error ? e.message : e}), so what it still does is not known`);
     }
-    const action = lib.planStreamResume({ streaming: before.streaming, sdLogging: before.sdLogging }, status);
+    const action = planStreamResume(lib, { streaming: before.streaming, sdLogging: before.sdLogging }, status);
     if (before.streaming && before.sdLogging && status === null) {
       log.warn("could not read whether the SD log is still running, so only the stream is restarted");
     }
@@ -3139,7 +3150,7 @@ function loadImage(name, bytes) {
   }
   let next;
   try {
-    next = lib.configuration(bytes, id);
+    next = Configuration.fromBytes(lib, bytes, id);
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     log.error(`${name}: ${message}`);
@@ -3781,7 +3792,7 @@ globalThis.capture = {
     const id = identityOf(session);
     if (!session || !edit || !id) return false;
     editIdentity = { ...id, expansionBoardId: 47, expansionBoardRevision: 8, expansionBoardSpecial: 1 };
-    const next = lib.configuration(session.configuration, editIdentity);
+    const next = Configuration.fromBytes(lib, session.configuration, editIdentity);
     edit.close();
     edit = next;
     editNotes = [];
@@ -4008,7 +4019,7 @@ function renderBase() {
 
 function onBaseEvent(e, b) {
   if (b !== base) return;
-  if (e.type === EventType.BASE_RESTARTED) log.warn("the base restarted: it routes no slot now");
+  if (e.type === EventType.SMARTDOCK_RESTARTED) log.warn("the base restarted: it routes no slot now");
   else if (e.type === EventType.OCCUPANCY && !baseBusy) log.log(`the base's slots changed: ${slotsHeld(e.occupancy)}`);
   render();
 }
@@ -4028,12 +4039,12 @@ const slotsHeld = (occupancy) => {
 /** A base, through the ports Web Serial gives: here its command port; the Shimmer's UART at the
  * first slot select, from that click. */
 async function openBase() {
-  const port = await requestBasePort();
+  const port = await requestSmartDockPort();
   log.log("the port chosen as the base's command port (channel B)");
   return {
     link: new UsbSerialLink(port, { name: "base command port", dataTerminalReady: false }),
     pickUart: async () => {
-      const uart = await requestBasePort();
+      const uart = await requestSmartDockPort();
       if (uart === port) throw new Error("that is the command port: pick the Shimmer's UART, the base's fourth port (channel D)");
       log.log("the port chosen as the Shimmer's UART (channel D)");
       return (slot) => new UsbSerialLink(uart, { name: `base slot ${slot}, the Shimmer's UART`, dataTerminalReady: false });

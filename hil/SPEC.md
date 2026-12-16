@@ -117,7 +117,7 @@ other bit must match. Bytes of another length differ as a whole.
 differs(i) = (expected[i] XOR actual[i]) AND (i == 230 ? 0xFE : 0xFF) != 0
 ```
 
-The library applies the same rule inside a configuration write (`src/dock.rs`,
+The library applies the same rule inside a configuration write (`src/logandstream/dock.rs`,
 `configuration_written`, which also leaves out the MAC, bytes 224-229), and reports the count only
 in the result's text ("the device stored N byte(s) other than written"). The C ABI gives no value
 for it, and no call compares a later read with a saved copy, so each runner has its own copy of

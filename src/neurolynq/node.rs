@@ -50,17 +50,20 @@
 //! of `NodeOutput::writes` as one write. Nothing here blocks, sleeps or calls back into the host.
 //! One object serves one connection: after `link_lost` it stays DISCONNECTED.
 
+use crate::common::frame;
 use std::collections::VecDeque;
 use std::ops::RangeInclusive;
 
-use crate::calibration::rtc_ms_from_ticks;
-use crate::dock::{
-    self, request_frame, Frame, Front, ACK_RESPONSE, COMPONENT_BAT, COMPONENT_DAUGHTER_CARD,
+use crate::common::battery::BatteryStatus;
+use crate::common::frame::{
+    request_frame, Frame, Front, ACK_RESPONSE, COMPONENT_BAT, COMPONENT_DAUGHTER_CARD,
     COMPONENT_MAIN_PROCESSOR, DATA_RESPONSE, PROPERTY_BAT_VALUE, PROPERTY_CARD_ID,
     PROPERTY_CURR_LOCAL_TIME, PROPERTY_ENTER_BOOTLOADER, PROPERTY_INFOMEM, PROPERTY_MAC,
     PROPERTY_RTC_CFG_TIME, PROPERTY_VER, READ, WRITE,
 };
-use crate::model::BatteryStatus;
+use crate::common::state::State;
+use crate::common::time::rtc_ms_from_ticks;
+use crate::common::time::{rtc_bytes, Time};
 use crate::neurolynq::radio::{
     self, RadioSettings, SpanVersion, BROADCAST, COMPONENT_RADIO_802154, PROPERTY_POR,
     PROPERTY_SETTINGS, SETTINGS_LENGTH, SPAN_ADDRESS,
@@ -68,15 +71,14 @@ use crate::neurolynq::radio::{
 use crate::neurolynq::storage::{
     self, StorageFileEntry, StorageInfo, StorageReadEnd, StorageSession,
 };
-use crate::protocol::{rtc_bytes, State, Time};
 
 mod storage_job;
 use storage_job::StorageRun;
 pub use storage_job::{window_budget_ms, FORMAT_POLL_MS, FORMAT_TIMEOUT_MS, STORAGE_MAX_STALLS};
 
-/// How long a request waits for its reply: the dock protocol's (`dock::REPLY_TIMEOUT_MS`, the
+/// How long a request waits for its reply: the dock protocol's (`frame::REPLY_TIMEOUT_MS`, the
 /// Java driver's SERIAL_PORT_TIMEOUT).
-pub const REPLY_TIMEOUT_MS: u64 = dock::REPLY_TIMEOUT_MS;
+pub const REPLY_TIMEOUT_MS: u64 = frame::REPLY_TIMEOUT_MS;
 
 /// The firmware identifier a GQ and a node answer READ VER with (shimmer_btsd.h:52
 /// `FW_IDENTIFIER`, `GQ_802154`; the node firmware shares it).
@@ -212,7 +214,7 @@ impl NodeRequest {
 }
 
 /// How a call ended; each code is fixed, for the C ABI. Codes 0 to 8 are the Span's
-/// (`span::SpanOutcome`), and 0 to 7 the dock protocol's (`dock::DockOutcome`).
+/// (`span::SpanOutcome`), and 0 to 7 the dock protocol's (`frame::DockOutcome`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NodeOutcome {
     Complete = 0,
@@ -248,9 +250,9 @@ pub enum NodeOutcome {
 
 impl NodeOutcome {
     fn of_error_reply(command: u8) -> Option<Self> {
-        dock::DockOutcome::of_error_reply(command).map(|o| match o {
-            dock::DockOutcome::BadCommand => NodeOutcome::BadCommand,
-            dock::DockOutcome::BadArgument => NodeOutcome::BadArgument,
+        frame::DockOutcome::of_error_reply(command).map(|o| match o {
+            frame::DockOutcome::BadCommand => NodeOutcome::BadCommand,
+            frame::DockOutcome::BadArgument => NodeOutcome::BadArgument,
             _ => NodeOutcome::BadCrc,
         })
     }
@@ -868,7 +870,7 @@ impl NodeProtocol {
                     Some(_) => {}
                 }
             }
-            match dock::front_up_to(rest, u8::MAX) {
+            match frame::front_up_to(rest, u8::MAX) {
                 Front::Partial => break,
                 Front::Junk => {
                     at += 1;

@@ -9,7 +9,8 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.function.Function;
 
-import com.shimmerresearch.hostcore.Configuration;
+import com.shimmerresearch.hostcore.Setting;
+import com.shimmerresearch.hostcore.logandstream.Configuration;
 
 /**
  * The configuration editor's rows beside the sensors and settings it can change (bindings/CAPTURE.md,
@@ -72,7 +73,7 @@ final class FormRows {
 	/** The settings the library holds back, and why: those it does not list where it says why. */
 	static List<Held> heldSettings(Configuration c) {
 		Set<String> offered = new HashSet<String>();
-		for (Configuration.Setting s : c.getSettings()) {
+		for (Setting s : c.getSettings()) {
 			offered.add(s.key);
 		}
 		List<Held> out = new ArrayList<Held>();

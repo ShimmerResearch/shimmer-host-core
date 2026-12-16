@@ -8,21 +8,20 @@
 
 import {
   EventType,
-  Format,
-  ShimmerSession,
   State,
   monotonicMs,
   type Event,
+  type HostCore,
   type Link,
-  type LogAndStream,
 } from '@shimmerresearch/host-core';
+import { Format, ShimmerSession } from '@shimmerresearch/host-core/logandstream';
 
 import { failures, figures, newStream, summary, timelineFaults, wraps, type Stream } from './checks.ts';
 import type { HilOptions } from './options.ts';
 import { Results, type Report, type UnitEntry } from './report.ts';
 
 export interface HilDeps {
-  lib: LogAndStream;
+  lib: HostCore;
   /** A new link to the unit, for each connection. */
   link: () => Link;
   /** A progress line, for the log. */
@@ -53,7 +52,7 @@ export class Host {
   private accel: number[] | null = null;
   private readonly sleep: (ms: number) => Promise<void>;
 
-  constructor(lib: LogAndStream, link: Link, log: (line: string) => void, sleep: (ms: number) => Promise<void>) {
+  constructor(lib: HostCore, link: Link, log: (line: string) => void, sleep: (ms: number) => Promise<void>) {
     this.sleep = sleep;
     this.session = new ShimmerSession(lib, link, {
       onEvent: (e) => {

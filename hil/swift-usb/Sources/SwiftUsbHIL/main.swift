@@ -7,6 +7,7 @@
 import Darwin
 import Foundation
 import ShimmerHostCore
+import ShimmerLogAndStream
 
 setvbuf(stdout, nil, _IOLBF, 0)
 

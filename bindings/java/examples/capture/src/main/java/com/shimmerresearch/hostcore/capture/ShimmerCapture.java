@@ -37,8 +37,8 @@ import javax.swing.UIManager;
 import javax.swing.table.DefaultTableModel;
 
 import com.shimmerresearch.hostcore.Channel;
-import com.shimmerresearch.hostcore.LogAndStreamProtocol;
 import com.shimmerresearch.hostcore.RecordedDevice;
+import com.shimmerresearch.hostcore.logandstream.LogAndStreamProtocol;
 import com.shimmerresearch.hostcore.serial.SerialLink;
 
 /**

@@ -26,7 +26,7 @@ import org.junit.Test;
  */
 public class RecordedSensorTest {
 
-	private static final File TRACES = new File("../../../conformance/traces");
+	private static final File TRACES = new File(System.getProperty("shimmer.traces"));
 
 	private final LinkedBlockingQueue<String> mReplies = new LinkedBlockingQueue<String>();
 	private final LinkedBlockingQueue<String> mLost = new LinkedBlockingQueue<String>();
