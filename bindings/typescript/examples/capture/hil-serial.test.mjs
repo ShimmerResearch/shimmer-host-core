@@ -15,6 +15,7 @@ import {
   SCHEMA,
   SERIAL_PICKS,
   baseProblems,
+  benchChromeProblem,
   batteryProblem,
   buildReport,
   greyedOutProblems,
@@ -175,19 +176,56 @@ function picker(allowed, chosen) {
 }
 
 test("the port picks: recorded at --allow, then answered with no chooser", async () => {
-  const ports = ["command", "uart"];
-  const allow = picker(ports, "uart");
-  assert.equal(await allow.serial.requestPort({}), "uart");
+  const port = (name, usbVendorId, usbProductId) => ({ name, getInfo: () => ({ usbVendorId, usbProductId }) });
+  const command = port("command", 0x0403, 0x6011);
+  const uart = port("uart", 0x0403, 0x6011);
+  const ports = [command, uart];
+  const allow = picker(ports, uart);
+  assert.equal(await allow.serial.requestPort({}), uart);
   assert.deepEqual([...allow.hil.picked], [1]); // an array of the script's own realm
+  assert.deepEqual(JSON.parse(JSON.stringify(allow.hil.info)), [{ usbVendorId: 0x0403, usbProductId: 0x6011 }]);
 
+  const ftdi = { usbVendorId: 0x0403, usbProductId: 0x6011 };
   const run = picker(ports, "never the chooser");
   run.hil.plan = [0, 1];
-  assert.equal(await run.serial.requestPort({}), "command");
-  assert.equal(await run.serial.requestPort({}), "uart");
+  run.hil.ids = [ftdi, ftdi];
+  assert.equal(await run.serial.requestPort({}), command);
+  assert.equal(await run.serial.requestPort({}), uart);
   await assert.rejects(run.serial.requestPort({}), /pick 3 is not among the 2 ports this profile allows/);
 
-  const lost = picker(["command"], null);
+  const lost = picker([command], null);
   lost.hil.plan = [0, 1];
+  lost.hil.ids = [ftdi, ftdi];
   await lost.serial.requestPort({});
   await assert.rejects(lost.serial.requestPort({}), /run with --allow again/);
+});
+
+test("the port picks: a USB plan's one pick answers every connect, so a reconnect opens the same port", async () => {
+  const dock = { getInfo: () => ({ usbVendorId: 0x0403, usbProductId: 0x6010 }) };
+  const run = picker([dock], "never the chooser");
+  run.hil.plan = [0];
+  run.hil.ids = [{ usbVendorId: 0x0403, usbProductId: 0x6010 }];
+  for (let i = 0; i < 3; i++) assert.equal(await run.serial.requestPort({}), dock);
+  assert.deepEqual([...run.hil.picked], [0, 0, 0]);
+});
+
+test("the port picks: a port whose USB IDs differ from --allow's is refused, as is a plan without them", async () => {
+  const dock = { getInfo: () => ({ usbVendorId: 0x0403, usbProductId: 0x6010 }) };
+  const usbC = { getInfo: () => ({ usbVendorId: 0x0483, usbProductId: 0x5740 }) };
+  // The profile allowed the USB-C port alone; with a dock it also allows now, place 0 is the dock.
+  const moved = picker([dock, usbC], "never the chooser");
+  moved.hil.plan = [0];
+  moved.hil.ids = [{ usbVendorId: 0x0483, usbProductId: 0x5740 }];
+  await assert.rejects(moved.serial.requestPort({}), /port 0 of 2, USB \{"usbVendorId":1027,"usbProductId":24592\}, not the USB .*run with --allow again/);
+
+  const old = picker([usbC], "never the chooser");
+  old.hil.plan = [0];
+  await assert.rejects(old.serial.requestPort({}), /not the port --allow recorded: run with --allow again/);
+});
+
+test("the bench Chrome: reused only if this runner started it with this profile", () => {
+  const browser = { webSocketDebuggerUrl: "ws://127.0.0.1:9355/devtools/browser/a" };
+  assert.equal(benchChromeProblem({ cdp: 9355, browser: browser.webSocketDebuggerUrl }, browser, 9355), null);
+  assert.match(benchChromeProblem({ cdp: 9355, browser: "ws://127.0.0.1:9355/devtools/browser/b" }, browser, 9355), /not this profile's bench Chrome/);
+  assert.match(benchChromeProblem(null, browser, 9355), /Close that Chrome, or pass another --cdp/);
 });

@@ -424,10 +424,28 @@ starts it if it is not running, and leaves it running. With `--allow`, a person 
 it: for USB, **Connect USB** and the unit's port; for a base, **Connect base** and the command port
 (channel B, the second), then a held slot's **Select** and the Shimmer's UART (channel D, the
 fourth). A script the runner installs before the page's own records which of the profile's allowed
-ports each pick was, in `hil-serial-ports.json` in the profile. Every later run answers the page's
-`requestPort` with the same ports, from `navigator.serial.getPorts()`, with no chooser. Chrome keeps
-a USB serial port's permission in the profile when the device has a USB serial number; if a run
-says a pick is not among the ports the profile allows, allow them again.
+ports each pick was, and its USB vendor and product IDs, in `hil-serial-ports.json` in the profile.
+Every later run answers the page's `requestPort` with the same ports, from
+`navigator.serial.getPorts()`, with no chooser:
+
+- **Over USB, the one pick answers every connect,** so `--write`'s reconnects open the same port.
+  A base's two picks answer in turn.
+- **A port whose USB IDs are not the ones `--allow` recorded is refused,** before the page opens it.
+  `getPorts()` lists only the allowed ports that are plugged in, so plugging in another allowed
+  device can move a pick's place onto it. A plan recorded before the IDs were is refused too.
+- **The IDs cannot tell a dock's two ports apart:** both of an FTDI chip's ports carry the same
+  ones. A Shimmer3 dock's first port holds the unit stopped until it is undocked, so if a run
+  connects to nothing on a dock, undock the unit and allow the ports again.
+
+Chrome keeps a USB serial port's permission in the profile when the device has a USB serial number;
+if a run says a pick is not among the ports the profile allows, or is not the port `--allow`
+recorded, allow them again.
+
+**The bench Chrome is the profile's own.** A run reuses the Chrome on its DevTools port only if the
+runner started that Chrome with the same profile: it records the Chrome it starts in
+`hil-serial-chrome.json` in the profile. A Chrome on the port that another `--profile`, or a
+person, started holds another profile's ports, so a run there would open another unit: the run
+refuses it, and says to close that Chrome or pass another `--cdp`.
 
 **On a Mac, allow the ports from Terminal.** Chrome's port chooser lists Bluetooth serial ports as
 well as USB ones, so opening it asks macOS for Bluetooth. macOS charges that to the app that started
@@ -450,7 +468,7 @@ does.
 | `usb.connect` | **Connect USB**: the dock protocol identifies the sensor | Not READY within 30 s; no identity, no MAC, or hardware that is not a Shimmer3 or Shimmer3R |
 | `usb.reads` | Read battery, Read clock, Read the Bluetooth module's version; the configuration as the connect read it | A read does not finish within 10 s; the battery is outside 3.0-4.5 V; no module version; no configuration |
 | `usb.greyed_out` | Every control the dock protocol cannot serve (streaming, status, the data-rate test, SD, calibration, the LED, the reboot, the event markers and the two statuses, the module's update) | One is enabled, or disabled without a title saying why |
-| `usb.config_write` | **Opt-in (`--write`):** toggles `rtc_error_leds` in Configure and writes it, reads it back, writes the original back, then checks it on a fresh link after an 8 s rest, as the Python, C#, Swift and Java USB HILs do | A write does not finish; the setting toggles more than one byte; what is read back, after the write, the restore or on the fresh link, is not what was written |
+| `usb.config_write` | **Opt-in (`--write`):** toggles `rtc_error_leds` in Configure and writes it, reads it back, writes the original back, then checks it on a fresh link after an 8 s rest, as the Python, C#, Swift and Java USB HILs do. If the link drops after the write, it cancels the page's own reconnect, connects again after 8 s, and checks the write there before restoring | A write does not finish; the setting toggles more than one byte; what is read back, after the write, the restore or on the fresh link, is not what was written |
 | `base.connect` | **Connect base**: its version, its slot count and which slots hold a Shimmer | Not READY within 15 s; no identity; the occupancy is not one per slot; the page shows another number of slots |
 | `base.select` | A held slot's **Select** (without its SD card): the base routes it, it settles, its Shimmer is connected as a docked device, and its battery is read | Not docked and READY within 30 s; the slot routed is not the one asked for; docked sooner than the 1.5 s settle; the battery is outside 3.0-4.5 V |
 | `base.release` | **Release all slots** | The docked device does not end, or a slot is still routed |
