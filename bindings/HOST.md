@@ -71,7 +71,16 @@ and a binding's recorded sensor only keeps time and moves bytes. After each call
 out the actions the core returns, in order: a SEND after its delay (reporting it sent as it goes,
 which is how a STOP finds where the stream it ends had got to), a CANCEL of every SEND still to come,
 a LOST (the link has ended, with its reason), a DROP_AFTER (drop the link after a delay, as a module
-restarting does), and the module update channel's three.
+restarting does), and the module update channel's three. Reporting a SEND sent is a call too, and
+the binding carries out what it returns.
+
+It answers in the order it is written to, as a device does. Each reply is timed from its own write,
+as recorded, so a write made while replies to earlier writes are still on their way (a command sent
+again because its reply was late, say) is answered once they have all been delivered, each of its
+replies at its recorded time from then: its SENDs come from reporting the last of them sent. A
+START's stream is no reply to wait for, only its first SEND, the ACK, so a command made while
+streaming is answered among the packets; a STOP still ends the stream after the packet in flight,
+and cancels what waits with every SEND on its way (C ABI 43, DEV-1741).
 
 It is one device, which lasts across the links a host opens to it. Each link starts its answers
 afresh, with no link checksum. What a replay cannot give, the device keeps, across links, as a

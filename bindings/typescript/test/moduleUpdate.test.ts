@@ -93,6 +93,9 @@ class FakeShimmer3R {
   stallsOver: number | null = null;
   /** Each connect after the first waits at its gate, if one is given. */
   readonly reconnectGates: Promise<void>[] = [];
+  private readonly reconnectBegun = gate();
+  /** Resolves when the first reconnect begins, before it waits at its gate. */
+  readonly reconnecting = this.reconnectBegun.wait;
   /** The first service discovery waits here, if given. */
   discoveryGate: Promise<void> | null = null;
   /** No answer to these commands. */
@@ -108,13 +111,16 @@ class FakeShimmer3R {
   readonly deviceListeners = new Set<() => void>();
   /** Writes never answered: a disconnect fails them, as Web Bluetooth does. */
   readonly stalled = new Set<(e: Error) => void>();
-  readonly server = {
+  /** Its GATT server. `connected` reads this fake's own state, never another's: tests run side by
+   * side, and one fake reading another's would see that one disconnected and leave its own link up. */
+  readonly server = ((fake: FakeShimmer3R) => ({
     get connected() {
-      return self.connected;
+      return fake.connected;
     },
     connect: async () => {
       // The fake starts connected: each connect is a reconnect, and waits at its gate if it has one.
       const n = this.connections++;
+      this.reconnectBegun.open();
       await this.reconnectGates[n];
       this.connected = true;
       return this.server;
@@ -138,12 +144,10 @@ class FakeShimmer3R {
         getCharacteristic: async (c: string) => (c === IF820_UPDATE_GATT.controlPoint ? this.control : this.data),
       };
     },
-  };
+  }))(this);
   readonly device: BleDevice;
 
   constructor() {
-    // eslint-disable-next-line @typescript-eslint/no-this-alias
-    self = this;
     this.device = {
       id: "fake-s3r",
       name: "Shimmer3R-2F31",
@@ -174,7 +178,6 @@ class FakeShimmer3R {
     };
   }
 }
-let self: FakeShimmer3R;
 
 /** The recorded Shimmer3R on v1.01.022 for the handshake, its update channel over the fake GATT
  * server; the serial link is lost when the fake disconnects, as a BLE link's would be. */
@@ -383,7 +386,8 @@ describe("a link that stalls on large writes", { concurrency: true }, () => {
     await assert.rejects(s.readBattery(), /disconnected/);
   });
 
-  test("a reconnect given up on keeps the device leased until it settles, and leaves nothing behind", async () => {
+  // Waits on the fake's signals, never a fixed time; the timeout only bounds a signal that never comes.
+  test("a reconnect given up on keeps the device leased until it settles, and leaves nothing behind", { timeout: 30_000 }, async () => {
     const fake = new FakeShimmer3R();
     fake.stallsOver = 63;
     const reconnected = gate();
@@ -391,17 +395,17 @@ describe("a link that stalls on large writes", { concurrency: true }, () => {
     const { s } = await session(fake);
     const abort = new AbortController();
     const running = s.updateModule(image(300), { signal: abort.signal });
-    await sleep(6500); // the stall (4 s) and the pause before the reconnect (2 s)
+    await fake.reconnecting; // after the stall (4 s) and the pause before the reconnect (2 s), however long they took
     abort.abort();
     const r = await running;
     assert.equal(r.cancelled, true);
     assert.ok(!fake.writes.some((w) => !w.toData && w.bytes[0] === ABORT), "no ABORT over a dropped link");
     let idle = false;
-    void whenModuleUpdateIdle(fake.device).then(() => (idle = true));
+    const settled = whenModuleUpdateIdle(fake.device).then(() => (idle = true));
     await assert.rejects(new BleLink(fake.device).moduleUpdate().open(() => {}, () => {}), /still settling/);
+    assert.equal(idle, false, "leased while the reconnect waits");
     reconnected.open();
-    await sleep(50);
-    assert.equal(idle, true);
+    await settled;
     assert.equal(fake.control.listeners.size, 0, "the late reconnect opened nothing");
   });
 });

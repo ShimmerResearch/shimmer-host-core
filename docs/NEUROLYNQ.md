@@ -294,7 +294,9 @@ stock Verisense. So on Nordic's vendor ID, and on a port whose IDs are not known
 the harmless READ STATUS (`11 00 00`) first, and `$` READ VER only once that has gone unanswered.
 It waits `PROBE_TIMEOUT_MS` (600 ms) for that answer at least, whatever the host asks. A Verisense
 reply that has begun by then keeps `$` from the port, and is found after a node's power-on frame or
-a stray byte as well as at the start. Behind an FTDI bridge, which carries no Verisense, READ VER
+a stray byte as well as at the start. A `$` frame still arriving is not read as one: a Span may be
+relaying a node's data, whose bytes are anything at all. At the deadline it is given
+`FRAME_ARRIVAL_MS` (100 ms) to finish. Behind an FTDI bridge, which carries no Verisense, READ VER
 goes first. A Verisense's bootloader (1915:521F) is sent nothing. A Nordic port whose product ID the
 host does not know may be one, so it is never sent `$`.
 

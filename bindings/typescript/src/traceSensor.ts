@@ -240,9 +240,11 @@ export class RecordedSensor {
           const id = core.recordedActionId(h);
           const bytes = core.recordedActionBytes(h) ?? new Uint8Array(0);
           // Reported sent as it goes, before the host has it: a STOP made in answer then finds the
-          // stream where it got to.
+          // stream where it got to. Reporting it hands over the answers to writes made while it was
+          // on its way, as a device answers in the order it is written to.
           this.open?.schedule(after, () => {
             core.recordedSent(h, id);
+            this.carryOut();
             return bytes;
           });
           break;
