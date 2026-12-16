@@ -12,7 +12,8 @@ public final class Output {
 	private final List<byte[]> mWrites;
 	private final List<Event> mEvents;
 
-	Output(List<byte[]> writes, List<Event> events) {
+	/** What a family's protocol produced: its writes and its events, both in order. */
+	public Output(List<byte[]> writes, List<Event> events) {
 		mWrites = Collections.unmodifiableList(writes);
 		mEvents = Collections.unmodifiableList(events);
 	}

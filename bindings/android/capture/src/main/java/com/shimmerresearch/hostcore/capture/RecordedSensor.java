@@ -7,8 +7,8 @@ import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 
-import com.shimmerresearch.hostcore.LogAndStreamSession;
 import com.shimmerresearch.hostcore.RecordedDevice;
+import com.shimmerresearch.hostcore.logandstream.LogAndStreamSession;
 
 /**
  * A Shimmer that answers from conformance traces (conformance/traces), for trying the app with no

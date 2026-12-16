@@ -21,9 +21,9 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
-import com.shimmerresearch.hostcore.Calibration;
-import com.shimmerresearch.hostcore.Names;
-import com.shimmerresearch.hostcore.SdEntry;
+import com.shimmerresearch.hostcore.logandstream.Calibration;
+import com.shimmerresearch.hostcore.logandstream.Names;
+import com.shimmerresearch.hostcore.logandstream.SdEntry;
 
 /**
  * The calibration view, the names view and the SD card view of bindings/CAPTURE.md, against the

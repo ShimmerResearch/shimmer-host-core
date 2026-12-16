@@ -4,7 +4,7 @@ import java.io.File;
 import java.util.concurrent.Executor;
 import java.util.function.Supplier;
 
-import com.shimmerresearch.hostcore.SdEntry;
+import com.shimmerresearch.hostcore.logandstream.SdEntry;
 
 import android.app.Activity;
 import android.app.AlertDialog;

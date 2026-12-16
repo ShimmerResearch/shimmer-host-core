@@ -19,10 +19,13 @@ import org.junit.Test;
 
 import com.sun.jna.ptr.IntByReference;
 
+import com.shimmerresearch.hostcore.internal.NativeLibrary;
+import com.shimmerresearch.hostcore.logandstream.StreamResumeAction;
+
 /**
  * Reconnecting after a lost link (C ABI 33): {@link Reconnector}, its {@link ReconnectPolicy} and
- * {@link ReconnectAction}s, and {@link Reconnector#planStreamResume}. The traces replay the same
- * through {@link TraceReplayTest}; these check the binding's own types and arguments.
+ * {@link ReconnectAction}s (StreamResumeActionTest checks what to send once back). The traces replay
+ * the same through {@link TraceReplayTest}; these check the binding's own types and arguments.
  */
 public class ReconnectorTest {
 
@@ -244,32 +247,6 @@ public class ReconnectorTest {
 		assertEquals("finished, gave up", ReconnectAction.finished(ReconnectAction.Outcome.GAVE_UP).toString());
 		assertFalse(failed.equals(ReconnectAction.attemptFailed(3, false, 8000)));
 		assertEquals(failed.hashCode(), ReconnectAction.attemptFailed(3, true, 8000).hashCode());
-	}
-
-	/**
-	 * What to send once back, the core's table: a stream comes back as a stream, and as stream and
-	 * log only when the status says the log ended too; never a second log on a guess.
-	 */
-	@Test
-	public void theStreamComesBackAndALogOnlyWhenTheStatusSaysItEnded() {
-		assertEquals(StreamResumeAction.NONE, Reconnector.planStreamResume(false, false, null, null));
-		assertEquals(StreamResumeAction.NONE, Reconnector.planStreamResume(false, true, false, false));
-		assertEquals(StreamResumeAction.NONE, Reconnector.planStreamResume(true, false, true, false));
-		assertEquals(StreamResumeAction.NONE, Reconnector.planStreamResume(true, true, true, null));
-		assertEquals(StreamResumeAction.START_STREAMING, Reconnector.planStreamResume(true, false, false, false));
-		assertEquals(StreamResumeAction.START_STREAMING, Reconnector.planStreamResume(true, true, false, true));
-		assertEquals(StreamResumeAction.START_STREAMING_AND_LOGGING, Reconnector.planStreamResume(true, true, false, false));
-		assertEquals(StreamResumeAction.START_STREAMING, Reconnector.planStreamResume(true, true, null, null));
-		assertEquals(StreamResumeAction.START_STREAMING, Reconnector.planStreamResume(true, true, false, null));
-		assertEquals(StreamResumeAction.START_STREAMING_AND_LOGGING, Reconnector.planStreamResume(true, true, null, false));
-		// From a STATUS event's status: docked, sensing, rtcSet, sdLogging, streaming, then the rest.
-		DeviceStatus loggingOnly = new DeviceStatus(new double[] { 0, 1, 1, 1, 0, 1, 0, 0, -1, -1, -1 });
-		DeviceStatus idle = new DeviceStatus(new double[] { 0, 0, 1, 0, 0, 1, 0, 0, -1, -1, -1 });
-		DeviceStatus streaming = new DeviceStatus(new double[] { 0, 1, 1, 0, 1, 1, 0, 0, -1, -1, -1 });
-		assertEquals(StreamResumeAction.START_STREAMING, Reconnector.planStreamResume(true, true, loggingOnly));
-		assertEquals(StreamResumeAction.START_STREAMING_AND_LOGGING, Reconnector.planStreamResume(true, true, idle));
-		assertEquals(StreamResumeAction.NONE, Reconnector.planStreamResume(true, false, streaming));
-		assertEquals(StreamResumeAction.START_STREAMING, Reconnector.planStreamResume(true, true, (DeviceStatus) null));
 	}
 
 	/** A closed reconnector refuses every call, and closing twice is harmless. */

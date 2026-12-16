@@ -3,7 +3,7 @@ package com.shimmerresearch.hostcore.capture;
 import java.util.concurrent.Executor;
 import java.util.function.Supplier;
 
-import com.shimmerresearch.hostcore.Names;
+import com.shimmerresearch.hostcore.logandstream.Names;
 
 import android.app.Activity;
 import android.text.Editable;

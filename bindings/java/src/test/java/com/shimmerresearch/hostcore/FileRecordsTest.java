@@ -17,6 +17,10 @@ import java.util.List;
 
 import org.junit.Test;
 
+import com.shimmerresearch.hostcore.logandstream.EventRecord;
+import com.shimmerresearch.hostcore.logandstream.LogAndStreamProtocol;
+import com.shimmerresearch.hostcore.logandstream.SdCompanionKind;
+
 /**
  * The files written beside a data file (C ABI 22) as a host uses them: where each kind is on the
  * card ({@link SdCompanionKind} and the protocol's two paths), and what {@link FileRecords} gives
@@ -115,7 +119,7 @@ public class FileRecordsTest {
 		assertNull(read.getRefusal());
 		assertEquals(2, read.getRecords().size());
 
-		VerisensePayload.Record header = read.getRecords().get(0);
+		FieldRecord header = read.getRecords().get(0);
 		assertEquals(1, header.number("version"), 0);
 		assertEquals(64, header.number("header_length"), 0);
 		assertEquals(16, header.number("record_length"), 0);
@@ -123,7 +127,7 @@ public class FileRecordsTest {
 		assertEquals(0, header.number("trailing_bytes"), 0);
 		assertEquals("it ends with a final record", 1, header.number("complete"), 0);
 
-		VerisensePayload.Record record = read.getRecords().get(1);
+		FieldRecord record = read.getRecords().get(1);
 		assertEquals(Arrays.asList("kind", "flags", "seq", "ticks", "channel", "state", "dropped", "describe"),
 				record.keys());
 		assertEquals(EventRecord.HEARTBEAT, record.number("kind"), 0);
@@ -140,7 +144,7 @@ public class FileRecordsTest {
 	@Test
 	public void aWavCutShortHasItsSampleCountFromTheFilesLength() throws IOException {
 		List<byte[]> headers = wavHeaders();
-		VerisensePayload.Record closed = FileRecords.parseAudioWavHeader(headers.get(0)).getRecords().get(0);
+		FieldRecord closed = FileRecords.parseAudioWavHeader(headers.get(0)).getRecords().get(0);
 		assertEquals(1, closed.number("closed"), 0);
 		assertEquals(closed.number("samples_in_header"), closed.number("samples"), 0);
 		assertTrue(closed.isText("mac"));
@@ -155,7 +159,7 @@ public class FileRecordsTest {
 		assertEquals(alone.getRecords().toString(), FileRecords.parseAudioWavHeader(cutShort, 0).getRecords().toString());
 
 		// 1000 samples and a byte over, after the 512-byte header.
-		VerisensePayload.Record withLength = FileRecords.parseAudioWavHeader(cutShort, 512 + 2 * 1000 + 1).getRecords()
+		FieldRecord withLength = FileRecords.parseAudioWavHeader(cutShort, 512 + 2 * 1000 + 1).getRecords()
 				.get(0);
 		assertEquals(1000, withLength.number("samples"), 0);
 	}

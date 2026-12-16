@@ -20,7 +20,7 @@ final class PlotMarkers {
 	static final class Marker {
 		final double timeMs;
 		final String label;
-		/** {@link com.shimmerresearch.hostcore.EventRecord#CHANNEL_BUTTON} and the others: its colour. */
+		/** {@link com.shimmerresearch.hostcore.logandstream.EventRecord#CHANNEL_BUTTON} and the others: its colour. */
 		final int channel;
 
 		Marker(double timeMs, String label, int channel) {

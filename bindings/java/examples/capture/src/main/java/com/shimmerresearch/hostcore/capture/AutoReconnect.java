@@ -12,7 +12,7 @@ import java.util.concurrent.TimeUnit;
 import com.shimmerresearch.hostcore.ReconnectAction;
 import com.shimmerresearch.hostcore.ReconnectPolicy;
 import com.shimmerresearch.hostcore.Reconnector;
-import com.shimmerresearch.hostcore.StreamResumeAction;
+import com.shimmerresearch.hostcore.logandstream.StreamResumeAction;
 
 /**
  * Reconnecting automatically (bindings/CAPTURE.md, "Reconnecting automatically"): one reconnect after
@@ -169,7 +169,7 @@ final class AutoReconnect {
 
 	/**
 	 * The log's line for what is put back once reconnected, as the library planned it
-	 * ({@link Reconnector#planStreamResume}); null where nothing was streaming.
+	 * ({@link StreamResumeAction#plan}); null where nothing was streaming.
 	 */
 	static String resumeLine(StreamResumeAction action, Before before) {
 		switch (action) {

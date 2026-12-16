@@ -18,8 +18,9 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
-import com.shimmerresearch.hostcore.Configuration;
-import com.shimmerresearch.hostcore.EventRecord;
+import com.shimmerresearch.hostcore.Setting;
+import com.shimmerresearch.hostcore.logandstream.Configuration;
+import com.shimmerresearch.hostcore.logandstream.EventRecord;
 
 /**
  * The event markers and audio view of bindings/CAPTURE.md: the records listed and those the link lost
@@ -163,7 +164,7 @@ public class MarkersTest {
 		int before = sensor.writes().size();
 		try (Configuration c = device.editConfiguration()) {
 			List<String> keys = new ArrayList<String>();
-			for (Configuration.Setting s : c.getSettings()) {
+			for (Setting s : c.getSettings()) {
 				keys.add(s.key);
 			}
 			assertTrue(keys.toString(),
@@ -282,7 +283,7 @@ public class MarkersTest {
 		assertTrue(f.details().toString(),
 				f.details().contains("The firmware has the event markers: no; audio recording: no"));
 		try (Configuration c = device.editConfiguration()) {
-			for (Configuration.Setting s : c.getSettings()) {
+			for (Setting s : c.getSettings()) {
 				assertFalse(s.key, Arrays.asList("button_mode", "ttl_input", "audio_mode", "sound_level").contains(s.key));
 			}
 		}

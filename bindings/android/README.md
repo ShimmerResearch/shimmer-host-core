@@ -1,9 +1,27 @@
 # shimmer-host-core for Android
 
-The Java binding (`../java`, package `com.shimmerresearch.hostcore`) as an Android library
-(AAR), with `libshimmer_host_core.so` built for each Android ABI: `arm64-v8a`, `armeabi-v7a` and
-`x86_64`. It compiles the Java binding's own sources, so Android and the desktop share one binding,
-and JNA loads the library as on the desktop, through JNA's Android build.
+The Java binding (`../java`) as an Android library (AAR), with `libshimmer_host_core.so` built for
+each Android ABI: `arm64-v8a`, `armeabi-v7a` and `x86_64`. It compiles the Java binding's own
+sources, so Android and the desktop share one binding, and JNA loads the library as on the desktop,
+through JNA's Android build.
+
+Its packages are the Java binding's, one for each product family (`../java/README.md` has the
+imports):
+
+| Product | Package |
+|---|---|
+| Shimmer3, Shimmer3R, and a Shimmer in its dock | `com.shimmerresearch.hostcore.logandstream` |
+| Consensys Base6, Base15 | `com.shimmerresearch.hostcore.smartdock` |
+| Verisense | `com.shimmerresearch.hostcore.verisense` |
+| NeuroLynQ: the Span and its nodes | `com.shimmerresearch.hostcore.neurolynq` |
+| A Shimmer3R's Bluetooth module (IF820) | `com.shimmerresearch.hostcore.if820` |
+| What more than one family uses (`Event`, `State`, `Reconnector`, `RecordedDevice`, ...) | `com.shimmerresearch.hostcore` |
+
+An event's family value comes from that family's class: `DeviceStatus.of(event)` for a STATUS,
+`SdResult.of(event)` for an SD_RESULT, `SmartDockResult.of(event)`, `SpanResult.of(event)` and so on.
+The smart dock's names say SmartDock, as the C ABI's do: `SmartDockResult`, `SmartDockVersion`,
+`getSmartDockVersion()` and the `SMARTDOCK_RESULT` and `SMARTDOCK_RESTARTED` events were
+`BaseResult`, `BaseVersion`, `getBaseVersion()`, `BASE_RESULT` and `BASE_RESTARTED`.
 
 The transport is the app's: Android's own Bluetooth (`BluetoothGatt`, or a library over it) passes
 each notification to `LogAndStreamSession.onBytes` and writes what the session asks it to write.
@@ -79,10 +97,10 @@ input's edges, each with its own time) and a Shimmer3R's audio recording:
   `readEventChannelStatus`, and `probeAudio` and `readAudioStatus`. `getEventChannel` and `getAudio`
   say what the device answered, null until it has been asked. `LogAndStreamSession` has the same
   five calls and keeps the two answers.
-- **Their events:** `EVENT_STREAM_RESULT` (`Event.eventStream`, an `EventStreamResult`),
-  `EVENT_RECORD` (`eventRecord`, an `EventRecord`), `EVENT_CHANNEL_STATUS` (`eventChannelStatus`,
-  an `EventChannelStatus`), `AUDIO_SUPPORT` (`audioSupport`, null if the probe could not finish) and
-  `AUDIO_STATUS` (`audioStatus`, an `AudioStatus`). A STATUS has eleven values, and its
+- **Their events:** `EVENT_STREAM_RESULT` (`EventStreamResult.of(event)`), `EVENT_RECORD`
+  (`EventRecord.of(event)`), `EVENT_CHANNEL_STATUS` (`EventChannelStatus.of(event)`),
+  `AUDIO_SUPPORT` (`Event.audioSupport`, null if the probe could not finish) and `AUDIO_STATUS`
+  (`AudioStatus.of(event)`). A STATUS has eleven values, and its
   `DeviceStatus` has `audioRecording` and `audioFault`, null where the firmware does not say.
 - **Configuration bytes 232 and 233:** a connected device's `editConfiguration()` offers their
   settings once the device has said it has them, so probe first and take the configuration again.
@@ -165,7 +183,7 @@ same device, by its BLE address or the same serial port, and run the handshake w
 `CANCELLED`, and report it failed once it has unwound; `ATTEMPT_FAILED`, `timedOut` or not, with
 `nextDelayMs` to the next try or -1 when giving up; `CLOSE_LATE_LINK`: close a link that connected
 after its try was abandoned; and `FINISHED`, with its `outcome`, `CONNECTED`, `CANCELLED` or
-`GAVE_UP`), and its `attempt`. Once back, `Reconnector.planStreamResume(streamingBefore,
+`GAVE_UP`), and its `attempt`. Once back, `StreamResumeAction.plan(streamingBefore,
 sdLoggingBefore, statusAfter)` says what to send, a `StreamResumeAction`: `NONE`,
 `START_STREAMING`, or `START_STREAMING_AND_LOGGING`. The firmware stops the stream on a lost link
 and leaves an SD log running, so a log is started again only when the status read once back
@@ -324,7 +342,7 @@ the app does.
   ("The link dropped. Reconnecting over BLE (try 2)...", then the next wait after a failed try),
   with **Cancel**; Disconnect reads Cancel for the whole reconnect, and a device's row only says a
   reconnect is running. Once back, the status is read and the library's plan
-  (`Reconnector.planStreamResume`) says what to start: the stream, and the SD log too only if the
+  (`StreamResumeAction.plan`) says what to start: the stream, and the SD log too only if the
   status says the log ended with the link (the stream, then the log's own start, as the binding's
   session has no command for both at once). A recording that was open was saved when the link
   dropped, and goes on in a new file. A connection on which the Bluetooth module's update has run

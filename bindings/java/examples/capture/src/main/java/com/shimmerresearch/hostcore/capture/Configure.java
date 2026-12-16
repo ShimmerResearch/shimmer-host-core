@@ -4,7 +4,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 
-import com.shimmerresearch.hostcore.Calibration;
+import com.shimmerresearch.hostcore.logandstream.Calibration;
 
 /**
  * The configuration editor's and the calibration view's words beside the library's own settings

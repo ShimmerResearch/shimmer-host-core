@@ -18,6 +18,46 @@ import org.junit.runner.RunWith;
 import org.junit.runners.Parameterized;
 import org.junit.runners.Parameterized.Parameters;
 
+import com.shimmerresearch.hostcore.if820.If820Update;
+import com.shimmerresearch.hostcore.logandstream.AudioStatus;
+import com.shimmerresearch.hostcore.logandstream.Calibration;
+import com.shimmerresearch.hostcore.logandstream.CalibrationWarning;
+import com.shimmerresearch.hostcore.logandstream.Configuration;
+import com.shimmerresearch.hostcore.logandstream.DeviceIdentity;
+import com.shimmerresearch.hostcore.logandstream.DockProtocol;
+import com.shimmerresearch.hostcore.logandstream.DockResult;
+import com.shimmerresearch.hostcore.logandstream.EventChannelStatus;
+import com.shimmerresearch.hostcore.logandstream.EventRecord;
+import com.shimmerresearch.hostcore.logandstream.EventStreamResult;
+import com.shimmerresearch.hostcore.logandstream.LogAndStreamProtocol;
+import com.shimmerresearch.hostcore.logandstream.MemoryRead;
+import com.shimmerresearch.hostcore.logandstream.Names;
+import com.shimmerresearch.hostcore.logandstream.NamesResult;
+import com.shimmerresearch.hostcore.logandstream.RewrittenRange;
+import com.shimmerresearch.hostcore.logandstream.SdDataFile;
+import com.shimmerresearch.hostcore.logandstream.SdDataFileException;
+import com.shimmerresearch.hostcore.logandstream.SdEntry;
+import com.shimmerresearch.hostcore.logandstream.SdResult;
+import com.shimmerresearch.hostcore.logandstream.SdSession;
+import com.shimmerresearch.hostcore.logandstream.StreamResumeAction;
+import com.shimmerresearch.hostcore.logandstream.Timeline;
+import com.shimmerresearch.hostcore.neurolynq.NodeData;
+import com.shimmerresearch.hostcore.neurolynq.NodeStatus;
+import com.shimmerresearch.hostcore.neurolynq.RadioFrame;
+import com.shimmerresearch.hostcore.neurolynq.SpanProtocol;
+import com.shimmerresearch.hostcore.neurolynq.SpanResult;
+import com.shimmerresearch.hostcore.neurolynq.SpanSettings;
+import com.shimmerresearch.hostcore.neurolynq.SpanVersion;
+import com.shimmerresearch.hostcore.smartdock.ActiveSlot;
+import com.shimmerresearch.hostcore.smartdock.SlotAccess;
+import com.shimmerresearch.hostcore.smartdock.SmartDockProtocol;
+import com.shimmerresearch.hostcore.smartdock.SmartDockResult;
+import com.shimmerresearch.hostcore.smartdock.SmartDockVersion;
+import com.shimmerresearch.hostcore.verisense.VerisenseConnectRetry;
+import com.shimmerresearch.hostcore.verisense.VerisenseDfu;
+import com.shimmerresearch.hostcore.verisense.VerisenseDfuAttempts;
+import com.shimmerresearch.hostcore.verisense.VerisenseSession;
+
 /**
  * Every conformance trace (conformance/traces, see conformance/README.md) replayed through the Java
  * binding: each call made through {@link LogAndStreamProtocol}, or for an SD trace through
@@ -637,7 +677,7 @@ public class TraceReplayTest {
 		return out;
 	}
 
-	/** A trace's "after" field as {@link Reconnector#planStreamResume} takes it: -1 unknown (null). */
+	/** A trace's "after" field as {@link StreamResumeAction#plan} takes it: -1 unknown (null). */
 	private static Boolean resumeAfter(String field) {
 		int v = Integer.parseInt(field);
 		return v < 0 ? null : v != 0;
@@ -646,7 +686,7 @@ public class TraceReplayTest {
 	/**
 	 * Replays a reconnect trace (C ABI 33) through {@link Reconnector}, its policy a
 	 * {@link ReconnectPolicy} (-1 limits as null), and its resume calls through
-	 * {@link Reconnector#planStreamResume}, the trace's -1 as null.
+	 * {@link StreamResumeAction#plan}, the trace's -1 as null.
 	 */
 	static void replayReconnect(String name, List<String> lines) {
 		String[] p = lines.get(1).split("\t", -1);
@@ -663,7 +703,7 @@ public class TraceReplayTest {
 				assertEquals(name + " line " + (i + 1), "call", c[0]);
 				List<String> got;
 				if (c[1].equals("resume")) {
-					StreamResumeAction action = Reconnector.planStreamResume(c[2].equals("1"), c[3].equals("1"),
+					StreamResumeAction action = StreamResumeAction.plan(c[2].equals("1"), c[3].equals("1"),
 							resumeAfter(c[4]), resumeAfter(c[5]));
 					got = new ArrayList<String>();
 					switch (action) {
@@ -916,7 +956,7 @@ public class TraceReplayTest {
 						out = b.disconnectAllSlots(mono, wall);
 						break;
 					case "base": {
-						BaseVersion v = b.getBaseVersion();
+						SmartDockVersion v = b.getSmartDockVersion();
 						String version = v == null ? "none"
 								: v.hardware + "\t" + v.firmwareIdentifier + "\t" + v.major + "\t" + v.minor + "\t" + v.internal;
 						got.add("base\t" + version + "\t" + b.getSlotCount());
@@ -1379,7 +1419,7 @@ public class TraceReplayTest {
 				break;
 			case READY:
 				lines.add("event\tready");
-				VerisensePayload.Record p = e.production;
+				FieldRecord p = e.production;
 				lines.add("production\t" + (p == null ? 0 : p.keys().size()));
 				if (p != null) {
 					for (String key : p.keys()) {
@@ -1630,7 +1670,7 @@ public class TraceReplayTest {
 	}
 
 	/** A report's record in the trace's form: its index, then each field, text as the hex of its UTF-8. */
-	static void recordLines(int index, VerisensePayload.Record record, List<String> lines) {
+	static void recordLines(int index, FieldRecord record, List<String> lines) {
 		lines.add("record\t" + index);
 		for (String key : record.keys()) {
 			if (record.isText(key)) {
@@ -1651,6 +1691,11 @@ public class TraceReplayTest {
 		long deadline = p.nextDeadline();
 		lines.add("deadline\t" + (deadline == Long.MAX_VALUE ? "none" : Long.toString(deadline)));
 		return lines;
+	}
+
+	/** The slot and the access as the C ABI gives them; 0 and -1 for none. */
+	private static double[] activeSlotValues(ActiveSlot active) {
+		return active == null ? new double[] { 0, -1 } : new double[] { active.slot, active.access.ordinal() };
 	}
 
 	/** Events in the trace's form; INITIALISED is followed by the channel list. */
@@ -1702,13 +1747,13 @@ public class TraceReplayTest {
 				break;
 			case SD_RESULT:
 				// From the typed result, so that its reading of the values is checked too.
-				lines.add("event\tsdresult\t" + bits(e.sd.values()) + "\t" + e.sd.message);
-				for (SdEntry entry : e.sd.entries) {
+				lines.add("event\tsdresult\t" + bits(SdResult.of(e).values()) + "\t" + SdResult.of(e).message);
+				for (SdEntry entry : SdResult.of(e).entries) {
 					lines.add("sdentry\t" + bits(entry.values()) + "\t" + entry.name);
 				}
 				break;
 			case NAMES_RESULT:
-				lines.add("event\tnamesresult\t" + bits(e.names.values()) + "\t" + e.names.message);
+				lines.add("event\tnamesresult\t" + bits(NamesResult.of(e).values()) + "\t" + NamesResult.of(e).message);
 				break;
 			case SD_DATA:
 				lines.add("event\tsddata\t" + bits(new double[] { e.sdOffset }) + "\t" + hex(e.packet));
@@ -1718,7 +1763,7 @@ public class TraceReplayTest {
 				break;
 			case DOCK_RESULT:
 				// From the typed result, so that its reading of the codes is checked too.
-				lines.add("event\tdockresult\t" + bits(e.dock.values()) + "\t" + e.dock.message);
+				lines.add("event\tdockresult\t" + bits(DockResult.of(e).values()) + "\t" + DockResult.of(e).message);
 				break;
 			case OCCUPANCY: {
 				// From the typed slots, active slot and result, so that their reading of the values is
@@ -1731,18 +1776,18 @@ public class TraceReplayTest {
 				break;
 			}
 			case ACTIVE_SLOT:
-				lines.add("event\tactiveslot\t" + bits(ActiveSlot.values(e.activeSlot)));
+				lines.add("event\tactiveslot\t" + bits(activeSlotValues(ActiveSlot.of(e))));
 				break;
-			case BASE_RESTARTED:
+			case SMARTDOCK_RESTARTED:
 				lines.add("event\trestarted");
 				break;
-			case BASE_RESULT:
-				lines.add("event\tbaseresult\t" + bits(e.base.values()) + "\t" + e.base.message);
+			case SMARTDOCK_RESULT:
+				lines.add("event\tbaseresult\t" + bits(SmartDockResult.of(e).values()) + "\t" + SmartDockResult.of(e).message);
 				break;
 			// A Span's (C ABI 41), each from its typed fields, so that their reading of the values is
 			// checked too.
 			case SPAN_SETTINGS:
-				lines.add("event\tspansettings\t" + bits(e.spanSettings.values()));
+				lines.add("event\tspansettings\t" + bits(SpanSettings.of(e).values()));
 				break;
 			case SPECTRUM: {
 				double[] points = new double[e.spectrum.length];
@@ -1753,36 +1798,36 @@ public class TraceReplayTest {
 				break;
 			}
 			case NODE_DATA:
-				lines.add("event\tnodedata\t" + bits(concat(e.frame.values(), e.nodeData.values())) + "\t" + hex(e.frame.payload));
+				lines.add("event\tnodedata\t" + bits(concat(RadioFrame.of(e).values(), NodeData.of(e).values())) + "\t" + hex(RadioFrame.of(e).payload));
 				break;
 			case NODE_STATUS:
-				lines.add("event\tnodestatus\t" + bits(concat(e.frame.values(), e.nodeStatus.values())) + "\t" + hex(e.frame.payload));
+				lines.add("event\tnodestatus\t" + bits(concat(RadioFrame.of(e).values(), NodeStatus.of(e).values())) + "\t" + hex(RadioFrame.of(e).payload));
 				break;
 			case RADIO_FRAME:
-				lines.add("event\tradioframe\t" + bits(e.frame.values()) + "\t" + hex(e.frame.payload));
+				lines.add("event\tradioframe\t" + bits(RadioFrame.of(e).values()) + "\t" + hex(RadioFrame.of(e).payload));
 				break;
 			case POWER_ON_RESET:
 				lines.add("event\tpoweronreset");
 				break;
 			case SPAN_RESULT:
-				lines.add("event\tspanresult\t" + bits(e.span.values()) + "\t" + e.span.message);
+				lines.add("event\tspanresult\t" + bits(SpanResult.of(e).values()) + "\t" + SpanResult.of(e).message);
 				break;
 			// The event channel's and audio recording's events, each from its typed result, so that
 			// its reading of the values is checked too.
 			case EVENT_STREAM_RESULT:
-				lines.add("event\teventstream\t" + bits(e.eventStream.values()) + "\t" + e.eventStream.message);
+				lines.add("event\teventstream\t" + bits(EventStreamResult.of(e).values()) + "\t" + EventStreamResult.of(e).message);
 				break;
 			case EVENT_RECORD:
-				lines.add("event\teventrecord\t" + bits(e.eventRecord.values()) + "\t" + e.eventRecord.message);
+				lines.add("event\teventrecord\t" + bits(EventRecord.of(e).values()) + "\t" + EventRecord.of(e).message);
 				break;
 			case EVENT_CHANNEL_STATUS:
-				lines.add("event\teventstatus\t" + bits(e.eventChannelStatus.values()) + "\t" + e.eventChannelStatus.message);
+				lines.add("event\teventstatus\t" + bits(EventChannelStatus.of(e).values()) + "\t" + EventChannelStatus.of(e).message);
 				break;
 			case AUDIO_SUPPORT:
 				lines.add("event\taudiosupport\t" + bits(new double[] { known(e.audioSupport) }) + "\t" + e.message);
 				break;
 			case AUDIO_STATUS:
-				lines.add("event\taudiostatus\t" + bits(e.audioStatus.values()) + "\t" + e.audioStatus.message);
+				lines.add("event\taudiostatus\t" + bits(AudioStatus.of(e).values()) + "\t" + AudioStatus.of(e).message);
 				break;
 			case ERROR:
 				lines.add("event\terror\t" + e.message);
@@ -1872,7 +1917,7 @@ public class TraceReplayTest {
 		}
 	}
 
-	static String bits(double[] values) {
+	public static String bits(double[] values) {
 		StringBuilder sb = new StringBuilder();
 		for (double v : values) {
 			if (sb.length() > 0) {
@@ -1883,7 +1928,7 @@ public class TraceReplayTest {
 		return sb.toString();
 	}
 
-	static String hex(byte[] bytes) {
+	public static String hex(byte[] bytes) {
 		StringBuilder sb = new StringBuilder();
 		for (byte b : bytes) {
 			sb.append(String.format("%02x", b & 0xFF));
@@ -1891,7 +1936,7 @@ public class TraceReplayTest {
 		return sb.toString();
 	}
 
-	static byte[] unhex(String text) {
+	public static byte[] unhex(String text) {
 		byte[] bytes = new byte[text.length() / 2];
 		for (int i = 0; i < bytes.length; i++) {
 			bytes[i] = (byte) Integer.parseInt(text.substring(2 * i, 2 * i + 2), 16);

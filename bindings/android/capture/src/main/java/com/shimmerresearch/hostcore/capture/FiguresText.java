@@ -4,7 +4,7 @@ import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
 
-import com.shimmerresearch.hostcore.DeviceStatus;
+import com.shimmerresearch.hostcore.logandstream.DeviceStatus;
 
 /**
  * What a device shows, in words (bindings/CAPTURE.md, What each device shows): its figures under

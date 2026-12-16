@@ -13,7 +13,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 
-import com.shimmerresearch.hostcore.LogAndStreamSession;
+import com.shimmerresearch.hostcore.logandstream.LogAndStreamSession;
 
 import android.annotation.SuppressLint;
 import android.bluetooth.BluetoothDevice;

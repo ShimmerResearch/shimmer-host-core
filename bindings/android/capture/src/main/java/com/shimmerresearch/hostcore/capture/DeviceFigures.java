@@ -1,8 +1,8 @@
 package com.shimmerresearch.hostcore.capture;
 
 import com.shimmerresearch.hostcore.Battery;
-import com.shimmerresearch.hostcore.DeviceStatus;
-import com.shimmerresearch.hostcore.LogAndStreamProtocol.State;
+import com.shimmerresearch.hostcore.State;
+import com.shimmerresearch.hostcore.logandstream.DeviceStatus;
 
 /**
  * What a device shows (bindings/CAPTURE.md, What each device shows): its row's figures, and what the

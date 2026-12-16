@@ -172,11 +172,11 @@ storage's, built from the storage spec (verisense-firmware `docs/VERISENSE_NEURO
 | Binding | Traces | Verisense vectors |
 |---|---|---|
 | C ABI (Rust, as a C host would) | `tests/abi.rs` | `tests/abi.rs` |
-| Java (JNA) | `bindings/java/src/test/java/com/shimmerresearch/hostcore/TraceReplayTest.java` | `VerisenseVectorsTest.java`, beside it |
+| Java (JNA) | `bindings/java/src/test/java/com/shimmerresearch/hostcore/TraceReplayTest.java` | `verisense/VerisenseVectorsTest.java`, beside it |
 | Python (ctypes) | `bindings/python/tests/test_traces.py` | `bindings/python/tests/test_verisense_vectors.py` |
 | WebAssembly (Node) | `run_traces.mjs` | `run_traces.mjs` |
 | TypeScript (over the WebAssembly, in Node) | `bindings/typescript/test/traces.test.ts` | `bindings/typescript/test/verisenseVectors.test.ts` |
-| Android (the Java binding, on an emulator or device) | `bindings/android/src/androidTest/java/com/shimmerresearch/hostcore/AndroidTraceReplayTest.java`, through the Java's replay | `AndroidVerisenseVectorsTest.java`, beside it, through the Java's replay |
+| Android (the Java binding, on an emulator or device) | `bindings/android/src/androidTest/java/com/shimmerresearch/hostcore/AndroidTraceReplayTest.java`, through the Java's replay | `verisense/AndroidVerisenseVectorsTest.java`, beside it, through the Java's replay |
 | Swift (over the XCFramework) | `bindings/swift/Tests/ShimmerHostCoreTests/TraceReplayTests.swift` | `VerisenseVectorTests.swift`, beside it |
 | C# (P/Invoke) | `bindings/csharp/tests/ShimmerResearch.HostCore.Tests/TraceReplayTests.cs` | `utilities` only, through `VerisenseUtilities` (C ABI 23): the binding has no Verisense messages, configuration, stream or files classes yet |
 | Dart (`dart:ffi`, for Dart and Flutter) | `bindings/dart/test/traces_test.dart`: the dock's through `DockProtocol`, the bases' through `SmartDockProtocol`, the SD sessions' through `SdSession`, the factory reports' through `FactoryTestReport` (a Verisense's with `parseVerisense`), the Verisense sessions' through `VerisenseSession` and `VerisenseConnectRetry`, the DFUs' through `VerisenseDfu` and `VerisenseDfuAttempts`, and the Span's through `SpanProtocol` | `verisense_vectors_test.dart`, beside it |

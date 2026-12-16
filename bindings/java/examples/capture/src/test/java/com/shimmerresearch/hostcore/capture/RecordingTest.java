@@ -18,8 +18,8 @@ import org.junit.rules.TemporaryFolder;
 
 import com.shimmerresearch.hostcore.Channel;
 import com.shimmerresearch.hostcore.Event;
-import com.shimmerresearch.hostcore.LogAndStreamProtocol;
 import com.shimmerresearch.hostcore.Output;
+import com.shimmerresearch.hostcore.logandstream.LogAndStreamProtocol;
 
 /** The recording's file, as bindings/CAPTURE.md ("Files") has every Capture app write it. */
 public class RecordingTest {

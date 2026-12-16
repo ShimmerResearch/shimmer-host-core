@@ -13,7 +13,9 @@ import java.util.List;
 import org.junit.After;
 import org.junit.Test;
 
-import com.shimmerresearch.hostcore.Configuration;
+import com.shimmerresearch.hostcore.Setting;
+import com.shimmerresearch.hostcore.SettingOption;
+import com.shimmerresearch.hostcore.logandstream.Configuration;
 
 /** The configuration editor's words, and a configuration edited and written as bindings/CAPTURE.md has it. */
 public class ConfigureTest {
@@ -69,9 +71,9 @@ public class ConfigureTest {
 			assertNotNull("a sensor that is off", off);
 			c.setSensorEnabled(off, true);
 			long range = c.get("gyro_range");
-			for (Configuration.Setting s : c.getSettings()) {
+			for (Setting s : c.getSettings()) {
 				if (s.key.equals("gyro_range")) {
-					for (Configuration.SettingOption o : s.options) {
+					for (SettingOption o : s.options) {
 						if (o.value != range) {
 							c.set("gyro_range", o.value);
 							break;

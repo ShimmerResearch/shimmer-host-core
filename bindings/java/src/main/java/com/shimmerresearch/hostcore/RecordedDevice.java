@@ -13,6 +13,8 @@ import java.util.function.IntConsumer;
 import com.sun.jna.Pointer;
 import com.sun.jna.ptr.IntByReference;
 
+import com.shimmerresearch.hostcore.internal.NativeLibrary;
+
 /**
  * The recorded sensor: a Shimmer3 or Shimmer3R, a dock, a base or a Verisense that answers from the
  * conformance traces (conformance/traces), for trying a host, an app or a test with no hardware on
@@ -681,7 +683,7 @@ public final class RecordedDevice implements AutoCloseable {
 	}
 
 	private static long now() {
-		return LogAndStreamProtocol.monotonicNowMs();
+		return System.nanoTime() / 1_000_000L;
 	}
 
 	private static void check(int code) {

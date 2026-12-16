@@ -2,7 +2,7 @@ package com.shimmerresearch.hostcore;
 
 /**
  * The battery, as the Java driver's ShimmerBattStatusDetails reads GET_VBATT's reply: in every
- * {@link Event.Type#BATTERY} event. See {@link LogAndStreamProtocol#readBattery}.
+ * {@link Event.Type#BATTERY} event. See {@link com.shimmerresearch.hostcore.logandstream.LogAndStreamProtocol#readBattery}.
  */
 public final class Battery {
 

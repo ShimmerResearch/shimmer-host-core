@@ -16,7 +16,9 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
-import com.shimmerresearch.hostcore.Configuration;
+import com.shimmerresearch.hostcore.Setting;
+import com.shimmerresearch.hostcore.SettingOption;
+import com.shimmerresearch.hostcore.logandstream.Configuration;
 
 /**
  * The configuration read again from the device, and its image saved, loaded and read back
@@ -98,9 +100,9 @@ public class ConfigImageDeviceTest {
 	private static byte[] edited(Device d) {
 		try (Configuration c = d.editConfiguration()) {
 			long range = c.get("gyro_range");
-			for (Configuration.Setting s : c.getSettings()) {
+			for (Setting s : c.getSettings()) {
 				if (s.key.equals("gyro_range")) {
-					for (Configuration.SettingOption o : s.options) {
+					for (SettingOption o : s.options) {
 						if (o.value != range) {
 							c.set("gyro_range", o.value);
 							return d.checkEdit(c).bytes;
