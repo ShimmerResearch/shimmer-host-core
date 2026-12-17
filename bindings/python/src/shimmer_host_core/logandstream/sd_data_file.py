@@ -13,7 +13,7 @@ from .protocol import CalibrationWarning, Channel, Format, _calibration_warnings
 class SdDataFileError(OSError):
     """An SD data file this library does not read: one from unsupported hardware or firmware, one
     whose header is cut short, or one logged with SD sync, which is not supported (Consensys
-    imports those). The message is the core's. The reader takes nothing more after it."""
+    PRO imports those). The message is the core's. The reader takes nothing more after it."""
 
     def __init__(self, message: str, events_before: list[Event]) -> None:
         super().__init__(message)

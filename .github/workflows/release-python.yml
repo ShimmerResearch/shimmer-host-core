@@ -1,0 +1,328 @@
+# The Python binding's release (docs/RELEASING.md: "Releasing a binding" and "Python on PyPI").
+#
+# 1. A tag python-v<version>, pushed on a commit of main, starts it. It checks:
+#    - the tag's version is the commit's (Cargo.toml and bindings/python/pyproject.toml);
+#    - the commit is on main;
+#    - the commit has a successful "hostcore-hil (python)" status. Run by hand on the tag, a Jira key
+#      in hil_waiver stands in for the status.
+#    Then it builds a wheel for each platform, tests the ones it can run here, and drafts the GitHub
+#    Release with the wheels on it.
+# 2. The release owner writes the notes, deletes any wheel the release does not claim, and publishes
+#    the release.
+# 3. Publishing the release uploads the wheels on it to PyPI, through Trusted Publishing: no token
+#    is kept anywhere. PyPI trusts this file, in this repository, running in the environment "pypi".
+#    Renaming either one means changing the trusted publisher on PyPI too.
+#
+# Run by hand on a branch, it is a dry run: it builds and tests the wheels and releases nothing.
+# Run by hand on a tag with test_pypi, it also uploads the wheels to TestPyPI (environment
+# "testpypi"), to rehearse an upload. PyPI never takes a version twice, even after it is deleted,
+# so a fix is a new version.
+name: Release Python
+
+on:
+  push:
+    tags: ['python-v*']
+  workflow_dispatch:
+    inputs:
+      hil_waiver:
+        description: 'Jira key to release without a passing hostcore-hil (python), e.g. DEV-1234. Blank = require one. Run on the tag (Use workflow from: Tags)'
+        required: false
+        default: ''
+      test_pypi:
+        description: 'Also upload the wheels to TestPyPI'
+        type: boolean
+        default: false
+  release:
+    types: [published]
+
+concurrency:
+  group: release-python-${{ github.ref }}
+  cancel-in-progress: false
+
+# Read only, except where a job says otherwise. Actions from outside GitHub are pinned to a commit,
+# with the release it was in beside it, as in ci.yml.
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    name: The tag, the version and the hardware test
+    # Every Python release, and no other binding's.
+    if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'python-v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      statuses: read # the HIL result posted on the commit
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+      dry_run: ${{ steps.tag.outputs.dry_run }}
+      hil: ${{ steps.hil.outputs.hil }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check the tag, the version and the commit
+        id: tag
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$1"; exit 1; }
+          dry_run=false
+          if [ "$GITHUB_REF_TYPE" != tag ]; then
+            [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || fail "Not a tag: $GITHUB_REF_NAME."
+            dry_run=true
+            echo "On $GITHUB_REF_NAME, not on a tag: a dry run, which builds and tests the wheels and releases nothing."
+          elif ! [[ "$GITHUB_REF_NAME" =~ ^python-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            fail "The tag $GITHUB_REF_NAME is not python-v<major>.<minor>.<patch>."
+          fi
+          # One version line: the core's, which the package repeats (tests/test_package.py).
+          cargo_version=$(tr -d '\r' < Cargo.toml | sed -n 's/^version = "\([^"]*\)"$/\1/p' | head -n 1)
+          package_version=$(tr -d '\r' < bindings/python/pyproject.toml | sed -n 's/^version = "\([^"]*\)"$/\1/p' | head -n 1)
+          [ -n "$cargo_version" ] && [ "$cargo_version" = "$package_version" ] ||
+            fail "Cargo.toml's version (${cargo_version:-none}) and bindings/python/pyproject.toml's (${package_version:-none}) differ."
+          if [ "$dry_run" = false ]; then
+            [ "${GITHUB_REF_NAME#python-v}" = "$cargo_version" ] ||
+              fail "The tag says ${GITHUB_REF_NAME#python-v}, but the commit's version is $cargo_version (Cargo.toml)."
+            # On main: main is the commit, or has it in its history.
+            on_main=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq .status)
+            case "$on_main" in
+              behind|identical) ;;
+              *) fail "$GITHUB_SHA is not on main (compared with main: $on_main). A release is tagged on a commit of main." ;;
+            esac
+            if [ "$GITHUB_EVENT_NAME" != release ]; then
+              # A published release is final; a draft (which this token cannot see) is rebuilt.
+              published=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq '.isDraft | not' 2>/dev/null || echo false)
+              [ "$published" = false ] || fail "$GITHUB_REF_NAME is already released. A fix is a new version."
+            fi
+          fi
+          echo "Version $cargo_version at $GITHUB_SHA"
+          echo "version=$cargo_version" >> "$GITHUB_OUTPUT"
+          echo "dry_run=$dry_run" >> "$GITHUB_OUTPUT"
+
+      - name: Check the hardware test (HIL) result
+        id: hil
+        env:
+          WAIVER_INPUT: ${{ inputs.hil_waiver }}
+          DRY_RUN: ${{ steps.tag.outputs.dry_run }}
+        run: |
+          set -euo pipefail
+          context='hostcore-hil (python)'
+          waiver=
+          case "$GITHUB_EVENT_NAME" in
+            workflow_dispatch) waiver=$WAIVER_INPUT ;;
+            # The draft's notes carry the waiver it was built under.
+            release) waiver=$(gh release view "$GITHUB_REF_NAME" --json body --jq .body |
+                       grep -o -E 'waived under [A-Z][A-Z0-9]+-[0-9]+' | head -n 1 | sed 's/^waived under //' || true) ;;
+          esac
+          if [ -n "$waiver" ] && ! [[ "$waiver" =~ ^[A-Z][A-Z0-9]+-[0-9]+$ ]]; then
+            echo "::error::hil_waiver must be a Jira key such as DEV-1234, not '$waiver'."
+            exit 1
+          fi
+          # Newest first: the latest result for this context on this exact commit decides.
+          line=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/statuses" --paginate \
+            --jq '.[] | [.context, .state, .description] | @tsv' | awk -F'\t' -v c="$context" '$1 == c { print; exit }')
+          state=$(printf '%s' "$line" | cut -f2)
+          description=$(printf '%s' "$line" | cut -f3)
+          if [ "$state" = success ]; then
+            echo "The hardware test passed at $GITHUB_SHA: $description"
+            echo "hil=Passed at this commit: $description." >> "$GITHUB_OUTPUT"
+          elif [ -n "$waiver" ]; then
+            echo "::warning::No passing '$context' at $GITHUB_SHA (found: ${state:-none}); released under waiver $waiver."
+            echo "hil=Not run at this commit: waived under $waiver." >> "$GITHUB_OUTPUT"
+          elif [ "$DRY_RUN" = true ]; then
+            echo "::warning::No passing '$context' at $GITHUB_SHA (found: ${state:-none}). A release would stop here."
+          else
+            echo "::error::No passing '$context' at $GITHUB_SHA (found: ${state:-none}${description:+: $description}). Run the HIL at this commit and post its status (docs/RELEASING.md, \"Releasing a binding\"), then run this workflow again on the tag, or give a Jira key in hil_waiver."
+            exit 1
+          fi
+
+      - name: Check the notes are written
+        if: github.event_name == 'release'
+        run: |
+          set -euo pipefail
+          if gh release view "$GITHUB_REF_NAME" --json body --jq .body | grep -q -F '**Not written yet.**'; then
+            echo "::error::The release's notes still say they are not written. Write them, then run this job again: until then nothing goes to PyPI."
+            exit 1
+          fi
+
+  wheels:
+    name: Wheel, ${{ matrix.target }}
+    needs: gate
+    if: github.event_name != 'release'
+    strategy:
+      matrix:
+        # Every target is one of build_wheel.py's (tests/test_package.py). `run`: the runner can
+        # load the library, so the traces are replayed through it and the wheel is installed and
+        # loaded; the other two are cross builds, checked but not run.
+        include:
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, run: true }
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, run: true }
+          - { os: ubuntu-latest, target: aarch64-unknown-linux-gnu, run: false }
+          - { os: macos-latest, target: aarch64-apple-darwin, run: true }
+          - { os: macos-latest, target: x86_64-apple-darwin, run: false }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the pinned toolchain and the target's standard library
+        run: rustup toolchain install && rustup target add "$TARGET" && rustc --version
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Install the wheel's tools, at the versions it was first built with
+        run: |
+          python -m pip install twine==7.0.0
+          # A Linux library is built against glibc 2.17, with zig as its linker.
+          if [ "$RUNNER_OS" = Linux ]; then python -m pip install ziglang==0.17.1 cargo-zigbuild==0.25.0; fi
+      - name: Build the library and the wheel, and check the wheel
+        working-directory: bindings/python
+        run: python build_wheel.py --target "$TARGET" --out dist
+      - name: Replay the traces through the library the wheel carries
+        if: matrix.run
+        working-directory: bindings/python
+        # build_wheel.py leaves the library in the package's lib/, which the tests load first.
+        run: |
+          python -m pip install pytest pyserial
+          python -m pytest -q
+      - name: Install the wheel in a clean environment and load its library
+        if: matrix.run
+        run: |
+          python -m venv "$RUNNER_TEMP/wheel-check"
+          py="$RUNNER_TEMP/wheel-check/bin/python"; [ -x "$py" ] || py="$RUNNER_TEMP/wheel-check/Scripts/python"
+          "$py" -m pip install bindings/python/dist/*.whl
+          cd "$RUNNER_TEMP" && "$py" -m shimmer_host_core
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wheel-${{ matrix.target }}
+          path: bindings/python/dist/*.whl
+          if-no-files-found: error
+
+  draft:
+    name: Draft the GitHub Release
+    needs: [gate, wheels]
+    if: github.event_name != 'release' && needs.gate.outputs.dry_run != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # the draft release and its wheels
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.gate.outputs.version }}
+      HIL: ${{ needs.gate.outputs.hil }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: wheel-*
+          path: dist
+          merge-multiple: true
+      - name: Draft the release with the wheels, or replace the wheels on its draft
+        run: |
+          set -euo pipefail
+          ls -l dist
+          for w in dist/*.whl; do
+            case "$(basename "$w")" in
+              "shimmer_host_core-$VERSION-py3-none-"*.whl) ;;
+              *) echo "::error::$(basename "$w") is not a $VERSION wheel."; exit 1 ;;
+            esac
+          done
+          state=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2>/dev/null || echo none)
+          case "$state" in
+            true)
+              gh release upload "$GITHUB_REF_NAME" dist/*.whl --clobber
+              echo "Replaced the wheels on the draft $GITHUB_REF_NAME; its notes are as they were." ;;
+            none)
+              abi=$(sed -n 's/^#define SHIMMER_HOST_CORE_ABI_VERSION \([0-9]*\).*/\1/p' include/shimmer_host_core.h)
+              {
+                echo '> **Not written yet.** Write these notes (docs/RELEASING.md, "Releasing a binding", step 5), delete any wheel the release does not claim, and delete this line. Until it is gone, publishing uploads nothing to PyPI.'
+                echo
+                echo "**Pre-Alpha.** shimmer-host-core's Python binding: version $VERSION, C ABI $abi, at \`${GITHUB_SHA:0:8}\`. Expect changes: the C ABI still gains calls with each phase."
+                echo
+                echo '```'
+                echo "pip install shimmer-host-core==$VERSION"
+                echo '```'
+                echo
+                echo "## What's in it"
+                echo
+                echo 'A wheel for each platform below, each with the core library inside it, for any Python 3 from 3.9. It loads its own copy of the library and refuses one at another C ABI.'
+                echo
+                for w in dist/*.whl; do echo "- \`$(basename "$w")\`"; done
+                echo
+                echo '## Tested at this commit'
+                echo
+                echo "- **The hardware test (HIL):** $HIL"
+                echo '- **To write:** the core'"'"'s and the binding'"'"'s test counts; the units, their firmware and the platforms the HIL ran on, with a link to each run file; and what changed for this binding since its last release.'
+              } > notes.md
+              cat notes.md
+              gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
+                --title "Python binding $VERSION (Pre-Alpha)" --notes-file notes.md dist/*.whl ;;
+            *)
+              echo "::error::$GITHUB_REF_NAME is already released. A fix is a new version."
+              exit 1 ;;
+          esac
+
+  testpypi:
+    name: Rehearse the upload on TestPyPI
+    needs: [gate, wheels]
+    if: github.event_name == 'workflow_dispatch' && inputs.test_pypi && needs.gate.outputs.dry_run != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/project/shimmer-host-core/
+    permissions:
+      id-token: write # Trusted Publishing
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: wheel-*
+          path: dist
+          merge-multiple: true
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          repository-url: https://test.pypi.org/legacy/
+          packages-dir: dist/
+          # A rehearsal may be run again on a version TestPyPI already has.
+          skip-existing: true
+          # As for PyPI, below.
+          attestations: false
+
+  pypi:
+    name: Upload the published release's wheels to PyPI
+    needs: gate
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/project/shimmer-host-core/
+    permissions:
+      contents: read # the release's wheels
+      id-token: write # Trusted Publishing
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.gate.outputs.version }}
+    steps:
+      - name: Take the wheels the published release holds
+        run: |
+          set -euo pipefail
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --pattern '*.whl' --dir dist
+          ls -l dist
+          for w in dist/*.whl; do
+            case "$(basename "$w")" in
+              "shimmer_host_core-$VERSION-py3-none-"*.whl) ;;
+              *) echo "::error::$(basename "$w") is not a $VERSION wheel."; exit 1 ;;
+            esac
+          done
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: dist/
+          # The repository is private. An attestation would put its name and this workflow's in
+          # Sigstore's public log, and PyPI would link to a repository its readers cannot open.
+          # Turn this on (the action's default) once the repository is public.
+          attestations: false

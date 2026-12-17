@@ -17,7 +17,7 @@
 //!
 //! A file logged with SD sync (several nodes synchronised while logging, which interleaves an
 //! offset with the records) is refused with an ERROR: this library does not support SD sync, and
-//! Consensys imports those files.
+//! Consensys PRO imports those files.
 
 use crate::logandstream::model::{Channel, DeviceModel};
 use crate::logandstream::protocol::Event;

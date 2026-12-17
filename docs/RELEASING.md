@@ -13,9 +13,14 @@ in waves.
 - **One binding at one commit.** A release is a tag `<binding>-v<version>` (`python-v0.1.0`,
   `web-v0.1.0`) on a commit of `main`, and a GitHub Release from it holding that binding's built
   package with the core library inside it.
-- **GitHub Releases only, for now.** Nothing goes to PyPI, npm, Maven, NuGet, pub.dev or CocoaPods
-  during Pre-Alpha. That is decided again once the first wave has been through the gate below.
-- **One version line.** The core, the C ABI and every binding share the version in `Cargo.toml`.
+- **GitHub Releases, and PyPI for Python.** Python's wheels also go to PyPI, as `shimmer-host-core`,
+  from its first release after wave 1 has been through the gate below (DEV-1753). Publishing its
+  GitHub Release uploads the wheels on it ("Python on PyPI" below). Nothing goes to npm, Maven,
+  NuGet, pub.dev or CocoaPods during Pre-Alpha. That is decided again once the first wave has been
+  through the gate.
+- **One version line.** The core, the C ABI and every binding share the version in `Cargo.toml`,
+  and a binding's package file repeats it where its format needs one (Python's `pyproject.toml`,
+  kept the same by its `tests/test_package.py`).
   A binding released later takes whatever version `main` is at then, so two bindings may be a
   release, and a C ABI version, apart. Each binding refuses a library at another C ABI, which is
   why every package carries its own copy of the library.
@@ -112,17 +117,80 @@ Verisense, so its support stays in the library and the bindings, unreleased, unt
 4. When the table shows nothing owed, tag the commit the last of those runs was made at
    `<binding>-v<version>`, push the tag, and post the status `hostcore-hil (<binding>)` on that
    commit. The release workflow builds the package, checks the status, and drafts the GitHub
-   Release.
+   Release. Python's is `release-python.yml` ("Python on PyPI" below). The other bindings have
+   none yet, so their package is built and the release drafted by hand.
 5. Write the release notes: the version and C ABI, what changed for this binding since its last
    release, the units and firmware it was tested against with a link to each run, and any waiver.
+   Then publish the release. For Python, publishing it uploads its wheels to PyPI, and that can't
+   be undone.
 6. Bump the version on `main` when the last binding of a wave has released from it.
+
+## Python on PyPI
+
+`.github/workflows/release-python.yml` releases the Python binding. Its header says what each step
+checks.
+
+- **A tag `python-v<version>`** starts it. The tag must be on `main`, and its version must be both
+  `Cargo.toml`'s and `bindings/python/pyproject.toml`'s.
+  - **The HIL:** the commit must have a successful `hostcore-hil (python)` status. For a waiver, run
+    the workflow by hand on the tag with the Jira key in `hil_waiver`. The draft's notes then say
+    "waived under" that key, and must keep saying it, since the upload checks for it.
+  - **The wheels:** it builds one for each platform, with `bindings/python/build_wheel.py`:
+    - Windows x86-64;
+    - Linux x86-64 and ARM64 (manylinux 2.17);
+    - macOS ARM64 and x86-64.
+
+    The traces are replayed through each library the runner can load. The Linux ARM64 and macOS
+    x86-64 wheels are cross builds: they are checked, not run.
+  - **The draft:** it drafts the GitHub Release with the wheels on it. A draft that already exists
+    gets the new wheels and keeps its notes.
+- **Publishing the release uploads exactly the wheels on it** to PyPI, through Trusted Publishing:
+  no token is kept anywhere. So before publishing:
+  - write the notes, and delete their "Not written yet" line, without which nothing is uploaded;
+  - delete any wheel for a platform the release does not claim.
+- **A version on PyPI is final.** PyPI never takes the same version twice, even after it is deleted.
+  A fix is a new version, and a broken one is yanked on PyPI, not replaced.
+- **A dry run:** run the workflow by hand on a branch (`gh workflow run "Release Python" --ref main`).
+  It builds and tests the wheels and releases nothing.
+- **A rehearsal:** run it by hand on the tag with `test_pypi`. It also uploads the wheels to TestPyPI.
+- **Attestations are off** while this repository is private. An attestation would put the
+  repository's name in Sigstore's public log, and PyPI would link to a repository its readers can't
+  open. Turn them on, the action's default, once the repository is public.
+- **`python-v0.1.0` predates the workflow,** so it stays a GitHub Release only. The first version on
+  PyPI is the next one.
+
+**Set up once, before the first upload:**
+
+1. **The project's owner on PyPI:** the company account `ShimmerResearch`
+   (https://pypi.org/user/ShimmerResearch/), not a person's (decided 2026-12-16, DEV-1753). PyPI
+   requires two-factor authentication on it. Once the project exists, add a second owner, so that
+   the project does not rest on one sign-in.
+2. **A pending trusted publisher,** registered on PyPI (Account → Publishing) by that account:
+   - PyPI project name `shimmer-host-core`;
+   - owner `ShimmerResearch`: the GitHub organisation, which has the same name as the PyPI account;
+   - repository `shimmer-host-core`;
+   - workflow `release-python.yml`;
+   - environment `pypi`.
+
+   The first upload creates the project, owned by that account. A pending publisher does not
+   reserve the name: until that upload, anyone can still register `shimmer-host-core`.
+
+   To rehearse, register the same on TestPyPI, with environment `testpypi`. TestPyPI is a separate
+   site with its own accounts, so this needs a TestPyPI account too.
+3. **The environments,** in this repository's settings: `pypi` and `testpypi`, each limited to tags
+   `python-v*` (Deployment branches and tags). That way no other branch's copy of the workflow can
+   upload.
+
+Renaming the workflow file or an environment breaks the trust until the publisher on PyPI is
+changed to match.
 
 ## Still to build
 
 The gate above is the rule now; these make it enforced rather than remembered (wave 1):
 
-- **The release workflow:** on a `<binding>-v*` tag, build that binding's package, refuse the tag
-  if the commit has no successful `hostcore-hil (<binding>)` status, and draft the GitHub Release.
+- **The release workflows of the other bindings:** on a `<binding>-v*` tag, build that binding's
+  package, refuse the tag if the commit has no successful `hostcore-hil (<binding>)` status, and
+  draft the GitHub Release, as Python's does.
 - **Posting the status:** a step that posts `hostcore-hil (<binding>)` on the commit being tagged,
   once the readiness table shows the binding owes nothing.
 - **CI back on**, so that steps 1 and 2 run on every PR rather than by hand. A PR runs what its
