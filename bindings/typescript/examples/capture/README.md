@@ -435,10 +435,13 @@ Every later run answers the page's `requestPort` with the same ports, from
   device can move a pick's place onto it. A plan recorded before the IDs were is refused too.
 - **The IDs cannot tell a dock's two ports apart:** both of an FTDI chip's ports carry the same
   ones, and Web Serial reports nothing else about a port. A newly started bench Chrome can list
-  them in the other order, and a run then opens the dock's first port, which can hold a Shimmer3
-  stopped until it is undocked. So on a dock, keep the bench Chrome that `--allow` started running
-  between runs. If a run connects to nothing, undock the unit, close the bench Chrome, and allow
-  the ports again.
+  them in the other order, and a run would then open the dock's first port, which can hold a
+  Shimmer3 stopped until it is undocked. So when a pick shares its IDs with another allowed port (a
+  dock's two ports, or a base's four), `--allow` records the bench Chrome it was made in, and a run
+  in any other Chrome (one started after a restart, or a plan recorded before this rule) stops
+  before opening a port and says to allow the ports again. Keep the bench Chrome that `--allow`
+  started running between a dock's runs. If the dock is unplugged and plugged in again, allow the
+  ports again: Chrome may list them in the other order even in the same bench Chrome.
 
 Chrome keeps a USB serial port's permission in the profile when the device has a USB serial number;
 if a run says a pick is not among the ports the profile allows, or is not the port `--allow`
