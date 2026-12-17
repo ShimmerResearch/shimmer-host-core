@@ -231,7 +231,9 @@ cycle:
 4. For Classic, pair each unit (no PIN on current firmware). On Windows the suite finds its port by
    the MAC in the port's hardware ID. On macOS and Linux, set the unit's `classic_port` to the port
    the OS made: `/dev/cu.Shimmer3R-86F8` on macOS; on Linux, after pairing with `bluetoothctl`,
-   `sudo rfcomm bind 0 <MAC>` makes `/dev/rfcomm0` (the user in the `dialout` group). BLE needs no
+   `sudo rfcomm bind 0 <MAC> <channel>` makes `/dev/rfcomm0` (the user in the `dialout` group; the
+   channel is the one `sdptool browse <MAC>` gives for the serial port, 6 on a Shimmer3 and 2 on a
+   Shimmer3R as tested, and without it the port opens and carries nothing). BLE needs no
    pairing.
 5. Units lying still for `stream.rest`, and connected to nothing else: a Shimmer holds one link at
    a time, so close Consensys, the Android HIL and the firmware HIL first.

@@ -91,10 +91,19 @@ python examples/capture                            # Shimmer Capture: connect, c
 - **Your own code** starts from [`examples/stream_ble.py`](bindings/python/examples/stream_ble.py),
   a whole host in about a hundred lines, or from `Session`, which does the same in a few calls:
   [bindings/python](bindings/python/README.md).
-- **A Shimmer3 on Linux** connects over Bluetooth Classic, not BLE: pair it and bind its serial
-  port first, as [bindings/python](bindings/python/README.md) says for Shimmer
-  Capture. [bindings/TESTED.md](bindings/TESTED.md) has what has run on Linux.
-- **Windows and macOS** take the same steps from `git clone` on.
+- **A Shimmer3 on Linux** connects over Bluetooth Classic, not BLE. Pair it and bind a serial
+  port to it, as a user in the `dialout` group, then give Shimmer Capture `/dev/rfcomm0`.
+  [bindings/TESTED.md](bindings/TESTED.md) has what has run on Linux.
+
+  ```
+  bluetoothctl scan bredr                   # until the unit shows, then Ctrl-C
+  bluetoothctl pair <address>
+  sdptool browse <address>                  # its serial port's channel: 6 on a Shimmer3, 2 on a Shimmer3R
+  sudo rfcomm bind 0 <address> <channel>    # without the channel the port opens and carries nothing
+  ```
+- **On Windows** the steps are the same from `git clone` on, with `python -m venv .venv` and
+  `.venv\Scripts\Activate.ps1`. Rust there needs Visual Studio's C++ build tools.
+- **On macOS** they are Ubuntu's without the `apt` line.
 
 ## How it works
 

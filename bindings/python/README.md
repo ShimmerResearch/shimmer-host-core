@@ -854,8 +854,9 @@ refused, then the saved image loaded) and Revert, disconnect, remove. The check 
 (`tests/test_capture.py`), with no window, beside what it leaves to the SD card's other traces: a
 download aborted, one resumed after a reconnection (a whole file not read again, one part held
 continued from its size), and a Shimmer3's refusal. On macOS, allow the terminal under Privacy & Security >
-Bluetooth; on Linux, bind a paired device's port first (`sudo rfcomm bind 0
-<address>`), as a user in the `dialout` group.
+Bluetooth; on Linux, bind a paired device's port first, to the channel
+`sdptool browse <address>` gives for its serial port (`sudo rfcomm bind 0 <address> <channel>`), as a
+user in the `dialout` group. Without the channel the port opens and carries nothing.
 
 ## Develop and test
 
