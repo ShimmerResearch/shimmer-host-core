@@ -104,6 +104,8 @@ Nothing failed on a unit the scan found, and nothing was written to a unit.
   - 11:01: the laptop's scan again heard its address with no name, after that run's links. Its
     Bluetooth Classic port had opened a minute before
     ([the web page's run](2026-12-17-windows11-laptop-hil-web-classic.md)), so the missing name alone does not stop Bluetooth Classic.
+  - 11:10: after twenty BLE links to its address from the laptop, the scan heard the name again.
+    So a BLE link from another host has brought the name back both times.
 - **This is the third Shimmer3R to go unheard after a link from a phone**
   ([2026-12-14](2026-12-14-redmi9a-android10-hil-android.md), on two others). New here: another
   host's scan heard it without its name, where on 2026-12-14 a laptop found the units by name
