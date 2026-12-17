@@ -23,7 +23,7 @@ calibrated, or ``_RAW`` for as the device sent it (``Accel_LN_X_CAL``, ``Timesta
 
 The values are the library's, every one a float64, as it gives them: nothing is resampled, filled
 in, rounded or left out. A file logged with SD sync is refused (``SdDataFileError``), as
-``SdDataFile`` refuses it; Consensys imports it.
+``SdDataFile`` refuses it; Consensys PRO imports it.
 
 pandas is imported when one of these is called, so the rest of the package needs it not.
 """
