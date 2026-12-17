@@ -1,0 +1,156 @@
+# The web binding's release (docs/RELEASING.md, "Releasing a binding"). Started by hand: Actions >
+# "Release (web)" > Run workflow, from main, with the commit the web gate was completed at and the
+# version it carries. Running it is the decision to release; a passing HIL never starts it.
+#
+# It refuses to go on unless the commit is on main, its Cargo.toml and package.json carry that
+# version, no `web-v<version>` tag exists yet, and the commit has a successful `hostcore-hil (web)`
+# status. Then it builds and checks the npm package @shimmerresearch/host-core, tags the commit
+# `web-v<version>`, drafts the GitHub Release with the package, and publishes the package to npm.
+# The tag is made only once every check has passed, so a run that fails leaves nothing to clean up.
+#
+# A version published to npm can never be published again, even after it is unpublished.
+#
+# npm credentials: the repository secret NPM_TOKEN (an npm automation token), or trusted publishing
+# once the package exists on npm (the package's settings there: this repository and this file).
+# If only the publish fails, re-run that job: the tag and the draft are already in place.
+name: Release (web)
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: "The full SHA of the commit on main the web gate was completed at"
+        required: true
+        type: string
+      version:
+        description: "The version to release, as Cargo.toml and package.json give it (for example 0.2.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-web
+  cancel-in-progress: false
+
+jobs:
+  package:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # the tag, the draft GitHub Release and its asset
+    outputs:
+      tag: ${{ steps.check.outputs.tag }}
+      tarball: ${{ steps.pack.outputs.tarball }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.commit }}
+          fetch-depth: 0
+
+      - id: check
+        name: The commit, the version and the tag
+        env:
+          COMMIT: ${{ inputs.commit }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          sha=$(git rev-parse HEAD)
+          if [ "$sha" != "$COMMIT" ]; then
+            echo "::error::give the commit's full SHA ($COMMIT resolved to $sha)"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$sha" origin/main; then
+            echo "::error::$sha is not on main"
+            exit 1
+          fi
+          cargo=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          package=$(node -p "require('./bindings/typescript/package.json').version")
+          if [ "$VERSION" != "$cargo" ] || [ "$VERSION" != "$package" ]; then
+            echo "::error::version $VERSION, but Cargo.toml has $cargo and package.json $package at $sha"
+            exit 1
+          fi
+          tag="web-v$VERSION"
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
+            echo "::error::$tag already exists: a released version is never released again"
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: The web gate passed at this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          state=$(gh api "repos/$GITHUB_REPOSITORY/commits/$COMMIT/status" \
+            --jq '[.statuses[] | select(.context == "hostcore-hil (web)") | .state][0] // "none"')
+          if [ "$state" != "success" ]; then
+            echo "::error::'hostcore-hil (web)' is $state on $COMMIT: the web gate has not passed at this commit (docs/RELEASING.md)"
+            exit 1
+          fi
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: The core as WebAssembly
+        run: |
+          rustup toolchain install && rustup target add wasm32-unknown-unknown
+          cargo build --release --target wasm32-unknown-unknown
+
+      - name: The binding, checked
+        working-directory: bindings/typescript
+        run: npm ci && npm run typecheck && npm test && npm run build
+
+      - id: pack
+        name: The package
+        working-directory: bindings/typescript
+        run: |
+          tarball=$(npm pack --pack-destination "$RUNNER_TEMP" | tail -1)
+          echo "tarball=$tarball" >> "$GITHUB_OUTPUT"
+          tar -tzf "$RUNNER_TEMP/$tarball" | grep -qx 'package/dist/shimmer_host_core.wasm' \
+            || { echo "::error::the package has no dist/shimmer_host_core.wasm"; exit 1; }
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: npm-package
+          path: ${{ runner.temp }}/${{ steps.pack.outputs.tarball }}
+          if-no-files-found: error
+
+      - name: The tag, and the draft GitHub Release with the package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.check.outputs.tag }}
+          VERSION: ${{ inputs.version }}
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG" "$COMMIT" -m "TypeScript and WebAssembly binding $VERSION"
+          git push origin "refs/tags/$TAG"
+          gh release create "$TAG" --draft --verify-tag \
+            --title "TypeScript and WebAssembly binding $VERSION (Pre-Alpha)" \
+            --notes "Release notes to be written (docs/RELEASING.md, step 5)." \
+            "$RUNNER_TEMP/${{ steps.pack.outputs.tarball }}"
+
+  publish:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # npm provenance, and trusted publishing
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: npm-package
+          path: ${{ runner.temp }}/package
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      - name: Publish to npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm publish "$RUNNER_TEMP/package/${{ needs.package.outputs.tarball }}" --provenance --access public

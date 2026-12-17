@@ -108,6 +108,12 @@ Before C ABI 44 the package's root held every family's classes, and the library,
 `Core`'s functions take C ABI 44's names (`logandstreamNew`, `smartdockConnect`), as the C header's
 do: each is named for its family.
 
+The package is on npm, from its first release after `web-v0.1.0` (`docs/RELEASING.md`):
+`npm install @shimmerresearch/host-core`. It carries the core as `dist/shimmer_host_core.wasm`,
+exported as `@shimmerresearch/host-core/shimmer_host_core.wasm`: a bundler resolves it, Node reads
+it from `import.meta.resolve(...)`'s path, and a page with no build step can fetch it from a CDN
+that mirrors npm, at the same version as the modules it imports.
+
 ```ts
 import { EventType, State } from "@shimmerresearch/host-core";
 import { LogAndStreamProtocol } from "@shimmerresearch/host-core/logandstream";
@@ -864,6 +870,7 @@ npm ci
 npm run typecheck
 npm test          # every conformance trace through this API, and the API itself
 npm run build     # dist/: the package, JavaScript with its type declarations
+npm pack          # the npm package: tools/prepack.mjs adds the module and the licence first
 ```
 
 The tests run the TypeScript directly (Node 22.18 or later), against
