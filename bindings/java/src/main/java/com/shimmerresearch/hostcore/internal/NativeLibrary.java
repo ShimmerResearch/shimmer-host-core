@@ -150,6 +150,70 @@ public interface NativeLibrary extends Library {
 	/** ABI 38. */
 	int shimmer_host_core_logandstream_keep_alive(Pointer protocol);
 
+	// The LSL stream's description, clock and outlet (ABI 45)
+
+	Pointer shimmer_host_core_logandstream_stream_describe(Pointer protocol, String name, String streamType);
+
+	void shimmer_host_core_stream_description_free(Pointer description);
+
+	String shimmer_host_core_stream_description_name(Pointer description);
+
+	String shimmer_host_core_stream_description_type(Pointer description);
+
+	String shimmer_host_core_stream_description_source_id(Pointer description);
+
+	double shimmer_host_core_stream_description_nominal_rate(Pointer description);
+
+	int shimmer_host_core_stream_description_channel_count(Pointer description);
+
+	int shimmer_host_core_stream_description_channel_index(Pointer description, int i);
+
+	String shimmer_host_core_stream_description_channel_label(Pointer description, int i);
+
+	String shimmer_host_core_stream_description_channel_unit(Pointer description, int i);
+
+	String shimmer_host_core_stream_description_channel_type(Pointer description, int i);
+
+	int shimmer_host_core_stream_description_acquisition_count(Pointer description);
+
+	String shimmer_host_core_stream_description_acquisition_key(Pointer description, int i);
+
+	String shimmer_host_core_stream_description_acquisition_value(Pointer description, int i);
+
+	Pointer shimmer_host_core_stream_clock_new();
+
+	Pointer shimmer_host_core_stream_clock_new_with_params(double windowS, double blockS, double minBaselineS,
+			double fitSpanS, double maxDrift, double slew, double warmupS);
+
+	void shimmer_host_core_stream_clock_free(Pointer clock);
+
+	double shimmer_host_core_stream_clock_stamp(Pointer clock, double deviceS, double arrivalS);
+
+	double shimmer_host_core_stream_clock_offset(Pointer clock);
+
+	double shimmer_host_core_stream_clock_drift_ppm(Pointer clock);
+
+	int shimmer_host_core_stream_clock_warmed_up(Pointer clock);
+
+	void shimmer_host_core_stream_clock_reset(Pointer clock);
+
+	// The user's LSL clock offset (ABI 45)
+	int shimmer_host_core_stream_clock_set_latency(Pointer clock, double seconds);
+
+	double shimmer_host_core_stream_clock_latency(Pointer clock);
+
+	int shimmer_host_core_lsl_outlet_available();
+
+	Pointer shimmer_host_core_lsl_outlet_open(Pointer description);
+
+	void shimmer_host_core_lsl_outlet_free(Pointer outlet);
+
+	int shimmer_host_core_lsl_outlet_push(Pointer outlet, double[] values, int count, double timestampS);
+
+	int shimmer_host_core_lsl_outlet_has_consumers(Pointer outlet);
+
+	double shimmer_host_core_lsl_local_clock();
+
 	/** ABI 39. */
 	int shimmer_host_core_logandstream_set_stream_keep_alive(Pointer protocol, int on);
 
@@ -1311,7 +1375,7 @@ public interface NativeLibrary extends Library {
 	// The device's clock against the host's, a 6th timeline value (ABI 37).
 	// A call in the wrong state refused unsent, and the keep-alive switch (ABI 38).
 	// The streaming keep-alive (ABI 39).
-	// A Shimmer3R's first command waits for the host's side of the link to be quiet (ABI 40).
+	// A Shimmer3R's first command waits for the host's side of the link to be quiet (ABI 45).
 	// The NeuroLynQ Span (ABI 41): the USB dongle that polls NeuroLynQ's nodes over an 802.15.4 radio,
 	// on a handle of its own, its seven events, and how each of its requests ended.
 	// A NeuroLynQ node, its files, a trial's plan and the port probe (ABI 42), which this binding
@@ -1320,7 +1384,8 @@ public interface NativeLibrary extends Library {
 	// the actions it held, and no call is new.
 	// Every name says its product family (ABI 44): logandstream_ and smartdock_ where there was no
 	// prefix or smart_dock_, and no call is new.
-	int ABI_VERSION = 44;
+	// The LSL stream, its clock and its outlet (ABI 45).
+	int ABI_VERSION = 45;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;

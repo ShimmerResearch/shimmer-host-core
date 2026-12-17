@@ -1,5 +1,5 @@
 /*
- * shimmer_host_core.h: the C interface to shimmer-host-core (ABI version 44).
+ * shimmer_host_core.h: the C interface to shimmer-host-core (ABI version 45).
  *
  * The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R) as an
  * I/O-free state machine, with the device model behind it: configuration, calibration and
@@ -1660,7 +1660,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_HOST_CORE_ABI_VERSION 44
+#define SHIMMER_HOST_CORE_ABI_VERSION 45
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -2744,6 +2744,114 @@ uint32_t shimmer_host_core_logandstream_dock_config_rewritten_range_count(Shimme
 int32_t shimmer_host_core_logandstream_dock_config_rewritten_range_start(ShimmerLogAndStreamDock *dock, uint32_t i);
 int32_t shimmer_host_core_logandstream_dock_config_rewritten_range_length(ShimmerLogAndStreamDock *dock, uint32_t i);
 int32_t shimmer_host_core_logandstream_dock_config_rewritten_range_mask(ShimmerLogAndStreamDock *dock, uint32_t i);
+
+/* ABI 45: the Lab Streaming Layer stream a device becomes, and the clock that stamps its samples.
+   liblsl stays in the host; these are the rules every binding shares. Both handles are free of
+   the protocol once made, and each string a description gives lasts until it is freed. */
+typedef struct ShimmerStreamDescription ShimmerStreamDescription;
+typedef struct ShimmerStreamClock ShimmerStreamClock;
+
+/* The stream for a device past its handshake: its calibrated channels but the timing and
+   host-side ones, named Shimmer_XXXX from the last four digits of its MAC address and typed
+   Sensor_Data (as Consensys names its streams), source_id the MAC (12 upper-case hex digits), each
+   channel with its label (the Java driver's name), unit and type, and desc/acquisition:
+   manufacturer, model (e.g. "Shimmer3R GSR+ (SR48-8-1)"), serial_number (the MAC), firmware (e.g.
+   "LogAndStream v1.01.016"), the last three where known. name and stream_type replace the first
+   two where not NULL. NULL for a NULL handle, and until the channel list is read. */
+ShimmerStreamDescription *shimmer_host_core_logandstream_stream_describe(ShimmerLogAndStream *protocol,
+                                                               const char *name,
+                                                               const char *stream_type);
+void shimmer_host_core_stream_description_free(ShimmerStreamDescription *description);
+const char *shimmer_host_core_stream_description_name(ShimmerStreamDescription *description);
+const char *shimmer_host_core_stream_description_type(ShimmerStreamDescription *description);
+const char *shimmer_host_core_stream_description_source_id(ShimmerStreamDescription *description);
+/* Hz; NaN for a NULL handle */
+double shimmer_host_core_stream_description_nominal_rate(ShimmerStreamDescription *description);
+uint32_t shimmer_host_core_stream_description_channel_count(ShimmerStreamDescription *description);
+/* Where stream channel i's value is in each sample's values (channel_name and the sample event's
+   values); -1 if i is out of range */
+int32_t shimmer_host_core_stream_description_channel_index(ShimmerStreamDescription *description,
+                                                              uint32_t i);
+/* NULL if i is out of range */
+const char *shimmer_host_core_stream_description_channel_label(ShimmerStreamDescription *description,
+                                                                  uint32_t i);
+const char *shimmer_host_core_stream_description_channel_unit(ShimmerStreamDescription *description,
+                                                                 uint32_t i);
+const char *shimmer_host_core_stream_description_channel_type(ShimmerStreamDescription *description,
+                                                                 uint32_t i);
+uint32_t shimmer_host_core_stream_description_acquisition_count(ShimmerStreamDescription *description);
+/* The element name ("manufacturer", ...) and text of desc/acquisition's field i; NULL if out of
+   range */
+const char *shimmer_host_core_stream_description_acquisition_key(ShimmerStreamDescription *description,
+                                                                    uint32_t i);
+const char *shimmer_host_core_stream_description_acquisition_value(ShimmerStreamDescription *description,
+                                                                      uint32_t i);
+
+/* A stream's clock: each sample's time on the device's clock mapped to the host's by the lower
+   envelope of the arrival delays, the device's drift fitted from blocks at least 10 s apart once
+   they span 30 s. One per stream. stream_clock_new has the settings the bench runs used (blocks of
+   1 s, a window of 60 s, drift never beyond 500 ppm, a line rising at most 1 ms a second);
+   _new_with_params takes them: seconds for the first four, max_drift as a fraction, slew in
+   seconds per second, warmup_s the device time a host holds a stream's first samples for (1 s by
+   default, 0 for none). NULL if one of the first four is not positive and finite, or the others
+   negative or not finite, or the settings cannot fit: a block longer than the window or more
+   than 1000 to it, a window shorter than the span before a fit (fit_span_s), a baseline
+   (min_baseline_s) longer than that span, or a max_drift of 1 or more. */
+ShimmerStreamClock *shimmer_host_core_stream_clock_new(void);
+ShimmerStreamClock *shimmer_host_core_stream_clock_new_with_params(double window_s, double block_s,
+                                                                      double min_baseline_s,
+                                                                      double fit_span_s,
+                                                                      double max_drift,
+                                                                      double slew,
+                                                                      double warmup_s);
+void shimmer_host_core_stream_clock_free(ShimmerStreamClock *clock);
+/* The sample's time on the host's clock, in seconds: device_s its time on the device's clock,
+   arrival_s when it arrived, on the host's. Never after arrival_s. A device time more than a
+   second before the last starts the clock afresh (a smaller step back is a repeated packet,
+   stamped as it is). NaN for a NULL handle or a time that is not finite (nothing is learned from
+   it). */
+double shimmer_host_core_stream_clock_stamp(ShimmerStreamClock *clock, double device_s,
+                                               double arrival_s);
+/* What the last stamp added to the device's time, in seconds; NaN before the first */
+double shimmer_host_core_stream_clock_offset(ShimmerStreamClock *clock);
+/* ppm, positive when the device's runs slow; 0 until fitted; NaN for a NULL handle */
+double shimmer_host_core_stream_clock_drift_ppm(ShimmerStreamClock *clock);
+/* The warm-up rule: 1 once warmup_s of device time has been stamped since the first sample or the
+   last reset (always for 0); 0 before; -1 for a NULL handle. A host's outlet holds each sample
+   while this is 0 after its stamp; the stamp that makes it 1 releases every sample held, that one
+   included, each at its device time plus stream_clock_offset as it is then. */
+int32_t shimmer_host_core_stream_clock_warmed_up(ShimmerStreamClock *clock);
+void shimmer_host_core_stream_clock_reset(ShimmerStreamClock *clock);
+/* ABI 45: the user's LSL clock offset, seconds from 0 to 10, 0 by default: every later stamp, and
+   stream_clock_offset, is that much earlier. A stamp is still never after its arrival. The fit is
+   untouched and a reset keeps the offset. 0 on success; -1 for a NULL handle; -2 for a value that
+   is not finite or not in 0..10. */
+int32_t shimmer_host_core_stream_clock_set_latency(ShimmerStreamClock *clock, double seconds);
+/* NaN for a NULL handle */
+double shimmer_host_core_stream_clock_latency(ShimmerStreamClock *clock);
+
+/* The LSL outlet (ABI 45): one liblsl outlet per stream, built from a description. It
+ * exists only in a library built with the `lsl-outlet` cargo feature; in any other the calls are
+ * here but there is no outlet. */
+typedef struct ShimmerLslOutlet ShimmerLslOutlet;
+
+/* 1 if this library can open an outlet, 0 if not */
+int32_t shimmer_host_core_lsl_outlet_available(void);
+/* Opens the stream for a description: float32 channels, each with its label, unit (left out for
+ * "no_units", as Consensys does) and type, and desc/acquisition. NULL for a NULL description,
+ * where there is no outlet, or if liblsl refuses it. The description is not consumed */
+ShimmerLslOutlet *shimmer_host_core_lsl_outlet_open(ShimmerStreamDescription *description);
+/* Closes the stream. NULL is ignored */
+void shimmer_host_core_lsl_outlet_free(ShimmerLslOutlet *outlet);
+/* One sample: `count` values, one per channel of the stream, stamped `timestamp_s` on liblsl's
+ * clock (shimmer_host_core_lsl_local_clock), or 0 for "now". 0 on success; -1 for a NULL handle or
+ * values, or a timestamp that is not finite; -2 if `count` is not the stream's channel count; -3 if liblsl refuses it */
+int32_t shimmer_host_core_lsl_outlet_push(ShimmerLslOutlet *outlet, const double *values,
+                                          uint32_t count, double timestamp_s);
+/* 1 if an inlet is connected to the stream, else 0 */
+int32_t shimmer_host_core_lsl_outlet_has_consumers(ShimmerLslOutlet *outlet);
+/* liblsl's clock in seconds, the one the outlet's timestamps are on; NaN without an outlet */
+double shimmer_host_core_lsl_local_clock(void);
 
 /* A multi-slot dock's own protocol (ABI 18, above) */
 typedef struct ShimmerSmartDock ShimmerSmartDock;
