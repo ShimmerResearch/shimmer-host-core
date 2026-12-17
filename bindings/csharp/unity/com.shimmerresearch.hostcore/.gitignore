@@ -1,0 +1,4 @@
+# Build outputs that assemble.ps1 puts here; never kept in git.
+Runtime/Plugins/*.dll
+Runtime/Plugins/x86_64/
+Runtime/Plugins/Android/libs/

@@ -1,0 +1,13 @@
+{
+  "name": "com.shimmerresearch.hostcore",
+  "version": "0.1.0",
+  "displayName": "Shimmer host-core",
+  "description": "Shimmer3 and Shimmer3R in Unity, through shimmer-host-core's C# binding: configure, stream and decode. Pre-Alpha.",
+  "unity": "2022.3",
+  "author": {
+    "name": "Shimmer Research",
+    "url": "https://www.shimmersensing.com"
+  },
+  "license": "LicenseRef-Shimmer-Hardware",
+  "keywords": ["shimmer", "bluetooth", "biosignals"]
+}

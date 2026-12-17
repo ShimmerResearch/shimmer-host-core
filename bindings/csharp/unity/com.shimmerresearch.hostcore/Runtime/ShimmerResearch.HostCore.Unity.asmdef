@@ -1,0 +1,16 @@
+{
+    "name": "ShimmerResearch.HostCore.Unity",
+    "rootNamespace": "ShimmerResearch.HostCore.Unity",
+    "references": [],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "ShimmerResearch.HostCore.dll"
+    ],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
