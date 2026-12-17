@@ -59,4 +59,4 @@ What the logs show, and what was not established:
   Over BLE, to its address, it passed at 09:27. Over Bluetooth Classic at 09:29 and 09:30 its port
   did not open, three tries each. From 09:29 this machine's scan heard nothing from its address.
 - **Why the unit stopped answering was not established.** It had passed Bluetooth Classic and USB
-  on this machine the day before. It was not power cycled in this sitting.
+  on this machine the day before. Power cycled at about 09:40, it answered again on both links.

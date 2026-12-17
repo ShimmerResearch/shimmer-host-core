@@ -63,8 +63,19 @@
 | `stream.in_stream_overlap` (react-native, BLE) | not covered, 1 run(s): S3BLE-BE69 ble: not yet in the React Native runner |
 | `stream.rest` (react-native, BLE) | passed, 1 run(s): S3BLE-BE69 ble: 1019 samples, 0 missing (0.00 %), 51.200 Hz measured against 51.200, longest silence 150 ms, accel 9.92 m/s^2 |
 | `stream.rollover` (react-native, BLE) | not covered, 1 run(s): S3BLE-BE69 ble: opt-in: a 10-minute stream (--long) |
+| `classic.idle_start` (react-native, BLE) | not covered, 1 run(s): Shimmer3R-9A3F ble: React Native has no Bluetooth Classic link here (iOS has none; Android needs a native module of its own) |
+| `config.sampling_rate` (react-native, BLE) | not covered, 1 run(s): Shimmer3R-9A3F ble: opt-in: it writes the configuration (--write) |
+| `link.data_rate` (react-native, BLE) | passed, 1 run(s): Shimmer3R-9A3F ble: 42971 bytes in 5030 ms, 8.34 KiB/s: 8594 packets, 0 missing, 0 bytes dropped |
+| `link.reconnect_loop` (react-native, BLE) | passed, 1 run(s): Shimmer3R-9A3F ble: 5 cycles connected, streamed 5 s and closed |
+| `link.start_on_connected` (react-native, BLE) | not covered, 1 run(s): Shimmer3R-9A3F ble: not yet in the React Native runner |
+| `smoke.quick` (react-native, BLE) | passed, 1 run(s): Shimmer3R-9A3F ble: Shimmer3R ECG/EMG/Resp (SR47-8-1), LogAndStream v1.01.031, 51.2 Hz, packet size 23; battery 4.05 V; stream 1: 247 samples, 0 missing (0.00 %), 51.200 Hz measured against 51.200, longest silence 41 ms, accel 9.70 m/s^2; stop returned READY; Shimmer3R ECG/EMG/Resp (SR47-8-1), LogAndStream v1.01.031, 51.2 Hz, packet size 23; battery 4.05 V; stream 2: 246 samples, 0 missing (0.00 %), 51.200 Hz measured against 51.200, longest silence 25 ms, accel 9.70 m/s^2; stop returned READY |
+| `soak.config_sessions` (react-native, BLE) | not covered, 1 run(s): Shimmer3R-9A3F ble: the opt-in soak is the Python suite's (-m soak) |
+| `stream.in_stream` (react-native, BLE) | passed, 1 run(s): Shimmer3R-9A3F ble: 505 samples, 0 missing (0.00 %), 51.200 Hz measured against 51.200, longest silence 68 ms, accel 9.70 m/s^2; battery 4.08 V, 93 % |
+| `stream.in_stream_overlap` (react-native, BLE) | not covered, 1 run(s): Shimmer3R-9A3F ble: not yet in the React Native runner |
+| `stream.rest` (react-native, BLE) | passed, 1 run(s): Shimmer3R-9A3F ble: 1015 samples, 0 missing (0.00 %), 51.200 Hz measured against 51.200, longest silence 35 ms, accel 9.70 m/s^2 |
+| `stream.rollover` (react-native, BLE) | not covered, 1 run(s): Shimmer3R-9A3F ble: opt-in: a 10-minute stream (--long) |
 
-**Not run:** not covered: `classic.idle_start` (android), `config.sampling_rate` (android), `link.start_on_connected` (android), `soak.config_sessions` (android), `stream.in_stream_overlap` (android), `stream.rollover` (android), `classic.idle_start` (android), `config.sampling_rate` (android), `link.start_on_connected` (android), `soak.config_sessions` (android), `stream.in_stream_overlap` (android), `stream.rollover` (android), `classic.idle_start` (react-native), `config.sampling_rate` (react-native), `link.data_rate` (react-native), `link.reconnect_loop` (react-native), `link.start_on_connected` (react-native), `smoke.quick` (react-native), `soak.config_sessions` (react-native), `stream.in_stream` (react-native), `stream.in_stream_overlap` (react-native), `stream.rest` (react-native), `stream.rollover` (react-native), `classic.idle_start` (react-native), `config.sampling_rate` (react-native), `link.data_rate` (react-native), `link.reconnect_loop` (react-native), `link.start_on_connected` (react-native), `smoke.quick` (react-native), `soak.config_sessions` (react-native), `stream.in_stream` (react-native), `stream.in_stream_overlap` (react-native), `stream.rest` (react-native), `stream.rollover` (react-native), `classic.idle_start` (react-native), `config.sampling_rate` (react-native), `link.start_on_connected` (react-native), `soak.config_sessions` (react-native), `stream.in_stream_overlap` (react-native), `stream.rollover` (react-native) (the reasons are in the table)
+**Not run:** not covered: `classic.idle_start` (android), `config.sampling_rate` (android), `link.start_on_connected` (android), `soak.config_sessions` (android), `stream.in_stream_overlap` (android), `stream.rollover` (android), `classic.idle_start` (android), `config.sampling_rate` (android), `link.start_on_connected` (android), `soak.config_sessions` (android), `stream.in_stream_overlap` (android), `stream.rollover` (android), `classic.idle_start` (react-native), `config.sampling_rate` (react-native), `link.data_rate` (react-native), `link.reconnect_loop` (react-native), `link.start_on_connected` (react-native), `smoke.quick` (react-native), `soak.config_sessions` (react-native), `stream.in_stream` (react-native), `stream.in_stream_overlap` (react-native), `stream.rest` (react-native), `stream.rollover` (react-native), `classic.idle_start` (react-native), `config.sampling_rate` (react-native), `link.data_rate` (react-native), `link.reconnect_loop` (react-native), `link.start_on_connected` (react-native), `smoke.quick` (react-native), `soak.config_sessions` (react-native), `stream.in_stream` (react-native), `stream.in_stream_overlap` (react-native), `stream.rest` (react-native), `stream.rollover` (react-native), `classic.idle_start` (react-native), `config.sampling_rate` (react-native), `link.start_on_connected` (react-native), `soak.config_sessions` (react-native), `stream.in_stream_overlap` (react-native), `stream.rollover` (react-native), `classic.idle_start` (react-native), `config.sampling_rate` (react-native), `link.start_on_connected` (react-native), `soak.config_sessions` (react-native), `stream.in_stream_overlap` (react-native), `stream.rollover` (react-native) (the reasons are in the table)
 
 ## Findings
 
@@ -72,11 +83,11 @@ Nothing failed on a unit the scan found, and nothing was written to a unit.
 
 - **The Android binding's app passed on both units**, 5 of 5 covered on each: Shimmer3R-9A3F
   first, then Shimmer3-BE69, given as `S3BLE-BE69`, the name it advertises.
-- **React Native passed on Shimmer3-BE69**, 5 of 5 covered, straight after the Android app's run
-  on that unit.
-- **React Native did not find Shimmer3R-9A3F**: two runs, each `not_covered` after 30 s of
-  scanning. The first also ran behind Android's permission prompt for the newly installed app.
-  The second ran with the permission granted.
+- **React Native passed on both units**, 5 of 5 covered on each: Shimmer3-BE69 straight after the
+  Android app's run on it, and Shimmer3R-9A3F at 09:41, once it had been power cycled.
+- **Before the power cycle React Native did not find Shimmer3R-9A3F**: two runs, each
+  `not_covered` after 30 s of scanning. The first also ran behind Android's permission prompt for
+  the newly installed app. The second ran with the permission granted.
 - **After the Android app's last link to it, the Shimmer3R went unheard by name.** That link
   closed at 09:20:10. Then:
   - 09:20:31 and 09:21:32: the React Native scans found no `Shimmer3R-9A3F*`.
@@ -89,11 +100,14 @@ Nothing failed on a unit the scan found, and nothing was written to a unit.
   - 09:28 to 09:30: its Bluetooth Classic port did not open from the laptop, in four attempts,
     and from 09:29 the laptop's scan heard nothing from its address
     ([the laptop's run](2026-12-17-windows11-laptop-hil-csharp-java-python.md)).
+  - About 09:40: power cycled. The React Native run above then found it by name and passed.
+  - 11:01: the laptop's scan again heard its address with no name, after that run's links. Its
+    Bluetooth Classic port had opened a minute before
+    ([the web page's run](2026-12-17-windows11-laptop-hil-web-classic.md)), so the missing name alone does not stop Bluetooth Classic.
 - **This is the third Shimmer3R to go unheard after a link from a phone**
   ([2026-12-14](2026-12-14-redmi9a-android10-hil-android.md), on two others). New here: another
   host's scan heard it without its name, where on 2026-12-14 a laptop found the units by name
-  throughout; and it then refused Bluetooth Classic and stopped advertising. It was not power
-  cycled in this sitting.
+  throughout; and once it also refused Bluetooth Classic and stopped advertising.
 - **The Shimmer3 did not show it.** React Native's scan found BE69 at once after the Android
   app's links to it. On 2026-12-14 a Shimmer3 had not been tried.
 - **The cause was not established.**
