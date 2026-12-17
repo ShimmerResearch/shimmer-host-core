@@ -19,7 +19,7 @@ serial stack) and its clocks, and each language binds one C interface.
 > section 4, *API Support Policy*, of Shimmer's
 > [Support Policy](https://www.shimmersensing.com/wp-content/uploads/2026/09/Shimmer-Support-Policy-0926.pdf)
 > (September 2026). The C ABI still gains calls with each release, so expect changes. Each binding
-> is released on its own, once its hardware test has passed at the release commit:
+> is released on its own, once its hardware tests have passed:
 > [docs/RELEASING.md](docs/RELEASING.md).
 
 ## What it covers
