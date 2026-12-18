@@ -277,7 +277,9 @@ await session.close();
 ```
 
 The session also has a promise for each of these protocol calls. `writeCalibrationDump(bytes)`
-resolves with its `ConfigurationResult`, as `writeCalibration` does. `setCrcMode(mode)`,
+resolves with its `ConfigurationResult`, as `writeCalibration` does, and so does
+`writeConfigurationMemory(address, data)`, which puts the bytes into the configuration at that
+address and writes it whole, as `writeConfiguration` does. `setCrcMode(mode)`,
 `writeExpansionBoardMemory(offset, data)` and `writeExpansionBoard(boardId, revision,
 specialRevision)` resolve with their `CommandResult`, complete or not. `readConfigurationMemory(address,
 length)` and `readExpansionBoardMemory(offset, length)` resolve with the bytes read, a copy of
