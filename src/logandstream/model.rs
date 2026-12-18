@@ -24,7 +24,7 @@
 use crate::common::battery::{battery_percentage, battery_volts, BATTERY_ERROR_VOLTS};
 use crate::common::kinematic::{KinematicCalibration, INFOMEM, RADIO_DUMP, SD_HEADER};
 use crate::logandstream::audio::{sound_level_db_a, SOUND_LEVEL_CHANNEL, SOUND_LEVEL_UNITS};
-use crate::logandstream::calibration::GyroOnTheFly;
+use crate::logandstream::calibration::{CalibrationFile, GyroOnTheFly};
 use crate::logandstream::sensors::{
     adc_millivolts, bmp581, bridge_amp_millivolts, exg_millivolts_per_count, exg_mode, gsr,
     skin_temperature, Bmp180, Bmp280, Bmp390, ExgChip, ExgMode,
@@ -489,7 +489,7 @@ const LIS3MDL_ALIGNMENT: [[i8; 3]; 3] = [[1, 0, 0], [0, -1, 0], [0, 0, -1]];
 
 /// Every (sensor ID, range) the device has a calibration for, at its defaults; with a Shimmer3R's
 /// high-g accel and second mag where its board carries them.
-fn default_calibrations(
+pub(crate) fn default_calibrations(
     imu: Imu,
     high_g_accel: bool,
     alt_mag: bool,
@@ -2024,25 +2024,14 @@ impl DeviceModel {
     /// with its time. A later record for the same sensor and range replaces an earlier one; a
     /// truncated one ends it.
     pub fn apply_calibration_dump(&mut self, dump: &[u8]) {
-        if dump.iter().all(|&b| b == 0) || dump.len() <= 2 {
-            return;
-        }
-        let mut i = 10;
-        while dump.len().saturating_sub(i) > 12 {
-            // As the Java computes it, sign extension and all.
-            let sensor_id =
-                (((dump[i + 1] as i8 as i32) << 8 | dump[i] as i8 as i32) & 0xFFFF) as u16;
-            let range = dump[i + 2];
-            let end = i + 12 + dump[i + 3] as usize;
-            if end > dump.len() {
-                break;
+        for r in CalibrationFile::parse(dump).records {
+            // The sensor ID as the Java computes it, sign extension and all: a low byte of 0x80
+            // or more fills the high byte.
+            let [lo, hi] = r.sensor_id.to_le_bytes();
+            let sensor_id = (((hi as i8 as i32) << 8 | lo as i8 as i32) & 0xFFFF) as u16;
+            if let Some(c) = self.calibration_mut(sensor_id, r.range) {
+                c.parse_dump_record(r.time, &r.bytes, RADIO_DUMP);
             }
-            let record = dump[i + 12..end].to_vec();
-            let time: [u8; 8] = dump[i + 4..i + 12].try_into().unwrap();
-            if let Some(c) = self.calibration_mut(sensor_id, range) {
-                c.parse_dump_record(time, &record, RADIO_DUMP);
-            }
-            i = end;
         }
     }
 

@@ -292,7 +292,12 @@ what byte 232 does as the firmware reads it with Start Logging On Button Press a
 without the event channel; `sound_level_supported_by_readback(written, read_back)` says from byte
 233 as written and as read back whether the firmware has the sound-level channel, None where the
 write asked nothing. `default_text(key)` is what an empty `device_name` or `trial_name` becomes,
-for the field's placeholder, and `blank` says the bytes were never written (the first six 0xFF). `FileRecords.parse_event_file(data)`,
+for the field's placeholder, and `blank` says the bytes were never written (the first six 0xFF).
+Calibrations apart from a device (C ABI 46), in `shimmer_host_core.logandstream`:
+`parse_calibration_dump` and `calibration_dump_bytes` read and build a calibration dump,
+`parse_calibration_record` and `calibration_record` an inertial sensor's 21-byte record, and
+`calibration_defaults(imu, sensor_id)` and `default_calibration(imu, sensor_id, range)` give each
+sensor's defaults by `Imu`. `FileRecords.parse_event_file(data)`,
 `parse_audio_wav_header(data, file_length)` and `parse_audio_fingerprint_file(data)` read the
 files the firmware writes beside a data file into a `header` and `records`, each a dict of numbers
 and text by key, or raise `ValueError` saying why a file does not read. `sd_companion_kinds()` lists

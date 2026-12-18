@@ -429,6 +429,11 @@ the event channel; `soundLevelSupportedByReadback(lib, written, readBack)` says 
 written and as read back whether the firmware has the sound-level channel, null where the write asked
 nothing. `c.defaultText(key)` is what an empty `device_name` or `trial_name` becomes, for the field's
 placeholder, and `c.blank` says the bytes were never written (the first six 0xFF).
+Calibrations apart from a device (C ABI 46): `parseCalibrationDump(lib, bytes)` and
+`calibrationDumpBytes(lib, version, records)` read and build a calibration dump,
+`parseCalibrationRecord(lib, bytes, scale)` and `calibrationRecord(lib, values, scale)` an inertial
+sensor's 21-byte record, and `calibrationDefaults(lib, imu, sensorId)` and
+`defaultCalibration(lib, imu, sensorId, range)` give each sensor's defaults by `Imu`.
 
 ```ts
 await session.probeAudio();

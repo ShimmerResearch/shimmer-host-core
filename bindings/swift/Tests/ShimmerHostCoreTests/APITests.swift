@@ -52,7 +52,7 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
     @Test func theLibraryIsTheVersionThisBindingWasBuiltFor() {
         #expect(libraryVersion() == "0.1.0")
         // The ABI this binding covers: a new one needs the binding brought up to it.
-        #expect(libraryAbiVersion() == 45)
+        #expect(libraryAbiVersion() == 46)
     }
 
     @Test func theDefaultReconnectPolicyTriesASecondAfterTheLossAndAllowsATryThirtySeconds() throws {
@@ -1017,6 +1017,97 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
         #expect(VerisenseCalibration.firmwareHasBlob(major: 2, minor: 0, internal: 4))
         #expect(!VerisenseCalibration.firmwareHasBlob(major: 2, minor: 0, internal: 3))
         #expect(VerisenseCalibration.crc(Data("123456789".utf8)) == 0x29B1)
+    }
+}
+
+/// A Shimmer3's and Shimmer3R's calibrations apart from a device (C ABI 46): a calibration dump
+/// read and built, an inertial sensor's 21-byte record read and written, and each sensor's defaults.
+@Suite struct CalibrationCodecTests {
+    let identity: [Double] = [1, 0, 0, 0, 1, 0, 0, 0, 1]
+    let kionix = CalibrationValues(offset: [2047, 2047, 2047], sensitivity: [83, 83, 83], alignment: [0, -1, 0, -1, 0, 0, 0, 0, -1])
+
+    @Test func aTwoRecordDumpGoesRoundUnchanged() throws {
+        let record = try CalibrationCodecs.record(kionix)
+        #expect(record == Data([7, 0xFF, 7, 0xFF, 7, 0xFF, 0, 83, 0, 83, 0, 83, 0, 0x9C, 0, 0x9C, 0, 0, 0, 0, 0x9C]))
+        let version = CalibrationDumpVersion(hardwareVersion: 10, firmwareIdentifier: 3, firmwareMajor: 1, firmwareMinor: 0, firmwareInternal: 22)
+        let records = [
+            CalibrationDumpRecord(sensorId: 0x0100, range: 0, time: Data(count: 8), data: record),
+            CalibrationDumpRecord(sensorId: 0x0200, range: 2, time: Data([1, 2, 3, 4, 5, 6, 7, 8]), data: record),
+        ]
+        let dump = try CalibrationCodecs.dumpBytes(version: version, records: records)
+        let parsed = try CalibrationCodecs.parseDump(dump)
+        #expect(parsed.statedLength == dump.count - 2)
+        #expect(parsed.version == version && parsed.records == records)
+        #expect(try CalibrationCodecs.dumpBytes(version: parsed.version, records: parsed.records) == dump)
+        #expect(CalibrationCodecs.parseRecord(parsed.records[1].data) == kionix)
+    }
+
+    @Test func anAllZeroDumpHoldsNoRecordsAndARecordCutShortIsDropped() throws {
+        #expect(try CalibrationCodecs.parseDump(Data(count: 64)).records.isEmpty)
+        let one = try CalibrationCodecs.dumpBytes(
+            version: CalibrationDumpVersion(hardwareVersion: 3, firmwareIdentifier: 2, firmwareMajor: 0, firmwareMinor: 11, firmwareInternal: 5),
+            records: [CalibrationDumpRecord(sensorId: 1, range: 0, time: Data(count: 8), data: try CalibrationCodecs.record(kionix))])
+        let cut = try CalibrationCodecs.parseDump(one.prefix(one.count - 5))
+        #expect(cut.records.isEmpty && cut.version.hardwareVersion == 3)
+    }
+
+    @Test func whatADumpCannotHoldIsRefused() {
+        let version = CalibrationDumpVersion(hardwareVersion: 10, firmwareIdentifier: 3, firmwareMajor: 1, firmwareMinor: 0, firmwareInternal: 22)
+        for bad in [
+            CalibrationDumpRecord(sensorId: 37, range: 0, time: Data(count: 7), data: Data(count: 21)),
+            CalibrationDumpRecord(sensorId: 37, range: 0, time: Data(count: 8), data: Data(count: 256)),
+        ] {
+            #expect(throws: ShimmerLibraryError.self) { _ = try CalibrationCodecs.dumpBytes(version: version, records: [bad]) }
+        }
+        var tooBig = version
+        tooBig.firmwareMinor = 256
+        #expect(throws: ShimmerLibraryError.self) { _ = try CalibrationCodecs.dumpBytes(version: tooBig, records: []) }
+    }
+
+    @Test func aRecordReadsBigEndianWithTheAlignmentInHundredths() {
+        let record = Data([0x00, 0x64, 0x00, 0xC8, 0xFF, 0xCE, 0x03, 0xE8, 0x03, 0xE8, 0x03, 0xE8, 100, 0, 0, 0, 100, 0, 0, 0, 100])
+        #expect(CalibrationCodecs.parseRecord(record) == CalibrationValues(offset: [100, 200, -50], sensitivity: [1000, 1000, 1000], alignment: identity))
+        let gyro = Data([0, 0, 0, 0, 0, 0, 0x33, 0x2C, 0x33, 0x2C, 0x33, 0x2C, 100, 0, 0, 0, 100, 0, 0, 0, 100])
+        #expect(CalibrationCodecs.parseRecord(gyro, sensitivityScale: 100)?.sensitivity == [131, 131, 131])
+        #expect(CalibrationCodecs.parseRecord(Data(repeating: 0xFF, count: 21)) == nil)
+        #expect(CalibrationCodecs.parseRecord(Data(count: 21)) == nil)
+        #expect(CalibrationCodecs.parseRecord(Data(repeating: 0x11, count: 20)) == nil)
+        #expect(CalibrationCodecs.parseRecord(record, sensitivityScale: 0) == nil)
+    }
+
+    @Test func aRecordWrittenTruncatesOffsetsAndKeepsAGyrosHundredths() throws {
+        let v = CalibrationValues(offset: [2047, -5, 100], sensitivity: [83, 84, 85], alignment: [0, -1, 0, -1, 0, 0, 0, 0, -1])
+        #expect(CalibrationCodecs.parseRecord(try CalibrationCodecs.record(v)) == v)
+        let truncated = try CalibrationCodecs.record(CalibrationValues(offset: [2.9, -2.9, 100.4], sensitivity: [1, 1, 1], alignment: identity))
+        #expect(CalibrationCodecs.parseRecord(truncated)?.offset == [2, -2, 100])
+        let scaled = try CalibrationCodecs.record(
+            CalibrationValues(offset: [0, 0, 0], sensitivity: [131, 65.5, 32.8], alignment: identity), sensitivityScale: 100)
+        #expect(CalibrationCodecs.parseRecord(scaled, sensitivityScale: 100)?.sensitivity == [131, 65.5, 32.8])
+        #expect(throws: ShimmerLibraryError.self) { _ = try CalibrationCodecs.record(kionix, sensitivityScale: 0) }
+    }
+
+    func sensitivity(_ imu: Imu, _ sensorId: Int, _ range: Int) -> Double? {
+        CalibrationCodecs.defaultCalibration(imu: imu, sensorId: sensorId, range: range)?.values.sensitivity[0]
+    }
+
+    @Test func eachSensorsDefaultsByImuSensorAndRange() throws {
+        #expect((0..<4).map { sensitivity(.shimmer3, 31, $0) } == [1631, 815, 408, 135])
+        #expect([0, 2, 3, 1].map { sensitivity(.shimmer3NewImu, 31, $0) } == [1671, 836, 418, 209])
+        #expect(sensitivity(.shimmer3R, 37, 0) == 1672)
+        #expect(sensitivity(.shimmer3R, 38, 5) == 7)
+        let gyro = try #require(CalibrationCodecs.defaults(imu: .shimmer3R, sensorId: 38))
+        #expect(gyro == CalibrationDefaults(unit: "deg/s", sensitivityScale: 100, ranges: [0, 1, 2, 3, 4, 5], defaultRange: 0))
+        #expect((0..<4).map { sensitivity(.shimmer3R, 41, $0) } == [6842, 3421, 2281, 1711])
+        #expect(CalibrationCodecs.defaultCalibration(imu: .shimmer3R, sensorId: 40, range: 0)?.values.offset == [10, 10, 10])
+        #expect(CalibrationCodecs.defaultCalibration(imu: .shimmer3R, sensorId: 39, range: 0)?.unit == "m/(s^2)")
+    }
+
+    @Test func aShimmer3sLsm303dlhcMagFallsBackToRange1AndASensorTheImuLacksHasNoDefaults() throws {
+        let mag = try #require(CalibrationCodecs.defaultCalibration(imu: .shimmer3, sensorId: 32, range: 0))
+        #expect(mag.range == 1 && mag.values.sensitivity == [1100, 1100, 980] && mag.unit == "local_flux")
+        #expect(CalibrationCodecs.defaults(imu: .shimmer3, sensorId: 32)?.defaultRange == 1)
+        #expect(CalibrationCodecs.defaultCalibration(imu: .shimmer3, sensorId: 40, range: 0) == nil)
+        #expect(CalibrationCodecs.defaults(imu: .shimmer3, sensorId: 41) == nil)
     }
 }
 

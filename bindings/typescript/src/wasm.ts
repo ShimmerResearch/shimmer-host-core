@@ -238,6 +238,59 @@ export interface Exports {
   shimmer_host_core_logandstream_sound_level_supported_by_readback(written: number, readBack: number): number;
   shimmer_host_core_logandstream_config_default_text(c: Handle, key: Ptr): Ptr;
   shimmer_host_core_logandstream_config_blank(c: Handle): number;
+  shimmer_host_core_logandstream_calibration_codec_new(): Handle;
+  shimmer_host_core_logandstream_calibration_codec_free(c: Handle): void;
+  shimmer_host_core_logandstream_calibration_codec_parse_dump(c: Handle, data: Ptr, len: number): number;
+  shimmer_host_core_logandstream_calibration_codec_start_dump(
+    c: Handle,
+    hardwareVersion: number,
+    firmwareIdentifier: number,
+    firmwareMajor: number,
+    firmwareMinor: number,
+    firmwareInternal: number,
+  ): number;
+  shimmer_host_core_logandstream_calibration_codec_dump_header(c: Handle, count: Ptr): Ptr;
+  shimmer_host_core_logandstream_calibration_codec_record_count(c: Handle): number;
+  shimmer_host_core_logandstream_calibration_codec_record_sensor_id(c: Handle, i: number): number;
+  shimmer_host_core_logandstream_calibration_codec_record_range(c: Handle, i: number): number;
+  shimmer_host_core_logandstream_calibration_codec_record_time(c: Handle, i: number, len: Ptr): Ptr;
+  shimmer_host_core_logandstream_calibration_codec_record_bytes(c: Handle, i: number, len: Ptr): Ptr;
+  shimmer_host_core_logandstream_calibration_codec_add_record(
+    c: Handle,
+    sensorId: number,
+    range: number,
+    time: Ptr,
+    timeLen: number,
+    data: Ptr,
+    len: number,
+  ): number;
+  shimmer_host_core_logandstream_calibration_codec_dump(c: Handle, len: Ptr): Ptr;
+  shimmer_host_core_logandstream_calibration_codec_parse_record(
+    c: Handle,
+    data: Ptr,
+    len: number,
+    sensitivityScale: number,
+    count: Ptr,
+  ): Ptr;
+  shimmer_host_core_logandstream_calibration_codec_record(
+    c: Handle,
+    offset: Ptr,
+    sensitivity: Ptr,
+    alignment: Ptr,
+    sensitivityScale: number,
+    len: Ptr,
+  ): Ptr;
+  shimmer_host_core_logandstream_calibration_codec_default(
+    c: Handle,
+    imu: number,
+    sensorId: number,
+    range: number,
+    count: Ptr,
+  ): Ptr;
+  shimmer_host_core_logandstream_default_calibration_ranges(imu: number, sensorId: number): number;
+  shimmer_host_core_logandstream_default_calibration_range(imu: number, sensorId: number, range: number): number;
+  shimmer_host_core_logandstream_calibration_sensitivity_scale(sensorId: number): number;
+  shimmer_host_core_logandstream_calibration_unit(sensorId: number): Ptr;
   shimmer_host_core_logandstream_button_mode_records_presses(raw: number): number;
   shimmer_host_core_logandstream_button_mode_logging(raw: number): number;
   shimmer_host_core_logandstream_join_button_mode(recordsPresses: number, logging: number): number;
@@ -1756,6 +1809,141 @@ export class WasmCore implements Core {
 
   logandstreamConfigBlank(c: Handle): number {
     return this.x.shimmer_host_core_logandstream_config_blank(c);
+  }
+
+  logandstreamCalibrationCodecNew(): Handle {
+    return this.x.shimmer_host_core_logandstream_calibration_codec_new();
+  }
+
+  logandstreamCalibrationCodecFree(c: Handle): void {
+    this.x.shimmer_host_core_logandstream_calibration_codec_free(c);
+  }
+
+  logandstreamCalibrationCodecParseDump(c: Handle, data: Uint8Array): number {
+    return this.withBytes(data, (ptr, len) =>
+      this.x.shimmer_host_core_logandstream_calibration_codec_parse_dump(c, ptr, len),
+    );
+  }
+
+  logandstreamCalibrationCodecStartDump(
+    c: Handle,
+    hardwareVersion: number,
+    firmwareIdentifier: number,
+    firmwareMajor: number,
+    firmwareMinor: number,
+    firmwareInternal: number,
+  ): number {
+    return this.x.shimmer_host_core_logandstream_calibration_codec_start_dump(
+      c,
+      hardwareVersion,
+      firmwareIdentifier,
+      firmwareMajor,
+      firmwareMinor,
+      firmwareInternal,
+    );
+  }
+
+  logandstreamCalibrationCodecDumpHeader(c: Handle): Float64Array {
+    return this.doublesOut(this.x.shimmer_host_core_logandstream_calibration_codec_dump_header(c, this.scratch));
+  }
+
+  logandstreamCalibrationCodecRecordCount(c: Handle): number {
+    return this.x.shimmer_host_core_logandstream_calibration_codec_record_count(c);
+  }
+
+  logandstreamCalibrationCodecRecordSensorId(c: Handle, i: number): number {
+    return this.x.shimmer_host_core_logandstream_calibration_codec_record_sensor_id(c, i);
+  }
+
+  logandstreamCalibrationCodecRecordRange(c: Handle, i: number): number {
+    return this.x.shimmer_host_core_logandstream_calibration_codec_record_range(c, i);
+  }
+
+  logandstreamCalibrationCodecRecordTime(c: Handle, i: number): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_host_core_logandstream_calibration_codec_record_time(c, i, this.scratch));
+  }
+
+  logandstreamCalibrationCodecRecordBytes(c: Handle, i: number): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_host_core_logandstream_calibration_codec_record_bytes(c, i, this.scratch));
+  }
+
+  logandstreamCalibrationCodecAddRecord(
+    c: Handle,
+    sensorId: number,
+    range: number,
+    time: Uint8Array,
+    data: Uint8Array,
+  ): number {
+    return this.withBytes(time, (timePtr, timeLen) =>
+      this.withBytes(data, (dataPtr, dataLen) =>
+        this.x.shimmer_host_core_logandstream_calibration_codec_add_record(
+          c,
+          sensorId,
+          range,
+          timePtr,
+          timeLen,
+          dataPtr,
+          dataLen,
+        ),
+      ),
+    );
+  }
+
+  logandstreamCalibrationCodecDump(c: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_host_core_logandstream_calibration_codec_dump(c, this.scratch));
+  }
+
+  logandstreamCalibrationCodecParseRecord(c: Handle, data: Uint8Array, sensitivityScale: number): Float64Array {
+    return this.withBytes(data, (ptr, len) =>
+      this.doublesOut(
+        this.x.shimmer_host_core_logandstream_calibration_codec_parse_record(c, ptr, len, sensitivityScale, this.scratch),
+      ),
+    );
+  }
+
+  logandstreamCalibrationCodecRecord(
+    c: Handle,
+    offset: ArrayLike<number>,
+    sensitivity: ArrayLike<number>,
+    alignment: ArrayLike<number>,
+    sensitivityScale: number,
+  ): Uint8Array<ArrayBuffer> | null {
+    const values = [...Array.from(offset), ...Array.from(sensitivity), ...Array.from(alignment)];
+    const [s, a] = [8 * offset.length, 8 * (offset.length + sensitivity.length)];
+    return this.withDoubles(values, (ptr) =>
+      this.bytesOut(
+        this.x.shimmer_host_core_logandstream_calibration_codec_record(
+          c,
+          ptr,
+          ptr + s,
+          ptr + a,
+          sensitivityScale,
+          this.scratch,
+        ),
+      ),
+    );
+  }
+
+  logandstreamCalibrationCodecDefault(c: Handle, imu: number, sensorId: number, range: number): Float64Array {
+    return this.doublesOut(
+      this.x.shimmer_host_core_logandstream_calibration_codec_default(c, imu, sensorId, range, this.scratch),
+    );
+  }
+
+  logandstreamDefaultCalibrationRanges(imu: number, sensorId: number): number {
+    return this.x.shimmer_host_core_logandstream_default_calibration_ranges(imu, sensorId) >>> 0;
+  }
+
+  logandstreamDefaultCalibrationRange(imu: number, sensorId: number, range: number): number {
+    return this.x.shimmer_host_core_logandstream_default_calibration_range(imu, sensorId, range);
+  }
+
+  logandstreamCalibrationSensitivityScale(sensorId: number): number {
+    return this.x.shimmer_host_core_logandstream_calibration_sensitivity_scale(sensorId);
+  }
+
+  logandstreamCalibrationUnit(sensorId: number): string | null {
+    return this.text(this.x.shimmer_host_core_logandstream_calibration_unit(sensorId));
   }
 
   logandstreamButtonModeRecordsPresses(raw: number): number {

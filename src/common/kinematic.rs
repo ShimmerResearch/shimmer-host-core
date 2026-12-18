@@ -115,6 +115,64 @@ pub const SD_HEADER: u8 = 1;
 pub const INFOMEM: u8 = 3;
 pub const RADIO_DUMP: u8 = 4;
 
+const ALIGNMENT_SCALE: f64 = 100.0;
+
+/// A record holds no calibration: too short, or blank (all 0xFF or all zero), as
+/// UtilShimmer.isAllFF and isAllZeros find it.
+fn is_blank(record: &[u8]) -> bool {
+    record.len() < 21 || record.iter().all(|&b| b == 0xFF) || record.iter().all(|&b| b == 0)
+}
+
+/// CalibDetailsKinematic.parseCalParamByteArray's arithmetic: a 21-byte record's offsets and
+/// sensitivities as big-endian i16, each sensitivity divided by `sensitivity_scale` (100 for a
+/// gyro, 1 otherwise), then the alignment matrix as nine i8 / 100, row by row. None for a record
+/// that holds no calibration (`is_blank`). Bytes past the 21st are not read.
+pub fn decode_record(record: &[u8], sensitivity_scale: f64) -> Option<([f64; 3], Matrix, Matrix)> {
+    if is_blank(record) {
+        return None;
+    }
+    let i16be = |i: usize| i16::from_be_bytes([record[i], record[i + 1]]) as f64;
+    let f: Vec<f64> = (0..6)
+        .map(|k| i16be(2 * k))
+        .chain((12..21).map(|i| record[i] as i8 as f64))
+        .collect();
+    let am: Vec<f64> = (0..9).map(|i| f[6 + i] / ALIGNMENT_SCALE).collect();
+    let alignment = [
+        [am[0], am[1], am[2]],
+        [am[3], am[4], am[5]],
+        [am[6], am[7], am[8]],
+    ];
+    let mut sensitivity = [[f[3], 0.0, 0.0], [0.0, f[4], 0.0], [0.0, 0.0, f[5]]];
+    for (i, row) in sensitivity.iter_mut().enumerate() {
+        row[i] /= sensitivity_scale;
+    }
+    Some(([f[0], f[1], f[2]], sensitivity, alignment))
+}
+
+/// CalibDetailsKinematic.generateCalParamByteArray's arithmetic: offsets cast to whole counts
+/// (truncated toward zero), sensitivities times `sensitivity_scale` and rounded half up, each as
+/// big-endian i16; then the alignment in hundredths, rounded half up, as i8. A value beyond what
+/// its bytes hold keeps its low bytes, as the Java's (int) cast does, and one that is not a number
+/// is 0.
+pub fn encode_record(
+    offset: [f64; 3],
+    sensitivity: &Matrix,
+    alignment: &Matrix,
+    sensitivity_scale: f64,
+) -> [u8; 21] {
+    let mut r = [0u8; 21];
+    for i in 0..3 {
+        let o = offset[i] as i32;
+        let s = java_round(sensitivity[i][i] * sensitivity_scale) as i32;
+        r[2 * i..2 * i + 2].copy_from_slice(&[(o >> 8) as u8, o as u8]);
+        r[6 + 2 * i..8 + 2 * i].copy_from_slice(&[(s >> 8) as u8, s as u8]);
+        for j in 0..3 {
+            r[12 + 3 * i + j] = java_round(alignment[i][j] * ALIGNMENT_SCALE) as i32 as u8;
+        }
+    }
+    r
+}
+
 /// One inertial sensor at one range: its defaults, and the current values read from the device.
 /// Each current array falls back to its default on its own, as in the Java ("valid").
 #[derive(Debug, Clone)]
@@ -133,8 +191,6 @@ pub struct KinematicCalibration {
     pub calib_time_ms: i64,
     sensitivity_scale: f64,
 }
-
-const ALIGNMENT_SCALE: f64 = 100.0;
 
 /// inverse(alignment) x inverse(sensitivity), as CalibArraysKinematic precomputes it.
 fn premultiplied(alignment: &Matrix, sensitivity: &Matrix) -> Matrix {
@@ -168,35 +224,18 @@ impl KinematicCalibration {
         }
     }
 
-    /// A record holds no calibration: too short, or blank (all 0xFF or all zero).
-    fn is_blank(record: &[u8]) -> bool {
-        record.len() < 21 || record.iter().all(|&b| b == 0xFF) || record.iter().all(|&b| b == 0)
-    }
-
     /// CalibDetailsKinematic.parseCalParamByteArray: a 21-byte record, offsets and sensitivities
     /// as big-endian i16, then the alignment matrix as nine i8 / 100. A record shorter than that,
     /// whose length a device's calibration dump states, holds no calibration and is skipped.
     pub fn parse(&mut self, record: &[u8], source: u8) {
-        if source < self.source || Self::is_blank(record) {
+        if source < self.source {
             return;
         }
+        let Some((offset, sensitivity, alignment)) = decode_record(record, self.sensitivity_scale)
+        else {
+            return;
+        };
         self.source = source;
-        let i16be = |i: usize| i16::from_be_bytes([record[i], record[i + 1]]) as f64;
-        let f: Vec<f64> = (0..6)
-            .map(|k| i16be(2 * k))
-            .chain((12..21).map(|i| record[i] as i8 as f64))
-            .collect();
-        let am: Vec<f64> = (0..9).map(|i| f[6 + i] / ALIGNMENT_SCALE).collect();
-        let alignment = [
-            [am[0], am[1], am[2]],
-            [am[3], am[4], am[5]],
-            [am[6], am[7], am[8]],
-        ];
-        let mut sensitivity = [[f[3], 0.0, 0.0], [0.0, f[4], 0.0], [0.0, 0.0, f[5]]];
-        for (i, row) in sensitivity.iter_mut().enumerate() {
-            row[i] /= self.sensitivity_scale;
-        }
-        let offset = [f[0], f[1], f[2]];
         self.set_nudged(offset, sensitivity, alignment);
     }
 
@@ -251,12 +290,17 @@ impl KinematicCalibration {
         Ok(())
     }
 
+    /// What a record's sensitivities are divided by: 100 for a gyro, 1 otherwise.
+    pub fn sensitivity_scale(&self) -> f64 {
+        self.sensitivity_scale
+    }
+
     /// CalibDetails.parseCalibDump: a calibration dump's record, with the time it was calibrated
     /// (the record's 8 bytes of 32768 Hz ticks, LSB first). A record that holds no calibration
     /// (blank, or too short) leaves the time too.
     pub fn parse_dump_record(&mut self, time: [u8; 8], record: &[u8], source: u8) {
         let time_ms = rtc_ms_from_ticks(time);
-        if (time_ms > self.calib_time_ms || source >= self.source) && !Self::is_blank(record) {
+        if (time_ms > self.calib_time_ms || source >= self.source) && !is_blank(record) {
             self.calib_time_ms = time_ms;
             self.parse(record, source);
         }
@@ -281,17 +325,7 @@ impl KinematicCalibration {
                 self.default_alignment,
             ),
         };
-        let mut r = [0u8; 21];
-        for i in 0..3 {
-            let o = offset[i] as i32;
-            let s = java_round(sensitivity[i][i] * self.sensitivity_scale) as i32;
-            r[2 * i..2 * i + 2].copy_from_slice(&[(o >> 8) as u8, o as u8]);
-            r[6 + 2 * i..8 + 2 * i].copy_from_slice(&[(s >> 8) as u8, s as u8]);
-            for j in 0..3 {
-                r[12 + 3 * i + j] = java_round(alignment[i][j] * ALIGNMENT_SCALE) as i32 as u8;
-            }
-        }
-        r
+        encode_record(offset, &sensitivity, &alignment, self.sensitivity_scale)
     }
 
     /// CalibArraysKinematic.updateOffsetVector: replaces the offset as is, not rounded.

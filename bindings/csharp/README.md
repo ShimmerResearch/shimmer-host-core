@@ -154,6 +154,10 @@ C ABI 22 adds the event channel and audio recording:
   asked nothing. `DefaultText(key)` is what an empty `device_name` (`Shimmer_` and the MAC address's
   last four hex digits) or `trial_name` (`DefaultTrial`) becomes, for the field's placeholder, and
   `IsBlank` says the bytes were never written (the first six 0xFF).
+- **Calibrations apart from a device (C ABI 46):** `CalibrationCodecs.ParseDump` and `DumpBytes`
+  read and build a calibration dump, `ParseRecord` and `Record` an inertial sensor's 21-byte record,
+  and `Defaults(imu, sensorId)` and `Default(imu, sensorId, range)` give each sensor's defaults by
+  `Imu`, for a host that edits calibrations with no device connected.
 - **The files beside a data file:** `FileRecords` reads an event file, an audio WAV's header (with
   the file's length, where the host knows it) and an audio fingerprint file. `SdCompanionKind.All`
   lists the kinds; the protocol's `SdCompanionPath` and `SdDataPathForCompanion` give a data path's

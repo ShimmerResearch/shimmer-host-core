@@ -8,10 +8,10 @@
 //! (ShimmerDevice.calibByteDumpGenerate, `CalibrationDump`), and a calibration set into the
 //! configuration bytes' calibration block (`Configuration::set_calibration`).
 
-use crate::common::kinematic::{KinematicCalibration, Matrix};
+use crate::common::kinematic::{decode_record, encode_record, KinematicCalibration, Matrix};
 use crate::common::time::rtc_ticks_from_ms;
 use crate::logandstream::configure::{self, Configuration};
-use crate::logandstream::model::DeviceModel;
+use crate::logandstream::model::{default_calibrations, DeviceModel, Imu};
 
 /// One of a device's calibrations as a host shows it (ABI 13): what `KinematicCalibration` holds,
 /// with the sensor and range named as the configuration names them.
@@ -124,7 +124,7 @@ impl DeviceModel {
     /// values are unchanged: this only says so. Found afresh from what was read (the calibration
     /// dump, the configuration's blocks, or an SD file's header), so none before the handshake.
     pub fn calibration_warnings(&self) -> Vec<CalibrationWarning> {
-        use crate::logandstream::model::{Imu, SENSOR_ANALOG_ACCEL};
+        use crate::logandstream::model::SENSOR_ANALOG_ACCEL;
         if !matches!(self.imu, Imu::Shimmer3 | Imu::Shimmer3NewImu) {
             return Vec::new();
         }
@@ -270,17 +270,25 @@ impl CalibrationDump {
     /// first), range, record length and calibration time (8 bytes of 32768 Hz ticks, LSB first),
     /// and its 21-byte record (CalibDetails.generateCalibDump).
     pub fn bytes(&self) -> Vec<u8> {
-        let mut dump = vec![0, 0];
-        dump.extend(self.version);
-        for ((sensor_id, range), calibration) in &self.calibrations {
-            dump.extend(sensor_id.to_le_bytes());
-            dump.extend([*range, 21]);
-            dump.extend(rtc_ticks_from_ms(calibration.calib_time_ms));
-            dump.extend(calibration.record());
-        }
-        let length = (dump.len() - 2) as u16;
-        dump[..2].copy_from_slice(&length.to_le_bytes());
-        dump
+        let v = self.version;
+        let mut file = CalibrationFile::new(
+            u16::from_le_bytes([v[0], v[1]]),
+            u16::from_le_bytes([v[2], v[3]]),
+            u16::from_le_bytes([v[4], v[5]]),
+            v[6],
+            v[7],
+        );
+        file.records = self
+            .calibrations
+            .iter()
+            .map(|((sensor_id, range), calibration)| CalibrationFileRecord {
+                sensor_id: *sensor_id,
+                range: *range,
+                time: rtc_ticks_from_ms(calibration.calib_time_ms),
+                bytes: calibration.record().to_vec(),
+            })
+            .collect();
+        file.bytes()
     }
 }
 
@@ -333,6 +341,236 @@ impl Configuration {
         calibration.set_current(offset, sensitivity, alignment)?;
         self.bytes[at..at + 21].copy_from_slice(&calibration.record());
         Ok(())
+    }
+}
+
+// --- Calibrations apart from a device (C ABI 46) ------------------------------------------------
+//
+// What a host needs to show, edit and save calibrations with no device connected: a calibration
+// dump as bytes (from a file, or to write to one), a calibration's 21-byte record, and each
+// sensor's defaults. The layouts are the ones above, as calibByteDumpParse and calibByteDumpGenerate
+// read and write them, and the defaults are `model::default_calibrations`.
+
+/// One record of a calibration dump, as it stands in the bytes: its sensor ID and range, its time
+/// (8 bytes of 32768 Hz ticks, LSB first; all zero for a calibration never dated, the firmware's
+/// mark for its defaults), and its calibration bytes (21 for an inertial sensor's record).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CalibrationFileRecord {
+    pub sensor_id: u16,
+    pub range: u8,
+    pub time: [u8; 8],
+    pub bytes: Vec<u8>,
+}
+
+impl CalibrationFileRecord {
+    /// Whether it is undated: its time all zero.
+    pub fn is_default(&self) -> bool {
+        self.time == [0; 8]
+    }
+}
+
+/// A calibration dump held as bytes, apart from a device: its stated length, the version of the
+/// device that wrote it, and every record it holds, whatever the sensor, as it holds them.
+///
+/// Parsing is lenient, as the Java driver's calibByteDumpParse is: fewer than 2 bytes state no
+/// length, fewer than 10 hold no version (all zero), and records are read from byte 10 while more
+/// than 12 bytes remain, a record whose calibration bytes run past the end ending them. A dump
+/// that is all zero holds none. The sensor ID is read as the 2 bytes LSB first that `bytes` writes,
+/// so a dump goes round unchanged.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CalibrationFile {
+    /// The first 2 bytes, LSB first: how many bytes follow them, as the dump states it.
+    pub stated_length: u16,
+    pub hardware_version: u16,
+    pub firmware_identifier: u16,
+    pub firmware_major: u16,
+    pub firmware_minor: u8,
+    pub firmware_internal: u8,
+    pub records: Vec<CalibrationFileRecord>,
+}
+
+impl CalibrationFile {
+    pub fn parse(dump: &[u8]) -> Self {
+        let u16le = |i: usize| u16::from_le_bytes([dump[i], dump[i + 1]]);
+        let mut file = CalibrationFile::default();
+        if dump.len() >= 2 {
+            file.stated_length = u16le(0);
+        }
+        if dump.len() >= 10 {
+            file.hardware_version = u16le(2);
+            file.firmware_identifier = u16le(4);
+            file.firmware_major = u16le(6);
+            file.firmware_minor = dump[8];
+            file.firmware_internal = dump[9];
+        }
+        if dump.iter().all(|&b| b == 0) {
+            return file;
+        }
+        let mut i = 10;
+        while dump.len().saturating_sub(i) > 12 {
+            let end = i + 12 + dump[i + 3] as usize;
+            if end > dump.len() {
+                break;
+            }
+            file.records.push(CalibrationFileRecord {
+                sensor_id: u16le(i),
+                range: dump[i + 2],
+                time: dump[i + 4..i + 12].try_into().unwrap(),
+                bytes: dump[i + 12..end].to_vec(),
+            });
+            i = end;
+        }
+        file
+    }
+
+    /// A new dump of a device's version, holding no records.
+    pub fn new(
+        hardware_version: u16,
+        firmware_identifier: u16,
+        firmware_major: u16,
+        firmware_minor: u8,
+        firmware_internal: u8,
+    ) -> Self {
+        CalibrationFile {
+            stated_length: 8,
+            hardware_version,
+            firmware_identifier,
+            firmware_major,
+            firmware_minor,
+            firmware_internal,
+            records: Vec::new(),
+        }
+    }
+
+    /// Adds a record after the others. Refused for more than 255 calibration bytes, which its
+    /// length byte cannot state.
+    pub fn add(&mut self, record: CalibrationFileRecord) -> Result<(), String> {
+        if record.bytes.len() > 255 {
+            return Err(format!(
+                "a record holds at most 255 calibration bytes, not {}",
+                record.bytes.len()
+            ));
+        }
+        self.records.push(record);
+        self.stated_length = (self.bytes().len() - 2) as u16;
+        Ok(())
+    }
+
+    /// The dump, as calibByteDumpGenerate lays it out: its length (2 bytes LSB first, not counting
+    /// themselves, kept to 16 bits), the version (hardware, firmware identifier and major version,
+    /// 2 bytes each LSB first, then the minor and internal versions), then each record: sensor ID
+    /// (2 bytes LSB first), range, how many calibration bytes, time, and the bytes.
+    pub fn bytes(&self) -> Vec<u8> {
+        let mut dump = vec![0, 0];
+        dump.extend(self.hardware_version.to_le_bytes());
+        dump.extend(self.firmware_identifier.to_le_bytes());
+        dump.extend(self.firmware_major.to_le_bytes());
+        dump.extend([self.firmware_minor, self.firmware_internal]);
+        for r in &self.records {
+            dump.extend(r.sensor_id.to_le_bytes());
+            dump.extend([r.range, r.bytes.len() as u8]);
+            dump.extend(r.time);
+            dump.extend(&r.bytes);
+        }
+        let length = (dump.len() - 2) as u16;
+        dump[..2].copy_from_slice(&length.to_le_bytes());
+        dump
+    }
+}
+
+/// A calibration's 21-byte record read (CalibDetailsKinematic.parseCalParamByteArray): its 15
+/// values, `write_calibration`'s order (offset, sensitivity, alignment row by row), the
+/// sensitivities divided by `sensitivity_scale` (`calibration_sensitivity_scale`). None for a
+/// record that holds no calibration: shorter than 21 bytes, or all 0xFF or all zero.
+pub fn parse_calibration_record(record: &[u8], sensitivity_scale: f64) -> Option<[f64; 15]> {
+    let (offset, sensitivity, alignment) = decode_record(record, sensitivity_scale)?;
+    Some(flatten(offset, &sensitivity, &alignment))
+}
+
+/// A calibration's 21-byte record (CalibDetailsKinematic.generateCalParamByteArray) from its
+/// offset, sensitivity and alignment (row by row), the sensitivities times `sensitivity_scale`:
+/// offsets truncated toward zero, sensitivities and alignment rounded half up, a value beyond its
+/// bytes keeping its low bytes.
+pub fn calibration_record(
+    offset: [f64; 3],
+    sensitivity: [f64; 3],
+    alignment: [f64; 9],
+    sensitivity_scale: f64,
+) -> [u8; 21] {
+    let [x, y, z] = sensitivity;
+    let sensitivity = [[x, 0.0, 0.0], [0.0, y, 0.0], [0.0, 0.0, z]];
+    let a = alignment;
+    let alignment = [[a[0], a[1], a[2]], [a[3], a[4], a[5]], [a[6], a[7], a[8]]];
+    encode_record(offset, &sensitivity, &alignment, sensitivity_scale)
+}
+
+/// Every default calibration an IMU's sensors have, by sensor ID then range: a Shimmer3R's with
+/// its high-g accel and second mag, which a host editing a dump may meet.
+fn defaults_of(imu: Imu) -> Vec<((u16, u8), KinematicCalibration)> {
+    let all = imu == Imu::Shimmer3R;
+    let mut d = default_calibrations(imu, all, all);
+    d.sort_by_key(|(key, _)| *key);
+    d
+}
+
+/// The ranges a sensor of an IMU has defaults for, lowest first; none for a sensor it does not
+/// have.
+pub fn default_calibration_ranges(imu: Imu, sensor_id: u16) -> Vec<u8> {
+    defaults_of(imu)
+        .into_iter()
+        .filter(|((id, _), _)| *id == sensor_id)
+        .map(|((_, range), _)| range)
+        .collect()
+}
+
+/// The range whose defaults apply to a sensor at `range`: that range if it has defaults, else the
+/// sensor's lowest, the range the Java driver sets it to (range 1, ± 1.3 Ga, for a Shimmer3's
+/// LSM303DLHC mag; range 0 for every other); None for a sensor the IMU does not have.
+pub fn default_calibration_range(imu: Imu, sensor_id: u16, range: u8) -> Option<u8> {
+    let ranges = default_calibration_ranges(imu, sensor_id);
+    if ranges.contains(&range) {
+        Some(range)
+    } else {
+        ranges.first().copied()
+    }
+}
+
+/// A sensor's default calibration at a range, its 15 values in `write_calibration`'s order, with
+/// the range they are for (`default_calibration_range`); None for a sensor the IMU does not have.
+pub fn default_calibration(imu: Imu, sensor_id: u16, range: u8) -> Option<(u8, [f64; 15])> {
+    let range = default_calibration_range(imu, sensor_id, range)?;
+    defaults_of(imu)
+        .into_iter()
+        .find(|(key, _)| *key == (sensor_id, range))
+        .map(|(_, c)| {
+            let values = flatten(
+                c.default_offset,
+                &c.default_sensitivity,
+                &c.default_alignment,
+            );
+            (range, values)
+        })
+}
+
+/// What a sensor's records divide their sensitivities by: 100 for a gyro, 1 for the other
+/// inertial sensors; None for a sensor ID that is not an inertial sensor's.
+pub fn calibration_sensitivity_scale(sensor_id: u16) -> Option<f64> {
+    [Imu::Shimmer3, Imu::Shimmer3NewImu, Imu::Shimmer3R]
+        .into_iter()
+        .flat_map(defaults_of)
+        .find(|((id, _), _)| *id == sensor_id)
+        .map(|(_, c)| c.sensitivity_scale())
+}
+
+/// The units a sensor's calibrated values are in, the Java driver's: "m/(s^2)" for an accel,
+/// "deg/s" for a gyro, "local_flux" for a mag; None for a sensor ID that is not an inertial
+/// sensor's.
+pub fn calibration_unit(sensor_id: u16) -> Option<&'static str> {
+    match sensor_of(sensor_id).0 {
+        "accel_ln" | "accel_wr" | "alt_accel" => Some("m/(s^2)"),
+        "gyro" => Some("deg/s"),
+        "mag" | "alt_mag" => Some("local_flux"),
+        _ => None,
     }
 }
 

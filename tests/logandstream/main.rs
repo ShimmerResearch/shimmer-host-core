@@ -9,6 +9,7 @@ mod common;
 mod audio;
 mod battery;
 mod calibration;
+mod calibration_codecs;
 mod calibration_dump;
 mod calibration_gyro_on_the_fly;
 mod calibration_kinematic;
