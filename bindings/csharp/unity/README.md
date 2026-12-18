@@ -18,7 +18,7 @@ platform, and a way to hand the session's events to Unity's main thread.
 | An Android library: the BLE link's Java, the library for `arm64-v8a` (a Quest) and `armeabi-v7a`, and the Bluetooth permissions | `Runtime/Plugins/Android/ShimmerHostCore.androidlib/` (the libraries in `libs/<abi>/`, put there by `assemble.ps1` with cargo-ndk) | Gradle builds it into the app. On a phone (Android 10, `armeabi-v7a`) a Shimmer3R over BLE gave 1,527 samples in 30 s at 51.2 Hz, ready 2.6 s after the link opened. `arm64-v8a` is built and packaged, not yet run |
 | A BLE link for Android | `Runtime/AndroidBleLink.cs`, over the Java above | It scans for the address it is given, then connects. It compiles on every platform, so an app builds in the editor, and it opens only on an Android device |
 | `MainThread.Post`, which runs an action on Unity's main thread | `Runtime/MainThread.cs` | Compiled; used by the phone run |
-| The Vitals walk sample (below) | `Samples~/VitalsWalk/`: one script and one scene, 38 KB | Run as a Windows player on the recorded sensor, and on the phone above with a Shimmer3R over BLE (51.2 Hz, nothing dropped over 26 s) |
+| The Vitals walk sample (below) | `Samples~/VitalsWalk/`: one script, one scene and a label shader, 33 KB | Run as a Windows player on the recorded sensor, and on the phone above with a Shimmer3R over BLE (51.2 Hz, nothing dropped over 26 s) |
 
 The binaries are build outputs and stay out of git (`.gitignore`). Assemble them, with the .NET
 SDK, Rust and, for Android, cargo-ndk and the NDK:
@@ -58,6 +58,12 @@ streams them, its motion where it does not. It is built in code from flat-colour
 textures, models or Asset Store content, and needs no input setup: the walk goes on its own, with a
 Pause button.
 
+Each station takes one channel per signal, the first whose name matches (`GSR_Skin_Conductance`,
+not every GSR channel), and its plinth names the channel with its units and newest value. A PPG's
+station has a blocky heart beside it that swells with the newest part of the wave, so it beats with
+the pulse; there is no beat detection, so no heart rate yet. A Shimmer3R's PPG reads only while it
+streams: the firmware powers the PPG connector, and so the probe's LED, when sampling starts.
+
 - **On Android** it connects to the Shimmer at the `Address` set on the `Vitals walk` object, over
   BLE.
 - **Elsewhere** (the editor, a desktop player) it plays the recorded sensor from the repository's
@@ -68,6 +74,8 @@ Pause button.
 Under the built-in render pipeline the blocks use Unity's default material, which the scene names
 so that a player build keeps its shader; under URP or HDRP they use the pipeline's default. They
 are drawn without colliders, so a build that uses no physics, as IL2CPP strips it, still works.
+The labels use the sample's own `VitalsWalkLabel.shader` (built-in pipeline), named by the scene:
+Unity's text shader draws through the walls.
 
 ## Still to do
 

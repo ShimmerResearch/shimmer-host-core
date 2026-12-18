@@ -244,6 +244,7 @@ MonoBehaviour:
   RecordedTraces: 
   Speed: 1.4
   BlockMaterial: {fileID: 10303, guid: 0000000000000000f000000000000000, type: 0}
+  LabelShader: {fileID: 4800000, guid: 0d045fdcacc34675ba6de015b89cd85f, type: 3}
 --- !u!4 &1713953575
 Transform:
   m_ObjectHideFlags: 0

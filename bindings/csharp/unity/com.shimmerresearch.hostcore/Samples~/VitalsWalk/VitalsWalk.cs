@@ -35,12 +35,22 @@ public sealed class VitalsWalk : MonoBehaviour
         + "a player build keeps its shader. Under URP or HDRP the pipeline's own default is used.")]
     public Material? BlockMaterial;
 
-    // Signals worth a station, best first. A device without them shows its motion.
+    [Tooltip("The labels' shader, VitalsWalkLabel.shader: font text that walls hide. Unity's own text shader shows through them.")]
+    public Shader? LabelShader;
+
+    // Signals worth a station, best first, each taking the first channel whose name holds it. A
+    // device without them shows its motion.
     private static readonly string[] Preferred =
     {
-        "GSR", "PPG", "ECG", "EXG", "RESP", "Temperature", "Accel_LN_X", "Accel_LN_Y", "Accel_LN_Z",
-        "Gyro_X", "Gyro_Y", "Gyro_Z",
+        "GSR_Skin_Conductance", "PPG", "ECG", "EXG", "RESP", "Temperature", "Accel_LN_X", "Accel_LN_Y",
+        "Accel_LN_Z", "Gyro_X", "Gyro_Y", "Gyro_Z",
     };
+
+    // A pulse gets a heart beside its wall that beats with it.
+    private static bool IsPulse(string channel) => channel.IndexOf("PPG", StringComparison.OrdinalIgnoreCase) >= 0;
+
+    // The heart, row by row from the top: 7 blocks wide.
+    private static readonly string[] HeartRows = { ".XX.XX.", "XXXXXXX", "XXXXXXX", ".XXXXX.", "..XXX..", "...X..." };
 
     private const float Radius = 14f;      // the path round the middle
     private const int Columns = 48;        // blocks in a station's wall
@@ -63,6 +73,9 @@ public sealed class VitalsWalk : MonoBehaviour
         public readonly double[] Values = new double[Kept];
         public int Count;
         public double Latest;
+        public bool Pulse;
+        public Transform? Heart;
+        public TextMesh[] Signs = Array.Empty<TextMesh>();
     }
 
     private readonly object _gate = new object();
@@ -105,12 +118,16 @@ public sealed class VitalsWalk : MonoBehaviour
         var chosen = new List<(int Index, Channel Channel)>();
         foreach (string name in Preferred)
         {
-            for (int i = 0; i < channels.Count && chosen.Count < 3; i++)
+            if (chosen.Count == 3) break;
+            for (int i = 0; i < channels.Count; i++)
             {
                 Channel c = channels[i];
                 if (c.Format == Format.Calibrated && c.Name.IndexOf(name, StringComparison.OrdinalIgnoreCase) >= 0
                     && chosen.All(x => x.Channel.Name != c.Name))
+                {
                     chosen.Add((i, c));
+                    break;
+                }
             }
         }
         lock (_gate)
@@ -121,6 +138,7 @@ public sealed class VitalsWalk : MonoBehaviour
                 _stations[s].Index = has ? chosen[s].Index : -1;
                 _stations[s].Channel = has ? chosen[s].Channel.Name : "(no channel)";
                 _stations[s].Units = has ? chosen[s].Channel.Units : "";
+                _stations[s].Pulse = has && IsPulse(chosen[s].Channel.Name);
             }
         }
         session.Sample += OnSample;
@@ -230,6 +248,10 @@ public sealed class VitalsWalk : MonoBehaviour
     // Each block is the mean of PerColumn samples, scaled to the wall's own range.
     private static void Draw(Station s)
     {
+        if (s.Heart != null && s.Heart.gameObject.activeSelf != s.Pulse) s.Heart.gameObject.SetActive(s.Pulse);
+        string label = s.Index < 0 ? s.Channel : $"{s.Channel}   {s.Latest:0.###} {s.Units}";
+        foreach (TextMesh sign in s.Signs)
+            if (sign.text != label) sign.text = label;
         int have = Math.Min(s.Count, Kept);
         if (have < PerColumn) return;
         double lo = double.MaxValue, hi = double.MinValue;
@@ -254,6 +276,15 @@ public sealed class VitalsWalk : MonoBehaviour
             b.localScale = new Vector3(Pitch * 0.85f, height, Pitch * 0.85f);
             b.localPosition = new Vector3(b.localPosition.x, 0.6f + height / 2, 0);
         }
+        // The heart swells with the newest part of the wave against the wall's range.
+        if (s.Heart != null && s.Pulse)
+        {
+            double recent = 0;
+            int n = Math.Min(PerColumn, have);
+            for (int k = 0; k < n; k++) recent += s.Values[((s.Count - 1 - k) % Kept + Kept) % Kept];
+            float beat = (float)((recent / n - lo) / span);
+            s.Heart.localScale = Vector3.one * (1f + 0.3f * beat);
+        }
     }
 
     private void OnGUI()
@@ -276,6 +307,40 @@ public sealed class VitalsWalk : MonoBehaviour
         var button = new GUIStyle(GUI.skin.button) { fontSize = size };
         if (GUI.Button(new Rect(Screen.width - size * 7, size, size * 6, size * 2), _paused ? "Walk" : "Pause", button))
             _paused = !_paused;
+    }
+
+    private Material? _labelMaterial;
+
+    private TextMesh Label(Transform wall, float z, float turn)
+    {
+        Font font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        if (_labelMaterial == null)
+        {
+            if (LabelShader == null)
+            {
+                _labelMaterial = font.material;
+            }
+            else
+            {
+                // The font's glyphs on a shader that tests depth. The font redraws its texture as
+                // new characters are needed, so the material follows it.
+                var material = new Material(LabelShader) { mainTexture = font.material.mainTexture };
+                Font.textureRebuilt += f => { if (f == font) material.mainTexture = f.material.mainTexture; };
+                _labelMaterial = material;
+            }
+        }
+        var sign = new GameObject("Label").AddComponent<TextMesh>();
+        sign.transform.SetParent(wall, false);
+        sign.transform.localPosition = new Vector3(0, 0.3f, z);
+        sign.transform.localRotation = Quaternion.Euler(0, turn, 0);
+        sign.font = font;
+        sign.GetComponent<MeshRenderer>().sharedMaterial = _labelMaterial;
+        sign.fontSize = 64;
+        sign.characterSize = 0.05f;
+        sign.anchor = TextAnchor.MiddleCenter;
+        sign.alignment = TextAlignment.Center;
+        sign.color = Color.white;
+        return sign;
     }
 
     private void OnDestroy()
@@ -344,10 +409,25 @@ public sealed class VitalsWalk : MonoBehaviour
         wall.rotation = Quaternion.LookRotation(OnPath(angle, Radius, 0) - wall.position);
         Color colour = StationColours[number];
         float width = Columns * Pitch;
-        Block(wall, new Vector3(0, 0.3f, 0), new Vector3(width + 0.6f, 0.6f, 0.8f), new Color(0.45f, 0.45f, 0.48f), local: true);
+        Block(wall, new Vector3(0, 0.3f, 0), new Vector3(width + 0.6f, 0.6f, 0.8f), new Color(0.22f, 0.23f, 0.26f), local: true);
         Block(wall, new Vector3(-width / 2 - 0.5f, 2.2f, 0), new Vector3(0.4f, 4.4f, 0.4f), colour * 0.7f, local: true);
         Block(wall, new Vector3(width / 2 + 0.5f, 2.2f, 0), new Vector3(0.4f, 4.4f, 0.4f), colour * 0.7f, local: true);
         Block(wall, new Vector3(0, 4.55f, 0), new Vector3(width + 1.4f, 0.3f, 0.4f), colour * 0.7f, local: true);
+        // A label on the plinth, front and back: the channel, its units and its newest value. A text
+        // mesh reads from behind, so the front one is turned to face the path.
+        station.Signs = new[] { Label(wall, 0.41f, 180), Label(wall, -0.41f, 0) };
+        foreach (TextMesh sign in station.Signs) sign.text = station.Channel;
+        // The heart, shown only while the station's channel is a pulse: beside the wall, toward the path.
+        var heart = new GameObject("Heart").transform;
+        heart.SetParent(wall, false);
+        heart.localPosition = new Vector3(-width / 2 - 2.2f, 2.4f, 1.2f);
+        var red = new Color(0.86f, 0.12f, 0.20f);
+        for (int row = 0; row < HeartRows.Length; row++)
+            for (int col = 0; col < HeartRows[row].Length; col++)
+                if (HeartRows[row][col] == 'X')
+                    Block(heart, new Vector3((col - 3) * 0.32f, (2 - row) * 0.32f, 0), new Vector3(0.3f, 0.3f, 0.3f), red, local: true);
+        heart.gameObject.SetActive(false);
+        station.Heart = heart;
         station.Blocks = new Transform[Columns];
         for (int c = 0; c < Columns; c++)
         {
