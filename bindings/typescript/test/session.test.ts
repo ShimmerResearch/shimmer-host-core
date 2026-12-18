@@ -664,6 +664,33 @@ test("a start of the two together that the library refuses unsent rejects at onc
   }
 });
 
+test("the configuration memory written by address: the bytes put in, the whole configuration written and read back", async () => {
+  const s = new ShimmerSession(lib, await sensor());
+  try {
+    await s.start();
+    const before = s.configuration.slice();
+    // A byte the recordings never wrote, as the configuration write's own test changes it.
+    const changed = Uint8Array.of(before[3]! ^ 0x04);
+    const result = await s.writeConfigurationMemory(3, changed);
+    assert.equal(result.complete, true, result.message);
+    assert.equal(result.samplingRate, s.samplingRate);
+    const expected = before.slice();
+    expected[3] = changed[0]!;
+    assert.deepEqual(s.configuration, expected, "only that byte changed");
+    assert.deepEqual(await s.readConfigurationMemory(0, expected.length), expected, "as the device holds it");
+    assert.equal(s.state, State.READY);
+
+    // Bytes that run past the configuration's end fail the protocol, as a configuration of another
+    // length does: nothing is written, and the session ends.
+    await assert.rejects(
+      s.writeConfigurationMemory(expected.length - 1, Uint8Array.of(1, 2)),
+      new RegExp(`given 2 byte\\(s\\) at offset ${expected.length - 1}; the configuration is offsets 0 to ${expected.length - 1}`),
+    );
+  } finally {
+    await s.close();
+  }
+});
+
 test("memory by address: the configuration memory and the expansion board's read and written, and the SR number", async () => {
   const link = await sensor();
   const s = new ShimmerSession(lib, link);

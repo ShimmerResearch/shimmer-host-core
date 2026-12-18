@@ -320,6 +320,14 @@ export class ShimmerSession {
     return this.configurationWrite(() => this.protocol.writeConfiguration(data));
   }
 
+  /** Puts `data` into the device's configuration at `address` (0 its first byte) and writes the
+   * whole configuration as `writeConfiguration` does (`LogAndStreamProtocol.writeConfigurationMemory`);
+   * resolves with what was written. Bytes that do not lie inside the configuration fail the
+   * protocol, as a configuration of another length does for `writeConfiguration`. */
+  writeConfigurationMemory(address: number, data: Uint8Array): Promise<ConfigurationResult> {
+    return this.configurationWrite(() => this.protocol.writeConfigurationMemory(address, data));
+  }
+
   /** Sets what the device runs by setting commands, not a configuration write (`LogAndStreamProtocol.writeRunningSettings`,
    * C ABI 35): the sampling rate, the enabled sensors' three bytes, the GSR range and the internal
    * expansion power, each by its own setting command and only if it differs. The channels are then
