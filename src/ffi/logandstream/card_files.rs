@@ -197,6 +197,113 @@ pub extern "C" fn shimmer_host_core_logandstream_audio_mode_records_speech(value
     }
 }
 
+// --- What the configuration's device does with bytes 232 and 233 (ABI 45) ------------------------
+
+/// ABI 45, `config_board_support`: the board passes the button's presses to the firmware, which can
+/// record them.
+pub const SHIMMER_LOGANDSTREAM_BOARD_RECORDS_PRESSES: i32 = 1;
+/// ABI 45, `config_board_support`: the board has the TTL input.
+pub const SHIMMER_LOGANDSTREAM_BOARD_TTL_INPUT: i32 = 2;
+
+/// ABI 45, `config_button_log_mode_behaviour`: a press starts and stops logging.
+pub const SHIMMER_LOGANDSTREAM_BUTTON_PRESS_TOGGLES_LOGGING: i32 = 1;
+/// ABI 45: it takes a double press.
+pub const SHIMMER_LOGANDSTREAM_BUTTON_DOUBLE_PRESS: i32 = 2;
+/// ABI 45: every press is recorded in the event file.
+pub const SHIMMER_LOGANDSTREAM_BUTTON_RECORDS_PRESSES: i32 = 4;
+/// ABI 45: undocking starts logging.
+pub const SHIMMER_LOGANDSTREAM_BUTTON_UNDOCK_STARTS_LOGGING: i32 = 8;
+/// ABI 45: nothing can start SD logging.
+pub const SHIMMER_LOGANDSTREAM_BUTTON_LOGGING_DISABLED: i32 = 16;
+/// ABI 45: the button does nothing, its LED included.
+pub const SHIMMER_LOGANDSTREAM_BUTTON_DISABLED: i32 = 32;
+
+/// What the configuration's device's board supports of the event channel's inputs, as the firmware
+/// decides it: SHIMMER_LOGANDSTREAM_BOARD_RECORDS_PRESSES and SHIMMER_LOGANDSTREAM_BOARD_TTL_INPUT,
+/// or'd. A Shimmer3R with an SR48-6-0 board has neither (0); every other board has both.
+/// SHIMMER_ERROR_ARGUMENT for a null handle.
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_logandstream_config_board_support(
+    c: *mut ShimmerLogAndStreamConfiguration,
+) -> i32 {
+    if c.is_null() {
+        return SHIMMER_ERROR_ARGUMENT;
+    }
+    with(c, SHIMMER_ERROR_INTERNAL, |c| {
+        let board = c.config.board_support();
+        let mut flags = 0;
+        if board.records_button_edges {
+            flags |= SHIMMER_LOGANDSTREAM_BOARD_RECORDS_PRESSES;
+        }
+        if board.ttl_input {
+            flags |= SHIMMER_LOGANDSTREAM_BOARD_TTL_INPUT;
+        }
+        flags
+    })
+}
+
+/// What configuration byte 232 does on the configuration's device as the bytes stand, worked out
+/// as the firmware works it out, with Start Logging On Button Press (byte 217) and the board: the
+/// SHIMMER_LOGANDSTREAM_BUTTON_* flags that hold, or'd (0 for none). -1 where the configuration has
+/// no event channel, whose firmware does not read the byte (and for a null handle).
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_logandstream_config_button_log_mode_behaviour(
+    c: *mut ShimmerLogAndStreamConfiguration,
+) -> i32 {
+    with(c, -1, |c| match c.config.button_log_mode_behaviour() {
+        Some(b) => {
+            let mut flags = 0;
+            for (holds, flag) in [
+                (
+                    b.press_toggles_logging,
+                    SHIMMER_LOGANDSTREAM_BUTTON_PRESS_TOGGLES_LOGGING,
+                ),
+                (b.double_press, SHIMMER_LOGANDSTREAM_BUTTON_DOUBLE_PRESS),
+                (
+                    b.records_presses,
+                    SHIMMER_LOGANDSTREAM_BUTTON_RECORDS_PRESSES,
+                ),
+                (
+                    b.undock_starts_logging,
+                    SHIMMER_LOGANDSTREAM_BUTTON_UNDOCK_STARTS_LOGGING,
+                ),
+                (
+                    b.logging_disabled,
+                    SHIMMER_LOGANDSTREAM_BUTTON_LOGGING_DISABLED,
+                ),
+                (b.button_disabled, SHIMMER_LOGANDSTREAM_BUTTON_DISABLED),
+            ] {
+                if holds {
+                    flags |= flag;
+                }
+            }
+            flags
+        }
+        None => -1,
+    })
+}
+
+/// Whether the firmware has the sound-level channel, from configuration byte 233 as a host wrote it
+/// and as the device read it back: 1 when bit 4 came back (the firmware has the channel), 0 when the
+/// firmware cleared it (it has not). -1 when the byte written did not set bit 4, which asks
+/// nothing, and for a value that is not a byte. Ask only where the configuration has audio: firmware
+/// from before audio recording stores the byte as written.
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_logandstream_sound_level_supported_by_readback(
+    written: u32,
+    read_back: u32,
+) -> i32 {
+    match (u8::try_from(written), u8::try_from(read_back)) {
+        (Ok(written), Ok(read_back)) => {
+            match audio::sound_level_supported_by_readback(written, read_back) {
+                Some(has) => i32::from(has),
+                None => -1,
+            }
+        }
+        _ => -1,
+    }
+}
+
 // --- The files written beside a data file (ABI 22) -----------------------------------------------
 //
 // An event file, an audio WAV's header or an audio fingerprint file, read once from its bytes

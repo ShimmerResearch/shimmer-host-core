@@ -335,6 +335,42 @@ pub unsafe extern "C" fn shimmer_host_core_logandstream_config_get_text(
     })
 }
 
+/// ABI 45: what a text setting becomes when it is set empty, UTF-8, for a host to show as its
+/// placeholder: device_name "Shimmer_" and the last four hex digits of the MAC address the bytes
+/// hold, trial_name "DefaultTrial", as the Java driver names them. Null for a setting this
+/// configuration does not have, or a number one. Valid until the next call to this function.
+///
+/// # Safety
+/// `key` must be a NUL-terminated string.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_host_core_logandstream_config_default_text(
+    c: *mut ShimmerLogAndStreamConfiguration,
+    key: *const c_char,
+) -> *const c_char {
+    let Some(key) = host_str(key) else {
+        return ptr::null();
+    };
+    with(c, ptr::null(), |c| match c.config.default_text(key) {
+        Some(text) => {
+            c.default_text = c_string(&text);
+            c.default_text.as_ptr()
+        }
+        None => ptr::null(),
+    })
+}
+
+/// ABI 45: 1 if the bytes were never written (the first six are 0xFF, as an erased configuration
+/// memory reads), else 0. SHIMMER_ERROR_ARGUMENT for a null handle.
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_logandstream_config_blank(
+    c: *mut ShimmerLogAndStreamConfiguration,
+) -> i32 {
+    if c.is_null() {
+        return SHIMMER_ERROR_ARGUMENT;
+    }
+    with(c, SHIMMER_ERROR_INTERNAL, |c| i32::from(c.config.blank()))
+}
+
 /// Sets a text setting (UTF-8) as the Java driver sets it. Refused as `set` is.
 ///
 /// # Safety

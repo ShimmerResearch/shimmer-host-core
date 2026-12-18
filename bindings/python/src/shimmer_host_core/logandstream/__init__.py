@@ -42,8 +42,10 @@ send to put back what was running.
 
 from .ble import GATT_PROFILES, SHIMMER3_GATT, SHIMMER3R_GATT, SHIMMER_NAME_PREFIXES, is_shimmer
 from .configuration import (
+    BoardSupport,
     ButtonLogging,
     ButtonLoggingOption,
+    ButtonLogModeBehaviour,
     ButtonMode,
     ButtonModeParts,
     Configuration,
@@ -53,6 +55,7 @@ from .configuration import (
     button_logging_options,
     can_record_presses_with,
     join_button_mode,
+    sound_level_supported_by_readback,
     split_button_mode,
     with_press_recording,
 )
@@ -108,8 +111,10 @@ from .stream_resume import StreamResumeAction, plan_stream_resume
 __all__ = [
     "AudioStatus",
     "AudioSupport",
+    "BoardSupport",
     "ButtonLogging",
     "ButtonLoggingOption",
+    "ButtonLogModeBehaviour",
     "ButtonMode",
     "ButtonModeParts",
     "Calibration",
@@ -167,6 +172,7 @@ __all__ = [
     "join_button_mode",
     "plan_stream_resume",
     "sd_companion_kinds",
+    "sound_level_supported_by_readback",
     "split_button_mode",
     "sr_boards",
     "with_press_recording",

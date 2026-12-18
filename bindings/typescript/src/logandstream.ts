@@ -36,6 +36,7 @@ export {
   buttonLoggingOptions,
   canRecordPressesWith,
   joinButtonMode,
+  soundLevelSupportedByReadback,
   splitButtonMode,
   withPressRecording,
 } from "./logandstream/configuration.ts";
@@ -93,6 +94,8 @@ export {
   SdCommand,
   SdResult,
   TimelineSource,
+  type BoardSupport,
+  type ButtonLogModeBehaviour,
   type ButtonLoggingOption,
   type ButtonModeParts,
   type Calibration,

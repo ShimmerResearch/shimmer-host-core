@@ -52,7 +52,7 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
     @Test func theLibraryIsTheVersionThisBindingWasBuiltFor() {
         #expect(libraryVersion() == "0.1.0")
         // The ABI this binding covers: a new one needs the binding brought up to it.
-        #expect(libraryAbiVersion() == 44)
+        #expect(libraryAbiVersion() == 45)
     }
 
     @Test func theDefaultReconnectPolicyTriesASecondAfterTheLossAndAllowsATryThirtySeconds() throws {
@@ -649,6 +649,54 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
         let tcxo = try Configuration(changed, device: identity)
         #expect(try tcxo.applyFirmwareRules(of: fresh) == 1)
         #expect(tcxo.bytes == held)
+    }
+
+    @Test func aHostAsksWhatTheDeviceDoesWithBytes232And233AndItsDefaultNames() throws {
+        // C ABI 45: the board's inputs, on this device's board and on a Shimmer3R's SR48-6-0;
+        // byte 232's behaviour as the firmware reads it, with Start Logging On Button Press; the
+        // sound level read back; the default names a host shows as placeholders; and blank bytes.
+        let identity = try #require(p.deviceIdentity)
+        #expect(config.boardSupport == BoardSupport(recordsPresses: true, ttlInput: true))
+        var sr48 = identity
+        sr48.hardwareVersion = 10
+        (sr48.expansionBoardId, sr48.expansionBoardRevision, sr48.expansionBoardSpecial) = (48, 6, 0)
+        #expect(try Configuration(held, device: sr48).boardSupport == BoardSupport(recordsPresses: false, ttlInput: false))
+
+        let cases: [(UInt8, Bool, ButtonLogModeBehaviour)] = [
+            (0x00, false, ButtonLogModeBehaviour(undockStartsLogging: true)),  // legacy: byte 217 decides
+            (0x00, true, ButtonLogModeBehaviour(pressTogglesLogging: true)),
+            (0x01, false, ButtonLogModeBehaviour(buttonDisabled: true)),
+            (0x02, false, ButtonLogModeBehaviour(pressTogglesLogging: true)),
+            (0x0B, false, ButtonLogModeBehaviour(pressTogglesLogging: true, doublePress: true, undockStartsLogging: true)),
+            (0x05, false, ButtonLogModeBehaviour(recordsPresses: true)),
+            (0x12, false, ButtonLogModeBehaviour(pressTogglesLogging: true, loggingDisabled: true)),
+        ]
+        for (raw, buttonStart, holds) in cases {
+            var bytes = held
+            bytes[232] = raw
+            bytes[217] = buttonStart ? bytes[217] | 0x20 : bytes[217] & ~0x20
+            let e = try Configuration(bytes, device: identity)
+            #expect(e.buttonLogModeBehaviour == nil, "without the event channel")
+            try e.setEventChannel(true)
+            #expect(e.buttonLogModeBehaviour == holds, "\(raw), button start \(buttonStart)")
+        }
+
+        #expect(try Configuration.soundLevelSupportedByReadback(written: 0x11, readBack: 0x11) == true)
+        #expect(try Configuration.soundLevelSupportedByReadback(written: 0x11, readBack: 0x01) == false)
+        #expect(try Configuration.soundLevelSupportedByReadback(written: 0x01, readBack: 0x11) == nil)
+        #expect(throws: ShimmerLibraryError.self) { try Configuration.soundLevelSupportedByReadback(written: 256, readBack: 0) }
+
+        let deviceName = String(format: "Shimmer_%02X%02X", Int(held[228]), Int(held[229]))
+        #expect(try config.defaultText("device_name") == deviceName)
+        #expect(try config.defaultText("trial_name") == "DefaultTrial")
+        #expect(throws: ShimmerLibraryError.self) { try config.defaultText("gsr_range") }
+        try config.setText("device_name", to: "")
+        #expect(try config.getText("device_name") == deviceName)
+
+        #expect(!config.isBlank)
+        var erased = held
+        erased.replaceSubrange(0..<6, with: [UInt8](repeating: 0xFF, count: 6))
+        #expect(try Configuration(erased, device: identity).isBlank)
     }
 
     @Test func theAudioModesThatKeepRawAudioRecordSpeech() {

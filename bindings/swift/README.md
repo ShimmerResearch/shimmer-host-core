@@ -183,7 +183,12 @@ Bytes read some other way get them with `Configuration.setEventChannel(_:)` and 
 `applyFirmwareRules(of:)` makes on a configuration the checks the connected device's firmware will
 make, so that what is written is what reads back: call it before `writeConfiguration(_:)`.
 `Configuration.audioModeRecordsSpeech(_:)` says whether an `audio_mode` keeps raw audio, which
-records speech: ask the user before writing one.
+records speech: ask the user before writing one. What the device does with them (C ABI 45):
+`boardSupport` (a Shimmer3R's SR48-6-0 board neither records presses nor has the TTL input),
+`buttonLogModeBehaviour` (what byte 232 does as the firmware reads it, nil without the event
+channel) and `Configuration.soundLevelSupportedByReadback(written:readBack:)`; and
+`defaultText(_:)`, the name an empty `device_name` or `trial_name` becomes, and `isBlank`, bytes
+never written.
 
 The files the firmware writes beside a data file: `SdCompanionKind.all` lists their kinds (`events`,
 and `audio` with `.WAV` and `.AFP`), and `sdCompanionPath(_:kind:fileExtension:)` and
@@ -408,3 +413,5 @@ C ABI 42 added a NeuroLynQ node over its own link (`shimmer_host_core_neurolynq_
 C ABI 43 added no call. The core's recorded sensor answers writes in the order they were made, and hands a held answer over when the last reply before it is reported sent; `RecordedSensor` already carried out what that report returns.
 
 C ABI 44 added no call either: every C name says its product family (`docs/C_ABI_RENAMES.md`), and the binding's calls use the new names. With it, the package split by product family (Modules, above), with `ShimmerHostCore` for what every device shares and `ShimmerLogAndStream`, `ShimmerSmartDock`, `ShimmerVerisense`, `ShimmerNeuroLynq` and `ShimmerIf820` for the families; the tests, Shimmer Capture and the Swift HILs import the families they use. Written on Windows, not compiled. Its test expects a library at C ABI 44.
+
+C ABI 45: on `Configuration`, `boardSupport`, `buttonLogModeBehaviour`, `defaultText(_:)` and `isBlank`, and `Configuration.soundLevelSupportedByReadback(written:readBack:)`, what the configuration's device does with bytes 232 and 233, its default names, and whether its bytes were ever written. Written on Windows, not compiled. Its test expects a library at C ABI 45.

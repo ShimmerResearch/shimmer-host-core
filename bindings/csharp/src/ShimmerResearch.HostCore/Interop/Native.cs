@@ -14,7 +14,7 @@ namespace ShimmerResearch.HostCore.Interop
     public static class Abi
     {
         /// <summary>The ABI version this binding declares (SHIMMER_HOST_CORE_ABI_VERSION).</summary>
-        public const uint Version = 44;
+        public const uint Version = 45;
 
         public const int Ok = 0;
         public const int ErrorArgument = -1;
@@ -213,6 +213,16 @@ namespace ShimmerResearch.HostCore.Interop
         public const int ButtonLoggingNone = 1;
         public const int ButtonLoggingSinglePress = 2;
         public const int ButtonLoggingDoublePress = 3;
+
+        public const int BoardRecordsPresses = 1;
+        public const int BoardTtlInput = 2;
+
+        public const int ButtonPressTogglesLogging = 1;
+        public const int ButtonDoublePress = 2;
+        public const int ButtonRecordsPresses = 4;
+        public const int ButtonUndockStartsLogging = 8;
+        public const int ButtonLoggingDisabled = 16;
+        public const int ButtonDisabled = 32;
 
         public const string VerisenseBinaryFilesFolder = "BinaryFiles";
         public const string VerisenseCalibrationParametersFolder = "CalibrationParameters";
@@ -1000,6 +1010,14 @@ namespace ShimmerResearch.HostCore.Interop
         [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_config_set_audio(ConfigurationHandle c, uint on);
         [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_config_apply_firmware_rules(ProtocolHandle p, ConfigurationHandle c);
         [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_audio_mode_records_speech(uint value);
+
+        // What a configuration's device does with bytes 232 and 233, its default names, and whether
+        // its bytes were ever written (ABI 45)
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_config_board_support(ConfigurationHandle c);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_config_button_log_mode_behaviour(ConfigurationHandle c);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_sound_level_supported_by_readback(uint written, uint readBack);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_config_default_text(ConfigurationHandle c, byte[] key);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_config_blank(ConfigurationHandle c);
 
         // The files written beside a data file (ABI 22)
         [DllImport(Lib)] public static extern FileRecordsHandle shimmer_host_core_logandstream_event_file_parse(byte[] data, uint len);

@@ -1,5 +1,5 @@
 /*
- * shimmer_host_core.h: the C interface to shimmer-host-core (ABI version 44).
+ * shimmer_host_core.h: the C interface to shimmer-host-core (ABI version 45).
  *
  * The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R) as an
  * I/O-free state machine, with the device model behind it: configuration, calibration and
@@ -532,6 +532,17 @@
  *     sent only once the device has said it records audio; otherwise a DISCARDED says so.
  * The STATUS event carries the recorder too, in its last two values, audio recording and audio
  * fault, which a device pushes whenever either changes.
+ *
+ * What a configuration's device does with bytes 232 and 233 (ABI 45), for a host to show beside
+ * the settings: config_board_support says whether the board passes presses to the firmware and
+ * has the TTL input (a Shimmer3R with an SR48-6-0 board has neither, and the firmware drops them
+ * from byte 232); config_button_log_mode_behaviour says what byte 232 does as it stands (a press
+ * starts and stops logging, with a double press or not; presses recorded; undocking starts
+ * logging; nothing can start it; the button does nothing), where the configuration has the event
+ * channel; and sound_level_supported_by_readback says, from byte 233 as written and as read back,
+ * whether the firmware has the sound-level channel (it clears bit 4 where it has not). With them
+ * (ABI 45): config_default_text, what a name becomes when it is set empty, for the field's
+ * placeholder, and config_blank, whether the bytes were never written.
  *
  * Configuration bytes 232 and 233 (ABI 22). Byte 232 holds the event channel's settings:
  * button_mode (what a press does, and whether presses are recorded), log_triggers (what else
@@ -1660,7 +1671,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_HOST_CORE_ABI_VERSION 44
+#define SHIMMER_HOST_CORE_ABI_VERSION 45
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -3089,6 +3100,35 @@ int32_t shimmer_host_core_logandstream_config_apply_firmware_rules(ShimmerLogAnd
 /* ABI 22: 1 if a value of byte 233, or of its audio_mode setting, keeps raw audio (modes 2 and 3,
    by its bits 0-1), else 0; SHIMMER_ERROR_ARGUMENT for a value that is not a byte */
 int32_t shimmer_host_core_logandstream_audio_mode_records_speech(uint32_t value);
+
+/* What the configuration's device does with bytes 232 and 233 (ABI 45, above) */
+#define SHIMMER_LOGANDSTREAM_BOARD_RECORDS_PRESSES 1 /* the board passes presses to the firmware */
+#define SHIMMER_LOGANDSTREAM_BOARD_TTL_INPUT 2       /* the board has the TTL input */
+#define SHIMMER_LOGANDSTREAM_BUTTON_PRESS_TOGGLES_LOGGING 1 /* a press starts and stops logging */
+#define SHIMMER_LOGANDSTREAM_BUTTON_DOUBLE_PRESS 2          /* it takes a double press */
+#define SHIMMER_LOGANDSTREAM_BUTTON_RECORDS_PRESSES 4       /* every press recorded in the event file */
+#define SHIMMER_LOGANDSTREAM_BUTTON_UNDOCK_STARTS_LOGGING 8 /* undocking starts logging */
+#define SHIMMER_LOGANDSTREAM_BUTTON_LOGGING_DISABLED 16     /* nothing can start SD logging */
+#define SHIMMER_LOGANDSTREAM_BUTTON_DISABLED 32             /* the button does nothing, its LED included */
+/* ABI 45: SHIMMER_LOGANDSTREAM_BOARD_* or'd: both on every board but a Shimmer3R's SR48-6-0, which
+   has neither (0). SHIMMER_ERROR_ARGUMENT for a NULL handle */
+int32_t shimmer_host_core_logandstream_config_board_support(ShimmerLogAndStreamConfiguration *config);
+/* ABI 45: the SHIMMER_LOGANDSTREAM_BUTTON_* that hold for byte 232 as it stands, or'd, as the
+   firmware works them out with byte 217 and the board (0 for none). -1 without the event channel
+   (and for a NULL handle) */
+int32_t shimmer_host_core_logandstream_config_button_log_mode_behaviour(ShimmerLogAndStreamConfiguration *config);
+/* ABI 45: from byte 233 as written and as read back: 1 the firmware has the sound-level channel (bit 4
+   came back), 0 it has not (the firmware cleared it); -1 when the byte written did not set bit 4,
+   which asks nothing, and for a value that is not a byte */
+int32_t shimmer_host_core_logandstream_sound_level_supported_by_readback(uint32_t written, uint32_t read_back);
+/* ABI 45: what a text setting becomes when it is set empty, UTF-8: device_name "Shimmer_" and the
+   last four hex digits of the MAC address the bytes hold, trial_name "DefaultTrial". NULL for no
+   such text setting. Valid until the next call to it */
+const char *shimmer_host_core_logandstream_config_default_text(ShimmerLogAndStreamConfiguration *config,
+                                                               const char *key);
+/* ABI 45: 1 if the bytes were never written (the first six 0xFF, as erased memory reads), else 0;
+   SHIMMER_ERROR_ARGUMENT for a NULL handle */
+int32_t shimmer_host_core_logandstream_config_blank(ShimmerLogAndStreamConfiguration *config);
 
 /* The files written beside a data file (ABI 22, above) */
 typedef struct ShimmerFileRecords ShimmerFileRecords;

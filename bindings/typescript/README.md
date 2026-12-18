@@ -108,6 +108,12 @@ Before C ABI 44 the package's root held every family's classes, and the library,
 `Core`'s functions take C ABI 44's names (`logandstreamNew`, `smartdockConnect`), as the C header's
 do: each is named for its family.
 
+The package is on npm, from its first release after `web-v0.1.0` (`docs/RELEASING.md`):
+`npm install @shimmerresearch/host-core`. It carries the core as `dist/shimmer_host_core.wasm`,
+exported as `@shimmerresearch/host-core/shimmer_host_core.wasm`: a bundler resolves it, Node reads
+it from `import.meta.resolve(...)`'s path, and a page with no build step can fetch it from a CDN
+that mirrors npm, at the same version as the modules it imports.
+
 ```ts
 import { EventType, State } from "@shimmerresearch/host-core";
 import { LogAndStreamProtocol } from "@shimmerresearch/host-core/logandstream";
@@ -271,7 +277,9 @@ await session.close();
 ```
 
 The session also has a promise for each of these protocol calls. `writeCalibrationDump(bytes)`
-resolves with its `ConfigurationResult`, as `writeCalibration` does. `setCrcMode(mode)`,
+resolves with its `ConfigurationResult`, as `writeCalibration` does, and so does
+`writeConfigurationMemory(address, data)`, which puts the bytes into the configuration at that
+address and writes it whole, as `writeConfiguration` does. `setCrcMode(mode)`,
 `writeExpansionBoardMemory(offset, data)` and `writeExpansionBoard(boardId, revision,
 specialRevision)` resolve with their `CommandResult`, complete or not. `readConfigurationMemory(address,
 length)` and `readExpansionBoardMemory(offset, length)` resolve with the bytes read, a copy of
@@ -413,7 +421,14 @@ afresh after the probes (`editConfiguration()`), or say so for bytes read some o
 (`c.setEventChannel(on)`, `c.setAudio(on)`). `c.applyFirmwareRules(p)` makes the checks the
 connected device's firmware will make, and returns how many bytes it changed: call it before
 `writeConfiguration`. `audioModeRecordsSpeech(lib, value)` says whether an audio mode keeps raw audio,
-which records speech: ask before writing one.
+which records speech: ask before writing one. What the device does with them (C ABI 45):
+`c.boardSupport` says whether its board records presses and has the TTL input (a Shimmer3R's
+SR48-6-0 has neither, and its firmware drops both from byte 232); `c.buttonLogModeBehaviour` says what
+byte 232 does as the firmware reads it with Start Logging On Button Press and the board, null without
+the event channel; `soundLevelSupportedByReadback(lib, written, readBack)` says from byte 233 as
+written and as read back whether the firmware has the sound-level channel, null where the write asked
+nothing. `c.defaultText(key)` is what an empty `device_name` or `trial_name` becomes, for the field's
+placeholder, and `c.blank` says the bytes were never written (the first six 0xFF).
 
 ```ts
 await session.probeAudio();
@@ -864,6 +879,7 @@ npm ci
 npm run typecheck
 npm test          # every conformance trace through this API, and the API itself
 npm run build     # dist/: the package, JavaScript with its type declarations
+npm pack          # the npm package: tools/prepack.mjs adds the module and the licence first
 ```
 
 The tests run the TypeScript directly (Node 22.18 or later), against

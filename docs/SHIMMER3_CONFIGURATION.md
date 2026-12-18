@@ -192,8 +192,16 @@ configuration written back and read back the same
 - **`config_setting_gate`** says why the event-channel, audio and TCXO settings are held.
 - **`read_configuration`** reads the whole configuration again from the unit, and holds it in place
   of the handshake's copy ([above](#the-configuration-read-again)).
+- **`config_default_text`** is what a text setting becomes when it is set empty, for the field's
+  placeholder: `device_name` "Shimmer_" and the last four hex digits of the MAC address the bytes
+  hold, `trial_name` "DefaultTrial", as the Java driver names them (`Configuration::default_text`).
+- **`config_blank`** says the bytes were never written: the first six are 0xFF, as an erased
+  configuration memory reads (`Configuration::blank`).
+- **`config_board_support`** and **`config_button_log_mode_behaviour`** say what the device does with
+  byte 232 ([SHIMMER3_EVENTS_AND_AUDIO.md](SHIMMER3_EVENTS_AND_AUDIO.md#the-event-channel-in-the-c-abi)).
 
-*In the C ABI from 34, in every binding (`bindings/HOST.md`).*
+*In the C ABI from 34, in every binding (`bindings/HOST.md`); the default names, blank bytes and
+byte 232's behaviour from 45.*
 
 ## The bytes the protocol last read
 
