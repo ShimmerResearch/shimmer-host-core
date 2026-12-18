@@ -13,8 +13,16 @@ in waves.
 - **One binding at one commit.** A release is a tag `<binding>-v<version>` (`python-v0.1.0`,
   `web-v0.1.0`) on a commit of `main`, and a GitHub Release from it holding that binding's built
   package with the core library inside it.
-- **GitHub Releases only, for now.** Nothing goes to PyPI, npm, Maven, NuGet, pub.dev or CocoaPods
-  during Pre-Alpha. That is decided again once the first wave has been through the gate below.
+- **npm for the web binding; GitHub Releases for the rest, for now.** The web binding is published
+  to npm as `@shimmerresearch/host-core`, by `.github/workflows/release-web.yml`, so that a web page
+  can load it from npm or a CDN that mirrors npm instead of carrying a copy. The package holds the
+  core as `dist/shimmer_host_core.wasm`. Nothing else goes to PyPI, Maven, NuGet, pub.dev or
+  CocoaPods during Pre-Alpha; each is decided on its own.
+
+  A version published to npm can never be published again, even after it is unpublished (npm allows
+  that only in the first 72 hours). So the workflow is started by hand, never by a passing HIL, and
+  publishes only from a commit with a successful `hostcore-hil (web)` status.
+  `web-v0.1.0` came before the workflow and is a GitHub Release only.
 - **One version line.** The core, the C ABI and every binding share the version in `Cargo.toml`.
   A binding released later takes whatever version `main` is at then, so two bindings may be a
   release, and a C ABI version, apart. Each binding refuses a library at another C ABI, which is
@@ -109,10 +117,18 @@ Verisense, so its support stays in the library and the bindings, unreleased, unt
 
    A record lands through a PR, which moves `main`. That sets nothing aside: a record is not a
    change to the binding.
-4. When the table shows nothing owed, tag the commit the last of those runs was made at
-   `<binding>-v<version>`, push the tag, and post the status `hostcore-hil (<binding>)` on that
-   commit. The release workflow builds the package, checks the status, and drafts the GitHub
-   Release.
+4. When the table shows nothing owed, post the status `hostcore-hil (<binding>)` on the commit the
+   last of those runs was made at. Then release that commit:
+
+   - **The web binding:** run `release-web.yml` from `main` (Actions > "Release (web)" > Run
+     workflow, or `gh workflow run release-web.yml --ref main -f commit=<full SHA> -f
+     version=<version>`). Running it is the decision to release. It refuses the commit unless it is
+     on `main`, carries that version, has no tag yet and has the status; then it builds and checks
+     the package, tags the commit `web-v<version>`, drafts the GitHub Release with the package, and
+     publishes the package to npm. The tag is made only after every check has passed. If only the
+     publish fails, re-run that job.
+   - **The other bindings:** tag the commit `<binding>-v<version>`, push the tag, and draft the
+     GitHub Release with the binding's package, by hand until each has its own workflow.
 5. Write the release notes: the version and C ABI, what changed for this binding since its last
    release, the units and firmware it was tested against with a link to each run, and any waiver.
 6. Bump the version on `main` when the last binding of a wave has released from it.
@@ -121,8 +137,10 @@ Verisense, so its support stays in the library and the bindings, unreleased, unt
 
 The gate above is the rule now; these make it enforced rather than remembered (wave 1):
 
-- **The release workflow:** on a `<binding>-v*` tag, build that binding's package, refuse the tag
-  if the commit has no successful `hostcore-hil (<binding>)` status, and draft the GitHub Release.
+- **The release workflow:** started by hand with a commit and a version, refuse the commit if it
+  has no successful `hostcore-hil (<binding>)` status, build that binding's package, tag the
+  commit, and draft the GitHub Release. Done for the web binding (`release-web.yml`, which also
+  publishes to npm); still to do for the others.
 - **Posting the status:** a step that posts `hostcore-hil (<binding>)` on the commit being tagged,
   once the readiness table shows the binding owes nothing.
 - **CI back on**, so that steps 1 and 2 run on every PR rather than by hand. A PR runs what its
