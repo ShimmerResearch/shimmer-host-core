@@ -1,0 +1,25 @@
+// The package's Android library: the BLE link (src/) and shimmer-host-core's native library for each
+// ABI (libs/<abi>/, put there by assemble.ps1). Unity adds this folder to the app's Gradle build.
+apply plugin: 'com.android.library'
+
+android {
+    namespace 'com.shimmerresearch.hostcore.unity'
+    compileSdk 34
+
+    defaultConfig {
+        minSdk 25
+    }
+
+    sourceSets {
+        main {
+            manifest.srcFile 'AndroidManifest.xml'
+            java.srcDirs = ['src']
+            jniLibs.srcDirs = ['libs']
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}

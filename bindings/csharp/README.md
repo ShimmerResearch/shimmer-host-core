@@ -13,7 +13,7 @@ P/Invoke. It is the way for .NET hosts, such as Consensys's C# tooling,
 | | |
 |---|---|
 | Package | `ShimmerResearch.HostCore` (`src/`): a namespace per product family, below |
-| Targets | `netstandard2.0` (.NET Framework 4.6.1 on, Xamarin, Unity) and `net8.0` |
+| Targets | `netstandard2.0` (.NET Framework 4.6.1 on, Xamarin) and `net8.0`; a Unity package of it is in [`unity/`](unity/README.md), not yet run in Unity |
 | Tests | `tests/`, xUnit on .NET 8 or later: every conformance trace, the Verisense utilities' vectors, and the API |
 
 ## Namespaces
