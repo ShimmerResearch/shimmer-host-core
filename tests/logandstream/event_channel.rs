@@ -560,6 +560,74 @@ fn a_value_that_is_not_an_option_is_refused() {
     assert!(c.set("ttl_input", 2).is_err());
 }
 
+/// Out of "As before", the log triggers carry on what undock did in it, unless the host has set
+/// them. In "As before" undock starts logging when Start Logging On Button Press is off
+/// (ShimBtnLogMode_doesUndockStartLogging); out of it only the triggers start it, and the firmware
+/// clears them while the mode is "As before" (ShimBtnLogMode_correct). The Java driver leaves them
+/// at "Host command only", so a device it moves out of "As before" stops logging at undock.
+#[test]
+fn leaving_as_before_keeps_what_undock_did_unless_the_host_sets_the_triggers() {
+    for (button_start, triggers) in [(0, LOG_TRIGGERS_HOST_UNDOCK), (1, LOG_TRIGGERS_HOST)] {
+        let what = format!("button_start {}", button_start);
+        let mut c = configuration(true);
+        c.set("button_start", button_start).unwrap();
+        assert_eq!(c.get("button_mode"), Some(BUTTON_MODE_LEGACY as i64), "{}", what);
+        let before = undock_starts_logging(c.bytes()[232], button_start == 1, false);
+        c.set("button_mode", BUTTON_MODE_RECORDED as i64).unwrap();
+        assert_eq!(c.get("log_triggers"), Some(triggers as i64), "{}", what);
+        c.apply_button_log_mode_rules();
+        let start = c.get("button_start") == Some(1);
+        assert_eq!(undock_starts_logging(c.bytes()[232], start, false), before, "{}", what);
+        // A second change of mode leaves them, and so does a change back to "As before".
+        c.set("button_mode", BUTTON_MODE_DISABLED as i64).unwrap();
+        assert_eq!(c.get("log_triggers"), Some(triggers as i64), "{}", what);
+    }
+
+    // Triggers the host has set, before or after the mode, stand.
+    for order in [["log_triggers", "button_mode"], ["button_mode", "log_triggers"]] {
+        let mut c = configuration(true);
+        c.set("button_start", 0).unwrap();
+        for key in order {
+            let value = match key {
+                "log_triggers" => LOG_TRIGGERS_HOST,
+                _ => BUTTON_MODE_RECORDED,
+            };
+            c.set(key, value as i64).unwrap();
+        }
+        assert_eq!(c.get("log_triggers"), Some(LOG_TRIGGERS_HOST as i64), "{:?}", order);
+    }
+
+    // Out of "As before" already, the mode changes alone.
+    let mut c = configuration(true);
+    c.set("button_start", 0).unwrap();
+    c.set("log_triggers", LOG_TRIGGERS_HOST as i64).unwrap();
+    c.set("button_mode", BUTTON_MODE_DISABLED as i64).unwrap();
+    let board = c.device().expansion_board;
+    let mut out = Configuration::for_device(SHIMMER_3R, (1, 1, 25), board, c.bytes()).unwrap();
+    out.set_event_channel(true);
+    out.set("button_mode", BUTTON_MODE_SINGLE_PRESS as i64).unwrap();
+    assert_eq!(out.get("log_triggers"), Some(LOG_TRIGGERS_HOST as i64));
+}
+
+/// While the button mode is "As before" the firmware does not read the log triggers, so they are
+/// held: Start Logging On Button Press decides what undock does. Held, not refused, so that a host
+/// may set the triggers and the mode in either order.
+#[test]
+fn the_log_triggers_are_held_while_the_button_mode_is_as_before() {
+    let mut c = configuration(true);
+    assert_eq!(c.get("button_mode"), Some(BUTTON_MODE_LEGACY as i64));
+    assert!(c.setting_gate("log_triggers").unwrap().contains("As before"));
+    assert_eq!(c.setting_gate("button_mode"), None);
+    assert_eq!(c.setting_gate("ttl_input"), None);
+    c.set("log_triggers", LOG_TRIGGERS_NONE as i64).unwrap();
+    c.set("button_mode", BUTTON_MODE_DISABLED as i64).unwrap();
+    assert_eq!(c.setting_gate("log_triggers"), None);
+    assert_eq!(c.get("log_triggers"), Some(LOG_TRIGGERS_NONE as i64));
+    // Without the event channel, the event channel's reason.
+    let without = configuration(false);
+    assert!(without.setting_gate("log_triggers").unwrap().contains("event channel"));
+}
+
 #[test]
 fn a_configuration_makes_the_firmwares_checks_for_its_own_board() {
     let c = configuration(true);

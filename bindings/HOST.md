@@ -583,7 +583,8 @@ are never on together, held to `tests/data/java_config_sensors.txt`); `config_ra
 whether it takes a sample at least as often as the stream's; `config_problem` says the same where a slower
 one is a fault); and `config_setting_gate` (why `button_mode`, `log_triggers` and `ttl_input`, or
 `audio_mode` and `sound_level`, are held until the device has said it has them, why audio is out on a
-Shimmer3, and `tcxo`, which the firmware clears on every write, always). Every binding has them:
+Shimmer3, why `log_triggers` is held while `button_mode` is "As before", and `tcxo`, which the
+firmware clears on every write, always). Every binding has them:
 `sensorUnavailable`, `exgModes`, `exgMode`, `setExgMode`, `rateRows`, `settingGate`.
 
 ### Reconnecting after a lost link (C ABI 33)

@@ -34,6 +34,10 @@ The library reads all 256 values by the firmware's rules (`Configuration/shimmer
 - **The settings** `button_mode`, `log_triggers` and `ttl_input` are on a `Configuration` whose
   firmware has the byte (`Configuration::event_channel`). The byte stays as stored, 0xFF included,
   until one of them is set.
+- **Out of "as before",** `button_mode` keeps what undock did, as `with_press_recording` does.
+  Unless the host has set `log_triggers`, they become "host command or undock" where Start Logging
+  On Button Press was off, and "host command only" where it was on. `log_triggers` is held
+  (`setting_gate`) while the mode is "as before", since the firmware does not read them then.
 - **`apply_button_log_mode_rules`** makes the firmware's own checks on the byte before a write, so
   that what is written is what the device holds. It corrects the byte, clears single touch, and
   holds Start Logging On Button Press at the mode's nearest equivalent. On SR48-6-0 it allows no

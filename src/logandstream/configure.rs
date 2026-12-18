@@ -106,6 +106,10 @@ pub struct Configuration {
     /// Whether the firmware has configuration byte 233 (audio recording, DEV-99), as the device
     /// answered: its setting exists only then (`set_audio`). A Shimmer3R's only.
     pub(crate) audio: bool,
+    /// Whether the host has set the log triggers (`log_triggers`) since the bytes were read: a
+    /// button mode set away from "As before" then keeps them as set, rather than carrying the
+    /// undock start into them.
+    pub(crate) log_triggers_set: bool,
 }
 
 impl Configuration {
@@ -181,6 +185,7 @@ impl Configuration {
             calibrations,
             event_channel: false,
             audio: false,
+            log_triggers_set: false,
         })
     }
 
@@ -330,6 +335,9 @@ impl Configuration {
     ///
     /// - `button_mode`, `log_triggers`, `ttl_input`: the event channel, until the device has said
     ///   its firmware has byte 232 (`event_channel`).
+    /// - `log_triggers`, while `button_mode` is "As before": the firmware does not read them then,
+    ///   and clears them (`event_channel::correct`). Held, not refused: a host may set them before
+    ///   the mode, and leaving "As before" keeps what the host set.
     /// - `audio_mode`, `sound_level`: audio, which a Shimmer3 never has (no microphone), and a
     ///   Shimmer3R's firmware has from LogAndStream v1.01.026 (`audio::records_audio`), until the
     ///   device has said its firmware has byte 233 (`audio`).
@@ -337,6 +345,9 @@ impl Configuration {
     ///   write (`apply_tcxo_rule`).
     pub fn setting_gate(&self, key: &str) -> Option<&'static str> {
         match key {
+            "log_triggers" if self.event_channel && self.button_mode_as_before() => Some(
+                "not read while button_mode is \"As before\": button_start decides whether undock starts logging, and the firmware clears the log triggers",
+            ),
             "button_mode" | "log_triggers" | "ttl_input" if !self.event_channel => Some(
                 "this firmware has no event channel (configuration byte 232), as far as the device has said: the settings come in once it reports one",
             ),
@@ -351,6 +362,11 @@ impl Configuration {
             ),
             _ => None,
         }
+    }
+
+    /// Whether byte 232's button mode, as the firmware reads it, is "As before" (0).
+    fn button_mode_as_before(&self) -> bool {
+        event_channel::button_mode(self.bytes[event_channel::BUTTON_LOG_MODE_BYTE]) == 0
     }
 
     /// The bytes as edited so far, to write to the device.
@@ -386,17 +402,20 @@ impl Configuration {
         match device.imu {
             Imu::Shimmer3R => {
                 // LSM6DSV: one rate for the gyro and the low-noise accel.
-                let lp = old[SETUP_1] == 1;
+                // Its low-power mode (code 1, 1.875 Hz) is the gyro's, kept only while the gyro is
+                // on: the low-noise accel alone takes the rate the sampling rate needs.
+                let lp = old[SETUP_1] == 1 && on(GYRO);
                 config[SETUP_1] = match (on(GYRO) || on(LN_ACCEL), lp) {
                     (false, _) => 0,
                     (true, true) => 1,
                     (true, false) => lsm6dsv_rate(rate),
                 };
-                // LIS2DW12.
+                // LIS2DW12: in a low-power mode, the firmware's ladder rather than the driver's
+                // 1.6 Hz (`settings::lis2dw12_low_power_rate`).
                 let lp = old[SETUP_0] & 0x02 != 0;
                 let code = match (on(WR_ACCEL), lp) {
                     (false, _) => 0,
-                    (true, true) => 1,
+                    (true, true) => crate::logandstream::settings::lis2dw12_low_power_rate(rate),
                     (true, false) => lis2dw12_rate(rate),
                 };
                 set_bits(config, SETUP_0, 0x0F, 4, code);

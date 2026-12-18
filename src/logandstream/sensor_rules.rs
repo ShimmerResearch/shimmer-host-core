@@ -524,12 +524,27 @@ impl Rules {
             // ShimmerObject.setDefault*Configuration: the mode's channels (the ExG enable bits)
             // and registers; or clearExgConfig once none is on. The ExG area's.
             id if is_exg(id) => exg::apply_sensor_defaults(config, s.key, on),
-            // SensorLSM6DSV.setDefaultLSM6DSVAccelSensorConfig.
-            ACCEL_LN if on && r3 => config.set_accel_ln_range(0),
+            // SensorLSM6DSV.setDefaultLSM6DSVAccelSensorConfig: range 0. The LSM6DSV runs the
+            // low-noise accel and the gyro at one rate, so the accel turned on while the gyro is
+            // off also takes the rate the sampling rate needs, where the driver sets the range
+            // alone and leaves the rate as it stands: power-down, or 1.875 Hz, which firmware
+            // before LogAndStream v1.01.014 runs as is and later firmware raises
+            // (ShimConfig_checkAndCorrectConfig).
+            ACCEL_LN if on && r3 => {
+                config.set_accel_ln_range(0);
+                if !self.on(GYRO) {
+                    config.bytes[SETUP_1] = lsm6dsv_rate(true, rate, false);
+                }
+            }
             GYRO if r3 => {
-                // setDefaultLSM6DSVGyroSensorConfig: low-power mode off while on, and range 1.
+                // setDefaultLSM6DSVGyroSensorConfig: range 1, and the rate for the sampling rate.
+                // Not its low-power mode when the gyro goes off: that is the rate the low-noise
+                // accel runs at too, and 1.875 Hz while it stays on repeats each reading about
+                // 27 times at 51.2 Hz on firmware before LogAndStream v1.01.014, which raises it
+                // to cover the sampling rate (ShimConfig_checkAndCorrectConfig). With both off it
+                // is power-down, as the driver has it.
                 let imu_on = self.on(GYRO) || self.on(ACCEL_LN);
-                config.bytes[SETUP_1] = lsm6dsv_rate(imu_on, rate, !on);
+                config.bytes[SETUP_1] = lsm6dsv_rate(imu_on, rate, false);
                 config.set_gyro_range(1);
             }
             GYRO => {

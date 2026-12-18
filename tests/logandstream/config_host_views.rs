@@ -337,9 +337,16 @@ fn a_shimmer3r_s_event_and_audio_gates_open_when_the_device_says_it_has_them() {
     c.set_event_channel(true);
     c.set_audio(true);
     for key in ["button_mode", "log_triggers", "ttl_input", "audio_mode", "sound_level"] {
-        assert_eq!(c.setting_gate(key), None, "{}", key);
         assert!(c.settings().iter().any(|s| s.key == key), "{} is offered once free", key);
     }
+    for key in ["button_mode", "ttl_input", "audio_mode", "sound_level"] {
+        assert_eq!(c.setting_gate(key), None, "{}", key);
+    }
+    // The log triggers are held while the button mode is "As before", which this device's byte
+    // 232 holds: the firmware does not read them in it.
+    assert!(c.setting_gate("log_triggers").unwrap().contains("As before"));
+    c.set("button_mode", 2).unwrap();
+    assert_eq!(c.setting_gate("log_triggers"), None);
     assert!(c.setting_gate("tcxo").is_some());
     assert_eq!(c.device().hardware_version, SHIMMER_3R);
 }
