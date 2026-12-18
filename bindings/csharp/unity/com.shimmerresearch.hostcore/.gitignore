@@ -1,0 +1,6 @@
+# Build outputs that assemble.ps1 puts here; never kept in git, nor their .meta files.
+Runtime/Plugins/*.dll
+Runtime/Plugins/*.dll.meta
+Runtime/Plugins/x86_64/
+Runtime/Plugins/x86_64.meta
+Runtime/Plugins/Android/ShimmerHostCore.androidlib/libs/
