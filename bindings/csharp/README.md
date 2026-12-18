@@ -144,6 +144,16 @@ C ABI 22 adds the event channel and audio recording:
   way. `ApplyFirmwareRules(protocol)` makes the connected device's firmware's own checks before a
   write, and returns how many bytes they changed. `Configuration.AudioModeRecordsSpeech` says
   whether an audio mode keeps raw audio: ask the user before writing one that does.
+- **What the configuration's device does with it (C ABI 45):** `BoardSupport` says whether the
+  board records presses and has the TTL input (a Shimmer3R's SR48-6-0 has neither, and its firmware
+  drops both from byte 232); `ButtonLogModeBehaviour` says what byte 232 does as the firmware reads
+  it with Start Logging On Button Press and the board (a press toggles logging, a double press,
+  presses recorded, an undock start, logging disabled, the button disabled), null without the event
+  channel. `Configuration.SoundLevelSupportedByReadback(written, readBack)` says from byte 233 as
+  written and as read back whether the firmware has the sound-level channel, null where the write
+  asked nothing. `DefaultText(key)` is what an empty `device_name` (`Shimmer_` and the MAC address's
+  last four hex digits) or `trial_name` (`DefaultTrial`) becomes, for the field's placeholder, and
+  `IsBlank` says the bytes were never written (the first six 0xFF).
 - **The files beside a data file:** `FileRecords` reads an event file, an audio WAV's header (with
   the file's length, where the host knows it) and an audio fingerprint file. `SdCompanionKind.All`
   lists the kinds; the protocol's `SdCompanionPath` and `SdDataPathForCompanion` give a data path's

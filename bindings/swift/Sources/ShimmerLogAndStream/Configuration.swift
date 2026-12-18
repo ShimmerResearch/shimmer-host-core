@@ -116,6 +116,23 @@ public final class Configuration {
         return text
     }
 
+    /// What a text setting becomes when it is set empty (C ABI 45), for a host to show as the
+    /// field's placeholder: "device_name" "Shimmer_" and the last four hex digits of the MAC address
+    /// the bytes hold, "trial_name" "DefaultTrial", as the Java driver names them. Throws as
+    /// `getText(_:)` does.
+    public func defaultText(_ key: String) throws -> String {
+        guard let text = string(shimmer_host_core_logandstream_config_default_text(c, key)) else {
+            throw ShimmerLibraryError.refused("no text setting \(key)")
+        }
+        return text
+    }
+
+    /// Whether the bytes were never written (C ABI 45): the first six are 0xFF, as an erased
+    /// configuration memory reads, until a host writes the device a configuration.
+    public var isBlank: Bool {
+        shimmer_host_core_logandstream_config_blank(c) == 1
+    }
+
     /// Sets a text setting as the Java driver sets it. Throws with why, as `set(_:to:)`.
     public func setText(_ key: String, to text: String) throws {
         try check(shimmer_host_core_logandstream_config_set_text(c, key, text))
@@ -221,6 +238,24 @@ public final class Configuration {
     // microphone's A-weighted level, a channel in the data). A configuration offers a byte's
     // settings only where the firmware has the byte.
 
+    /// What the device's board supports of the event channel's inputs, as the firmware decides it
+    /// (C ABI 45): a Shimmer3R with an SR48-6-0 board neither records presses nor has the TTL
+    /// input, and the firmware drops both from byte 232; every other board has both.
+    public var boardSupport: BoardSupport {
+        let flags = shimmer_host_core_logandstream_config_board_support(c)
+        return BoardSupport(
+            recordsPresses: flags & Int32(SHIMMER_LOGANDSTREAM_BOARD_RECORDS_PRESSES) != 0,
+            ttlInput: flags & Int32(SHIMMER_LOGANDSTREAM_BOARD_TTL_INPUT) != 0)
+    }
+
+    /// What configuration byte 232 does on the device as the bytes stand, as the firmware works it
+    /// out with Start Logging On Button Press (byte 217) and the board (C ABI 45); nil without the
+    /// event channel, whose firmware does not read the byte.
+    public var buttonLogModeBehaviour: ButtonLogModeBehaviour? {
+        let flags = shimmer_host_core_logandstream_config_button_log_mode_behaviour(c)
+        return flags < 0 ? nil : ButtonLogModeBehaviour(flags: flags)
+    }
+
     /// Says whether the firmware these bytes are for has the event channel, which brings byte
     /// 232's settings in or takes them out: list `settings` again afterwards. For bytes read some
     /// other way (`init(_:device:)`, a dock's); a connected device's
@@ -257,6 +292,20 @@ public final class Configuration {
     /// byte.
     public static func audioModeRecordsSpeech(_ value: Int) -> Bool {
         shimmer_host_core_logandstream_audio_mode_records_speech(UInt32(clamping: value)) == 1
+    }
+
+    /// Whether the firmware has the sound-level channel, from configuration byte 233 as a host
+    /// wrote it and as the device read it back (C ABI 45): true when bit 4 came back, false when
+    /// the firmware cleared it, which it does where it has no such channel; nil when the byte
+    /// written did not set bit 4, which asks nothing. Ask only where the configuration has audio:
+    /// firmware from before audio recording stores the byte as written. Throws
+    /// `ShimmerLibraryError.invalidArgument` for a value that is not a byte.
+    public static func soundLevelSupportedByReadback(written: Int, readBack: Int) throws -> Bool? {
+        for value in [written, readBack] where !(0...255).contains(value) {
+            throw ShimmerLibraryError.invalidArgument("byte 233 is a byte, not \(value)")
+        }
+        let has = shimmer_host_core_logandstream_sound_level_supported_by_readback(UInt32(written), UInt32(readBack))
+        return has < 0 ? nil : has == 1
     }
 
     // MARK: The button mode in two parts (C ABI 23)
@@ -375,6 +424,60 @@ public struct ButtonModeParts: Equatable, Sendable {
     public init(recordsPresses: Bool, logging: ButtonLogging) {
         self.recordsPresses = recordsPresses
         self.logging = logging
+    }
+}
+
+/// What a configuration's device's board supports of the event channel's inputs (C ABI 45):
+/// `Configuration.boardSupport`. A Shimmer3R with an SR48-6-0 board has neither; every other board
+/// has both.
+public struct BoardSupport: Equatable, Sendable {
+    /// The board passes the button's presses to the firmware, which can record them.
+    public var recordsPresses: Bool
+    /// The board has the TTL input.
+    public var ttlInput: Bool
+
+    public init(recordsPresses: Bool, ttlInput: Bool) {
+        self.recordsPresses = recordsPresses
+        self.ttlInput = ttlInput
+    }
+}
+
+/// What configuration byte 232 does on a device as the bytes stand, as the firmware works it out
+/// with byte 217 and the board (C ABI 45): `Configuration.buttonLogModeBehaviour`.
+public struct ButtonLogModeBehaviour: Equatable, Sendable {
+    /// A press starts and stops logging.
+    public var pressTogglesLogging: Bool
+    /// It takes a double press.
+    public var doublePress: Bool
+    /// Every press is recorded in the event file.
+    public var recordsPresses: Bool
+    /// Undocking starts logging.
+    public var undockStartsLogging: Bool
+    /// Nothing can start SD logging.
+    public var loggingDisabled: Bool
+    /// The button does nothing, its LED included.
+    public var buttonDisabled: Bool
+
+    public init(
+        pressTogglesLogging: Bool = false, doublePress: Bool = false, recordsPresses: Bool = false,
+        undockStartsLogging: Bool = false, loggingDisabled: Bool = false, buttonDisabled: Bool = false
+    ) {
+        self.pressTogglesLogging = pressTogglesLogging
+        self.doublePress = doublePress
+        self.recordsPresses = recordsPresses
+        self.undockStartsLogging = undockStartsLogging
+        self.loggingDisabled = loggingDisabled
+        self.buttonDisabled = buttonDisabled
+    }
+
+    init(flags: Int32) {
+        self.init(
+            pressTogglesLogging: flags & Int32(SHIMMER_LOGANDSTREAM_BUTTON_PRESS_TOGGLES_LOGGING) != 0,
+            doublePress: flags & Int32(SHIMMER_LOGANDSTREAM_BUTTON_DOUBLE_PRESS) != 0,
+            recordsPresses: flags & Int32(SHIMMER_LOGANDSTREAM_BUTTON_RECORDS_PRESSES) != 0,
+            undockStartsLogging: flags & Int32(SHIMMER_LOGANDSTREAM_BUTTON_UNDOCK_STARTS_LOGGING) != 0,
+            loggingDisabled: flags & Int32(SHIMMER_LOGANDSTREAM_BUTTON_LOGGING_DISABLED) != 0,
+            buttonDisabled: flags & Int32(SHIMMER_LOGANDSTREAM_BUTTON_DISABLED) != 0)
     }
 }
 

@@ -1451,7 +1451,7 @@ fn the_handshake_checksum_mode_is_set_and_a_mode_above_2_refused() {
 
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_host_core_abi_version(), 44);
+    assert_eq!(shimmer_host_core_abi_version(), 45);
     assert_eq!(
         text(shimmer_host_core_version()),
         env!("CARGO_PKG_VERSION")
@@ -8890,4 +8890,284 @@ fn the_node_refuses_values_that_do_not_fit() {
     assert_eq!(shimmer_host_core_neurolynq_node_board(n, 0), -1);
     assert_eq!(shimmer_host_core_neurolynq_node_stored_settings(n, 0), -1);
     unsafe { shimmer_host_core_neurolynq_node_free(n) };
+}
+
+/// ABI 45: what a configuration's device does with bytes 232 and 233, its default names and
+/// whether its bytes were ever written, through the C ABI as the library works them out: the board
+/// support on an ordinary board and on a Shimmer3R's SR48-6-0, byte 232's behaviour for every value
+/// with Start Logging On Button Press on and off, the sound-level read-back, the names a host shows
+/// as placeholders, blank bytes, and a null handle.
+#[test]
+fn a_host_asks_what_a_configurations_device_does_with_it() {
+    use shimmer_host_core::logandstream::event_channel::{self, BoardSupport};
+
+    let p = after_trace("logandstream/event_channel_probe_answered.trace");
+    let c = shimmer_host_core_logandstream_config_new_from_device(p);
+    assert!(!c.is_null());
+    let device = |item| shimmer_host_core_logandstream_device(p, item) as u32;
+    let hardware = device(SHIMMER_DEVICE_HARDWARE_VERSION);
+    let mut len = 0;
+    let bytes = unsafe {
+        let at = shimmer_host_core_logandstream_config_bytes(c, &mut len);
+        std::slice::from_raw_parts(at, len as usize).to_vec()
+    };
+    let on_board = |hardware: u32, board: [u32; 3], bytes: &[u8]| unsafe {
+        shimmer_host_core_logandstream_config_new(
+            hardware,
+            device(SHIMMER_DEVICE_FIRMWARE_MAJOR),
+            device(SHIMMER_DEVICE_FIRMWARE_MINOR),
+            device(SHIMMER_DEVICE_FIRMWARE_INTERNAL),
+            board[0],
+            board[1],
+            board[2],
+            bytes.as_ptr(),
+            bytes.len() as u32,
+        )
+    };
+
+    // The board: both inputs on this device's, neither on a Shimmer3R's SR48-6-0, both on a
+    // Shimmer3's board of that number.
+    let both = SHIMMER_LOGANDSTREAM_BOARD_RECORDS_PRESSES | SHIMMER_LOGANDSTREAM_BOARD_TTL_INPUT;
+    assert_eq!(shimmer_host_core_logandstream_config_board_support(c), both);
+    let sr48 = on_board(10, [48, 6, 0], &bytes);
+    assert!(!sr48.is_null());
+    assert_eq!(shimmer_host_core_logandstream_config_board_support(sr48), 0);
+    let shimmer3 = on_board(3, [48, 6, 0], &bytes);
+    assert!(!shimmer3.is_null());
+    assert_eq!(
+        shimmer_host_core_logandstream_config_board_support(shimmer3),
+        both
+    );
+
+    // Byte 232's behaviour: none without the event channel; with it, for every value and with
+    // byte 217's Start Logging On Button Press either way, the flags of the library's own reading
+    // of the bytes, on each board.
+    assert_eq!(
+        shimmer_host_core_logandstream_config_button_log_mode_behaviour(sr48),
+        -1
+    );
+    let flags = |b: event_channel::ButtonLogModeBehaviour| {
+        [
+            (
+                b.press_toggles_logging,
+                SHIMMER_LOGANDSTREAM_BUTTON_PRESS_TOGGLES_LOGGING,
+            ),
+            (b.double_press, SHIMMER_LOGANDSTREAM_BUTTON_DOUBLE_PRESS),
+            (
+                b.records_presses,
+                SHIMMER_LOGANDSTREAM_BUTTON_RECORDS_PRESSES,
+            ),
+            (
+                b.undock_starts_logging,
+                SHIMMER_LOGANDSTREAM_BUTTON_UNDOCK_STARTS_LOGGING,
+            ),
+            (
+                b.logging_disabled,
+                SHIMMER_LOGANDSTREAM_BUTTON_LOGGING_DISABLED,
+            ),
+            (b.button_disabled, SHIMMER_LOGANDSTREAM_BUTTON_DISABLED),
+        ]
+        .iter()
+        .filter(|(holds, _)| *holds)
+        .fold(0, |all, (_, flag)| all | flag)
+    };
+    let mut seen = std::collections::HashSet::new();
+    for (board, hw, id) in [
+        (
+            BoardSupport::default(),
+            hardware,
+            [
+                device(SHIMMER_LOGANDSTREAM_DEVICE_EXPANSION_BOARD_ID),
+                device(SHIMMER_LOGANDSTREAM_DEVICE_EXPANSION_BOARD_REVISION),
+                device(SHIMMER_LOGANDSTREAM_DEVICE_EXPANSION_BOARD_SPECIAL),
+            ],
+        ),
+        (BoardSupport::of(10, Some([48, 6, 0])), 10, [48, 6, 0]),
+    ] {
+        for button_start in [false, true] {
+            for raw in 0..=255u8 {
+                let mut edited = bytes.clone();
+                edited[event_channel::BUTTON_LOG_MODE_BYTE] = raw;
+                edited[217] = if button_start {
+                    edited[217] | 0x20
+                } else {
+                    edited[217] & !0x20
+                };
+                let e = on_board(hw, id, &edited);
+                assert!(!e.is_null());
+                assert_eq!(
+                    shimmer_host_core_logandstream_config_set_event_channel(e, 1),
+                    SHIMMER_OK
+                );
+                let expected = flags(event_channel::describe_bytes(&edited, board).unwrap());
+                let got = shimmer_host_core_logandstream_config_button_log_mode_behaviour(e);
+                assert_eq!(
+                    got, expected,
+                    "byte 232 0x{:02x}, button start {}",
+                    raw, button_start
+                );
+                seen.insert(got);
+                unsafe { shimmer_host_core_logandstream_config_free(e) };
+            }
+        }
+    }
+    for flag in [
+        SHIMMER_LOGANDSTREAM_BUTTON_PRESS_TOGGLES_LOGGING,
+        SHIMMER_LOGANDSTREAM_BUTTON_DOUBLE_PRESS,
+        SHIMMER_LOGANDSTREAM_BUTTON_RECORDS_PRESSES,
+        SHIMMER_LOGANDSTREAM_BUTTON_UNDOCK_STARTS_LOGGING,
+        SHIMMER_LOGANDSTREAM_BUTTON_LOGGING_DISABLED,
+        SHIMMER_LOGANDSTREAM_BUTTON_DISABLED,
+    ] {
+        assert!(
+            seen.iter().any(|s| s & flag != 0),
+            "flag {} is given somewhere",
+            flag
+        );
+    }
+
+    // The sound level read back: bit 4 kept, cleared, or never asked.
+    for (written, read_back, answer) in [
+        (0x10, 0x10, 1),
+        (0x13, 0x13, 1),
+        (0x10, 0x00, 0),
+        (0x11, 0x01, 0),
+        (0x00, 0x10, -1),
+        (0x01, 0x01, -1),
+        (256, 0x10, -1),
+        (0x10, 256, -1),
+    ] {
+        assert_eq!(
+            shimmer_host_core_logandstream_sound_level_supported_by_readback(written, read_back),
+            answer,
+            "written 0x{:x}, read back 0x{:x}",
+            written,
+            read_back
+        );
+    }
+
+    // The default names, as the bytes' MAC address makes them, and what an empty name is set to.
+    let key = |k: &str| CString::new(k).unwrap();
+    let default = |c, k: &str| unsafe {
+        let t = shimmer_host_core_logandstream_config_default_text(c, key(k).as_ptr());
+        (!t.is_null()).then(|| text(t))
+    };
+    let mac = &bytes[224..230];
+    let device_name = format!("Shimmer_{:02X}{:02X}", mac[4], mac[5]);
+    assert_eq!(
+        default(c, "device_name").as_deref(),
+        Some(device_name.as_str())
+    );
+    assert_eq!(default(c, "trial_name").as_deref(), Some("DefaultTrial"));
+    assert_eq!(default(c, "gsr_range"), None, "a number setting");
+    assert_eq!(default(c, "no_such_setting"), None);
+    unsafe {
+        assert_eq!(
+            shimmer_host_core_logandstream_config_set_text(
+                c,
+                key("device_name").as_ptr(),
+                key("").as_ptr()
+            ),
+            SHIMMER_OK
+        );
+        let set = shimmer_host_core_logandstream_config_get_text(c, key("device_name").as_ptr());
+        assert_eq!(
+            text(set),
+            device_name,
+            "an empty name is set to the default"
+        );
+        assert!(shimmer_host_core_logandstream_config_default_text(c, std::ptr::null()).is_null());
+    }
+
+    // Blank bytes: never written, as erased memory reads; the device's own were written.
+    assert_eq!(shimmer_host_core_logandstream_config_blank(c), 0);
+    let mut erased = bytes.clone();
+    erased[..6].fill(0xFF);
+    let blank = on_board(
+        hardware,
+        [
+            device(SHIMMER_LOGANDSTREAM_DEVICE_EXPANSION_BOARD_ID),
+            device(SHIMMER_LOGANDSTREAM_DEVICE_EXPANSION_BOARD_REVISION),
+            device(SHIMMER_LOGANDSTREAM_DEVICE_EXPANSION_BOARD_SPECIAL),
+        ],
+        &erased,
+    );
+    assert!(!blank.is_null());
+    assert_eq!(shimmer_host_core_logandstream_config_blank(blank), 1);
+
+    let null: *mut ShimmerLogAndStreamConfiguration = std::ptr::null_mut();
+    assert_eq!(
+        shimmer_host_core_logandstream_config_board_support(null),
+        SHIMMER_ERROR_ARGUMENT
+    );
+    assert_eq!(
+        shimmer_host_core_logandstream_config_button_log_mode_behaviour(null),
+        -1
+    );
+    assert_eq!(
+        shimmer_host_core_logandstream_config_blank(null),
+        SHIMMER_ERROR_ARGUMENT
+    );
+    assert!(unsafe {
+        shimmer_host_core_logandstream_config_default_text(null, key("trial_name").as_ptr())
+    }
+    .is_null());
+    unsafe {
+        for h in [blank, shimmer3, sr48, c] {
+            shimmer_host_core_logandstream_config_free(h);
+        }
+        shimmer_host_core_logandstream_free(p);
+    }
+}
+
+/// ABI 45's codes a binding takes from the header are the library's.
+#[test]
+fn the_header_gives_the_abi_45_codes_the_library_uses() {
+    let header = fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("include/shimmer_host_core.h"),
+    )
+    .unwrap();
+    let number = |name: &str| -> i64 {
+        let line = header
+            .lines()
+            .find(|l| l.starts_with("#define") && l.split_whitespace().nth(1) == Some(name))
+            .unwrap_or_else(|| panic!("the header does not define {}", name));
+        line.split_whitespace().nth(2).unwrap().parse().unwrap()
+    };
+    for (name, code) in [
+        (
+            "SHIMMER_LOGANDSTREAM_BOARD_RECORDS_PRESSES",
+            SHIMMER_LOGANDSTREAM_BOARD_RECORDS_PRESSES,
+        ),
+        (
+            "SHIMMER_LOGANDSTREAM_BOARD_TTL_INPUT",
+            SHIMMER_LOGANDSTREAM_BOARD_TTL_INPUT,
+        ),
+        (
+            "SHIMMER_LOGANDSTREAM_BUTTON_PRESS_TOGGLES_LOGGING",
+            SHIMMER_LOGANDSTREAM_BUTTON_PRESS_TOGGLES_LOGGING,
+        ),
+        (
+            "SHIMMER_LOGANDSTREAM_BUTTON_DOUBLE_PRESS",
+            SHIMMER_LOGANDSTREAM_BUTTON_DOUBLE_PRESS,
+        ),
+        (
+            "SHIMMER_LOGANDSTREAM_BUTTON_RECORDS_PRESSES",
+            SHIMMER_LOGANDSTREAM_BUTTON_RECORDS_PRESSES,
+        ),
+        (
+            "SHIMMER_LOGANDSTREAM_BUTTON_UNDOCK_STARTS_LOGGING",
+            SHIMMER_LOGANDSTREAM_BUTTON_UNDOCK_STARTS_LOGGING,
+        ),
+        (
+            "SHIMMER_LOGANDSTREAM_BUTTON_LOGGING_DISABLED",
+            SHIMMER_LOGANDSTREAM_BUTTON_LOGGING_DISABLED,
+        ),
+        (
+            "SHIMMER_LOGANDSTREAM_BUTTON_DISABLED",
+            SHIMMER_LOGANDSTREAM_BUTTON_DISABLED,
+        ),
+    ] {
+        assert_eq!(number(name), i64::from(code), "{}", name);
+    }
 }

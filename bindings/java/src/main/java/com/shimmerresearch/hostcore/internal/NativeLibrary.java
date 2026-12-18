@@ -1032,6 +1032,19 @@ public interface NativeLibrary extends Library {
 
 	int shimmer_host_core_logandstream_audio_mode_records_speech(int value);
 
+	// What a configuration's device does with bytes 232 and 233, its default names, and whether its
+	// bytes were ever written (ABI 45)
+
+	int shimmer_host_core_logandstream_config_board_support(Pointer config);
+
+	int shimmer_host_core_logandstream_config_button_log_mode_behaviour(Pointer config);
+
+	int shimmer_host_core_logandstream_sound_level_supported_by_readback(int written, int readBack);
+
+	Pointer shimmer_host_core_logandstream_config_default_text(Pointer config, String key);
+
+	int shimmer_host_core_logandstream_config_blank(Pointer config);
+
 	// The files written beside a data file (ABI 22)
 
 	Pointer shimmer_host_core_logandstream_event_file_parse(byte[] data, int len);
@@ -1320,7 +1333,7 @@ public interface NativeLibrary extends Library {
 	// the actions it held, and no call is new.
 	// Every name says its product family (ABI 44): logandstream_ and smartdock_ where there was no
 	// prefix or smart_dock_, and no call is new.
-	int ABI_VERSION = 44;
+	int ABI_VERSION = 45;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;

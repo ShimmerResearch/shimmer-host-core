@@ -737,6 +737,22 @@ impl Configuration {
         )
     }
 
+    /// What a text setting becomes when it is set empty (`set_text`), for a host to show as the
+    /// field's placeholder: the device name `default_device_name` of the MAC address the bytes hold
+    /// ("Shimmer_" and its last four hex digits), the trial name `DEFAULT_TRIAL_NAME`. None if this
+    /// configuration has no such setting.
+    pub fn default_text(&self, key: &str) -> Option<String> {
+        self.setting(key)?;
+        match key {
+            "device_name" => {
+                let m = &self.bytes[MAC..MAC + 6];
+                Some(default_device_name(&[m[0], m[1], m[2], m[3], m[4], m[5]]))
+            }
+            "trial_name" => Some(DEFAULT_TRIAL_NAME.to_string()),
+            _ => None,
+        }
+    }
+
     /// Sets a text setting as the Java driver does: the characters a name may not have removed,
     /// then cut to the field, which is padded with 0xFF. A device name may not start with a digit
     /// (an 'S' goes before it), and an empty one becomes `default_device_name` of the MAC address
@@ -751,9 +767,7 @@ impl Configuration {
         let kept: String = value.chars().filter(|&c| valid_name_char(c)).collect();
         let (at, name) = match key {
             "device_name" if value.is_empty() => {
-                let m = &self.bytes[MAC..MAC + 6];
-                let mac = [m[0], m[1], m[2], m[3], m[4], m[5]];
-                (DEVICE_NAME, default_device_name(&mac))
+                (DEVICE_NAME, self.default_text(key).unwrap_or_default())
             }
             "device_name" => match kept.chars().next() {
                 None => return Err(format!("device name {:?} has no valid character", value)),

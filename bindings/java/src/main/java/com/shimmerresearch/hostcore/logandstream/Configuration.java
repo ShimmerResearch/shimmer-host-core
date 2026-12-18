@@ -142,6 +142,96 @@ public final class Configuration implements AutoCloseable {
 		}
 	}
 
+	/**
+	 * What a configuration's device's board supports of the event channel's inputs (C ABI 45):
+	 * {@link Configuration#boardSupport}. A Shimmer3R with an SR48-6-0 board has neither; every other
+	 * board has both.
+	 */
+	public static final class BoardSupport {
+		/** The board passes the button's presses to the firmware, which can record them. */
+		public final boolean recordsPresses;
+		/** The board has the TTL input. */
+		public final boolean ttlInput;
+
+		BoardSupport(boolean recordsPresses, boolean ttlInput) {
+			this.recordsPresses = recordsPresses;
+			this.ttlInput = ttlInput;
+		}
+
+		@Override
+		public boolean equals(Object o) {
+			if (!(o instanceof BoardSupport)) {
+				return false;
+			}
+			BoardSupport b = (BoardSupport) o;
+			return recordsPresses == b.recordsPresses && ttlInput == b.ttlInput;
+		}
+
+		@Override
+		public int hashCode() {
+			return (recordsPresses ? 1 : 0) | (ttlInput ? 2 : 0);
+		}
+
+		@Override
+		public String toString() {
+			return "presses " + (recordsPresses ? "recorded" : "not recorded") + ", TTL input " + (ttlInput ? "present" : "absent");
+		}
+	}
+
+	/**
+	 * What configuration byte 232 does on a device as the bytes stand, as the firmware works it out
+	 * with byte 217 and the board (C ABI 45): {@link Configuration#buttonLogModeBehaviour}.
+	 */
+	public static final class ButtonLogModeBehaviour {
+		/** A press starts and stops logging. */
+		public final boolean pressTogglesLogging;
+		/** It takes a double press. */
+		public final boolean doublePress;
+		/** Every press is recorded in the event file. */
+		public final boolean recordsPresses;
+		/** Undocking starts logging. */
+		public final boolean undockStartsLogging;
+		/** Nothing can start SD logging. */
+		public final boolean loggingDisabled;
+		/** The button does nothing, its LED included. */
+		public final boolean buttonDisabled;
+
+		ButtonLogModeBehaviour(int flags) {
+			pressTogglesLogging = (flags & 1) != 0;
+			doublePress = (flags & 2) != 0;
+			recordsPresses = (flags & 4) != 0;
+			undockStartsLogging = (flags & 8) != 0;
+			loggingDisabled = (flags & 16) != 0;
+			buttonDisabled = (flags & 32) != 0;
+		}
+
+		private int flags() {
+			return (pressTogglesLogging ? 1 : 0) | (doublePress ? 2 : 0) | (recordsPresses ? 4 : 0) | (undockStartsLogging ? 8 : 0)
+					| (loggingDisabled ? 16 : 0) | (buttonDisabled ? 32 : 0);
+		}
+
+		@Override
+		public boolean equals(Object o) {
+			return o instanceof ButtonLogModeBehaviour && ((ButtonLogModeBehaviour) o).flags() == flags();
+		}
+
+		@Override
+		public int hashCode() {
+			return flags();
+		}
+
+		@Override
+		public String toString() {
+			List<String> holds = new ArrayList<>();
+			if (pressTogglesLogging) holds.add(doublePress ? "a double press toggles logging" : "a press toggles logging");
+			if (recordsPresses) holds.add("presses recorded");
+			if (undockStartsLogging) holds.add("undocking starts logging");
+			if (loggingDisabled) holds.add("logging disabled");
+			if (buttonDisabled) holds.add("button disabled");
+			return holds.isEmpty() ? "nothing" : String.join(", ", holds);
+		}
+	}
+
 	/** One choice of what a press does to logging, with its label, as a setting offers it (C ABI 23). */
 	public static final class ButtonLoggingOption {
 		public final ButtonLogging logging;
@@ -256,6 +346,31 @@ public final class Configuration implements AutoCloseable {
 			throw new IllegalArgumentException("no text setting " + key);
 		}
 		return text;
+	}
+
+	/**
+	 * What a text setting becomes when it is set empty (C ABI 45), for a host to show as the field's
+	 * placeholder: device_name "Shimmer_" and the last four hex digits of the MAC address the bytes
+	 * hold, trial_name "DefaultTrial", as the Java driver names them.
+	 *
+	 * @throws IllegalArgumentException as {@link #getText} does
+	 */
+	public String defaultText(String key) {
+		String text = text(mLib.shimmer_host_core_logandstream_config_default_text(config(), key));
+		if (text == null) {
+			throw new IllegalArgumentException("no text setting " + key);
+		}
+		return text;
+	}
+
+	/**
+	 * Whether the bytes were never written (C ABI 45): the first six are 0xFF, as an erased
+	 * configuration memory reads, until a host writes the device a configuration.
+	 */
+	public boolean isBlank() {
+		int blank = mLib.shimmer_host_core_logandstream_config_blank(config());
+		check(blank);
+		return blank == 1;
 	}
 
 	/**
@@ -393,6 +508,27 @@ public final class Configuration implements AutoCloseable {
 	}
 
 	/**
+	 * What the device's board supports of the event channel's inputs, as the firmware decides it
+	 * (C ABI 45): a Shimmer3R with an SR48-6-0 board neither records presses nor has the TTL input, and
+	 * the firmware drops both from byte 232; every other board has both.
+	 */
+	public BoardSupport boardSupport() {
+		int flags = mLib.shimmer_host_core_logandstream_config_board_support(config());
+		check(flags);
+		return new BoardSupport((flags & 1) != 0, (flags & 2) != 0);
+	}
+
+	/**
+	 * What configuration byte 232 does on the device as the bytes stand, as the firmware works it out
+	 * with Start Logging On Button Press (byte 217) and the board (C ABI 45); null without the event
+	 * channel, whose firmware does not read the byte.
+	 */
+	public ButtonLogModeBehaviour buttonLogModeBehaviour() {
+		int flags = mLib.shimmer_host_core_logandstream_config_button_log_mode_behaviour(config());
+		return flags < 0 ? null : new ButtonLogModeBehaviour(flags);
+	}
+
+	/**
 	 * Says whether the firmware these bytes are for has the event channel (C ABI 22), which brings
 	 * configuration byte 232's settings in or takes them out: for bytes read some other way. List the
 	 * settings again after. Ignored for bytes too short to hold the byte.
@@ -440,6 +576,25 @@ public final class Configuration implements AutoCloseable {
 			throw new IllegalArgumentException("an audio mode is a byte, not " + value);
 		}
 		return records == 1;
+	}
+
+	/**
+	 * Whether the firmware has the sound-level channel, from configuration byte 233 as a host wrote it
+	 * and as the device read it back (C ABI 45): true when bit 4 came back, false when the firmware
+	 * cleared it, which it does where it has no such channel; null when the byte written did not set
+	 * bit 4, which asks nothing. Ask only where the configuration has audio: firmware from before audio
+	 * recording stores the byte as written.
+	 *
+	 * @throws IllegalArgumentException for a value that is not a byte
+	 */
+	public static Boolean soundLevelSupportedByReadback(int written, int readBack) {
+		for (int value : new int[] { written, readBack }) {
+			if (value < 0 || value > 255) {
+				throw new IllegalArgumentException("byte 233 is a byte, not " + value);
+			}
+		}
+		int has = NativeLibrary.Holder.LIB.shimmer_host_core_logandstream_sound_level_supported_by_readback(written, readBack);
+		return has < 0 ? null : has == 1;
 	}
 
 	/**

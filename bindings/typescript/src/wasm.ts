@@ -233,6 +233,11 @@ export interface Exports {
   shimmer_host_core_logandstream_config_set_audio(c: Handle, on: number): number;
   shimmer_host_core_logandstream_config_apply_firmware_rules(p: Handle, c: Handle): number;
   shimmer_host_core_logandstream_audio_mode_records_speech(value: number): number;
+  shimmer_host_core_logandstream_config_board_support(c: Handle): number;
+  shimmer_host_core_logandstream_config_button_log_mode_behaviour(c: Handle): number;
+  shimmer_host_core_logandstream_sound_level_supported_by_readback(written: number, readBack: number): number;
+  shimmer_host_core_logandstream_config_default_text(c: Handle, key: Ptr): Ptr;
+  shimmer_host_core_logandstream_config_blank(c: Handle): number;
   shimmer_host_core_logandstream_button_mode_records_presses(raw: number): number;
   shimmer_host_core_logandstream_button_mode_logging(raw: number): number;
   shimmer_host_core_logandstream_join_button_mode(recordsPresses: number, logging: number): number;
@@ -1731,6 +1736,26 @@ export class WasmCore implements Core {
 
   logandstreamAudioModeRecordsSpeech(value: number): number {
     return this.x.shimmer_host_core_logandstream_audio_mode_records_speech(value);
+  }
+
+  logandstreamConfigBoardSupport(c: Handle): number {
+    return this.x.shimmer_host_core_logandstream_config_board_support(c);
+  }
+
+  logandstreamConfigButtonLogModeBehaviour(c: Handle): number {
+    return this.x.shimmer_host_core_logandstream_config_button_log_mode_behaviour(c);
+  }
+
+  logandstreamSoundLevelSupportedByReadback(written: number, readBack: number): number {
+    return this.x.shimmer_host_core_logandstream_sound_level_supported_by_readback(written, readBack);
+  }
+
+  logandstreamConfigDefaultText(c: Handle, key: string): string | null {
+    return this.withText(key, (k) => this.text(this.x.shimmer_host_core_logandstream_config_default_text(c, k)));
+  }
+
+  logandstreamConfigBlank(c: Handle): number {
+    return this.x.shimmer_host_core_logandstream_config_blank(c);
   }
 
   logandstreamButtonModeRecordsPresses(raw: number): number {

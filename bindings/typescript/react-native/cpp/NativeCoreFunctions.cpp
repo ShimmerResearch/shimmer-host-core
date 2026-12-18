@@ -3377,6 +3377,42 @@ jsi::Value logandstreamAudioModeRecordsSpeech(jsi::Runtime& rt, Handles& h, cons
   return number(shimmer_host_core_logandstream_audio_mode_records_speech(args.u32(0)));
 }
 
+// int32_t shimmer_host_core_logandstream_config_board_support(ShimmerLogAndStreamConfiguration *config)
+jsi::Value logandstreamConfigBoardSupport(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "logandstreamConfigBoardSupport", a, n, 1);
+  auto* config_ = static_cast<ShimmerLogAndStreamConfiguration*>(h.get(args, 0, Kind::Configuration));
+  return number(shimmer_host_core_logandstream_config_board_support(config_));
+}
+
+// int32_t shimmer_host_core_logandstream_config_button_log_mode_behaviour(ShimmerLogAndStreamConfiguration *config)
+jsi::Value logandstreamConfigButtonLogModeBehaviour(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "logandstreamConfigButtonLogModeBehaviour", a, n, 1);
+  auto* config_ = static_cast<ShimmerLogAndStreamConfiguration*>(h.get(args, 0, Kind::Configuration));
+  return number(shimmer_host_core_logandstream_config_button_log_mode_behaviour(config_));
+}
+
+// int32_t shimmer_host_core_logandstream_sound_level_supported_by_readback(uint32_t written, uint32_t read_back)
+jsi::Value logandstreamSoundLevelSupportedByReadback(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "logandstreamSoundLevelSupportedByReadback", a, n, 2);
+  (void)h;
+  return number(shimmer_host_core_logandstream_sound_level_supported_by_readback(args.u32(0), args.u32(1)));
+}
+
+// const char *shimmer_host_core_logandstream_config_default_text(ShimmerLogAndStreamConfiguration *config, const char *key)
+jsi::Value logandstreamConfigDefaultText(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "logandstreamConfigDefaultText", a, n, 2);
+  auto* config_ = static_cast<ShimmerLogAndStreamConfiguration*>(h.get(args, 0, Kind::Configuration));
+  std::string key_ = args.text(1);
+  return text(rt, shimmer_host_core_logandstream_config_default_text(config_, key_.c_str()));
+}
+
+// int32_t shimmer_host_core_logandstream_config_blank(ShimmerLogAndStreamConfiguration *config)
+jsi::Value logandstreamConfigBlank(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "logandstreamConfigBlank", a, n, 1);
+  auto* config_ = static_cast<ShimmerLogAndStreamConfiguration*>(h.get(args, 0, Kind::Configuration));
+  return number(shimmer_host_core_logandstream_config_blank(config_));
+}
+
 // ShimmerFileRecords *shimmer_host_core_logandstream_event_file_parse(const uint8_t *data, uint32_t len)
 jsi::Value logandstreamEventFileParse(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "logandstreamEventFileParse", a, n, 1);
@@ -5464,6 +5500,11 @@ const CoreFunction kCoreFunctions[] = {
     {"logandstreamConfigSetAudio", 2, logandstreamConfigSetAudio},
     {"logandstreamConfigApplyFirmwareRules", 2, logandstreamConfigApplyFirmwareRules},
     {"logandstreamAudioModeRecordsSpeech", 1, logandstreamAudioModeRecordsSpeech},
+    {"logandstreamConfigBoardSupport", 1, logandstreamConfigBoardSupport},
+    {"logandstreamConfigButtonLogModeBehaviour", 1, logandstreamConfigButtonLogModeBehaviour},
+    {"logandstreamSoundLevelSupportedByReadback", 2, logandstreamSoundLevelSupportedByReadback},
+    {"logandstreamConfigDefaultText", 2, logandstreamConfigDefaultText},
+    {"logandstreamConfigBlank", 1, logandstreamConfigBlank},
     {"logandstreamEventFileParse", 1, logandstreamEventFileParse},
     {"logandstreamAudioWavHeaderParse", 2, logandstreamAudioWavHeaderParse},
     {"logandstreamAudioFingerprintFileParse", 1, logandstreamAudioFingerprintFileParse},
@@ -5687,7 +5728,7 @@ const CoreFunction kCoreFunctions[] = {
     {"neurolynqPortProbeStepText", 3, neurolynqPortProbeStepText},
 };
 
-const size_t kCoreFunctionCount = 674;
+const size_t kCoreFunctionCount = 679;
 
 void freeOwned(Kind kind, void* ptr) {
   switch (kind) {

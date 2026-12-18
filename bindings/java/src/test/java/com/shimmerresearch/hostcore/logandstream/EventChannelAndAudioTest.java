@@ -378,6 +378,76 @@ public class EventChannelAndAudioTest {
 		}
 	}
 
+	/**
+	 * C ABI 45, after the event_channel_probe_answered trace: the board's inputs, on this device's board
+	 * and on a Shimmer3R's SR48-6-0; byte 232's behaviour as the firmware reads it, with Start Logging
+	 * On Button Press; the sound level read back; the default names a host shows as placeholders; and
+	 * blank bytes.
+	 */
+	@Test
+	public void aHostAsksWhatAConfigurationsDeviceDoesWithBytes232And233() throws IOException {
+		try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {
+			replay(p, "event_channel_probe_answered");
+			try (Configuration c = p.editConfiguration()) {
+				assertEquals(new Configuration.BoardSupport(true, true), c.boardSupport());
+				try (Configuration sr48 = new Configuration(c.getBytes(), 10, 1, 1, 25, 48, 6, 0)) {
+					assertEquals(new Configuration.BoardSupport(false, false), sr48.boardSupport());
+				}
+
+				// Byte 232, Start Logging On Button Press, and the flags the firmware's reading gives.
+				int[][] cases = {
+						{ 0x00, 0, 8 }, // legacy: byte 217 decides
+						{ 0x00, 1, 1 },
+						{ 0x01, 0, 32 },
+						{ 0x02, 0, 1 },
+						{ 0x0B, 0, 1 | 2 | 8 },
+						{ 0x05, 0, 4 },
+						{ 0x12, 0, 1 | 16 },
+				};
+				for (int[] k : cases) {
+					byte[] bytes = c.getBytes();
+					bytes[232] = (byte) k[0];
+					bytes[217] = (byte) (k[1] == 1 ? bytes[217] | 0x20 : bytes[217] & ~0x20);
+					try (Configuration e = new Configuration(bytes, 10, 1, 1, 25, 48, 8, 1)) {
+						assertNull("without the event channel", e.buttonLogModeBehaviour());
+						e.setEventChannel(true);
+						assertEquals("0x" + Integer.toHexString(k[0]) + ", button start " + k[1],
+								new Configuration.ButtonLogModeBehaviour(k[2]), e.buttonLogModeBehaviour());
+					}
+				}
+
+				assertEquals(Boolean.TRUE, Configuration.soundLevelSupportedByReadback(0x11, 0x11));
+				assertEquals(Boolean.FALSE, Configuration.soundLevelSupportedByReadback(0x11, 0x01));
+				assertNull(Configuration.soundLevelSupportedByReadback(0x01, 0x11));
+				try {
+					Configuration.soundLevelSupportedByReadback(256, 0);
+					fail("a value that is not a byte");
+				} catch (IllegalArgumentException expected) {
+					assertEquals("byte 233 is a byte, not 256", expected.getMessage());
+				}
+
+				byte[] bytes = c.getBytes();
+				String deviceName = String.format("Shimmer_%02X%02X", bytes[228] & 0xFF, bytes[229] & 0xFF);
+				assertEquals(deviceName, c.defaultText("device_name"));
+				assertEquals("DefaultTrial", c.defaultText("trial_name"));
+				try {
+					c.defaultText("gsr_range");
+					fail("a number setting has no default text");
+				} catch (IllegalArgumentException expected) {
+					assertEquals("no text setting gsr_range", expected.getMessage());
+				}
+				c.setText("device_name", "");
+				assertEquals(deviceName, c.getText("device_name"));
+
+				assertFalse(c.isBlank());
+				Arrays.fill(bytes, 0, 6, (byte) 0xFF);
+				try (Configuration blank = new Configuration(bytes, 10, 1, 1, 25, 48, 8, 1)) {
+					assertTrue(blank.isBlank());
+				}
+			}
+		}
+	}
+
 	/** Modes 2 and 3 keep raw audio, whatever else the byte holds; a value that is not a byte is refused. */
 	@Test
 	public void theModesThatRecordSpeechAreTold() {

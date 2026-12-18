@@ -290,10 +290,27 @@ external int shimmer_host_core_logandstream_config_apply_firmware_rules(
   ffi.Pointer<ShimmerLogAndStreamConfiguration> config,
 );
 
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>)>()
+external int shimmer_host_core_logandstream_config_blank(ffi.Pointer<ShimmerLogAndStreamConfiguration> config);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>)>()
+external int shimmer_host_core_logandstream_config_board_support(ffi.Pointer<ShimmerLogAndStreamConfiguration> config);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>)>()
+external int shimmer_host_core_logandstream_config_button_log_mode_behaviour(
+  ffi.Pointer<ShimmerLogAndStreamConfiguration> config,
+);
+
 @ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>, ffi.Pointer<ffi.Uint32>)>()
 external ffi.Pointer<ffi.Uint8> shimmer_host_core_logandstream_config_bytes(
   ffi.Pointer<ShimmerLogAndStreamConfiguration> config,
   ffi.Pointer<ffi.Uint32> len,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>, ffi.Pointer<ffi.Char>)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_config_default_text(
+  ffi.Pointer<ShimmerLogAndStreamConfiguration> config,
+  ffi.Pointer<ffi.Char> key,
 );
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>)>()
@@ -1584,6 +1601,9 @@ external int shimmer_host_core_logandstream_set_sensor_clock_time(ffi.Pointer<Sh
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Int32)>()
 external int shimmer_host_core_logandstream_set_stream_keep_alive(ffi.Pointer<ShimmerLogAndStream> protocol, int on);
+
+@ffi.Native<ffi.Int32 Function(ffi.Uint32, ffi.Uint32)>()
+external int shimmer_host_core_logandstream_sound_level_supported_by_readback(int written, int read_back);
 
 @ffi.Native<ffi.Uint32 Function(ffi.Uint32)>()
 external int shimmer_host_core_logandstream_sr_board_count(int hardware);
@@ -4035,7 +4055,7 @@ final class ShimmerVerisenseSession extends ffi.Opaque {}
 final class ShimmerVerisenseStream extends ffi.Opaque {}
 
 // The header's constants.
-const int SHIMMER_HOST_CORE_ABI_VERSION = 44;
+const int SHIMMER_HOST_CORE_ABI_VERSION = 45;
 const int SHIMMER_OK = 0;
 const int SHIMMER_ERROR_ARGUMENT = -1;
 const int SHIMMER_ERROR_INTERNAL = -2;
@@ -4249,6 +4269,14 @@ const int SHIMMER_EVENT_LOGANDSTREAM_EVENT_RECORD = 31;
 const int SHIMMER_EVENT_LOGANDSTREAM_EVENT_CHANNEL_STATUS = 32;
 const int SHIMMER_EVENT_LOGANDSTREAM_AUDIO_SUPPORT = 33;
 const int SHIMMER_EVENT_LOGANDSTREAM_AUDIO_STATUS = 34;
+const int SHIMMER_LOGANDSTREAM_BOARD_RECORDS_PRESSES = 1;
+const int SHIMMER_LOGANDSTREAM_BOARD_TTL_INPUT = 2;
+const int SHIMMER_LOGANDSTREAM_BUTTON_PRESS_TOGGLES_LOGGING = 1;
+const int SHIMMER_LOGANDSTREAM_BUTTON_DOUBLE_PRESS = 2;
+const int SHIMMER_LOGANDSTREAM_BUTTON_RECORDS_PRESSES = 4;
+const int SHIMMER_LOGANDSTREAM_BUTTON_UNDOCK_STARTS_LOGGING = 8;
+const int SHIMMER_LOGANDSTREAM_BUTTON_LOGGING_DISABLED = 16;
+const int SHIMMER_LOGANDSTREAM_BUTTON_DISABLED = 32;
 const int SHIMMER_LOGANDSTREAM_SD_COMPANION_NO_EXTENSION = -1;
 const int SHIMMER_EVENT_VERISENSE_CALIBRATION = 35;
 const int SHIMMER_EVENT_VERISENSE_PPG_LED_TEST_FAILED = 36;
