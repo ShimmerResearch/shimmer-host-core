@@ -6,7 +6,7 @@
  */
 
 /** The ABI version this binding is written for: SHIMMER_HOST_CORE_ABI_VERSION. */
-export const ABI_VERSION = 44;
+export const ABI_VERSION = 45;
 
 /** What `device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to SHIMMER_LOGANDSTREAM_DEVICE_EXPANSION_BOARD_SPECIAL,
  * 1 to 8 in this order. */
@@ -371,6 +371,17 @@ export interface Core {
   logandstreamConfigApplyFirmwareRules(p: Handle, c: Handle): number;
   /** 1 if the value of byte 233 keeps raw audio, else 0. */
   logandstreamAudioModeRecordsSpeech(value: number): number;
+  /** ABI 45: the board's SHIMMER_LOGANDSTREAM_BOARD_* or'd; ERROR_ARGUMENT for a null handle. */
+  logandstreamConfigBoardSupport(c: Handle): number;
+  /** ABI 45: byte 232's SHIMMER_LOGANDSTREAM_BUTTON_* or'd; -1 without the event channel. */
+  logandstreamConfigButtonLogModeBehaviour(c: Handle): number;
+  /** ABI 45: 1 or 0 from byte 233 as written and as read back; -1 when it asks nothing, or for a
+   * value that is not a byte. */
+  logandstreamSoundLevelSupportedByReadback(written: number, readBack: number): number;
+  /** ABI 45: what a text setting becomes when it is set empty; null for no such text setting. */
+  logandstreamConfigDefaultText(c: Handle, key: string): string | null;
+  /** ABI 45: 1 if the bytes were never written, else 0; ERROR_ARGUMENT for a null handle. */
+  logandstreamConfigBlank(c: Handle): number;
   /** ABI 23: byte 232's button mode in two parts, whether presses are recorded (1 or 0) and what a
    * press does to logging (SHIMMER_BUTTON_LOGGING_*), and joined (SHIMMER_BUTTON_MODE_*, or
    * ERROR_REFUSED where the firmware has no mode for the two). ERROR_ARGUMENT for a value that is

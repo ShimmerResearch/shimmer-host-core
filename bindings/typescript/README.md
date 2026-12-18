@@ -421,7 +421,14 @@ afresh after the probes (`editConfiguration()`), or say so for bytes read some o
 (`c.setEventChannel(on)`, `c.setAudio(on)`). `c.applyFirmwareRules(p)` makes the checks the
 connected device's firmware will make, and returns how many bytes it changed: call it before
 `writeConfiguration`. `audioModeRecordsSpeech(lib, value)` says whether an audio mode keeps raw audio,
-which records speech: ask before writing one.
+which records speech: ask before writing one. What the device does with them (C ABI 45):
+`c.boardSupport` says whether its board records presses and has the TTL input (a Shimmer3R's
+SR48-6-0 has neither, and its firmware drops both from byte 232); `c.buttonLogModeBehaviour` says what
+byte 232 does as the firmware reads it with Start Logging On Button Press and the board, null without
+the event channel; `soundLevelSupportedByReadback(lib, written, readBack)` says from byte 233 as
+written and as read back whether the firmware has the sound-level channel, null where the write asked
+nothing. `c.defaultText(key)` is what an empty `device_name` or `trial_name` becomes, for the field's
+placeholder, and `c.blank` says the bytes were never written (the first six 0xFF).
 
 ```ts
 await session.probeAudio();

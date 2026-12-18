@@ -7,6 +7,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using ShimmerResearch.HostCore;
 using ShimmerResearch.HostCore.If820;
 using ShimmerResearch.HostCore.Interop;
@@ -1157,6 +1158,78 @@ namespace ShimmerResearch.HostCore.Tests
             Assert.Equal((0, 0xFF, 0xFF), (after[218] & 0x10, (int)after[232], (int)after[233]));
             fresh.Dispose();
             Assert.Throws<ObjectDisposedException>(() => other.ApplyFirmwareRules(fresh));
+        }
+
+        [Fact]
+        public void AHostAsksWhatAConfigurationsDeviceDoesWithBytes232And233()
+        {
+            // C ABI 45: the board's inputs, byte 232's behaviour as the firmware reads it, the sound
+            // level read back, the default names a host shows as placeholders, and blank bytes.
+            using var p = AfterTrace("event_channel_probe_answered");
+            using var c = p.EditConfiguration()!;
+            Assert.Equal(new BoardSupport(true, true), c.BoardSupport);
+            using (var sr48 = new Configuration(c.Bytes, 10, 1, 1, 25, 48, 6, 0))
+                Assert.Equal(new BoardSupport(false, false), sr48.BoardSupport);
+
+            var cases = new (int Raw, bool ButtonStart, ButtonLogModeBehaviour Holds)[]
+            {
+                (0x00, false, new(false, false, false, true, false, false)), // legacy: byte 217 decides
+                (0x00, true, new(true, false, false, false, false, false)),
+                (0x01, false, new(false, false, false, false, false, true)),
+                (0x02, false, new(true, false, false, false, false, false)),
+                (0x0B, false, new(true, true, false, true, false, false)),
+                (0x05, false, new(false, false, true, false, false, false)),
+                (0x12, false, new(true, false, false, false, true, false)),
+            };
+            foreach (var (raw, buttonStart, holds) in cases)
+            {
+                var bytes = c.Bytes;
+                bytes[232] = (byte)raw;
+                bytes[217] = (byte)(buttonStart ? bytes[217] | 0x20 : bytes[217] & ~0x20);
+                using var e = new Configuration(bytes, 10, 1, 1, 25, 48, 8, 1);
+                Assert.Null(e.ButtonLogModeBehaviour);
+                e.SetEventChannel(true);
+                Assert.Equal(holds, e.ButtonLogModeBehaviour);
+            }
+
+            Assert.True(Configuration.SoundLevelSupportedByReadback(0x11, 0x11));
+            Assert.False(Configuration.SoundLevelSupportedByReadback(0x11, 0x01));
+            Assert.Null(Configuration.SoundLevelSupportedByReadback(0x01, 0x11));
+            Assert.Throws<ShimmerLibraryException>(() => Configuration.SoundLevelSupportedByReadback(256, 0));
+
+            var mac = c.Bytes;
+            var deviceName = $"Shimmer_{mac[228]:X2}{mac[229]:X2}";
+            Assert.Equal(deviceName, c.DefaultText("device_name"));
+            Assert.Equal("DefaultTrial", c.DefaultText("trial_name"));
+            Assert.Throws<ShimmerRefusedException>(() => c.DefaultText("gsr_range"));
+            c.SetText("device_name", "");
+            Assert.Equal(deviceName, c.GetText("device_name"));
+
+            Assert.False(c.IsBlank);
+            var erased = c.Bytes;
+            for (var i = 0; i < 6; i++) erased[i] = 0xFF;
+            using (var blank = new Configuration(erased, 10, 1, 1, 25, 48, 8, 1))
+                Assert.True(blank.IsBlank);
+        }
+
+        [Fact]
+        public void TheAbi45CodesAreTheHeaders()
+        {
+            var header = File.ReadAllText(Path.Combine(TraceReplayTests.Root, "include", "shimmer_host_core.h"));
+            int Defined(string name)
+            {
+                var m = Regex.Match(header, $@"^#define {name} (\d+)", RegexOptions.Multiline);
+                Assert.True(m.Success, $"{name} is not defined");
+                return int.Parse(m.Groups[1].Value);
+            }
+            Assert.Equal(Defined("SHIMMER_LOGANDSTREAM_BOARD_RECORDS_PRESSES"), Abi.BoardRecordsPresses);
+            Assert.Equal(Defined("SHIMMER_LOGANDSTREAM_BOARD_TTL_INPUT"), Abi.BoardTtlInput);
+            Assert.Equal(Defined("SHIMMER_LOGANDSTREAM_BUTTON_PRESS_TOGGLES_LOGGING"), Abi.ButtonPressTogglesLogging);
+            Assert.Equal(Defined("SHIMMER_LOGANDSTREAM_BUTTON_DOUBLE_PRESS"), Abi.ButtonDoublePress);
+            Assert.Equal(Defined("SHIMMER_LOGANDSTREAM_BUTTON_RECORDS_PRESSES"), Abi.ButtonRecordsPresses);
+            Assert.Equal(Defined("SHIMMER_LOGANDSTREAM_BUTTON_UNDOCK_STARTS_LOGGING"), Abi.ButtonUndockStartsLogging);
+            Assert.Equal(Defined("SHIMMER_LOGANDSTREAM_BUTTON_LOGGING_DISABLED"), Abi.ButtonLoggingDisabled);
+            Assert.Equal(Defined("SHIMMER_LOGANDSTREAM_BUTTON_DISABLED"), Abi.ButtonDisabled);
         }
 
         [Fact]

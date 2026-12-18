@@ -60,6 +60,7 @@ import {
   SdDataFile,
   SdSession,
   audioModeRecordsSpeech,
+  soundLevelSupportedByReadback,
   buttonLoggingOptions,
   canRecordPressesWith,
   chooseSessionFiles,
@@ -186,6 +187,86 @@ export function apiTests(lib: HostCore, traces: Traces, assert: Assert): SharedT
         other.close();
         c.close();
         assert.throws(() => c.applyFirmwareRules(p), /closed/);
+        p.close();
+      },
+    ],
+    [
+      "a host asks what a configuration's device does with bytes 232 and 233, its default names and whether the bytes were written (C ABI 45)",
+      () => {
+        const p = afterProbes(lib, traces["event_channel_probe_answered.trace"]!);
+        const c = p.editConfiguration()!;
+        const id = p.deviceIdentity!;
+        assert.deepEqual(c.boardSupport, { recordsPresses: true, ttlInput: true });
+        // A Shimmer3R with an SR48-6-0 board has neither input; a Shimmer3's board of that number has both.
+        const onBoard = (hardwareVersion: number, bytes: Uint8Array) =>
+          Configuration.fromBytes(lib, bytes, {
+            ...id,
+            hardwareVersion,
+            expansionBoardId: 48,
+            expansionBoardRevision: 6,
+            expansionBoardSpecial: 0,
+          });
+        const sr48 = onBoard(10, c.bytes);
+        assert.deepEqual(sr48.boardSupport, { recordsPresses: false, ttlInput: false });
+        const shimmer3 = onBoard(3, c.bytes);
+        assert.deepEqual(shimmer3.boardSupport, { recordsPresses: true, ttlInput: true });
+        sr48.close();
+        shimmer3.close();
+
+        // Byte 232 as the firmware reads it, with Start Logging On Button Press (byte 217 bit 5).
+        const none = {
+          pressTogglesLogging: false,
+          doublePress: false,
+          recordsPresses: false,
+          undockStartsLogging: false,
+          loggingDisabled: false,
+          buttonDisabled: false,
+        };
+        const cases: [number, boolean, Partial<typeof none>][] = [
+          [0x00, false, { undockStartsLogging: true }], // legacy: Start Logging On Button Press decides
+          [0x00, true, { pressTogglesLogging: true }],
+          [0x01, false, { buttonDisabled: true }],
+          [0x02, false, { pressTogglesLogging: true }],
+          [0x0b, false, { pressTogglesLogging: true, doublePress: true, undockStartsLogging: true }],
+          [0x05, false, { recordsPresses: true }],
+          [0x12, false, { pressTogglesLogging: true, loggingDisabled: true }],
+        ];
+        for (const [raw, buttonStart, holds] of cases) {
+          const bytes = c.bytes;
+          bytes[232] = raw;
+          bytes[217] = buttonStart ? bytes[217]! | 0x20 : bytes[217]! & ~0x20;
+          const e = Configuration.fromBytes(lib, bytes, id);
+          assert.equal(e.buttonLogModeBehaviour, null, "without the event channel");
+          e.setEventChannel(true);
+          assert.deepEqual(e.buttonLogModeBehaviour, { ...none, ...holds }, `0x${raw.toString(16)}, button start ${buttonStart}`);
+          e.close();
+        }
+
+        // The sound level read back: bit 4 kept, cleared, or never asked.
+        assert.equal(soundLevelSupportedByReadback(lib, 0x11, 0x11), true);
+        assert.equal(soundLevelSupportedByReadback(lib, 0x11, 0x01), false);
+        assert.equal(soundLevelSupportedByReadback(lib, 0x01, 0x11), null);
+        assert.throws(() => soundLevelSupportedByReadback(lib, 256, 0), (e: unknown) => e instanceof RangeError);
+
+        // The default names, from the bytes' MAC address, and what an empty name is set to.
+        const mac = c.bytes.slice(224, 230);
+        const hex = (b: number) => b.toString(16).toUpperCase().padStart(2, "0");
+        const deviceName = `Shimmer_${hex(mac[4]!)}${hex(mac[5]!)}`;
+        assert.equal(c.defaultText("device_name"), deviceName);
+        assert.equal(c.defaultText("trial_name"), "DefaultTrial");
+        assert.throws(() => c.defaultText("gsr_range"), (e: unknown) => e instanceof RangeError);
+        c.setText("device_name", "");
+        assert.equal(c.getText("device_name"), deviceName);
+
+        // Blank bytes, as erased memory reads them; the device's own were written.
+        assert.equal(c.blank, false);
+        const erased = c.bytes;
+        erased.fill(0xff, 0, 6);
+        const blank = Configuration.fromBytes(lib, erased, id);
+        assert.equal(blank.blank, true);
+        blank.close();
+        c.close();
+        assert.throws(() => c.blank, /closed/);
         p.close();
       },
     ],

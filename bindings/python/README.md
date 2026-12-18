@@ -278,13 +278,21 @@ with p.edit_configuration() as c:              # taken afresh after both: they d
     c.set("audio_mode", 1)                     # byte 233: audio_mode, sound_level
     if audio_mode_records_speech(c.get("audio_mode")):
         ...                                    # raw audio records speech: ask first
+    c.button_log_mode_behaviour                # what byte 232 does, as the firmware reads it
     changed = c.apply_firmware_rules(p)        # the firmware's own checks, before the write
     out = p.write_configuration(c.bytes)
 ```
 
 A configuration offers byte 232's and byte 233's settings only where the device had said it has
 them when it was taken; bytes read some other way offer them after
-`Configuration.set_event_channel(True)` and `set_audio(True)`. `FileRecords.parse_event_file(data)`,
+`Configuration.set_event_channel(True)` and `set_audio(True)`. What the device does with them (C ABI 45):
+`board_support` says whether its board records presses and has the TTL input (a Shimmer3R's
+SR48-6-0 has neither, and its firmware drops both from byte 232); `button_log_mode_behaviour` says
+what byte 232 does as the firmware reads it with Start Logging On Button Press and the board, None
+without the event channel; `sound_level_supported_by_readback(written, read_back)` says from byte
+233 as written and as read back whether the firmware has the sound-level channel, None where the
+write asked nothing. `default_text(key)` is what an empty `device_name` or `trial_name` becomes,
+for the field's placeholder, and `blank` says the bytes were never written (the first six 0xFF). `FileRecords.parse_event_file(data)`,
 `parse_audio_wav_header(data, file_length)` and `parse_audio_fingerprint_file(data)` read the
 files the firmware writes beside a data file into a `header` and `records`, each a dict of numbers
 and text by key, or raise `ValueError` saying why a file does not read. `sd_companion_kinds()` lists

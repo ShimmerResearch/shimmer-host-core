@@ -199,6 +199,35 @@ impl Configuration {
         self.event_channel = has && self.bytes.len() > event_channel::BUTTON_LOG_MODE_BYTE;
     }
 
+    /// What this device's board supports of the event channel's inputs, as the firmware decides it
+    /// (`event_channel::BoardSupport::of`): on a Shimmer3R with an SR48-6-0 board a press is not
+    /// recorded and there is no TTL input; every other board has both.
+    pub fn board_support(&self) -> event_channel::BoardSupport {
+        event_channel::BoardSupport::of(
+            self.device.hardware_version,
+            Some(self.device.expansion_board),
+        )
+    }
+
+    /// What byte 232 does on this device as the bytes stand, worked out as the firmware works it
+    /// out (`event_channel::describe_bytes`, for this board): whether a press starts and stops
+    /// logging, with a double press or not, whether presses are recorded, whether undocking starts
+    /// logging, whether nothing can start it, whether the button does nothing. None without the
+    /// event channel (`event_channel`), whose firmware does not read the byte.
+    pub fn button_log_mode_behaviour(&self) -> Option<event_channel::ButtonLogModeBehaviour> {
+        if !self.event_channel {
+            return None;
+        }
+        event_channel::describe_bytes(&self.bytes, self.board_support())
+    }
+
+    /// Whether the bytes were never written: the first six are 0xFF, as an erased configuration
+    /// memory reads (the Java driver's ConfigByteLayout). A device answers with such bytes until a
+    /// host writes it a configuration.
+    pub fn blank(&self) -> bool {
+        self.bytes.get(..6) == Some(&[0xFF; 6][..])
+    }
+
     /// Makes the firmware's own checks on byte 232 (`event_channel::apply_button_log_mode_rules`)
     /// for this device's board, so that what is written is what the device holds after: the byte
     /// corrected, single touch cleared, and Start Logging On Button Press (`button_start`) held at

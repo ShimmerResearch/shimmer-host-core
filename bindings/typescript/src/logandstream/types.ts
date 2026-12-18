@@ -601,6 +601,33 @@ export interface ButtonModeParts {
   readonly logging: ButtonLogging;
 }
 
+/** What a configuration's device's board supports of the event channel's inputs (C ABI 45):
+ * `Configuration.boardSupport`. A Shimmer3R with an SR48-6-0 board has neither; every other board
+ * has both. */
+export interface BoardSupport {
+  /** The board passes the button's presses to the firmware, which can record them. */
+  readonly recordsPresses: boolean;
+  /** The board has the TTL input. */
+  readonly ttlInput: boolean;
+}
+
+/** What configuration byte 232 does on a device as the bytes stand, as the firmware works it out
+ * with byte 217 and the board (C ABI 45): `Configuration.buttonLogModeBehaviour`. */
+export interface ButtonLogModeBehaviour {
+  /** A press starts and stops logging. */
+  readonly pressTogglesLogging: boolean;
+  /** It takes a double press. */
+  readonly doublePress: boolean;
+  /** Every press is recorded in the event file. */
+  readonly recordsPresses: boolean;
+  /** Undocking starts logging. */
+  readonly undockStartsLogging: boolean;
+  /** Nothing can start SD logging. */
+  readonly loggingDisabled: boolean;
+  /** The button does nothing, its LED included. */
+  readonly buttonDisabled: boolean;
+}
+
 /** One choice of what a press does, as a setting offers it (C ABI 23):
  * `buttonLoggingOptions`. */
 export interface ButtonLoggingOption {
