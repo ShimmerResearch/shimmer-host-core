@@ -795,10 +795,13 @@ impl Configuration {
 
     /// `value` if it is one of the setting's options. The wide-range accel's rate takes the part's
     /// rates in either low-power mode, corrected as the sensor class corrects them
-    /// (SensorLSM303DLHC and SensorLSM303AH.setLSM303DigitalAccelRate,
-    /// SensorLIS2DW12.setLIS2DW12DigitalAccelRate): on the LSM303AH one the current mode does not
-    /// have becomes the mode's fastest; on the LSM303DLHC code 8 becomes code 9 in low-power mode
-    /// (and stays 8 out of it, though normal mode has no code 8).
+    /// (SensorLSM303DLHC.setLSM303DigitalAccelRate, SensorLIS2DW12.setLIS2DW12DigitalAccelRate):
+    /// on the LSM303DLHC code 8 becomes code 9 in low-power mode (and stays 8 out of it, though
+    /// normal mode has no code 8); on the LIS2DW12 one the current mode does not have becomes the
+    /// mode's fastest, as the part runs it. On the LSM303AH a code the current mode does not have
+    /// is refused, where SensorLSM303AH.setLSM303DigitalAccelRate makes it the mode's fastest: the
+    /// code alone picks the part's mode (the firmware's LSM303AHTR_accelInit writes it to the
+    /// part's ODR bits), so a code of the other mode is a rate the user did not ask for.
     fn option(&self, setting: &Setting, value: i64) -> Result<u8, String> {
         let modes: Vec<&Setting> = match (setting.key, self.device.imu) {
             ("wr_accel_rate", Imu::Shimmer3R) => {
@@ -822,7 +825,15 @@ impl Configuration {
             Imu::Shimmer3 if setting.key == "wr_accel_rate" && low_power && value == 8 => 9,
             Imu::Shimmer3 => value as u8,
             _ if takes(setting) => value as u8,
-            _ => setting.options[setting.options.len() - 1].0 as u8,
+            Imu::Shimmer3R => setting.options[setting.options.len() - 1].0 as u8,
+            _ => {
+                return Err(format!(
+                    "{} {} is a rate of the other power mode: set wr_accel_low_power to {} first",
+                    setting.key,
+                    value,
+                    if low_power { 0 } else { 1 }
+                ))
+            }
         })
     }
 
@@ -858,8 +869,27 @@ impl Configuration {
             "rtc_error_leds" => self.set_field(EXPERIMENT_0, 4, 0x01, v),
             "sd_error_leds" => self.set_field(EXPERIMENT_0, 0, 0x01, v),
             "low_power_autostop" => self.set_field(EXPERIMENT_1, 0, 0x01, v),
-            "button_mode" => self.set_button_log_mode_field(0, event_channel::BUTTON_MASK, v),
-            "log_triggers" => self.set_button_log_mode_field(TRIGGER_SHIFT, 0x03, v),
+            "button_mode" => {
+                // Out of "As before" (0, or a byte the firmware reads as 0), undock starts logging
+                // only through the log triggers (ShimBtnLogMode_doesUndockStartLogging), which
+                // the firmware clears while the mode is "As before" (ShimBtnLogMode_correct). In
+                // it, undock started logging when Start Logging On Button Press was off. So,
+                // unless the host has set the triggers itself, they carry that on: "Host command
+                // or undock" where undock started logging, "Host command only" where it did not.
+                // The Java driver leaves them at 0, so a device it sets out of "As before" no
+                // longer starts logging at undock.
+                let was_legacy = event_channel::button_mode(self.bytes[BUTTON_LOG_MODE_BYTE]) == 0;
+                let undock_started = self.bits(EXPERIMENT_0, 5, 0x01) == 0;
+                self.set_button_log_mode_field(0, event_channel::BUTTON_MASK, v);
+                if v != 0 && was_legacy && !self.log_triggers_set {
+                    let triggers = if undock_started { 1 } else { 0 };
+                    self.set_button_log_mode_field(TRIGGER_SHIFT, 0x03, triggers);
+                }
+            }
+            "log_triggers" => {
+                self.log_triggers_set = true;
+                self.set_button_log_mode_field(TRIGGER_SHIFT, 0x03, v)
+            }
             "ttl_input" => self.set_button_log_mode_field(5, 0x01, v),
             "audio_mode" => {
                 // From 0 where the firmware would take the byte for 0, so that setting the mode of
@@ -1018,15 +1048,31 @@ fn ladder(steps: &[(f64, u8)], top: u8, pass: impl Fn(f64) -> bool) -> u8 {
         .map_or(top, |&(_, code)| code)
 }
 
+/// The LIS2DW12's code for the sampling rate in a low-power mode: the slowest that keeps up, as
+/// the firmware corrects a rate that does not (log-and-stream-common ShimConfig_lis2dw12OdrForFreq,
+/// from LogAndStream v1.01.014). Code 1 (1.6 Hz in these modes) up to 1.6 Hz, where the firmware
+/// leaves it; then 12.5 Hz (code 2) to 200 Hz (code 6), the most any low-power mode delivers.
+pub(crate) fn lis2dw12_low_power_rate(rate: f64) -> u8 {
+    ladder(
+        &[(1.6, 1), (12.5, 2), (25.0, 3), (50.0, 4), (100.0, 5)],
+        6,
+        |limit| rate <= limit,
+    )
+}
+
 /// The wide-range accel's rate for the sampling rate, as each part's getAccelRateFromFreq derives
-/// it: power-down while the accel is off.
+/// it, the LIS2DW12's in a low-power mode as the firmware does (`lis2dw12_low_power_rate`):
+/// power-down while the accel is off.
 pub(crate) fn wr_accel_rate(imu: Imu, on: bool, rate: f64, low_power: bool) -> u8 {
     let at_most = |limit: f64| rate <= limit;
     let below = |limit: f64| rate < limit;
     match (on, imu, low_power) {
         (false, _, _) => 0,
-        // SensorLIS2DW12: 1.6 Hz in low-power mode.
-        (_, Imu::Shimmer3R, true) => 1,
+        // In a low-power mode the slowest rate that keeps up with the sampling rate, at most the
+        // 200 Hz no low-power mode passes: the firmware's ladder (log-and-stream-common
+        // ShimConfig_lis2dw12OdrForFreq), not SensorLIS2DW12's code 1, which is 1.6 Hz in a
+        // low-power mode whatever the sampling rate.
+        (_, Imu::Shimmer3R, true) => lis2dw12_low_power_rate(rate),
         (_, Imu::Shimmer3R, false) => ladder(
             &[
                 (12.5, 1),

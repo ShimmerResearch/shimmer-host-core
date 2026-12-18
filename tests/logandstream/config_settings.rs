@@ -17,11 +17,56 @@
 //!
 //! A change edits the bytes the device holds: on the configurations as recorded, not normalised,
 //! each change must leave every bit outside its own fields as the device has it.
+//!
+//! Where the driver is wrong, against the firmware, the library departs from it, and the test
+//! says so where it checks the change: it asserts what the driver writes, then what the library
+//! writes instead.
 
 use crate::common;
 
 use common::repo_text;
 use shimmer_host_core::logandstream::configure::Configuration;
+use shimmer_host_core::logandstream::model::{Imu, SHIMMER_3R};
+
+/// The LIS2DW12's rate code in a low-power mode for a sampling rate: the slowest that keeps up,
+/// as the firmware corrects one that does not (log-and-stream-common
+/// ShimConfig_lis2dw12OdrForFreq, which it applies only where the rate falls short, so code 1,
+/// 1.6 Hz in these modes, stands up to 1.6 Hz), up to code 6, 200 Hz, the most these modes give.
+/// Where the driver's SensorLIS2DW12 sets code 1 whatever the sampling rate.
+pub(crate) fn lis2dw12_low_power_code(rate: f64) -> u8 {
+    [(1.6, 1), (12.5, 2), (25.0, 3), (50.0, 4), (100.0, 5)]
+        .iter()
+        .find(|&&(limit, _)| rate <= limit)
+        .map_or(6, |&(_, code)| code)
+}
+
+/// The LSM6DSV's rate code for a sampling rate, as SensorLSM6DSV.getGyroRateFromFreq derives it
+/// out of its low-power mode (and log-and-stream-common ShimConfig_lsm6dsvOdrForFreq corrects a
+/// rate that falls short).
+pub(crate) fn lsm6dsv_code(rate: f64) -> u8 {
+    [
+        (7.5, 2),
+        (30.0, 4),
+        (60.0, 5),
+        (120.0, 6),
+        (240.0, 7),
+        (480.0, 8),
+        (960.0, 9),
+        (1920.0, 10),
+        (3840.0, 11),
+    ]
+    .iter()
+    .find(|&&(limit, _)| rate <= limit)
+    .map_or(12, |&(_, code)| code)
+}
+
+/// Byte 3's low-noise accel (bit 7) and gyro (bit 6); byte 4's wide-range accel (bit 4).
+const LN_ACCEL_ON: u8 = 0x80;
+const GYRO_ON: u8 = 0x40;
+const WR_ACCEL_ON: u8 = 0x10;
+/// The LSM6DSV's rate (byte 7) and the LIS2DW12's (byte 6, bits 4-7).
+const IMU_RATE: usize = 7;
+const WR_ACCEL_SETUP: usize = 6;
 
 struct Device {
     name: String,
@@ -109,8 +154,37 @@ fn each_setting_writes_what_the_java_driver_writes() {
         let d = device(&devices, &f[1]);
         let (key, value) = (f[2].as_str(), f[3].as_str());
         let what = format!("{} {} = {:?}", d.name, key, value);
-        let java = with_changes(&d.bytes, &f[4]);
+        let mut java = with_changes(&d.bytes, &f[4]);
         let mut config = d.config();
+        let r3 = config.device().hardware_version == SHIMMER_3R;
+        if r3 && key == "wr_accel_low_power" && value == "1" && d.bytes[4] & WR_ACCEL_ON != 0 {
+            // Not the driver's: put in its low-power mode while on, the LIS2DW12 takes the
+            // slowest rate that keeps up with the sampling rate, as the firmware corrects it,
+            // where the driver sets code 1, 1.6 Hz in that mode.
+            assert_eq!(java[WR_ACCEL_SETUP] >> 4, 1, "{}: the driver's 1.6 Hz", what);
+            let code = lis2dw12_low_power_code(config.sampling_rate());
+            java[WR_ACCEL_SETUP] = (java[WR_ACCEL_SETUP] & 0x0F) | (code << 4);
+        }
+        if key == "wr_accel_rate" && config.device().imu == Imu::Shimmer3NewImu {
+            let mode_has = config
+                .settings()
+                .into_iter()
+                .find(|s| s.key == key)
+                .unwrap()
+                .options
+                .iter()
+                .any(|&(v, _)| v.to_string() == value);
+            if !mode_has {
+                // Not the driver's: on the LSM303AH, a rate code of the other power mode is
+                // refused, as the code alone picks the part's mode, where the driver writes the
+                // current mode's fastest.
+                assert!(config.set(key, value.parse().unwrap()).is_err(), "{}", what);
+                assert_same(&what, config.bytes(), &d.bytes);
+                assert_ne!(f[4], "-", "{}: the driver writes the mode's fastest", what);
+                checked += 1;
+                continue;
+            }
+        }
         if key == "tcxo" {
             // Not the driver's: it sets the TCXO (the bit, and the divider on the TCXO's clock),
             // but no LogAndStream build supports one and the firmware clears the bit
@@ -238,8 +312,22 @@ fn each_sensor_turned_on_and_off_writes_what_the_java_driver_writes() {
         for f in lines {
             let (key, on) = (f[2].as_str(), f[3] == "on");
             let what = format!("{} {} {}", d.name, key, f[3]);
-            let java = with_changes(&d.bytes, &f[4]);
+            let mut java = with_changes(&d.bytes, &f[4]);
             let mut config = d.config();
+            let r3 = config.device().hardware_version == SHIMMER_3R;
+            let rate = config.sampling_rate();
+            if r3 && key == "gyro" && !on && d.bytes[3] & LN_ACCEL_ON != 0 {
+                // Not the driver's: the gyro turned off while the low-noise accel stays on leaves
+                // the LSM6DSV, which runs both, at the rate the sampling rate needs, where the
+                // driver puts it in its low-power mode, 1.875 Hz.
+                assert_eq!(java[IMU_RATE], 1, "{}: the driver's 1.875 Hz", what);
+                java[IMU_RATE] = lsm6dsv_code(rate);
+            }
+            if r3 && key == "accel_ln" && on && d.bytes[3] & GYRO_ON == 0 {
+                // Not the driver's: the low-noise accel turned on while the gyro is off takes the
+                // rate the sampling rate needs, where the driver leaves the rate as it stands.
+                java[IMU_RATE] = lsm6dsv_code(rate);
+            }
             config
                 .set_sensor_enabled(key, on)
                 .unwrap_or_else(|e| panic!("{}: {}", what, e));
