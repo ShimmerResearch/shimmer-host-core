@@ -1,6 +1,6 @@
 # Puts the built binding and the native library into the Unity package, where Unity takes them from:
 # the managed assemblies in Runtime/Plugins/, the Windows library in Runtime/Plugins/x86_64/, and
-# Android's in Runtime/Plugins/Android/libs/<abi>/. None of them is kept in git (.gitignore).
+# Android's in Runtime/Plugins/Android/ShimmerHostCore.androidlib/libs/<abi>/. None of them is kept in git (.gitignore).
 #
 #   pwsh bindings/csharp/unity/assemble.ps1            # Windows and Android
 #   pwsh bindings/csharp/unity/assemble.ps1 -NoAndroid # Windows only
@@ -33,7 +33,7 @@ Copy-Item (Join-Path $root 'target/release/shimmer_host_core.dll') $x64 -Force
 
 # The library for Android's two ARM ABIs: a Quest is arm64-v8a, many phones still armeabi-v7a.
 if (-not $NoAndroid) {
-    $libs = Join-Path $plugins 'Android/libs'
+    $libs = Join-Path $plugins 'Android/ShimmerHostCore.androidlib/libs'
     Push-Location $root
     try {
         cargo ndk -t arm64-v8a -t armeabi-v7a --platform 24 -o $libs build --release --lib

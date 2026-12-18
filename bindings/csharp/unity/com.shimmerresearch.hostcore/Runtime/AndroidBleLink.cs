@@ -1,8 +1,8 @@
 // A BLE link to a Shimmer3 or Shimmer3R on Android (a phone, or a headset that runs Android), through
 // the Java plugin Plugins/Android/ShimmerGattLink.java. bindings/HOST.md's link: it moves bytes and
-// does no protocol work.
+// does no protocol work. It compiles on every platform, so an app's code builds in the editor too, and
+// it refuses to open anywhere but on an Android device.
 #nullable enable
-#if UNITY_ANDROID && !UNITY_EDITOR
 using System;
 using System.Threading;
 using System.Threading.Tasks;
@@ -36,6 +36,8 @@ namespace ShimmerResearch.HostCore.Unity
 
         public Task OpenAsync(Action<byte[]> onBytes, Action<string> onLost, CancellationToken cancellationToken = default)
         {
+            if (Application.platform != RuntimePlatform.Android)
+                throw new PlatformNotSupportedException("AndroidBleLink opens only on an Android device, not in the editor");
             _onBytes = onBytes;
             _onLost = onLost;
             // The plugin's open blocks until it is subscribed: off Unity's main thread.
@@ -114,4 +116,3 @@ namespace ShimmerResearch.HostCore.Unity
         }
     }
 }
-#endif

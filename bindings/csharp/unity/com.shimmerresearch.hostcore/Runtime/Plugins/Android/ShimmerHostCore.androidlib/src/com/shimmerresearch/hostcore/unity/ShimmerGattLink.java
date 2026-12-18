@@ -2,6 +2,7 @@ package com.shimmerresearch.hostcore.unity;
 
 import java.io.IOException;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -18,6 +19,11 @@ import android.bluetooth.BluetoothGattDescriptor;
 import android.bluetooth.BluetoothGattService;
 import android.bluetooth.BluetoothManager;
 import android.bluetooth.BluetoothProfile;
+import android.bluetooth.le.BluetoothLeScanner;
+import android.bluetooth.le.ScanCallback;
+import android.bluetooth.le.ScanFilter;
+import android.bluetooth.le.ScanResult;
+import android.bluetooth.le.ScanSettings;
 import android.content.Context;
 
 /**
@@ -70,9 +76,12 @@ public final class ShimmerGattLink extends BluetoothGattCallback {
 	}
 
 	/**
-	 * Connects to the device at {@code address} ("C4:1C:09:39:9A:3F"), asks for an MTU of 517, finds
-	 * its serial service and subscribes to its notifications. Blocks until subscribed. Returns what
-	 * the link is, for showing.
+	 * Finds the device at {@code address} ("C4:1C:09:39:9A:3F") by scanning, connects to it, asks for
+	 * an MTU of 517, finds its serial service and subscribes to its notifications. Blocks until
+	 * subscribed. Returns what the link is, for showing.
+	 * <p>
+	 * It scans first, as Android apps do: a connection to an address the phone has not seen
+	 * advertise can fail on older Android (Android 10 gave "no connection" every time).
 	 */
 	public String open(Context context, String address) throws IOException, InterruptedException {
 		BluetoothManager manager = (BluetoothManager) context.getSystemService(Context.BLUETOOTH_SERVICE);
@@ -80,7 +89,7 @@ public final class ShimmerGattLink extends BluetoothGattCallback {
 		if (adapter == null || !adapter.isEnabled()) {
 			throw new IOException("Bluetooth is off or missing");
 		}
-		BluetoothDevice device = adapter.getRemoteDevice(address);
+		BluetoothDevice device = scan(adapter, address);
 		steps.clear();
 		gatt = device.connectGatt(context, false, this, BluetoothDevice.TRANSPORT_LE);
 		expect("connected", "connection");
@@ -108,6 +117,47 @@ public final class ShimmerGattLink extends BluetoothGattCallback {
 		expect("subscribed 0", "subscription");
 		gatt.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH);
 		return "BLE, MTU " + mtu;
+	}
+
+	/** The device at {@code address}, once it is heard advertising. */
+	private static BluetoothDevice scan(BluetoothAdapter adapter, String address)
+			throws IOException, InterruptedException {
+		BluetoothLeScanner scanner = adapter.getBluetoothLeScanner();
+		if (scanner == null) {
+			throw new IOException("Bluetooth LE scanning is not available");
+		}
+		final BlockingQueue<BluetoothDevice> found = new LinkedBlockingQueue<BluetoothDevice>();
+		final BlockingQueue<Integer> failed = new LinkedBlockingQueue<Integer>();
+		ScanCallback callback = new ScanCallback() {
+			@Override
+			public void onScanResult(int callbackType, ScanResult result) {
+				found.add(result.getDevice());
+			}
+
+			@Override
+			public void onScanFailed(int errorCode) {
+				failed.add(errorCode);
+			}
+		};
+		ScanFilter filter = new ScanFilter.Builder().setDeviceAddress(address).build();
+		ScanSettings settings = new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build();
+		scanner.startScan(Collections.singletonList(filter), settings, callback);
+		try {
+			long until = System.currentTimeMillis() + STEP_TIMEOUT_MS;
+			while (System.currentTimeMillis() < until) {
+				BluetoothDevice device = found.poll(100, TimeUnit.MILLISECONDS);
+				if (device != null) {
+					return device;
+				}
+				Integer error = failed.poll();
+				if (error != null) {
+					throw new IOException("scanning failed, error " + error);
+				}
+			}
+			throw new IOException(address + " was not heard advertising within " + STEP_TIMEOUT_MS / 1000 + " s");
+		} finally {
+			scanner.stopScan(callback);
+		}
 	}
 
 	/** The ATT MTU agreed. */

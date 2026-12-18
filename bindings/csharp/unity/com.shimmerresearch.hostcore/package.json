@@ -9,5 +9,8 @@
     "url": "https://www.shimmersensing.com"
   },
   "license": "LicenseRef-Shimmer-Hardware",
+  "dependencies": {
+    "com.unity.modules.androidjni": "1.0.0"
+  },
   "keywords": ["shimmer", "bluetooth", "biosignals"]
 }
