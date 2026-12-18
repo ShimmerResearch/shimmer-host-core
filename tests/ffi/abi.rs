@@ -1451,7 +1451,7 @@ fn the_handshake_checksum_mode_is_set_and_a_mode_above_2_refused() {
 
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_host_core_abi_version(), 45);
+    assert_eq!(shimmer_host_core_abi_version(), 46);
     assert_eq!(
         text(shimmer_host_core_version()),
         env!("CARGO_PKG_VERSION")
@@ -9169,5 +9169,275 @@ fn the_header_gives_the_abi_45_codes_the_library_uses() {
         ),
     ] {
         assert_eq!(number(name), i64::from(code), "{}", name);
+    }
+}
+
+/// ABI 46's codes a binding takes from the header are the library's.
+#[test]
+fn the_header_gives_the_abi_46_codes_the_library_uses() {
+    let header = fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("include/shimmer_host_core.h"),
+    )
+    .unwrap();
+    let number = |name: &str| -> i64 {
+        let line = header
+            .lines()
+            .find(|l| l.starts_with("#define") && l.split_whitespace().nth(1) == Some(name))
+            .unwrap_or_else(|| panic!("the header does not define {}", name));
+        line.split_whitespace().nth(2).unwrap().parse().unwrap()
+    };
+    for (name, code) in [
+        ("SHIMMER_LOGANDSTREAM_IMU_SHIMMER3", SHIMMER_LOGANDSTREAM_IMU_SHIMMER3),
+        (
+            "SHIMMER_LOGANDSTREAM_IMU_SHIMMER3_NEW_IMU",
+            SHIMMER_LOGANDSTREAM_IMU_SHIMMER3_NEW_IMU,
+        ),
+        ("SHIMMER_LOGANDSTREAM_IMU_SHIMMER3R", SHIMMER_LOGANDSTREAM_IMU_SHIMMER3R),
+    ] {
+        assert_eq!(number(name), i64::from(code), "{}", name);
+    }
+}
+
+unsafe fn codec_bytes(p: *const u8, len: u32) -> Vec<u8> {
+    if p.is_null() {
+        return Vec::new();
+    }
+    std::slice::from_raw_parts(p, len as usize).to_vec()
+}
+
+unsafe fn codec_doubles(p: *const f64, count: u32) -> Vec<f64> {
+    if p.is_null() {
+        return Vec::new();
+    }
+    std::slice::from_raw_parts(p, count as usize).to_vec()
+}
+
+/// A host builds a calibration dump record by record, reads it back, and reads and writes the
+/// records inside, with no device.
+#[test]
+fn a_host_builds_and_reads_a_calibration_dump_apart_from_a_device() {
+    unsafe {
+        let c = shimmer_host_core_logandstream_calibration_codec_new();
+        let mut len = 0u32;
+        let mut count = 0u32;
+        // An empty codec holds a dump of no version and no records: its length counts the version.
+        let p = shimmer_host_core_logandstream_calibration_codec_dump(c, &mut len);
+        assert_eq!(codec_bytes(p, len), [8, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+
+        assert_eq!(
+            shimmer_host_core_logandstream_calibration_codec_start_dump(c, 10, 3, 1, 0, 22),
+            SHIMMER_OK
+        );
+        let offset = [2047.0, 2047.0, 2047.0];
+        let sensitivity = [83.0, 83.0, 83.0];
+        let alignment = [0.0, -1.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, -1.0];
+        let p = shimmer_host_core_logandstream_calibration_codec_record(
+            c,
+            offset.as_ptr(),
+            sensitivity.as_ptr(),
+            alignment.as_ptr(),
+            1.0,
+            &mut len,
+        );
+        let record = codec_bytes(p, len);
+        assert_eq!(
+            record,
+            [7, 0xFF, 7, 0xFF, 7, 0xFF, 0, 83, 0, 83, 0, 83, 0, 0x9C, 0, 0x9C, 0, 0, 0, 0, 0x9C]
+        );
+        let undated = [0u8; 8];
+        let dated = [1u8, 2, 3, 4, 5, 6, 7, 8];
+        for (sensor, range, time) in [(0x0100u32, 0u32, &undated), (0x0200, 2, &dated)] {
+            assert_eq!(
+                shimmer_host_core_logandstream_calibration_codec_add_record(
+                    c,
+                    sensor,
+                    range,
+                    time.as_ptr(),
+                    8,
+                    record.as_ptr(),
+                    21
+                ),
+                SHIMMER_OK
+            );
+        }
+        let dump = codec_bytes(
+            shimmer_host_core_logandstream_calibration_codec_dump(c, &mut len),
+            len,
+        );
+        assert_eq!(dump.len(), 10 + 2 * 33);
+
+        // Read back on a second handle.
+        let d = shimmer_host_core_logandstream_calibration_codec_new();
+        assert_eq!(
+            shimmer_host_core_logandstream_calibration_codec_parse_dump(
+                d,
+                dump.as_ptr(),
+                dump.len() as u32
+            ),
+            SHIMMER_OK
+        );
+        let header = codec_doubles(
+            shimmer_host_core_logandstream_calibration_codec_dump_header(d, &mut count),
+            count,
+        );
+        assert_eq!(header, [74.0, 10.0, 3.0, 1.0, 0.0, 22.0]);
+        assert_eq!(shimmer_host_core_logandstream_calibration_codec_record_count(d), 2);
+        assert_eq!(shimmer_host_core_logandstream_calibration_codec_record_sensor_id(d, 1), 0x0200);
+        assert_eq!(shimmer_host_core_logandstream_calibration_codec_record_range(d, 1), 2);
+        assert_eq!(shimmer_host_core_logandstream_calibration_codec_record_range(d, 2), -1);
+        let time = shimmer_host_core_logandstream_calibration_codec_record_time(d, 1, &mut len);
+        assert_eq!(codec_bytes(time, len), dated);
+        let time = shimmer_host_core_logandstream_calibration_codec_record_time(d, 0, &mut len);
+        assert_eq!(codec_bytes(time, len), undated);
+        let inside = shimmer_host_core_logandstream_calibration_codec_record_bytes(d, 1, &mut len);
+        assert_eq!(codec_bytes(inside, len), record);
+        let out = shimmer_host_core_logandstream_calibration_codec_record_bytes(d, 2, &mut len);
+        assert!(out.is_null() && len == 0);
+        let again = shimmer_host_core_logandstream_calibration_codec_dump(d, &mut len);
+        assert_eq!(codec_bytes(again, len), dump);
+
+        // The record inside reads back as the calibration written.
+        let values = codec_doubles(
+            shimmer_host_core_logandstream_calibration_codec_parse_record(
+                d,
+                record.as_ptr(),
+                21,
+                1.0,
+                &mut count,
+            ),
+            count,
+        );
+        assert_eq!(values[..3], offset);
+        assert_eq!(values[3..6], sensitivity);
+        assert_eq!(values[6..], alignment);
+        // A blank record holds none.
+        let blank = [0xFFu8; 21];
+        let none = shimmer_host_core_logandstream_calibration_codec_parse_record(
+            d,
+            blank.as_ptr(),
+            21,
+            1.0,
+            &mut count,
+        );
+        assert!(none.is_null() && count == 0);
+
+        // What is refused.
+        assert_eq!(
+            shimmer_host_core_logandstream_calibration_codec_add_record(
+                c,
+                37,
+                0,
+                dated.as_ptr(),
+                7,
+                record.as_ptr(),
+                21
+            ),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        let long = [1u8; 256];
+        assert_eq!(
+            shimmer_host_core_logandstream_calibration_codec_add_record(
+                c,
+                37,
+                0,
+                dated.as_ptr(),
+                8,
+                long.as_ptr(),
+                256
+            ),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_host_core_logandstream_calibration_codec_add_record(
+                c,
+                0x10000,
+                0,
+                dated.as_ptr(),
+                8,
+                record.as_ptr(),
+                21
+            ),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_host_core_logandstream_calibration_codec_start_dump(c, 10, 3, 1, 256, 0),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        let none = shimmer_host_core_logandstream_calibration_codec_record(
+            c,
+            offset.as_ptr(),
+            sensitivity.as_ptr(),
+            alignment.as_ptr(),
+            0.0,
+            &mut len,
+        );
+        assert!(none.is_null() && len == 0);
+        assert_eq!(
+            shimmer_host_core_logandstream_calibration_codec_parse_dump(
+                c,
+                std::ptr::null(),
+                4
+            ),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(shimmer_host_core_logandstream_calibration_codec_record_count(c), 2);
+
+        shimmer_host_core_logandstream_calibration_codec_free(c);
+        shimmer_host_core_logandstream_calibration_codec_free(d);
+        shimmer_host_core_logandstream_calibration_codec_free(std::ptr::null_mut());
+    }
+}
+
+/// A host asks for each sensor's defaults by IMU, sensor ID and range, with no device.
+#[test]
+fn a_host_reads_each_sensors_default_calibration_apart_from_a_device() {
+    unsafe {
+        let c = shimmer_host_core_logandstream_calibration_codec_new();
+        let mut count = 0u32;
+        let shimmer3 = SHIMMER_LOGANDSTREAM_IMU_SHIMMER3;
+        let shimmer3r = SHIMMER_LOGANDSTREAM_IMU_SHIMMER3R;
+        // A Shimmer3's LSM303DLHC mag: ranges 1 to 7, range 0 falling back to range 1.
+        assert_eq!(
+            shimmer_host_core_logandstream_default_calibration_ranges(shimmer3, 32),
+            0b1111_1110
+        );
+        assert_eq!(shimmer_host_core_logandstream_default_calibration_range(shimmer3, 32, 0), 1);
+        assert_eq!(shimmer_host_core_logandstream_default_calibration_range(shimmer3, 32, 4), 4);
+        let mag = codec_doubles(
+            shimmer_host_core_logandstream_calibration_codec_default(c, shimmer3, 32, 0, &mut count),
+            count,
+        );
+        assert_eq!(
+            mag,
+            [
+                0.0, 0.0, 0.0, 1100.0, 1100.0, 980.0, -1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0,
+                -1.0
+            ]
+        );
+        // A Shimmer3R's gyro: six ranges, sensitivities scaled by 100 in a record.
+        assert_eq!(
+            shimmer_host_core_logandstream_default_calibration_ranges(shimmer3r, 38),
+            0b11_1111
+        );
+        let gyro = codec_doubles(
+            shimmer_host_core_logandstream_calibration_codec_default(c, shimmer3r, 38, 5, &mut count),
+            count,
+        );
+        assert_eq!(gyro[3..6], [7.0, 7.0, 7.0]);
+        assert_eq!(shimmer_host_core_logandstream_calibration_sensitivity_scale(38), 100);
+        assert_eq!(shimmer_host_core_logandstream_calibration_sensitivity_scale(37), 1);
+        assert_eq!(shimmer_host_core_logandstream_calibration_sensitivity_scale(43), -1);
+        assert_eq!(text(shimmer_host_core_logandstream_calibration_unit(38)), "deg/s");
+        assert_eq!(text(shimmer_host_core_logandstream_calibration_unit(2)), "m/(s^2)");
+        assert_eq!(text(shimmer_host_core_logandstream_calibration_unit(41)), "local_flux");
+        assert!(shimmer_host_core_logandstream_calibration_unit(43).is_null());
+        // A sensor an IMU does not have, and an unknown IMU.
+        assert_eq!(shimmer_host_core_logandstream_default_calibration_ranges(shimmer3, 40), 0);
+        assert_eq!(shimmer_host_core_logandstream_default_calibration_range(shimmer3, 40, 0), -1);
+        let none =
+            shimmer_host_core_logandstream_calibration_codec_default(c, shimmer3, 40, 0, &mut count);
+        assert!(none.is_null() && count == 0);
+        assert_eq!(shimmer_host_core_logandstream_default_calibration_ranges(9, 38), 0);
+        shimmer_host_core_logandstream_calibration_codec_free(c);
     }
 }

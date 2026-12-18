@@ -162,7 +162,10 @@ functions, each named for its product family (`logandstream_new`, `smartdock_new
 `logandstreamNew`, `smartdockNew`); C ABI 45 what a configuration's device does with bytes 232 and
 233, its default names and whether its bytes were written (`logandstream_config_board_support`,
 `_button_log_mode_behaviour`, `_default_text`, `_blank`, `logandstream_sound_level_supported_by_readback`):
-679 functions; each regenerated with `node scripts/generate-core.mjs`
+679 functions; C ABI 46 calibrations apart from a device, a dump's bytes, a 21-byte record and each
+sensor's defaults (`logandstream_calibration_codec_*`, Kind::CalibrationCodec, and
+`logandstream_default_calibration_ranges`, `_range`, `logandstream_calibration_sensitivity_scale`,
+`_unit`): 698 functions; each regenerated with `node scripts/generate-core.mjs`
 and checked by `npm test` against the header and `Core`; likewise called on the WebAssembly core only, not yet on a device. On
 React Native a `ReconnectingSession` takes a factory of `BlePlxLink`s to the same device, each made
 once `whenModuleUpdateIdle(device)` has resolved.
