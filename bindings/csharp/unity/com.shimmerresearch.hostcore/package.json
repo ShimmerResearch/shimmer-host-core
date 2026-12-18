@@ -12,5 +12,16 @@
   "dependencies": {
     "com.unity.modules.androidjni": "1.0.0"
   },
-  "keywords": ["shimmer", "bluetooth", "biosignals"]
+  "keywords": [
+    "shimmer",
+    "bluetooth",
+    "biosignals"
+  ],
+  "samples": [
+    {
+      "displayName": "Vitals walk",
+      "description": "A walk round a blocky landscape past three walls of blocks, each scrolling one of a Shimmer's live signals. Built in code from flat-coloured cubes. Runs on the recorded sensor in the editor and on a Shimmer over BLE on Android.",
+      "path": "Samples~/VitalsWalk"
+    }
+  ]
 }
