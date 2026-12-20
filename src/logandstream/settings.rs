@@ -10,7 +10,7 @@
 //! (`Configuration::event_channel`), and byte 233's where a Shimmer3R's firmware records audio
 //! (`Configuration::audio`), neither of which the Java driver has yet.
 
-use crate::common::kinematic::{KinematicCalibration, RADIO_DUMP};
+use crate::common::kinematic::RADIO_DUMP;
 use crate::common::setting::Setting;
 use crate::logandstream::audio::{self, AUDIO_MODE_BYTE, AUDIO_MODE_OPTIONS};
 use crate::logandstream::configure::{self, corrected_sampling_rate, set_bits, Configuration};
@@ -957,13 +957,12 @@ impl Configuration {
             .find(|(key, _)| *key == (SENSOR_LSM303_MAG, range))
             .map(|(_, c)| c)
             .filter(|c| c.source == RADIO_DUMP);
+        // A block all 0xFF or all 0 holds no calibration, as a record is read
+        // (`KinematicCalibration::parse`).
+        let blank = |b: &[u8; 21]| b.iter().all(|&x| x == 0xFF) || b.iter().all(|&x| x == 0);
         let record = match (own, self.mag_as_read) {
             (Some(c), _) => c.record(),
-            (None, Some((read, block)))
-                if read == range && !KinematicCalibration::is_blank(&block) =>
-            {
-                block
-            }
+            (None, Some((read, block))) if read == range && !blank(&block) => block,
             _ => match self.device.calibration(SENSOR_LSM303_MAG, range) {
                 Some(default) => default.record(),
                 None => return,
