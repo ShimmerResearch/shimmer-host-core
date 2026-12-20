@@ -478,7 +478,10 @@ never on a guess. `ReconnectingSession` (above) runs both over a session. The re
 A host whose try is its own connect (an app's connect sequence, with its screens) runs the
 `Reconnector` over timers with `startAutoReconnect(lib, { attempt, abandon, onAttemptFailed })`
 (`src/autoReconnect.ts`): it calls `attempt` for each try, `abandon` for one that overran, was
-cancelled or connected too late, and its `done` resolves with the outcome. Shimmer Capture's page
+cancelled or connected too late, and its `done` resolves with the outcome. A try that connects too
+late is handed back with the reason it was given up on (`timeout` or `cancelled`), so a host can tell
+a try that overran from one the user cancelled. A throw from `abandon` or `onAttemptFailed`, or a
+promise from either that rejects, is ignored, and the reconnect goes on. Shimmer Capture's page
 uses it; `test/autoReconnect.test.ts` runs it on a test's clock.
 
 ```ts
