@@ -58,6 +58,7 @@ export { DockProtocol, EXPANSION_BOARD_MEMORY_SIZE, NAME_RECORD_OFFSET, NAME_REC
 export { DockSession, type DockSessionHandlers } from "./logandstream/dockSession.ts";
 export { srBoards } from "./logandstream/expansionBoard.ts";
 export {
+  SdListingError,
   ShimmerSession,
   type CommandResult,
   type ConfigurationResult,

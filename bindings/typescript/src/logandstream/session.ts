@@ -169,6 +169,31 @@ interface Waiter {
  * from the link: each chunk goes to `receive()` as it arrives, each call's writes go out one at a
  * time in order, and `tick()` runs when the protocol's next deadline is due.
  */
+/** A listing that did not complete (`ShimmerSession.sdListAll`), with its result: the message, and the
+ * firmware's FatFs status, by which a folder the card does not have (FR_NO_FILE 4, FR_NO_PATH 5)
+ * is told from a listing that failed. */
+export class SdListingError extends Error {
+  /** The listing's result: not complete, with its status and message. */
+  readonly result: SdResult;
+  /** The path that was listed. */
+  readonly path: string;
+  /** The entries listed before it failed: 0 when the first page did. */
+  readonly listed: number;
+
+  constructor(path: string, result: SdResult, listed: number) {
+    super(result.message);
+    this.name = "SdListingError";
+    this.path = path;
+    this.result = result;
+    this.listed = listed;
+  }
+
+  /** The firmware's FatFs status, null where the result has none. */
+  get status(): number | null {
+    return this.result.status;
+  }
+}
+
 export class ShimmerSession {
   readonly link: Link;
   readonly protocol: LogAndStreamProtocol;
@@ -583,13 +608,14 @@ export class ShimmerSession {
     return this.sdCall(() => this.protocol.sdListDirectory(path, start), STEP_MS, `the SD listing of ${path}`);
   }
 
-  /** Every entry of a directory, asked for 16 at a time until none follow; rejects with the
-   * message of a listing that is not complete. */
+  /** Every entry of a directory, asked for 16 at a time until none follow; rejects with an
+   * `SdListingError` for a listing that is not complete, which carries its result and the
+   * firmware's status. */
   async sdListAll(path: string): Promise<SdEntry[]> {
     const entries: SdEntry[] = [];
     for (;;) {
       const r = await this.sdListDirectory(path, entries.length);
-      if (!r.complete) throw new Error(r.message);
+      if (!r.complete) throw new SdListingError(path, r, entries.length);
       entries.push(...r.entries);
       if (r.figures[1] !== 1 || r.entries.length === 0) return entries;
     }

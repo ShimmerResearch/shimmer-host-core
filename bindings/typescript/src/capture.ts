@@ -997,6 +997,71 @@ export interface SdCompanionListing {
 /** A listing's statuses that mean the card has no such folder: FatFs FR_NO_FILE and FR_NO_PATH. */
 export const SD_NOT_FOUND: readonly number[] = [4, 5];
 
+/** A file `sdWalk` found: its path on the card, size and date (ms since the Unix epoch). */
+export interface SdWalkFile extends SdFile {
+  readonly modifiedMs: number;
+}
+
+/** A folder's tree, as `sdWalk` lists it. */
+export interface SdTree {
+  /** The folders under the root, each before the folders and files inside it. */
+  readonly dirs: string[];
+  /** The files under the root, in the order the card lists them, folder by folder. */
+  readonly files: SdWalkFile[];
+  /** Entries whose name is longer than the card gives in a listing: they cannot be named by path,
+   * so are not walked or taken. */
+  readonly skipped: string[];
+  /** Folders deeper than `maxDepth`: listed in `dirs`, not walked. */
+  readonly tooDeep: string[];
+  /** The files' bytes. */
+  readonly totalBytes: number;
+}
+
+/**
+ * Lists a folder's whole tree on the card, depth-first: each folder's entries in the order the card
+ * gives them, a folder walked as it comes. `held` holds listings already made, by path, which are
+ * not asked for again; `onListed` is told of each listing made. A listing that fails rejects with
+ * the `SdListingError` that `sdListAll` gives, which carries the firmware's status (a root the card
+ * does not have is FR_NO_PATH, `SD_NOT_FOUND`). Folders deeper than `maxDepth` (8, by default, a
+ * guard against a damaged directory table) are not walked; the root is depth 0.
+ */
+export async function sdWalk(
+  session: Pick<ShimmerSession, "sdListAll">,
+  root: string,
+  {
+    maxDepth = 8,
+    held = new Map(),
+    onListed,
+  }: {
+    readonly maxDepth?: number;
+    readonly held?: ReadonlyMap<string, readonly SdEntry[]>;
+    readonly onListed?: (path: string, entries: readonly SdEntry[]) => void;
+  } = {},
+): Promise<SdTree> {
+  const tree = { dirs: [] as string[], files: [] as SdWalkFile[], skipped: [] as string[], tooDeep: [] as string[], totalBytes: 0 };
+  const walk = async (dir: string, depth: number): Promise<void> => {
+    let entries = held.get(dir);
+    if (entries === undefined) {
+      entries = await session.sdListAll(dir);
+      onListed?.(dir, entries);
+    }
+    for (const e of entries) {
+      const path = sdChild(dir, e.name);
+      if (e.nameTruncated) tree.skipped.push(path);
+      else if (e.directory) {
+        tree.dirs.push(path);
+        if (depth + 1 > maxDepth) tree.tooDeep.push(path);
+        else await walk(path, depth + 1);
+      } else {
+        tree.files.push({ path, size: e.size, modifiedMs: e.modifiedMs });
+        tree.totalBytes += e.size;
+      }
+    }
+  };
+  await walk(root, 0);
+  return tree;
+}
+
 /**
  * Lists the folders a download's files written beside its data files are in (bindings/CAPTURE.md),
  * once the ticked entries are walked and before any file is downloaded, with Consensys backup layout
