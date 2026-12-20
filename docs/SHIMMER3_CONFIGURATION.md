@@ -72,7 +72,8 @@ for the device:
 - the ExG chips' gains, rate, reference, lead-off and respiration settings.
 
 A range change writes the device's own calibration for the new range into its block, as the driver
-does: the firmware copies the blocks into its calibration dump. SD sync's settings are not offered.
+does, and for a Shimmer3's mag as it does not (below): the firmware copies the blocks into its
+calibration dump. SD sync's settings are not offered.
 
 Two settings depart from the driver, which sets both, because the firmware clears both on every
 configuration it takes (`ShimConfig_checkAndCorrectConfig`):
@@ -81,7 +82,7 @@ configuration it takes (`ShimConfig_checkAndCorrectConfig`):
   before a write.
 - **Single Touch Start** is read and not set, as deprecated: no release is built with it.
 
-Three more depart from the driver where it is wrong against the firmware (DEV-1798):
+Four more depart from the driver where it is wrong against the firmware (DEV-1798):
 
 - **The Shimmer3R's LIS2DW12 in a low-power mode** takes the slowest rate that keeps up with the
   sampling rate, up to 200 Hz, the most those modes give: the firmware's own ladder
@@ -98,6 +99,15 @@ Three more depart from the driver where it is wrong against the firmware (DEV-17
   it, and the firmware has cleared them. So, unless the host has set them, the triggers become
   "Host command or undock" where undock started logging, and "Host command only" where it did not.
   The driver leaves them at "Host command only", so undock stops starting logging.
+- **A Shimmer3's LSM303DLHC mag range change** writes the device's calibration for the new range
+  into the mag's block, as the other range changes do. That is its calibration dump's record; else,
+  at the range the bytes were read with, the block they hold; else the range's default. Turning the
+  mag off sets range 1, and its block with it. The driver leaves the block as it was:
+  `SensorLSM303DLHC.setLSM303MagRange` updates the wide-range accel's calibration in use, not the
+  mag's. The firmware stores the block under the range written with it
+  (`ShimCalib_configBytesWriteToCalibDump`), so the old range's calibration would replace the new
+  range's in the dump. Decoding keeps the driver's range-1 calibration whatever the range
+  ([SHIMMER3_DEVICE_MODEL.md](SHIMMER3_DEVICE_MODEL.md#java-driver-quirks-kept)).
 
 `config_setting_gate` holds `log_triggers` while the button mode is "As before", as the firmware
 does not read them then. It holds them without refusing them, so a host may set the triggers

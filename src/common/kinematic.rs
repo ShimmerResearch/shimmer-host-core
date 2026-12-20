@@ -169,7 +169,7 @@ impl KinematicCalibration {
     }
 
     /// A record holds no calibration: too short, or blank (all 0xFF or all zero).
-    fn is_blank(record: &[u8]) -> bool {
+    pub(crate) fn is_blank(record: &[u8]) -> bool {
         record.len() < 21 || record.iter().all(|&b| b == 0xFF) || record.iter().all(|&b| b == 0)
     }
 

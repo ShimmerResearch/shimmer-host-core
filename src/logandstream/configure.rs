@@ -24,6 +24,7 @@ use crate::common::kinematic::KinematicCalibration;
 use crate::logandstream::audio;
 use crate::logandstream::event_channel;
 use crate::logandstream::model::{DeviceModel, Feature, Imu, LOGANDSTREAM, SHIMMER_3R};
+use crate::logandstream::settings::CALIBRATION_MAG;
 
 /// The sampling clock: the rate is 32768 Hz over the stored divider.
 const SAMPLING_CLOCK_HZ: f64 = 32768.0;
@@ -110,6 +111,11 @@ pub struct Configuration {
     /// button mode set away from "As before" then keeps them as set, rather than carrying the
     /// undock start into them.
     pub(crate) log_triggers_set: bool,
+    /// A Shimmer3 LSM303DLHC's mag range and calibration block as the bytes were read. The block
+    /// holds the device's calibration for that range, which the model files under range 1, the
+    /// range the driver decodes with (`DeviceModel::calibration_blocks`). A mag range change
+    /// needs it to find the device's calibration for the range read (`set_mag_range`).
+    pub(crate) mag_as_read: Option<(u8, [u8; 21])>,
 }
 
 impl Configuration {
@@ -179,6 +185,11 @@ impl Configuration {
         if bytes.len() < device.config_byte_length() || !device.is_supported_hardware() {
             return None;
         }
+        let mag_as_read = (device.imu == Imu::Shimmer3).then(|| {
+            let mut block = [0u8; 21];
+            block.copy_from_slice(&bytes[CALIBRATION_MAG..CALIBRATION_MAG + 21]);
+            ((bytes[SETUP_2] >> 5) & 0x07, block)
+        });
         Some(Configuration {
             device,
             bytes: bytes.to_vec(),
@@ -186,6 +197,7 @@ impl Configuration {
             event_channel: false,
             audio: false,
             log_triggers_set: false,
+            mag_as_read,
         })
     }
 

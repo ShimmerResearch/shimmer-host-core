@@ -17,8 +17,8 @@ use shimmer_host_core::common::setting::Setting;
 use shimmer_host_core::common::state::State;
 use shimmer_host_core::logandstream::configure::Configuration;
 use shimmer_host_core::logandstream::model::{
-    Imu, SENSOR_LIS2DW12_ACCEL_WR, SENSOR_LSM303_ACCEL, SENSOR_LSM6DSV_ACCEL_LN,
-    SENSOR_LSM6DSV_GYRO, SENSOR_MPU9X50_GYRO,
+    DeviceModel, Imu, SENSOR_LIS2DW12_ACCEL_WR, SENSOR_LSM303_ACCEL, SENSOR_LSM303_MAG,
+    SENSOR_LSM6DSV_ACCEL_LN, SENSOR_LSM6DSV_GYRO, SENSOR_MPU9X50_GYRO,
 };
 use shimmer_host_core::logandstream::protocol::{
     Event, Output, GET_INFOMEM_COMMAND, INQUIRY_COMMAND, SET_INFOMEM_COMMAND,
@@ -471,13 +471,15 @@ fn not_exg(settings: Vec<&'static Setting>) -> impl Iterator<Item = &'static Set
 }
 
 /// The calibration block a range setting writes with the device's calibration for the range now
-/// in use, as the Java driver does (tests/logandstream/config_settings.rs checks it against the
-/// driver); empty for any other setting. The bytes may not hold that calibration yet: a block never
-/// written reads as the range's default.
+/// in use, as the Java driver does, and as it does not for a Shimmer3's mag
+/// (tests/logandstream/config_settings.rs checks it against the driver); empty for any other
+/// setting. The bytes may not hold that calibration yet: a block never written reads as the
+/// range's default.
 fn calibration_block(key: &str) -> std::ops::Range<usize> {
     match key {
         "accel_ln_range" => 34..55,
         "gyro_range" => 55..76,
+        "mag_range" => 76..97,
         "wr_accel_range" => 97..118,
         "alt_mag_range" => 154..175,
         _ => 0..0,
@@ -1587,6 +1589,100 @@ fn a_range_change_writes_the_connected_device_s_own_calibration_for_the_new_rang
         }
     }
     assert!(from_the_dump > 0, "no range's calibration came from a dump");
+}
+
+/// A 21-byte calibration record: offsets and sensitivities as big-endian i16, then the alignment
+/// in hundredths, here the LSM303DLHC's.
+fn mag_record(offset: [i16; 3], sensitivity: [i16; 3]) -> [u8; 21] {
+    let mut r = [0u8; 21];
+    for i in 0..3 {
+        r[2 * i..2 * i + 2].copy_from_slice(&offset[i].to_be_bytes());
+        r[6 + 2 * i..8 + 2 * i].copy_from_slice(&sensitivity[i].to_be_bytes());
+    }
+    r[12..].copy_from_slice(&[0x9C, 0, 0, 0, 0x64, 0, 0, 0, 0x9C]); // -1 0 0 / 0 1 0 / 0 0 -1
+    r
+}
+
+/// A Shimmer3's LSM303DLHC mag range change writes the device's calibration for the new range
+/// into the mag's block (76), as the other range changes do, and so does the mag turned off,
+/// which sets range 1. The device's calibration is its calibration dump's record; else, at the
+/// range the bytes were read with, the block they hold; else the range's default.
+///
+/// Not the driver's: SensorLSM303DLHC.setLSM303MagRange updates the wide-range accel's
+/// calibration in use, not the mag's, so the driver leaves the block as it was whatever the
+/// range. The firmware then stores the old range's calibration under the new range
+/// (ShimCalib_configBytesWriteToCalibDump).
+#[test]
+fn a_shimmer3_mag_range_change_writes_the_new_range_s_calibration() {
+    const BLOCK: std::ops::Range<usize> = 76..97;
+    // A Shimmer3 with the LSM303DLHC (SR31-4-0), the mag on at ±4.0 Ga (range 4), its block a
+    // calibration of its own.
+    let older = recorded("shimmer3_older", None);
+    let own = mag_record([5, -10, 12], [448, 453, 398]);
+    let mut changes = vec![
+        (3, older.bytes()[3] | 0x20),
+        (8, (older.bytes()[8] & 0x1F) | (4 << 5)),
+    ];
+    changes.extend(BLOCK.zip(own));
+    let read = || with_bytes(&older, &changes);
+    assert_eq!(read().device().imu, Imu::Shimmer3);
+    assert_eq!(read().get("mag_range"), Some(4));
+    let device = read();
+    let default = |range: u8| {
+        let c = device.device().calibration(SENSOR_LSM303_MAG, range);
+        c.unwrap().record()
+    };
+    // What the driver writes, whatever the range.
+    let java = own;
+
+    // Bytes read without the device: the block at the range they were read with, the range's
+    // default at any other.
+    let mut c = read();
+    c.set("mag_range", 4).unwrap();
+    assert_eq!(c.bytes()[BLOCK], java);
+    c.set("mag_range", 2).unwrap();
+    assert_eq!(c.bytes()[BLOCK], default(2));
+    assert_ne!(default(2), java, "the driver's block");
+    c.set("mag_range", 4).unwrap();
+    assert_eq!(c.bytes()[BLOCK], own);
+    let mut c = read();
+    c.set_sensor_enabled("mag", false).unwrap();
+    assert_eq!(c.get("mag_range"), Some(1));
+    assert_eq!(c.bytes()[BLOCK], default(1));
+    assert_ne!(default(1), java, "the driver's block");
+
+    // A connected device: its calibration dump's record for the range, over the block.
+    let dumped = |range: u8| mag_record([range as i16, 0, -1], [600 - range as i16; 3]);
+    let mut dump = vec![0, 0, 3, 0, 3, 0, 1, 0, 1, 3];
+    for range in [1u8, 2, 4] {
+        dump.extend(SENSOR_LSM303_MAG.to_le_bytes());
+        dump.extend([range, 21, 1, 2, 3, 4, 5, 6, 7, 8]);
+        dump.extend(dumped(range));
+    }
+    let length = (dump.len() - 2) as u16;
+    dump[..2].copy_from_slice(&length.to_le_bytes());
+    let mut model = DeviceModel::new();
+    let d = read();
+    model.apply_hardware_version(d.device().hardware_version);
+    let (major, minor, internal) = d.device().firmware_version;
+    model.apply_firmware_version(&[3, 0, major as u8, 0, minor, internal]);
+    model.apply_expansion_board(&d.device().expansion_board);
+    model.apply_config_bytes(d.bytes());
+    model.apply_calibration_dump(&dump);
+    let mut c = Configuration::of(&model).unwrap();
+    for (range, expected) in [
+        (2, dumped(2)),
+        (4, dumped(4)),
+        (3, default(3)),
+        (1, dumped(1)),
+    ] {
+        c.set("mag_range", range).unwrap();
+        assert_eq!(c.bytes()[BLOCK], expected, "range {}", range);
+        assert_ne!(expected, java, "range {}: the driver's block", range);
+    }
+    let mut c = Configuration::of(&model).unwrap();
+    c.set_sensor_enabled("mag", false).unwrap();
+    assert_eq!(c.bytes()[BLOCK], dumped(1));
 }
 
 /// ECG turned on, with GSR, Int A1 and the bridge amplifier on beside the low-noise accel: the

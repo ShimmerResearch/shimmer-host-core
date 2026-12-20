@@ -10,6 +10,7 @@
 //! (`Configuration::event_channel`), and byte 233's where a Shimmer3R's firmware records audio
 //! (`Configuration::audio`), neither of which the Java driver has yet.
 
+use crate::common::kinematic::{KinematicCalibration, RADIO_DUMP};
 use crate::common::setting::Setting;
 use crate::logandstream::audio::{self, AUDIO_MODE_BYTE, AUDIO_MODE_OPTIONS};
 use crate::logandstream::configure::{self, corrected_sampling_rate, set_bits, Configuration};
@@ -19,7 +20,7 @@ use crate::logandstream::event_channel::{
 use crate::logandstream::exg;
 use crate::logandstream::model::{
     Feature, Imu, PRESSURE_SENSOR_BMP180, PRESSURE_SENSOR_BMP280, PRESSURE_SENSOR_BMP581,
-    SHIMMER_3R,
+    SENSOR_LSM303_MAG, SHIMMER_3R,
 };
 
 // Configuration bytes (ConfigByteLayoutShimmer3).
@@ -60,6 +61,7 @@ const MAC: usize = 224;
 // gyro, the mag, the wide-range accel, and a Shimmer3R's ADXL371 and LIS3MDL.
 pub(crate) const CALIBRATION_ACCEL_LN: usize = 34;
 pub(crate) const CALIBRATION_GYRO: usize = 55;
+pub(crate) const CALIBRATION_MAG: usize = 76;
 pub(crate) const CALIBRATION_WR_ACCEL: usize = 97;
 pub(crate) const CALIBRATION_ALT_ACCEL: usize = 133;
 pub(crate) const CALIBRATION_ALT_MAG: usize = 154;
@@ -852,7 +854,7 @@ impl Configuration {
             // The LSM303DLHC's: its calibration block always holds range 1's (the driver selects
             // the wide-range accel's calibration when it sets it, SensorLSM303DLHC
             // .setLSM303MagRange), so its block does not change.
-            "mag_range" => self.set_field(SETUP_2, 5, 0x07, v),
+            "mag_range" => self.set_mag_range(v),
             "alt_mag_range" => self.set_alt_mag_range(v),
             "mag_rate" => self.set_field(SETUP_2, 2, 0x07, v),
             "alt_accel_rate" => self.set_field(SETUP_4, 6, 0x03, v),
@@ -930,6 +932,44 @@ impl Configuration {
     pub(crate) fn set_wr_accel_range(&mut self, range: u8) {
         self.set_field(SETUP_0, 2, 0x03, range);
         self.rewrite_calibration_block(CALIBRATION_WR_ACCEL);
+    }
+
+    /// The mag's range: a Shimmer3's LSM303DLHC's, as the LSM303AH and the Shimmer3R's LIS2MDL
+    /// have one. On a Shimmer3 the mag's block takes the device's calibration for the new range,
+    /// as the other range changes do (`rewrite_calibration_block`). Here the library departs from
+    /// the driver, which leaves the block as it was: SensorLSM303DLHC.setLSM303MagRange updates
+    /// the wide-range accel's calibration in use, not the mag's. The firmware stores the block in
+    /// its calibration dump under the range written with it (ShimCalib_configBytesWriteToCalibDump),
+    /// so a block left as it was would give the new range the old range's calibration.
+    ///
+    /// The device's calibration for a range is its calibration dump's record; else, for the range
+    /// the bytes were read with, the block they hold; else the range's default. The block cannot
+    /// come through `rewrite_calibration_block`: the model files it under range 1, the range the
+    /// driver decodes with whatever range is set (`DeviceModel::calibration_blocks`).
+    pub(crate) fn set_mag_range(&mut self, range: u8) {
+        self.set_field(SETUP_2, 5, 0x07, range);
+        if self.device.imu != Imu::Shimmer3 {
+            return;
+        }
+        let own = self
+            .calibrations
+            .iter()
+            .find(|(key, _)| *key == (SENSOR_LSM303_MAG, range))
+            .map(|(_, c)| c)
+            .filter(|c| c.source == RADIO_DUMP);
+        let record = match (own, self.mag_as_read) {
+            (Some(c), _) => c.record(),
+            (None, Some((read, block)))
+                if read == range && !KinematicCalibration::is_blank(&block) =>
+            {
+                block
+            }
+            _ => match self.device.calibration(SENSOR_LSM303_MAG, range) {
+                Some(default) => default.record(),
+                None => return,
+            },
+        };
+        self.bytes[CALIBRATION_MAG..CALIBRATION_MAG + 21].copy_from_slice(&record);
     }
 
     /// The second mag's range (a Shimmer3R's LIS3MDL), in the field the LSM303's mag range has

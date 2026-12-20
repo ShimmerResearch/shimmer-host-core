@@ -556,7 +556,7 @@ impl Rules {
             MAG if !r3 => {
                 // SensorLSM303.setDefaultLsm303MagSensorConfig; the LSM303AH has one range.
                 if !on && config.device.imu == Imu::Shimmer3 {
-                    config.set_field(SETUP_2, 5, 0x07, 1);
+                    config.set_mag_range(1);
                 }
                 let code = lsm303_mag_rate(config.device.imu, self.on(MAG), rate, !on);
                 config.set_field(SETUP_2, 2, 0x07, code);

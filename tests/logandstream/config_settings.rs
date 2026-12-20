@@ -26,7 +26,7 @@ use crate::common;
 
 use common::repo_text;
 use shimmer_host_core::logandstream::configure::Configuration;
-use shimmer_host_core::logandstream::model::{Imu, SHIMMER_3R};
+use shimmer_host_core::logandstream::model::{Imu, SENSOR_LSM303_MAG, SHIMMER_3R};
 
 /// The LIS2DW12's rate code in a low-power mode for a sampling rate: the slowest that keeps up,
 /// as the firmware corrects one that does not (log-and-stream-common
@@ -67,6 +67,9 @@ const WR_ACCEL_ON: u8 = 0x10;
 /// The LSM6DSV's rate (byte 7) and the LIS2DW12's (byte 6, bits 4-7).
 const IMU_RATE: usize = 7;
 const WR_ACCEL_SETUP: usize = 6;
+/// The mag's range (byte 8, bits 5-7) and its calibration block.
+const MAG_SETUP: usize = 8;
+const MAG_BLOCK: std::ops::Range<usize> = 76..97;
 
 struct Device {
     name: String,
@@ -183,6 +186,22 @@ fn each_setting_writes_what_the_java_driver_writes() {
                 assert_ne!(f[4], "-", "{}: the driver writes the mode's fastest", what);
                 checked += 1;
                 continue;
+            }
+        }
+        if key == "mag_range" && config.device().imu == Imu::Shimmer3 {
+            // Not the driver's: a range change writes the device's calibration for the new range
+            // into the LSM303DLHC mag's block, as the firmware stores the block under the range
+            // written with it (ShimCalib_configBytesWriteToCalibDump), where the driver leaves the
+            // block as it was (SensorLSM303DLHC.setLSM303MagRange updates the wide-range accel's
+            // calibration in use, not the mag's). Read without the device, its calibration is the
+            // block at the range the bytes hold, else the range's default.
+            let block = &d.bytes[MAG_BLOCK];
+            assert_eq!(&java[MAG_BLOCK], block, "{}: the driver's", what);
+            let range: u8 = value.parse().unwrap();
+            let blank = block.iter().all(|&b| b == 0) || block.iter().all(|&b| b == 0xFF);
+            if range != d.bytes[MAG_SETUP] >> 5 || blank {
+                let default = config.device().calibration(SENSOR_LSM303_MAG, range);
+                java[MAG_BLOCK].copy_from_slice(&default.unwrap().record());
             }
         }
         if key == "tcxo" {
@@ -420,7 +439,7 @@ fn owned_by_setting(key: &str) -> Vec<(usize, u8)> {
             .chain(block(55))
             .collect(),
         "imu_rate" => vec![(7, 0xFF)],
-        "mag_range" => vec![(8, 0xE0)],
+        "mag_range" => [(8, 0xE0)].into_iter().chain(block(76)).collect(),
         "alt_mag_range" => [(8, 0xE0)].into_iter().chain(block(154)).collect(),
         "mag_rate" => vec![(8, 0x1C)],
         "alt_accel_rate" => vec![(130, 0xC0)],
