@@ -116,6 +116,10 @@ pub struct Configuration {
     /// so only then does a button mode set away from it carry that into the log triggers: a mode
     /// set to "As before" and back before a write leaves the triggers the device holds.
     pub(crate) read_as_before: bool,
+    /// Whether the log triggers the bytes hold are the ones a button mode set away from "As
+    /// before" carried the undock start into. Set back to "As before", those are cleared, as the
+    /// firmware clears them; triggers a device or a host put there are left.
+    pub(crate) triggers_carried: bool,
     /// A Shimmer3 LSM303DLHC's mag range and calibration block as the bytes were read. The block
     /// holds the device's calibration for that range, which the model files under range 1, the
     /// range the driver decodes with (`DeviceModel::calibration_blocks`). A mag range change
@@ -205,6 +209,7 @@ impl Configuration {
             read_as_before: bytes
                 .get(event_channel::BUTTON_LOG_MODE_BYTE)
                 .is_none_or(|&b| event_channel::button_mode(b) == 0),
+            triggers_carried: false,
             mag_as_read,
         })
     }

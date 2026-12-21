@@ -37,8 +37,9 @@ The library reads all 256 values by the firmware's rules (`Configuration/shimmer
 - **Out of "as before",** `button_mode` keeps what undock did, as `with_press_recording` does.
   Unless the host has set `log_triggers`, they become "host command or undock" where Start Logging
   On Button Press was off, and "host command only" where it was on. This holds for a device read
-  in "as before": a mode set to "as before" and back before a write keeps the triggers the device
-  holds. `log_triggers` is held
+  in "as before", and for the change that leaves it: a mode set to "as before" and back before a
+  write keeps the triggers the device holds, a later change of mode leaves them, and triggers the
+  byte already holds in "as before" are kept. `log_triggers` is held
   (`setting_gate`), and not listed among the settings, while the mode is "as before", since the
   firmware does not read them then; it is still read and set by name.
 - **`apply_button_log_mode_rules`** makes the firmware's own checks on the byte before a write, so
