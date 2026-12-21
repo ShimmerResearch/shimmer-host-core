@@ -318,7 +318,9 @@ on USB.
   `sdWalk` (`src/capture.ts`): depth-first, a name the card gives cut short skipped and said, at
   most 8 folders deep; a listing that fails rejects with the `SdListingError` `sdListAll` gives,
   whose status tells a folder the card does not have (FatFs FR_NO_FILE, FR_NO_PATH:
-  `SD_NOT_FOUND`) from a failure.
+  `SD_NOT_FOUND`) from a failure. The session's list-all gives the same error in Python
+  (`SdListingError`), C# and Dart (`SdListingException`): the path, the result with its status,
+  and how many entries were listed.
   - **The layout:** with **Consensys backup layout** (on unless turned off) each file goes to
     `sd_backup_path(<its path>, <the import stamp>)`, `<yyyy-MM-dd_HH.mm.ss>/<MAC>/<its path>`, the
     stamp this host's local time when the download started, which Consensys' "Import Data From
