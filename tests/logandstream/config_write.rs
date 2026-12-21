@@ -6,6 +6,7 @@
 
 use crate::common;
 
+use crate::config_settings::{lis2dw12_low_power_code, lsm6dsv_code};
 use common::*;
 use shimmer_host_core::common::crc::crc;
 use shimmer_host_core::common::state::State;
@@ -78,8 +79,24 @@ fn setting_the_sampling_rate_writes_what_the_java_driver_writes() {
         let device = devices.iter().find(|d| d.name == f[0]).unwrap();
         let asked: f64 = f[1].parse().unwrap();
         let java_rate: f64 = f[2].parse().unwrap();
-        let java = unhex(f[3]);
+        let mut java = unhex(f[3]);
         let what = format!("{} at {} Hz", device.name, asked);
+        let held = &device.model.config;
+        if device.model.hardware_version == SHIMMER_3R {
+            if held[4] & 0x10 != 0 && held[6] & 0x02 != 0 {
+                // Not the driver's: the LIS2DW12 on in a low-power mode takes the slowest rate
+                // that keeps up, as the firmware corrects it, where the driver keeps code 1,
+                // 1.6 Hz in that mode, at every sampling rate.
+                assert_eq!(java[6] >> 4, 1, "{}: the driver's 1.6 Hz", what);
+                java[6] = (java[6] & 0x0F) | (lis2dw12_low_power_code(java_rate) << 4);
+            }
+            if held[3] & 0xC0 == 0x80 && held[7] == 1 {
+                // Not the driver's: the LSM6DSV's low-power rate is the gyro's, so with the gyro
+                // off and the low-noise accel on it takes the rate the sampling rate needs.
+                assert_eq!(java[7], 1, "{}: the driver's 1.875 Hz", what);
+                java[7] = lsm6dsv_code(java_rate);
+            }
+        }
 
         assert_eq!(
             corrected_sampling_rate(asked),
@@ -88,7 +105,6 @@ fn setting_the_sampling_rate_writes_what_the_java_driver_writes() {
             what
         );
         let ours = device.model.config_with_sampling_rate(asked).unwrap();
-        let held = &device.model.config;
         let mut owned = [0u8; 134];
         for (index, mask) in owned_by_sampling_rate(&device.model) {
             owned[index] |= mask;

@@ -267,10 +267,15 @@ def test_a_configuration_has_bytes_232_and_233_s_settings_where_the_device_has_t
     """A connected device's configuration offers byte 232's settings exactly where the device has
     said it has the event channel, and byte 233's where it has said it records audio; the same
     bytes read some other way offer them once the host says so."""
+    # The log triggers are held, not offered, while the button mode is "As before" (setting_gate).
+    def offered_232(c: Configuration) -> list[str]:
+        held = "As before" in (c.setting_gate("log_triggers") or "")
+        return [k for k in BYTE_232 if not (held and k == "log_triggers")]
+
     p, _ = replayed(trace)
     with p, p.edit_configuration() as c:
         keys = setting_keys(c)
-        assert [k in keys for k in BYTE_232] == [has_232] * 3
+        assert [k for k in BYTE_232 if k in keys] == (offered_232(c) if has_232 else [])
         assert [k in keys for k in BYTE_233] == [has_233] * 2
         d = p.device_identity
         with Configuration(
@@ -286,9 +291,9 @@ def test_a_configuration_has_bytes_232_and_233_s_settings_where_the_device_has_t
             plain = setting_keys(other)
             assert not any(k in plain for k in BYTE_232 + BYTE_233)
             other.set_event_channel(True)
-            assert [k for k in setting_keys(other) if k not in plain] == BYTE_232
+            assert [k for k in setting_keys(other) if k not in plain] == offered_232(other)
             other.set_audio(True)
-            assert [k for k in setting_keys(other) if k not in plain] == BYTE_232 + BYTE_233
+            assert [k for k in setting_keys(other) if k not in plain] == offered_232(other) + BYTE_233
             assert next(s for s in other.settings if s.key == "audio_mode").label == "Audio Recording"
             other.set_event_channel(False)
             other.set_audio(False)

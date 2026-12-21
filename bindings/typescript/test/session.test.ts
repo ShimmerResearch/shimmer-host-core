@@ -90,10 +90,14 @@ test("the event markers and audio view against the recorded v1.01.026: the probe
     // the recording wrote.
     const c = s.editConfiguration()!;
     const keys = c.settings.map((setting) => setting.key);
-    for (const key of ["button_mode", "log_triggers", "ttl_input", "audio_mode", "sound_level"]) {
+    for (const key of ["button_mode", "ttl_input", "audio_mode", "sound_level"]) {
       assert.ok(keys.includes(key), key);
     }
+    // Its button mode is "As before": the log triggers are held, not offered, until the mode leaves it.
+    assert.ok(!keys.includes("log_triggers"));
+    assert.match(c.settingGate("log_triggers")!, /As before/);
     c.set("button_mode", 5);
+    assert.ok(c.settings.some((setting) => setting.key === "log_triggers"));
     c.set("ttl_input", 1);
     c.set("audio_mode", 1);
     assert.equal(audioModeRecordsSpeech(lib, c.get("audio_mode")), false, "the fingerprint keeps no audio");

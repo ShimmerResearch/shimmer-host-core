@@ -134,7 +134,8 @@ export function apiTests(lib: HostCore, traces: Traces, assert: Assert): SharedT
         const has = (keys: readonly string[]): boolean[] => EVENT_AND_AUDIO_SETTINGS.map((k) => keys.includes(k));
         const cases: [string, [boolean | null, boolean | null], boolean[]][] = [
           // The event channel found, audio never asked about; then audio found, the event channel never asked about.
-          ["event_channel_probe_answered.trace", [true, null], [true, true, true, false, false]],
+          // The device's button mode is "As before", so its log triggers are held, not offered (settingGate).
+          ["event_channel_probe_answered.trace", [true, null], [true, false, true, false, false]],
           ["audio_probe_answered.trace", [null, true], [false, false, false, true, true]],
         ];
         for (const [name, answers, settings] of cases) {
@@ -148,11 +149,12 @@ export function apiTests(lib: HostCore, traces: Traces, assert: Assert): SharedT
           const plain = other.settings.map((s) => s.key);
           assert.deepEqual(has(plain), [false, false, false, false, false], name);
           other.setEventChannel(true);
-          assert.deepEqual(has(other.settings.map((s) => s.key)), [true, true, true, false, false], name);
+          assert.deepEqual(has(other.settings.map((s) => s.key)), [true, false, true, false, false], name);
+          assert.match(other.settingGate("log_triggers")!, /As before/, name);
           other.setAudio(true);
           const all = other.settings.map((s) => s.key);
-          assert.deepEqual(has(all), [true, true, true, true, true], name);
-          assert.equal(all.length, plain.length + 5, "and nothing else changed");
+          assert.deepEqual(has(all), [true, false, true, true, true], name);
+          assert.equal(all.length, plain.length + 4, "and nothing else changed");
           other.setEventChannel(false);
           other.setAudio(false);
           assert.deepEqual(other.settings.map((s) => s.key), plain, name);

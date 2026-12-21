@@ -343,10 +343,12 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
         #expect(result == acknowledged)
         #expect(p.eventChannel == true && p.audio == nil)
 
-        // The configuration taken again has byte 232's settings, and not byte 233's.
+        // The configuration taken again has byte 232's settings, and not byte 233's. Its button mode
+        // is "As before", so the log triggers are held, not offered (settingGate).
         let config = try #require(p.editConfiguration())
         let keys: [String] = config.settings.map(\.key)
-        #expect(keys.contains("button_mode") && keys.contains("log_triggers") && keys.contains("ttl_input"))
+        #expect(keys.contains("button_mode") && keys.contains("ttl_input") && !keys.contains("log_triggers"))
+        #expect(config.settingGate("log_triggers")?.contains("As before") == true)
         #expect(!keys.contains("audio_mode") && !keys.contains("sound_level"))
 
         // The device's own configuration needs no correcting twice.
@@ -627,10 +629,11 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
             let plain = c.settings.count
             #expect(listed(c).isEmpty)
             try c.setEventChannel(true)
-            #expect(listed(c) == ["button_mode", "log_triggers", "ttl_input"])
+            // The handshake's button mode is "As before": the log triggers are held, not offered.
+            #expect(listed(c) == ["button_mode", "ttl_input"])
             try c.setAudio(true)
-            #expect(listed(c) == wanted)
-            #expect(c.settings.count == plain + 5, "and nothing else changed")
+            #expect(listed(c) == ["button_mode", "ttl_input", "audio_mode", "sound_level"])
+            #expect(c.settings.count == plain + 4, "and nothing else changed")
             try c.setEventChannel(false)
             try c.setAudio(false)
             #expect(listed(c).isEmpty && c.settings.count == plain)

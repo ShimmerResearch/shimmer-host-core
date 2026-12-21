@@ -236,7 +236,8 @@ public final class Configuration {
     // presses are recorded), log_triggers (what else starts SD logging) and ttl_input (whether the
     // TTL input is recorded). Byte 233 holds a Shimmer3R's audio_mode and sound_level (the
     // microphone's A-weighted level, a channel in the data). A configuration offers a byte's
-    // settings only where the firmware has the byte.
+    // settings only where the firmware has the byte. log_triggers is held, not offered, while
+    // button_mode is "As before" (settingGate says why), and is still read and set by name.
 
     /// What the device's board supports of the event channel's inputs, as the firmware decides it
     /// (C ABI 45): a Shimmer3R with an SR48-6-0 board neither records presses nor has the TTL

@@ -17,8 +17,8 @@ use shimmer_host_core::common::setting::Setting;
 use shimmer_host_core::common::state::State;
 use shimmer_host_core::logandstream::configure::Configuration;
 use shimmer_host_core::logandstream::model::{
-    Imu, SENSOR_LIS2DW12_ACCEL_WR, SENSOR_LSM303_ACCEL, SENSOR_LSM6DSV_ACCEL_LN,
-    SENSOR_LSM6DSV_GYRO, SENSOR_MPU9X50_GYRO,
+    DeviceModel, Imu, SENSOR_LIS2DW12_ACCEL_WR, SENSOR_LSM303_ACCEL, SENSOR_LSM303_MAG,
+    SENSOR_LSM6DSV_ACCEL_LN, SENSOR_LSM6DSV_GYRO, SENSOR_MPU9X50_GYRO,
 };
 use shimmer_host_core::logandstream::protocol::{
     Event, Output, GET_INFOMEM_COMMAND, INQUIRY_COMMAND, SET_INFOMEM_COMMAND,
@@ -471,13 +471,15 @@ fn not_exg(settings: Vec<&'static Setting>) -> impl Iterator<Item = &'static Set
 }
 
 /// The calibration block a range setting writes with the device's calibration for the range now
-/// in use, as the Java driver does (tests/logandstream/config_settings.rs checks it against the
-/// driver); empty for any other setting. The bytes may not hold that calibration yet: a block never
-/// written reads as the range's default.
+/// in use, as the Java driver does, and as it does not for a Shimmer3's mag
+/// (tests/logandstream/config_settings.rs checks it against the driver); empty for any other
+/// setting. The bytes may not hold that calibration yet: a block never written reads as the
+/// range's default.
 fn calibration_block(key: &str) -> std::ops::Range<usize> {
     match key {
         "accel_ln_range" => 34..55,
         "gyro_range" => 55..76,
+        "mag_range" => 76..97,
         "wr_accel_range" => 97..118,
         "alt_mag_range" => 154..175,
         _ => 0..0,
@@ -651,11 +653,13 @@ fn a_name_is_read_up_to_its_first_unprintable_byte() {
 // --- Sensors ----------------------------------------------------------------------------------
 
 /// The Shimmer3R's LSM6DSV takes the gyro's defaults (SensorLSM6DSV.setDefaultLSM6DSVGyroSensor
-/// Config): on, out of low-power mode at the rate the sampling rate needs; off, in low-power mode,
-/// 1.875 Hz while the low-noise accel is still on and power-down once it is not. Off and on again
-/// brings the rate back.
+/// Config): on, out of low-power mode at the rate the sampling rate needs; off, power-down once
+/// the low-noise accel is off too. Off while the accel stays on, it keeps the rate the sampling
+/// rate needs, where the driver puts it in low-power mode, 1.875 Hz, a rate firmware before
+/// LogAndStream v1.01.014 streams as is and later firmware raises
+/// (ShimConfig_checkAndCorrectConfig).
 #[test]
-fn the_gyro_on_and_off_sets_the_lsm6dsv_rate_as_the_java_driver_does() {
+fn the_gyro_on_and_off_sets_the_lsm6dsv_rate() {
     let none = recorded("shimmer3r_2f31_none", None);
     let mut config = with_bytes(&none, &[]);
     config.set_sensor_enabled("gyro", true).unwrap();
@@ -669,13 +673,133 @@ fn the_gyro_on_and_off_sets_the_lsm6dsv_rate_as_the_java_driver_does() {
     config.set_sensor_enabled("gyro", false).unwrap();
     assert_eq!(
         config.get("imu_rate"),
-        Some(1),
-        "low-power mode: the accel is on"
+        Some(5),
+        "the accel is on: 60 Hz for 51.2 Hz, not the driver's 1.875 Hz"
     );
     config.set_sensor_enabled("gyro", true).unwrap();
     assert_eq!(config.get("imu_rate"), Some(5));
     config.set_sensor_enabled("accel_ln", false).unwrap();
     config.set_sensor_enabled("gyro", false).unwrap();
+    assert_eq!(config.get("imu_rate"), Some(0), "power-down: neither is on");
+}
+
+/// The low-noise accel turned on while the gyro is off takes the LSM6DSV rate the sampling rate
+/// needs, as the two share it: the driver leaves the rate as it stands, power-down or the gyro's
+/// low-power 1.875 Hz included, which firmware before LogAndStream v1.01.014 runs as is. With the
+/// gyro on the rate is the gyro's, and stands.
+#[test]
+fn the_ln_accel_turned_on_alone_takes_the_lsm6dsv_rate_the_sampling_rate_needs() {
+    for (rate, held, code) in [(51.2, 0, 5), (204.8, 1, 7), (8.0, 9, 4)] {
+        let mut none = recorded("shimmer3r_2f31_none", None);
+        none.set_sampling_rate(rate);
+        let mut config = with_bytes(&none, &[(7, held)]);
+        config.set_sensor_enabled("accel_ln", true).unwrap();
+        assert_eq!(config.get("imu_rate"), Some(code), "{} Hz from code {}", rate, held);
+    }
+    let mut config = shimmer3r();
+    config.set_sensor_enabled("accel_ln", false).unwrap();
+    config.set("imu_rate", 1).unwrap();
+    config.set_sensor_enabled("accel_ln", true).unwrap();
+    assert_eq!(config.get("imu_rate"), Some(1), "the gyro's, with the gyro on");
+}
+
+/// The Shimmer3R's LIS2DW12 in a low-power mode takes the slowest rate that keeps up with the
+/// sampling rate, as the firmware corrects it (ShimConfig_lis2dw12OdrForFreq), up to 200 Hz, the
+/// most those modes give: put in the mode, and when the sampling rate changes in it. The driver
+/// sets code 1, 1.6 Hz in those modes, whatever the sampling rate, which the firmware raises from
+/// LogAndStream v1.01.014 and earlier firmware runs as is. Out of them, the driver's ladder.
+#[test]
+fn a_low_power_lis2dw12_takes_the_slowest_rate_that_keeps_up() {
+    let cases = [
+        (1.0, 1),
+        (1.6, 1),
+        (2.0, 2),
+        (8.0, 2),
+        (16.0, 3),
+        (32.0, 4),
+        (51.2, 5),
+        (64.0, 5),
+        (128.0, 6),
+        (512.0, 6),
+        (1024.0, 6),
+    ];
+    for (rate, code) in cases {
+        let mut c = recorded("shimmer3r_2f31_none", None);
+        c.set_sampling_rate(rate);
+        c.set_sensor_enabled("accel_wr", true).unwrap();
+        c.set("wr_accel_low_power", 1).unwrap();
+        assert_eq!(c.get("wr_accel_rate"), Some(code), "{} Hz: put in low-power mode", rate);
+        let mut moved = recorded("shimmer3r_2f31_none", None);
+        moved.set_sensor_enabled("accel_wr", true).unwrap();
+        moved.set("wr_accel_low_power", 1).unwrap();
+        moved.set_sampling_rate(rate);
+        assert_eq!(moved.get("wr_accel_rate"), Some(code), "{} Hz: set in low-power mode", rate);
+    }
+    // Off, power-down in either mode.
+    let mut off = recorded("shimmer3r_2f31_none", None);
+    off.set("wr_accel_low_power", 1).unwrap();
+    off.set_sampling_rate(51.2);
+    assert_eq!(off.get("wr_accel_rate"), Some(0));
+}
+
+/// A saved Shimmer3 LSM303AH configuration applies in any order: a rate code that only the other
+/// power mode has is not refused.
+#[test]
+fn an_lsm303ah_rate_and_power_mode_apply_in_either_order() {
+    let mut c = shimmer3();
+    assert_eq!(c.get("wr_accel_low_power"), Some(0));
+    c.set("wr_accel_rate", 12).unwrap();
+    c.set("wr_accel_low_power", 1).unwrap();
+    let mut d = shimmer3();
+    d.set("wr_accel_low_power", 1).unwrap();
+    d.set("wr_accel_rate", 12).unwrap();
+    assert_eq!(d.get("wr_accel_rate"), Some(12));
+}
+
+/// A Shimmer3's LSM303AH rate code that only the other power mode has puts the part in that mode:
+/// the firmware's LSM303AHTR_accelInit runs codes 1-7 as high-resolution rates and 11-15 as
+/// low-power ones whatever the low-power bit holds. The driver writes the current mode's fastest
+/// instead (SensorLSM303AH.setLSM303DigitalAccelRate). Codes 8-10, which both modes have, keep the
+/// mode: out of low-power mode they are 1600, 3200 and 6400 Hz.
+#[test]
+fn an_lsm303ah_rate_of_the_other_power_mode_takes_that_mode() {
+    let mut c = shimmer3();
+    assert_eq!(c.device().imu, Imu::Shimmer3NewImu);
+    assert_eq!(c.get("wr_accel_low_power"), Some(0));
+    c.set("wr_accel_rate", 11).unwrap();
+    assert_eq!(c.get("wr_accel_low_power"), Some(1));
+    assert_eq!(c.get("wr_accel_rate"), Some(11));
+    assert_eq!(c.bytes()[6] & 0x03, 0x02, "low power on, high resolution off");
+    c.set("wr_accel_rate", 9).unwrap();
+    assert_eq!(c.get("wr_accel_low_power"), Some(1), "9 is in both: the mode stays");
+    c.set("wr_accel_rate", 3).unwrap();
+    assert_eq!(c.get("wr_accel_low_power"), Some(0));
+    assert_eq!(c.get("wr_accel_rate"), Some(3));
+    assert_eq!(c.bytes()[6] & 0x03, 0x01, "high resolution on, low power off");
+    c.set("wr_accel_rate", 10).unwrap();
+    assert_eq!(c.get("wr_accel_low_power"), Some(0), "10 is in both: the mode stays");
+
+    // Neither the older LSM303DLHC nor the Shimmer3R's LIS2DW12 changes mode: each part runs a
+    // code of the other mode as the driver corrects it.
+    let mut older = recorded("shimmer3_older", None);
+    older.set("wr_accel_rate", 8).unwrap();
+    assert_eq!(older.get("wr_accel_low_power"), Some(0));
+    let mut r3 = shimmer3r();
+    r3.set("wr_accel_low_power", 1).unwrap();
+    r3.set("wr_accel_rate", 9).unwrap();
+    assert_eq!(r3.get("wr_accel_low_power"), Some(1));
+}
+
+/// The low-noise accel turned off while the gyro is off leaves the LSM6DSV powered down, as the
+/// gyro turned off last does: the rate its turning on set does not stay behind.
+#[test]
+fn the_ln_accel_turned_off_with_the_gyro_off_powers_the_lsm6dsv_down() {
+    let none = recorded("shimmer3r_2f31_none", None);
+    let mut config = with_bytes(&none, &[(7, 0)]);
+    assert_eq!(config.get("imu_rate"), Some(0));
+    config.set_sensor_enabled("accel_ln", true).unwrap();
+    assert_eq!(config.get("imu_rate"), Some(5));
+    config.set_sensor_enabled("accel_ln", false).unwrap();
     assert_eq!(config.get("imu_rate"), Some(0), "power-down: neither is on");
 }
 
@@ -1494,6 +1618,100 @@ fn a_range_change_writes_the_connected_device_s_own_calibration_for_the_new_rang
         }
     }
     assert!(from_the_dump > 0, "no range's calibration came from a dump");
+}
+
+/// A 21-byte calibration record: offsets and sensitivities as big-endian i16, then the alignment
+/// in hundredths, here the LSM303DLHC's.
+fn mag_record(offset: [i16; 3], sensitivity: [i16; 3]) -> [u8; 21] {
+    let mut r = [0u8; 21];
+    for i in 0..3 {
+        r[2 * i..2 * i + 2].copy_from_slice(&offset[i].to_be_bytes());
+        r[6 + 2 * i..8 + 2 * i].copy_from_slice(&sensitivity[i].to_be_bytes());
+    }
+    r[12..].copy_from_slice(&[0x9C, 0, 0, 0, 0x64, 0, 0, 0, 0x9C]); // -1 0 0 / 0 1 0 / 0 0 -1
+    r
+}
+
+/// A Shimmer3's LSM303DLHC mag range change writes the device's calibration for the new range
+/// into the mag's block (76), as the other range changes do, and so does the mag turned off,
+/// which sets range 1. The device's calibration is its calibration dump's record; else, at the
+/// range the bytes were read with, the block they hold; else the range's default.
+///
+/// Not the driver's: SensorLSM303DLHC.setLSM303MagRange updates the wide-range accel's
+/// calibration in use, not the mag's, so the driver leaves the block as it was whatever the
+/// range. The firmware then stores the old range's calibration under the new range
+/// (ShimCalib_configBytesWriteToCalibDump).
+#[test]
+fn a_shimmer3_mag_range_change_writes_the_new_range_s_calibration() {
+    const BLOCK: std::ops::Range<usize> = 76..97;
+    // A Shimmer3 with the LSM303DLHC (SR31-4-0), the mag on at ±4.0 Ga (range 4), its block a
+    // calibration of its own.
+    let older = recorded("shimmer3_older", None);
+    let own = mag_record([5, -10, 12], [448, 453, 398]);
+    let mut changes = vec![
+        (3, older.bytes()[3] | 0x20),
+        (8, (older.bytes()[8] & 0x1F) | (4 << 5)),
+    ];
+    changes.extend(BLOCK.zip(own));
+    let read = || with_bytes(&older, &changes);
+    assert_eq!(read().device().imu, Imu::Shimmer3);
+    assert_eq!(read().get("mag_range"), Some(4));
+    let device = read();
+    let default = |range: u8| {
+        let c = device.device().calibration(SENSOR_LSM303_MAG, range);
+        c.unwrap().record()
+    };
+    // What the driver writes, whatever the range.
+    let java = own;
+
+    // Bytes read without the device: the block at the range they were read with, the range's
+    // default at any other.
+    let mut c = read();
+    c.set("mag_range", 4).unwrap();
+    assert_eq!(c.bytes()[BLOCK], java);
+    c.set("mag_range", 2).unwrap();
+    assert_eq!(c.bytes()[BLOCK], default(2));
+    assert_ne!(default(2), java, "the driver's block");
+    c.set("mag_range", 4).unwrap();
+    assert_eq!(c.bytes()[BLOCK], own);
+    let mut c = read();
+    c.set_sensor_enabled("mag", false).unwrap();
+    assert_eq!(c.get("mag_range"), Some(1));
+    assert_eq!(c.bytes()[BLOCK], default(1));
+    assert_ne!(default(1), java, "the driver's block");
+
+    // A connected device: its calibration dump's record for the range, over the block.
+    let dumped = |range: u8| mag_record([range as i16, 0, -1], [600 - range as i16; 3]);
+    let mut dump = vec![0, 0, 3, 0, 3, 0, 1, 0, 1, 3];
+    for range in [1u8, 2, 4] {
+        dump.extend(SENSOR_LSM303_MAG.to_le_bytes());
+        dump.extend([range, 21, 1, 2, 3, 4, 5, 6, 7, 8]);
+        dump.extend(dumped(range));
+    }
+    let length = (dump.len() - 2) as u16;
+    dump[..2].copy_from_slice(&length.to_le_bytes());
+    let mut model = DeviceModel::new();
+    let d = read();
+    model.apply_hardware_version(d.device().hardware_version);
+    let (major, minor, internal) = d.device().firmware_version;
+    model.apply_firmware_version(&[3, 0, major as u8, 0, minor, internal]);
+    model.apply_expansion_board(&d.device().expansion_board);
+    model.apply_config_bytes(d.bytes());
+    model.apply_calibration_dump(&dump);
+    let mut c = Configuration::of(&model).unwrap();
+    for (range, expected) in [
+        (2, dumped(2)),
+        (4, dumped(4)),
+        (3, default(3)),
+        (1, dumped(1)),
+    ] {
+        c.set("mag_range", range).unwrap();
+        assert_eq!(c.bytes()[BLOCK], expected, "range {}", range);
+        assert_ne!(expected, java, "range {}: the driver's block", range);
+    }
+    let mut c = Configuration::of(&model).unwrap();
+    c.set_sensor_enabled("mag", false).unwrap();
+    assert_eq!(c.bytes()[BLOCK], dumped(1));
 }
 
 /// ECG turned on, with GSR, Int A1 and the bridge amplifier on beside the low-noise accel: the
