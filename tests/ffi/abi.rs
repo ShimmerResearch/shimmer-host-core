@@ -7152,11 +7152,12 @@ fn a_configuration_has_bytes_232_and_233s_settings_where_the_device_has_them() {
         "sound_level",
     ];
     let cases = [
-        // The event channel found, audio never asked about.
+        // The event channel found, audio never asked about. Each device's button mode is "As
+        // before", so its log triggers are held, not offered (`setting_gate`).
         (
             "logandstream/event_channel_probe_answered.trace",
             [1, -1],
-            [true, true, true, false, false],
+            [true, false, true, false, false],
         ),
         (
             "logandstream/event_channel_probe_refused.trace",
@@ -7234,15 +7235,15 @@ fn a_configuration_has_bytes_232_and_233s_settings_where_the_device_has_them() {
         );
         assert_eq!(
             has(&setting_keys(other), &wanted),
-            [true, true, true, false, false]
+            [true, false, true, false, false]
         );
         assert_eq!(
             shimmer_host_core_logandstream_config_set_audio(other, 7),
             SHIMMER_OK
         );
         let all = setting_keys(other);
-        assert_eq!(has(&all, &wanted), [true; 5]);
-        assert_eq!(all.len(), plain.len() + 5, "and nothing else changed");
+        assert_eq!(has(&all, &wanted), [true, false, true, true, true]);
+        assert_eq!(all.len(), plain.len() + 4, "and nothing else changed");
         assert_eq!(
             shimmer_host_core_logandstream_config_set_event_channel(other, 0),
             SHIMMER_OK

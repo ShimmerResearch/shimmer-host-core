@@ -10,6 +10,7 @@
 //! (`Configuration::event_channel`), and byte 233's where a Shimmer3R's firmware records audio
 //! (`Configuration::audio`), neither of which the Java driver has yet.
 
+use crate::common::kinematic::RADIO_DUMP;
 use crate::common::setting::Setting;
 use crate::logandstream::audio::{self, AUDIO_MODE_BYTE, AUDIO_MODE_OPTIONS};
 use crate::logandstream::configure::{self, corrected_sampling_rate, set_bits, Configuration};
@@ -19,7 +20,7 @@ use crate::logandstream::event_channel::{
 use crate::logandstream::exg;
 use crate::logandstream::model::{
     Feature, Imu, PRESSURE_SENSOR_BMP180, PRESSURE_SENSOR_BMP280, PRESSURE_SENSOR_BMP581,
-    SHIMMER_3R,
+    SENSOR_LSM303_MAG, SHIMMER_3R,
 };
 
 // Configuration bytes (ConfigByteLayoutShimmer3).
@@ -60,6 +61,7 @@ const MAC: usize = 224;
 // gyro, the mag, the wide-range accel, and a Shimmer3R's ADXL371 and LIS3MDL.
 pub(crate) const CALIBRATION_ACCEL_LN: usize = 34;
 pub(crate) const CALIBRATION_GYRO: usize = 55;
+pub(crate) const CALIBRATION_MAG: usize = 76;
 pub(crate) const CALIBRATION_WR_ACCEL: usize = 97;
 pub(crate) const CALIBRATION_ALT_ACCEL: usize = 133;
 pub(crate) const CALIBRATION_ALT_MAG: usize = 154;
@@ -582,7 +584,14 @@ impl Configuration {
             ]);
         }
         if self.event_channel {
-            settings.extend([&BUTTON_MODE, &LOG_TRIGGERS, &TTL_INPUT]);
+            // The log triggers are not offered while the button mode is "As before", as the
+            // firmware does not read them then (`setting_gate` says why). They can still be set,
+            // so that a host may set them and the mode in either order (`setting`).
+            settings.push(&BUTTON_MODE);
+            if !self.button_mode_as_before() {
+                settings.push(&LOG_TRIGGERS);
+            }
+            settings.push(&TTL_INPUT);
         }
         if self.audio {
             settings.extend([&AUDIO_MODE, &SOUND_LEVEL]);
@@ -591,8 +600,13 @@ impl Configuration {
         settings
     }
 
+    /// The setting `key` names, where this configuration has it: one `settings` offers, or the log
+    /// triggers while they are held for "As before" (`setting_gate`), which are still set and read.
     pub(crate) fn setting(&self, key: &str) -> Option<&'static Setting> {
-        self.settings().into_iter().find(|s| s.key == key)
+        self.settings()
+            .into_iter()
+            .find(|s| s.key == key)
+            .or_else(|| (self.event_channel && key == LOG_TRIGGERS.key).then_some(&LOG_TRIGGERS))
     }
 
     /// A number setting's value as the bytes hold it: an option's code, or the number itself.
@@ -795,10 +809,13 @@ impl Configuration {
 
     /// `value` if it is one of the setting's options. The wide-range accel's rate takes the part's
     /// rates in either low-power mode, corrected as the sensor class corrects them
-    /// (SensorLSM303DLHC and SensorLSM303AH.setLSM303DigitalAccelRate,
-    /// SensorLIS2DW12.setLIS2DW12DigitalAccelRate): on the LSM303AH one the current mode does not
-    /// have becomes the mode's fastest; on the LSM303DLHC code 8 becomes code 9 in low-power mode
-    /// (and stays 8 out of it, though normal mode has no code 8).
+    /// (SensorLSM303DLHC.setLSM303DigitalAccelRate, SensorLIS2DW12.setLIS2DW12DigitalAccelRate):
+    /// on the LSM303DLHC code 8 becomes code 9 in low-power mode (and stays 8 out of it, though
+    /// normal mode has no code 8); on the LIS2DW12 one the current mode does not have becomes the
+    /// mode's fastest, as the part runs it. On the LSM303AH a code only the other mode has puts the
+    /// part in that mode (`lsm303ah_mode_for_rate`), where SensorLSM303AH.setLSM303DigitalAccelRate
+    /// makes it the current mode's fastest, a rate the user did not ask for. So a host may set the
+    /// rate and the mode in either order.
     fn option(&self, setting: &Setting, value: i64) -> Result<u8, String> {
         let modes: Vec<&Setting> = match (setting.key, self.device.imu) {
             ("wr_accel_rate", Imu::Shimmer3R) => {
@@ -822,7 +839,9 @@ impl Configuration {
             Imu::Shimmer3 if setting.key == "wr_accel_rate" && low_power && value == 8 => 9,
             Imu::Shimmer3 => value as u8,
             _ if takes(setting) => value as u8,
-            _ => setting.options[setting.options.len() - 1].0 as u8,
+            Imu::Shimmer3R => setting.options[setting.options.len() - 1].0 as u8,
+            // The LSM303AH: the code as asked, and its mode with it (`lsm303ah_mode_for_rate`).
+            _ => value as u8,
         })
     }
 
@@ -830,7 +849,15 @@ impl Configuration {
         match key {
             "accel_ln_range" => self.set_accel_ln_range(v),
             "wr_accel_range" => self.set_wr_accel_range(v),
-            "wr_accel_rate" => self.set_field(SETUP_0, 4, 0x0F, v),
+            "wr_accel_rate" => {
+                if self.device.imu == Imu::Shimmer3NewImu {
+                    if let Some(low_power) = lsm303ah_mode_for_rate(v) {
+                        self.set_field(SETUP_0, 1, 0x01, low_power as u8);
+                        self.set_field(SETUP_0, 0, 0x01, !low_power as u8);
+                    }
+                }
+                self.set_field(SETUP_0, 4, 0x0F, v)
+            }
             "wr_accel_low_power" => {
                 // The accel on or off as the driver read the bytes.
                 let on = self.bytes[4] & 0x10 != 0;
@@ -841,7 +868,7 @@ impl Configuration {
             // The LSM303DLHC's: its calibration block always holds range 1's (the driver selects
             // the wide-range accel's calibration when it sets it, SensorLSM303DLHC
             // .setLSM303MagRange), so its block does not change.
-            "mag_range" => self.set_field(SETUP_2, 5, 0x07, v),
+            "mag_range" => self.set_mag_range(v),
             "alt_mag_range" => self.set_alt_mag_range(v),
             "mag_rate" => self.set_field(SETUP_2, 2, 0x07, v),
             "alt_accel_rate" => self.set_field(SETUP_4, 6, 0x03, v),
@@ -858,8 +885,27 @@ impl Configuration {
             "rtc_error_leds" => self.set_field(EXPERIMENT_0, 4, 0x01, v),
             "sd_error_leds" => self.set_field(EXPERIMENT_0, 0, 0x01, v),
             "low_power_autostop" => self.set_field(EXPERIMENT_1, 0, 0x01, v),
-            "button_mode" => self.set_button_log_mode_field(0, event_channel::BUTTON_MASK, v),
-            "log_triggers" => self.set_button_log_mode_field(TRIGGER_SHIFT, 0x03, v),
+            "button_mode" => {
+                // Out of "As before" (0, or a byte the firmware reads as 0), undock starts logging
+                // only through the log triggers (ShimBtnLogMode_doesUndockStartLogging), which
+                // the firmware clears while the mode is "As before" (ShimBtnLogMode_correct). In
+                // it, undock started logging when Start Logging On Button Press was off. So,
+                // unless the host has set the triggers itself, they carry that on: "Host command
+                // or undock" where undock started logging, "Host command only" where it did not.
+                // The Java driver leaves them at 0, so a device it sets out of "As before" no
+                // longer starts logging at undock. Only a device read in "As before" carries it:
+                // one set to "As before" and back before a write keeps the triggers it holds.
+                let undock_started = self.bits(EXPERIMENT_0, 5, 0x01) == 0;
+                self.set_button_log_mode_field(0, event_channel::BUTTON_MASK, v);
+                if v != 0 && self.read_as_before && !self.log_triggers_set {
+                    let triggers = if undock_started { 1 } else { 0 };
+                    self.set_button_log_mode_field(TRIGGER_SHIFT, 0x03, triggers);
+                }
+            }
+            "log_triggers" => {
+                self.log_triggers_set = true;
+                self.set_button_log_mode_field(TRIGGER_SHIFT, 0x03, v)
+            }
             "ttl_input" => self.set_button_log_mode_field(5, 0x01, v),
             "audio_mode" => {
                 // From 0 where the firmware would take the byte for 0, so that setting the mode of
@@ -900,6 +946,43 @@ impl Configuration {
     pub(crate) fn set_wr_accel_range(&mut self, range: u8) {
         self.set_field(SETUP_0, 2, 0x03, range);
         self.rewrite_calibration_block(CALIBRATION_WR_ACCEL);
+    }
+
+    /// The mag's range: a Shimmer3's LSM303DLHC's, as the LSM303AH and the Shimmer3R's LIS2MDL
+    /// have one. On a Shimmer3 the mag's block takes the device's calibration for the new range,
+    /// as the other range changes do (`rewrite_calibration_block`). Here the library departs from
+    /// the driver, which leaves the block as it was: SensorLSM303DLHC.setLSM303MagRange updates
+    /// the wide-range accel's calibration in use, not the mag's. The firmware stores the block in
+    /// its calibration dump under the range written with it (ShimCalib_configBytesWriteToCalibDump),
+    /// so a block left as it was would give the new range the old range's calibration.
+    ///
+    /// The device's calibration for a range is its calibration dump's record; else, for the range
+    /// the bytes were read with, the block they hold; else the range's default. The block cannot
+    /// come through `rewrite_calibration_block`: the model files it under range 1, the range the
+    /// driver decodes with whatever range is set (`DeviceModel::calibration_blocks`).
+    pub(crate) fn set_mag_range(&mut self, range: u8) {
+        self.set_field(SETUP_2, 5, 0x07, range);
+        if self.device.imu != Imu::Shimmer3 {
+            return;
+        }
+        let own = self
+            .calibrations
+            .iter()
+            .find(|(key, _)| *key == (SENSOR_LSM303_MAG, range))
+            .map(|(_, c)| c)
+            .filter(|c| c.source == RADIO_DUMP);
+        // A block all 0xFF or all 0 holds no calibration, as a record is read
+        // (`KinematicCalibration::parse`).
+        let blank = |b: &[u8; 21]| b.iter().all(|&x| x == 0xFF) || b.iter().all(|&x| x == 0);
+        let record = match (own, self.mag_as_read) {
+            (Some(c), _) => c.record(),
+            (None, Some((read, block))) if read == range && !blank(&block) => block,
+            _ => match self.device.calibration(SENSOR_LSM303_MAG, range) {
+                Some(default) => default.record(),
+                None => return,
+            },
+        };
+        self.bytes[CALIBRATION_MAG..CALIBRATION_MAG + 21].copy_from_slice(&record);
     }
 
     /// The second mag's range (a Shimmer3R's LIS3MDL), in the field the LSM303's mag range has
@@ -1018,15 +1101,48 @@ fn ladder(steps: &[(f64, u8)], top: u8, pass: impl Fn(f64) -> bool) -> u8 {
         .map_or(top, |&(_, code)| code)
 }
 
+/// The power mode an LSM303AH rate code runs in, where only one mode has it: Some(true) for the
+/// low-power codes 11-15, Some(false) for the high-resolution codes 1-7. The firmware's
+/// LSM303AHTR_accelInit writes those to the part's ODR bits whatever the low-power bit holds,
+/// so the code alone picks the mode. None for 0 (power-down) and 8-10, which both modes have:
+/// 1600, 3200 and 6400 Hz out of low-power mode, a low-power rate in it.
+pub(crate) fn lsm303ah_mode_for_rate(code: u8) -> Option<bool> {
+    let in_mode = |s: &Setting| s.options.iter().any(|&(v, _)| v == code as i64);
+    match (
+        in_mode(&WR_ACCEL_RATE_LSM303AH),
+        in_mode(&WR_ACCEL_RATE_LSM303AH_LOW_POWER),
+    ) {
+        (true, false) => Some(false),
+        (false, true) => Some(true),
+        _ => None,
+    }
+}
+
+/// The LIS2DW12's code for the sampling rate in a low-power mode: the slowest that keeps up, as
+/// the firmware corrects a rate that does not (log-and-stream-common ShimConfig_lis2dw12OdrForFreq,
+/// from LogAndStream v1.01.014). Code 1 (1.6 Hz in these modes) up to 1.6 Hz, where the firmware
+/// leaves it; then 12.5 Hz (code 2) to 200 Hz (code 6), the most any low-power mode delivers.
+pub(crate) fn lis2dw12_low_power_rate(rate: f64) -> u8 {
+    ladder(
+        &[(1.6, 1), (12.5, 2), (25.0, 3), (50.0, 4), (100.0, 5)],
+        6,
+        |limit| rate <= limit,
+    )
+}
+
 /// The wide-range accel's rate for the sampling rate, as each part's getAccelRateFromFreq derives
-/// it: power-down while the accel is off.
+/// it, the LIS2DW12's in a low-power mode as the firmware does (`lis2dw12_low_power_rate`):
+/// power-down while the accel is off.
 pub(crate) fn wr_accel_rate(imu: Imu, on: bool, rate: f64, low_power: bool) -> u8 {
     let at_most = |limit: f64| rate <= limit;
     let below = |limit: f64| rate < limit;
     match (on, imu, low_power) {
         (false, _, _) => 0,
-        // SensorLIS2DW12: 1.6 Hz in low-power mode.
-        (_, Imu::Shimmer3R, true) => 1,
+        // In a low-power mode the slowest rate that keeps up with the sampling rate, at most the
+        // 200 Hz no low-power mode passes: the firmware's ladder (log-and-stream-common
+        // ShimConfig_lis2dw12OdrForFreq), not SensorLIS2DW12's code 1, which is 1.6 Hz in a
+        // low-power mode whatever the sampling rate.
+        (_, Imu::Shimmer3R, true) => lis2dw12_low_power_rate(rate),
         (_, Imu::Shimmer3R, false) => ladder(
             &[
                 (12.5, 1),

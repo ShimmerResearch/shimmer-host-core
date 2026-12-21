@@ -366,7 +366,8 @@ namespace ShimmerResearch.HostCore.LogAndStream
         /// configuration byte 232's settings in (button_mode, log_triggers, ttl_input) or takes them
         /// out. It is for bytes read some other way: a connected device's configuration
         /// (<see cref="LogAndStreamProtocol.EditConfiguration"/>) has them where the device had said
-        /// so. List the settings again after it.
+        /// so. List the settings again after it. log_triggers is held, not offered, while button_mode
+        /// is "As before" (<see cref="SettingGate"/> says why).
         /// </summary>
         public void SetEventChannel(bool on) => Check(Native.shimmer_host_core_logandstream_config_set_event_channel(Handle, on ? 1u : 0u));
 

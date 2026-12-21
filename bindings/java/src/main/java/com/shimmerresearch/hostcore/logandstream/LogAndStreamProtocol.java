@@ -1153,7 +1153,8 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * It offers configuration byte 232's settings (button_mode, log_triggers, ttl_input) only where
 	 * the device had said it has the event channel when this was called, and byte 233's (audio_mode,
 	 * sound_level) only where it had said it records audio: probe first ({@link #probeEventChannel},
-	 * {@link #probeAudio}), and take the configuration again after.
+	 * {@link #probeAudio}), and take the configuration again after. log_triggers is held, not offered,
+	 * while button_mode is "As before".
 	 */
 	public Configuration editConfiguration() {
 		Pointer config = mLib.shimmer_host_core_logandstream_config_new_from_device(protocol());

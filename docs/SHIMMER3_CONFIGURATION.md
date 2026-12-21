@@ -72,7 +72,8 @@ for the device:
 - the ExG chips' gains, rate, reference, lead-off and respiration settings.
 
 A range change writes the device's own calibration for the new range into its block, as the driver
-does: the firmware copies the blocks into its calibration dump. SD sync's settings are not offered.
+does, and for a Shimmer3's mag as it does not (below): the firmware copies the blocks into its
+calibration dump. SD sync's settings are not offered.
 
 Two settings depart from the driver, which sets both, because the firmware clears both on every
 configuration it takes (`ShimConfig_checkAndCorrectConfig`):
@@ -81,6 +82,42 @@ configuration it takes (`ShimConfig_checkAndCorrectConfig`):
   before a write.
 - **Single Touch Start** is read and not set, as deprecated: no release is built with it.
 
+Four more depart from the driver where it is wrong against the firmware (DEV-1798):
+
+- **The Shimmer3R's LIS2DW12 in a low-power mode** takes the slowest rate that keeps up with the
+  sampling rate, up to 200 Hz, the most those modes give: the firmware's own ladder
+  (`ShimConfig_lis2dw12OdrForFreq`). The driver sets code 1, which is 1.6 Hz in those modes, at any
+  sampling rate. Firmware from LogAndStream v1.01.014 raises that rate itself; earlier firmware
+  streams each reading many times over. This holds when the mode is set, and when the sampling
+  rate is set in it.
+- **A Shimmer3's LSM303AH** takes a rate code of the other power mode, and that mode with it. The
+  firmware runs codes 1-7 as high-resolution rates and 11-15 as low-power rates, whatever the
+  low-power bit holds (`LSM303AHTR_accelInit`). The driver's correction, the current mode's
+  fastest, is a rate nobody asked for. Codes 8-10 are in both modes and keep the mode: out of
+  low-power mode they are 1600, 3200 and 6400 Hz. So a host may set the rate and the mode in
+  either order. The older LSM303DLHC and the Shimmer3R's LIS2DW12 keep the driver's corrections,
+  as each part runs them.
+- **Leaving "As before" for another button mode** keeps what undock did. In "As before", undock
+  starts logging when Start Logging On Button Press is off. Out of it, only the log triggers start
+  it, and the firmware has cleared them. So, unless the host has set them, the triggers become
+  "Host command or undock" where undock started logging, and "Host command only" where it did not.
+  The driver leaves them at "Host command only", so undock stops starting logging. Only a device
+  read in "As before" carries this: one set to "As before" and back keeps its triggers.
+- **A Shimmer3's LSM303DLHC mag range change** writes the device's calibration for the new range
+  into the mag's block, as the other range changes do. That is its calibration dump's record; else,
+  at the range the bytes were read with, the block they hold; else the range's default. Turning the
+  mag off sets range 1, and its block with it. The driver leaves the block as it was:
+  `SensorLSM303DLHC.setLSM303MagRange` updates the wide-range accel's calibration in use, not the
+  mag's. The firmware stores the block under the range written with it
+  (`ShimCalib_configBytesWriteToCalibDump`), so the old range's calibration would replace the new
+  range's in the dump. Decoding keeps the driver's range-1 calibration whatever the range
+  ([SHIMMER3_DEVICE_MODEL.md](SHIMMER3_DEVICE_MODEL.md#java-driver-quirks-kept)).
+
+`config_setting_gate` holds `log_triggers` while the button mode is "As before", as the firmware
+does not read them then, and `config_setting_count` does not count them, so a host shows them held with
+why. It holds them without refusing them: `config_get` and `config_set` take them by name, so a
+host may set the triggers before the mode.
+
 ### Sensors on and off
 
 `src/logandstream/sensor_rules.rs` turns sensors on and off with the driver's rules (`setSensorEnabledState`). A
@@ -88,6 +125,19 @@ change turns off the sensors it conflicts with, and sets each sensor's defaults 
 registers, the ECG, EMG, test-signal, respiration and other presets), the expansion power and the
 derived channels that need the sensor. It notes what else changed, and the problems the bytes as
 they stand have: conflicts, a sensor the board lacks, an IMU slower than the sampling rate.
+
+On a Shimmer3R the LSM6DSV runs the low-noise accel and the gyro at one rate, and here the library
+departs from the driver (DEV-1798):
+
+- **The gyro turned off while the low-noise accel stays on** leaves the rate the sampling rate
+  needs. The driver puts the part in its low-power mode, 1.875 Hz, which firmware before
+  LogAndStream v1.01.014 streams as is.
+- **The low-noise accel turned on while the gyro is off** takes that rate. The driver leaves the
+  rate as it stands, power-down included.
+- **The low-noise accel turned off while the gyro is off** powers the part down, as the gyro
+  turned off last does. The driver leaves the rate as it stands.
+
+Setting the sampling rate keeps the low-power rate only while the gyro is on.
 
 ### Written by their own commands
 

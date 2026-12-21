@@ -175,8 +175,9 @@ void main() {
     test("a device's configuration offers a byte's settings where the device has said it has the byte", () {
       const none = [false, false, false, false, false];
       const cases = [
-        // The event channel found, audio never asked about.
-        ('logandstream/event_channel_probe_answered.trace', true, null, [true, true, true, false, false]),
+        // The event channel found, audio never asked about. Each device's button mode is "As before",
+        // so its log triggers are held, not offered (settingGate).
+        ('logandstream/event_channel_probe_answered.trace', true, null, [true, false, true, false, false]),
         ('logandstream/event_channel_probe_refused.trace', false, null, none),
         ('logandstream/event_channel_not_asked_v1_00_051.trace', false, null, none),
         // Audio found, the event channel never asked about.
@@ -197,10 +198,11 @@ void main() {
         final plain = keys(other);
         expect(offered(other), none, reason: trace);
         other.setEventChannel(true);
-        expect(offered(other), [true, true, true, false, false], reason: trace);
+        expect(offered(other), [true, false, true, false, false], reason: trace);
+        expect(other.settingGate('log_triggers'), contains('As before'), reason: trace);
         other.setAudio(true);
-        expect(offered(other), [true, true, true, true, true], reason: trace);
-        expect(keys(other).length, plain.length + 5, reason: 'and nothing else changed');
+        expect(offered(other), [true, false, true, true, true], reason: trace);
+        expect(keys(other).length, plain.length + 4, reason: 'and nothing else changed');
         other.setEventChannel(false);
         other.setAudio(false);
         expect(keys(other), plain, reason: trace);

@@ -167,8 +167,14 @@ public class MarkersTest {
 			for (Setting s : c.getSettings()) {
 				keys.add(s.key);
 			}
-			assertTrue(keys.toString(),
-					keys.containsAll(Arrays.asList("button_mode", "log_triggers", "ttl_input", "audio_mode", "sound_level")));
+			assertTrue(keys.toString(), keys.containsAll(Arrays.asList("button_mode", "ttl_input", "audio_mode", "sound_level")));
+			// Its button mode is "As before": the log triggers are held, with why, until the mode leaves it.
+			assertFalse(keys.toString(), keys.contains("log_triggers"));
+			boolean held = false;
+			for (FormRows.Held h : FormRows.heldSettings(c)) {
+				held |= h.key.equals("log_triggers") && h.why.contains("As before");
+			}
+			assertTrue(held);
 			c.set("button_mode", 5);
 			c.set("ttl_input", 1);
 			c.set("audio_mode", 1);

@@ -841,8 +841,10 @@ def test_a_board_without_exg_has_no_card_and_shows_what_is_held_and_each_rate() 
         assert held["ecg"] == ("ecg needs one of these boards: ECG/EMG/Resp (SR47) from revision 3; "
                                "this one is GSR+ (SR48)")
         assert "exg_test" in held and "gsr" not in held
-        # The event channel and audio are the device's: only the TCXO is held, with why.
-        assert [(key, name) for key, name, _ in held_settings(c)] == [("tcxo", "TCXO")]
+        # The event channel and audio are the device's: the log triggers are held, as its button mode
+        # is "As before", and the TCXO, each with why.
+        assert [(key, name) for key, name, _ in held_settings(c)] == [
+            ("log_triggers", "What else starts logging"), ("tcxo", "TCXO")]
         assert rate_lines(c) == ["Gyroscope: 60 Hz, keeps up with the 51.2 Hz stream",
                                  "Magnetometer: 100 Hz, keeps up with the 51.2 Hz stream"]
     # The recorded Shimmer3R's calibrations call for no warning; a stale one is picked out by its key.
@@ -892,7 +894,7 @@ def test_the_window_s_exg_card_on_the_recorded_sensor_taken_as_an_sr47(monkeypat
         assert window.cfg_exg_card is None
         assert not window.cfg_held_sensors["ecg"].isEnabled()
         assert "ECG/EMG/Resp (SR47)" in window.cfg_held_sensors["ecg"].toolTip()
-        assert list(window.cfg_held_settings) == ["tcxo"]
+        assert list(window.cfg_held_settings) == ["log_triggers", "tcxo"]
         assert "Gyroscope: 60 Hz, keeps up with the 51.2 Hz stream" in window.lbl_cfg_rates.text()
 
         assert window.use_exg_board_for_test()
@@ -959,3 +961,17 @@ def test_the_window_s_exg_card_on_the_recorded_sensor_taken_as_an_sr47(monkeypat
     finally:
         window.close()
         app.processEvents()
+
+
+def test_the_log_triggers_show_held_while_the_button_mode_is_as_before() -> None:
+    """The log triggers are held while the button mode is "As before", as the firmware does not read
+    them then: not offered, and shown held with the library's reason."""
+    from configure import held_settings
+
+    c, _, _ = recorded_edit_as(None)
+    with c:
+        assert c.get("button_mode") == 0
+        assert "log_triggers" not in {st.key for st in c.settings}
+        why = c.setting_gate("log_triggers")
+        assert why is not None and "As before" in why
+        assert ("log_triggers", "What else starts logging", why) in held_settings(c)

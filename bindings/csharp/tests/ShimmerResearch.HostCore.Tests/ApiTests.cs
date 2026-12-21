@@ -1083,7 +1083,8 @@ namespace ShimmerResearch.HostCore.Tests
             static List<string> Keys(Configuration c) => c.Settings.Select(s => s.Key).ToList();
             bool[] Has(Configuration c) { var keys = Keys(c); return wanted.Select(keys.Contains).ToArray(); }
             var none = new bool[5];
-            var eventChannels = new[] { true, true, true, false, false };
+            // Each device's button mode is "As before", so its log triggers are held, not offered (SettingGate).
+            var eventChannels = new[] { true, false, true, false, false };
             var audios = new[] { false, false, false, true, true };
             var cases = new (string Trace, bool? EventChannel, bool? Audio, bool[] Settings)[]
             {
@@ -1111,9 +1112,10 @@ namespace ShimmerResearch.HostCore.Tests
                 Assert.Equal(none, Has(other));
                 other.SetEventChannel(true);
                 Assert.Equal(eventChannels, Has(other));
+                Assert.Contains("As before", other.SettingGate("log_triggers"));
                 other.SetAudio(true);
-                Assert.Equal(new[] { true, true, true, true, true }, Has(other));
-                Assert.Equal(plain.Count + 5, Keys(other).Count);
+                Assert.Equal(new[] { true, false, true, true, true }, Has(other));
+                Assert.Equal(plain.Count + 4, Keys(other).Count);
                 other.SetEventChannel(false);
                 other.SetAudio(false);
                 Assert.Equal(plain, Keys(other));

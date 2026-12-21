@@ -159,9 +159,12 @@ func sdPaths(_ writes: [Data], opcode: UInt8) -> [String] {
         // are the recorded write: checked (nothing to correct), not asked about, and written.
         let c = try #require(session.editConfiguration())
         let keys: [String] = c.settings.map(\.key)
-        for key in ["button_mode", "log_triggers", "ttl_input", "audio_mode", "sound_level"] {
+        for key in ["button_mode", "ttl_input", "audio_mode", "sound_level"] {
             #expect(keys.contains(key), "\(key)")
         }
+        // Its button mode is "As before": the log triggers are held, with why, until the mode leaves it.
+        #expect(!keys.contains("log_triggers"))
+        #expect(heldSettings(c).contains { $0.key == "log_triggers" && $0.why.contains("As before") })
         try c.set("button_mode", to: 5)
         try c.set("ttl_input", to: 1)
         try c.set("audio_mode", to: 1)

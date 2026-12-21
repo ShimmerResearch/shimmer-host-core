@@ -315,8 +315,11 @@ void main() {
       final c = s.editConfiguration()!;
       expect(
         c.settings.map((setting) => setting.key),
-        containsAll(['button_mode', 'log_triggers', 'ttl_input', 'audio_mode', 'sound_level']),
+        containsAll(['button_mode', 'ttl_input', 'audio_mode', 'sound_level']),
       );
+      // Its button mode is "As before": the log triggers are held, not offered.
+      expect(c.settings.map((setting) => setting.key), isNot(contains('log_triggers')));
+      expect(c.settingGate('log_triggers'), contains('As before'));
       c.dispose();
 
       final on = await s.setEventStream(true);

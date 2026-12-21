@@ -39,7 +39,8 @@ import com.shimmerresearch.hostcore.internal.NativeLibrary;
  * and byte 233 a Shimmer3R's audio_mode and sound_level (C ABI 22). A configuration offers a byte's
  * settings only where the firmware has the byte: a connected device's where the device had said so
  * when it was taken (probe first), and bytes read some other way once the host says so
- * ({@link #setEventChannel}, {@link #setAudio}). Raw audio records speech: ask the user before
+ * ({@link #setEventChannel}, {@link #setAudio}). log_triggers is held, not offered, while button_mode
+ * is "As before" ({@link #settingGate} says why), and still read and set by name. Raw audio records speech: ask the user before
  * writing an audio_mode that keeps it ({@link #audioModeRecordsSpeech}). {@link #applyFirmwareRules}
  * makes the checks the connected device's firmware will make, so that what is written is what reads
  * back.
