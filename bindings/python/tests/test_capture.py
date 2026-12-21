@@ -781,7 +781,7 @@ SR47 = (47, 8, 1)  # a Shimmer3R's ECG/EMG/Resp board, SR47-8-1
 
 def test_the_exg_card_of_an_sr47_offers_off_and_its_modes_and_puts_the_test_signal_in_the_banks() -> None:
     from configure import (EXG_FRONT, exg_bank_hex, exg_card_shown, exg_choices, exg_holds, held_sensors,
-                           parse_exg_bank, with_exg_bank)
+                           parse_exg_bank, set_exg_bank)
 
     c, identity, s = recorded_edit_as(SR47)
     with c:
@@ -812,17 +812,18 @@ def test_the_exg_card_of_an_sr47_offers_off_and_its_modes_and_puts_the_test_sign
         # Chip 1's channels edited to 0x05: gain 6, the rest of the bytes as they were.
         bank = bytearray(parse_exg_bank(exg_bank_hex(c.bytes, 0)))
         bank[3] = bank[4] = 0x05
-        with with_exg_bank(c, 0, " ".join(f"0x{b:02X}" for b in bank), identity, s.event_channel, s.audio) as edited:
-            assert edited.bytes[13:15] == b"\x05\x05"
-            assert edited.bytes[:13] == c.bytes[:13] and edited.bytes[15:] == c.bytes[15:]
-            assert gain_label(edited) == "6"
-            # The event channel's and audio's settings kept, as the device said it has them.
-            assert {"button_mode", "audio_mode"} <= {st.key for st in edited.settings}
+        held = c.bytes
+        set_exg_bank(c, 0, " ".join(f"0x{b:02X}" for b in bank))
+        assert c.bytes[13:15] == b"\x05\x05"
+        assert c.bytes[:13] == held[:13] and c.bytes[15:] == held[15:]
+        assert gain_label(c) == "6", "the same edit reads what its bank now holds"
+        # The event channel's and audio's settings kept, as the device said it has them.
+        assert {"button_mode", "audio_mode"} <= {st.key for st in c.settings}
         # Hex that is not 10 bytes is refused, saying what it takes, and changes nothing.
         before = c.bytes
         for bad in ("00 11 22", "zz " * 10, "000 11 22 33 44 55 66 77 88 99", ""):
             with pytest.raises(ValueError, match="10 bytes of hex"):
-                with_exg_bank(c, 1, bad, identity)
+                set_exg_bank(c, 1, bad)
         assert c.bytes == before
         # Off turns the ExG sensors off.
         c.set_exg_mode(-1)

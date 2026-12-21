@@ -60,6 +60,26 @@ namespace ShimmerResearch.HostCore.If820
     }
 
     /// <summary>
+    /// Why a device's module may not be updated, as
+    /// <see cref="LogAndStream.LogAndStreamProtocol.If820UnsupportedReason"/> gives it (C ABI 47,
+    /// SHIMMER_IF820_REASON_). A firmware update mends <see cref="NotLogAndStream"/> and
+    /// <see cref="FirmwareTooOld"/>; the update was never for a device that is <see cref="NotShimmer3R"/>.
+    /// </summary>
+    public enum Unsupported
+    {
+        /// <summary>The module may be updated.</summary>
+        None = 0,
+        /// <summary>The device's hardware and firmware versions are not known (before the handshake).</summary>
+        Unknown = 1,
+        /// <summary>Not a Shimmer3R.</summary>
+        NotShimmer3R = 2,
+        /// <summary>A Shimmer3R on firmware other than LogAndStream.</summary>
+        NotLogAndStream = 3,
+        /// <summary>A Shimmer3R on LogAndStream before v1.01.022.</summary>
+        FirmwareTooOld = 4,
+    }
+
+    /// <summary>
     /// One update of a Shimmer3R's Bluetooth module (an IF820) with an image, as the library runs it
     /// through Infineon's OTA firmware upgrade service (bindings/HOST.md names its characteristics).
     /// </summary>
@@ -89,6 +109,17 @@ namespace ShimmerResearch.HostCore.If820
         {
             Library.EnsureLoaded();
             return Native.shimmer_host_core_if820_update_available(Utf8.Z(banner), Utf8.Z(latest)) == 1;
+        }
+
+        /// <summary>
+        /// The CRC-32 (IEEE) of <paramref name="data"/>: the one the update's VERIFY carries (C ABI 47).
+        /// A host checks a downloaded image against the CRC its source gives before it sends it.
+        /// </summary>
+        public static uint Crc32(byte[] data)
+        {
+            if (data == null) throw new ArgumentNullException(nameof(data));
+            Library.EnsureLoaded();
+            return Native.shimmer_host_core_if820_crc32(data, (uint)data.Length);
         }
 
         /// <summary>Opens the service.</summary>

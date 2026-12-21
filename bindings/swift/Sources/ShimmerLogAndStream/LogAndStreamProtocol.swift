@@ -699,6 +699,12 @@ public final class LogAndStreamProtocol {
     }
 
     /// The most characters of `field` this device carries (8 for a Shimmer3's BLE prefix).
+    /// The platform that wrote the name record last read (C ABI 47), whether the record is valid
+    /// or not; nil before a record is read.
+    public var namesPlatform: NamePlatform? {
+        NamePlatform(rawValue: shimmer_host_core_logandstream_names_platform(p))
+    }
+
     public func nameLimit(_ field: NameField) -> Int {
         Int(shimmer_host_core_logandstream_name_limit(p, field.rawValue))
     }
@@ -707,6 +713,19 @@ public final class LogAndStreamProtocol {
     /// LogAndStream v1.01.022 or later). Not known before the handshake.
     public var if820Unsupported: String? {
         string(shimmer_host_core_if820_unsupported(p))
+    }
+
+    /// `if820Unsupported`'s reason as a code a host acts on (C ABI 47): `.none` if the module may
+    /// be updated, `.unknown` before the handshake.
+    public var if820UnsupportedReason: If820Unsupported {
+        get throws {
+            let reason = shimmer_host_core_if820_unsupported_reason(p)
+            try check(reason)
+            guard let known = If820Unsupported(rawValue: reason) else {
+                throw ShimmerLibraryError.refusedCall(reason)
+            }
+            return known
+        }
     }
 
     /// An IF820's version from its banner (`readBluetoothModuleVersion`'s text), e.g. "1.4.18.18";

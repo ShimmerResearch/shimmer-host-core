@@ -464,12 +464,8 @@ final class ConfigureView {
 			set.setText("Set");
 			set.setAllCaps(false);
 			set.setOnClickListener(v -> change(() -> {
-				// The edit taken again from its own bytes with this bank in; refused, it changes nothing.
-				DeviceFigures f = device.figures();
-				Configuration next = ExgCard.withBank(c, which, bank.getText().toString(),
-						ExgCard.taker(device.identity(), f.eventChannel, f.audio));
-				c.close();
-				mEdit = next;
+				// This bank set in the edit itself; refused, it changes nothing.
+				ExgCard.setBank(c, which, bank.getText().toString());
 				return "ExG chip " + (which + 1) + "'s registers set";
 			}));
 			advanced.addView(mUi.label("Chip " + (chip + 1) + " registers (bytes " + (10 + chip * 10) + "-" + (19 + chip * 10) + ")"));

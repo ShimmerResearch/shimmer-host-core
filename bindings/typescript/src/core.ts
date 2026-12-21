@@ -6,7 +6,7 @@
  */
 
 /** The ABI version this binding is written for: SHIMMER_HOST_CORE_ABI_VERSION. */
-export const ABI_VERSION = 46;
+export const ABI_VERSION = 47;
 
 /** What `device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to SHIMMER_LOGANDSTREAM_DEVICE_EXPANSION_BOARD_SPECIAL,
  * 1 to 8 in this order. */
@@ -298,6 +298,8 @@ export interface Core {
   logandstreamNames(p: Handle, field: number): string | null;
   /** 1 valid, 0 not, -1 none read. */
   logandstreamNamesValid(p: Handle): number;
+  /** ABI 47: the platform that wrote the record last read (NamePlatform); -1 none read. */
+  logandstreamNamesPlatform(p: Handle): number;
   logandstreamNameLimit(p: Handle, field: number): number;
   /** Null if the text can be the name. */
   logandstreamNameProblem(p: Handle, field: number, text: string): string | null;
@@ -360,6 +362,8 @@ export interface Core {
   logandstreamConfigExgMode(c: Handle): number;
   /** Puts the chips in mode `i`, or off for -1. */
   logandstreamConfigSetExgMode(c: Handle, i: number): number;
+  /** ABI 47: replaces ExG chip `chip`'s ten register bytes in the handle. */
+  logandstreamConfigSetExgRegisters(c: Handle, chip: number, registers: Uint8Array): number;
   logandstreamConfigRateRowCount(c: Handle): number;
   /** The return code, the sensor's key, its rate in hertz and whether it covers the sampling rate (1) or not (0). */
   logandstreamConfigRateRow(c: Handle, i: number): [code: number, sensor: string | null, hz: number, covers: number];
@@ -588,6 +592,10 @@ export interface Core {
   if820UpdateStepBytes(u: Handle): Uint8Array<ArrayBuffer> | null;
   if820UpdateStepText(u: Handle): string | null;
   if820Unsupported(p: Handle): string | null;
+  /** ABI 47: `if820Unsupported`'s reason as a code (If820Unsupported); 0 if the module may be updated. */
+  if820UnsupportedReason(p: Handle): number;
+  /** ABI 47: the CRC-32 the update's VERIFY carries, unsigned. */
+  if820Crc32(data: Uint8Array): number;
   if820ModuleVersion(p: Handle, banner: string): string | null;
   /** 1 or 0. */
   if820UpdateAvailable(banner: string, latest: string): number;
@@ -692,6 +700,8 @@ export interface Core {
   /** A name of the record last read; null before one is read. */
   logandstreamDockNames(d: Handle, field: number): string | null;
   logandstreamDockNamesProblem(d: Handle): string | null;
+  /** ABI 47: the platform that wrote the record last read (NamePlatform); -1 none read. */
+  logandstreamDockNamesPlatform(d: Handle): number;
   /** Null before the device is identified, or for a name it would not take. */
   logandstreamDockBuildNames(
     d: Handle,

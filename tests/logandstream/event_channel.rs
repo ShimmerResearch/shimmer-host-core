@@ -633,6 +633,75 @@ fn a_button_mode_set_to_as_before_and_back_leaves_the_triggers_read() {
     assert_eq!(read.bytes()[232], held);
 }
 
+/// Only the change that leaves "As before" carries the undock start into the log triggers. A later
+/// change of mode leaves them, whatever Start Logging On Button Press has become since: the
+/// firmware's checks hold it at the mode's nearest equivalent, and a host may set it.
+#[test]
+fn a_later_button_mode_change_leaves_the_triggers_carried() {
+    // The firmware's checks between the two changes turn Start Logging On Button Press on.
+    let mut c = configuration(true);
+    c.set("button_start", 0).unwrap();
+    c.set("button_mode", BUTTON_MODE_SINGLE_PRESS as i64).unwrap();
+    assert_eq!(c.get("log_triggers"), Some(LOG_TRIGGERS_HOST_UNDOCK as i64));
+    c.apply_button_log_mode_rules();
+    assert_eq!(c.get("button_start"), Some(1));
+    c.set("button_mode", BUTTON_MODE_DOUBLE_PRESS as i64).unwrap();
+    assert_eq!(c.get("log_triggers"), Some(LOG_TRIGGERS_HOST_UNDOCK as i64));
+
+    // The host sets it between the two.
+    let mut c = configuration(true);
+    c.set("button_start", 0).unwrap();
+    c.set("button_mode", BUTTON_MODE_RECORDED as i64).unwrap();
+    c.set("button_start", 1).unwrap();
+    c.set("button_mode", BUTTON_MODE_DOUBLE_RECORDED as i64).unwrap();
+    assert_eq!(c.get("log_triggers"), Some(LOG_TRIGGERS_HOST_UNDOCK as i64));
+
+    // Back in "As before", the next change out of it carries what undock does there now.
+    c.set("button_mode", BUTTON_MODE_LEGACY as i64).unwrap();
+    c.set("button_mode", BUTTON_MODE_DOUBLE_RECORDED as i64).unwrap();
+    assert_eq!(c.get("log_triggers"), Some(LOG_TRIGGERS_HOST as i64));
+}
+
+/// Triggers the byte holds in "As before" are kept by the change that leaves it. A device in "As
+/// before" reads with them cleared, so they are a device's from another mode, or a host's, in
+/// bytes the configuration was made from again: a host that makes a new configuration from an
+/// edit's own bytes, to replace an ExG register bank, does not lose them.
+#[test]
+fn triggers_held_in_as_before_survive_a_configuration_made_again_from_the_edit() {
+    // A device that holds a press mode and "Host command or undock".
+    let mut c = configuration(true);
+    c.set("button_mode", BUTTON_MODE_SINGLE_PRESS as i64).unwrap();
+    c.set("log_triggers", LOG_TRIGGERS_HOST_UNDOCK as i64).unwrap();
+    c.apply_button_log_mode_rules();
+    let board = c.device().expansion_board;
+    let again = |bytes: &[u8]| {
+        let mut c = Configuration::for_device(SHIMMER_3R, (1, 1, 25), board, bytes).unwrap();
+        c.set_event_channel(true);
+        c
+    };
+    let mut read = again(c.bytes());
+    read.set("button_mode", BUTTON_MODE_LEGACY as i64).unwrap();
+    let mut rebuilt = again(read.bytes());
+    rebuilt.set("button_mode", BUTTON_MODE_SINGLE_PRESS as i64).unwrap();
+    assert_eq!(rebuilt.get("log_triggers"), Some(LOG_TRIGGERS_HOST_UNDOCK as i64));
+    assert_eq!(rebuilt.bytes()[232], c.bytes()[232]);
+
+    // So do triggers a host set in "As before" before the configuration was made again.
+    let mut host = configuration(true);
+    host.set("log_triggers", LOG_TRIGGERS_NONE as i64).unwrap();
+    let mut rebuilt = again(host.bytes());
+    rebuilt.set("button_mode", BUTTON_MODE_RECORDED as i64).unwrap();
+    assert_eq!(rebuilt.get("log_triggers"), Some(LOG_TRIGGERS_NONE as i64));
+
+    // Triggers no firmware reads (3) are not kept: the undock start is carried as ever.
+    let mut bytes = configuration(true).bytes().to_vec();
+    bytes[217] &= !0x20;
+    bytes[232] = 0x18;
+    let mut invalid = again(&bytes);
+    invalid.set("button_mode", BUTTON_MODE_RECORDED as i64).unwrap();
+    assert_eq!(invalid.get("log_triggers"), Some(LOG_TRIGGERS_HOST_UNDOCK as i64));
+}
+
 /// While the button mode is "As before" the firmware does not read the log triggers, so they are
 /// held: Start Logging On Button Press decides what undock does. Held, not refused, so that a host
 /// may set the triggers and the mode in either order.

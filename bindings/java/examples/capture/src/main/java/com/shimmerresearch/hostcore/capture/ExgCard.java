@@ -183,21 +183,15 @@ final class ExgCard {
 	}
 
 	/**
-	 * The configuration taken again from its own bytes with chip {@code chip}'s bank replaced by
-	 * {@code text}: a new {@link Configuration}, made by {@code taken} (see {@link #taker}), so that the
-	 * card and the sensors show what the banks now hold. {@code c} is left as it was; the caller closes
-	 * the one it no longer uses.
+	 * Chip {@code chip}'s bank set from {@code text}, in {@code c} itself
+	 * ({@link Configuration#setExgRegisters}): the card and the sensors then show what the banks hold,
+	 * and {@code c} keeps what it knows of the device it was read from, which one made again from its
+	 * own bytes loses.
 	 *
 	 * @throws IllegalArgumentException for a bank that is not 10 bytes of hex, which changes nothing
 	 */
-	static Configuration withBank(Configuration c, int chip, String text, Function<byte[], Configuration> taken) {
-		byte[] bank = parseBank(text);
-		byte[] bytes = c.getBytes();
-		if (bytes.length < 30) {
-			throw new IllegalArgumentException("the configuration is too short to hold the ExG registers");
-		}
-		System.arraycopy(bank, 0, bytes, 10 + chip * 10, 10);
-		return taken.apply(bytes);
+	static void setBank(Configuration c, int chip, String text) {
+		c.setExgRegisters(chip, parseBank(text));
 	}
 
 	/**

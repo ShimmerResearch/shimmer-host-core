@@ -13,7 +13,7 @@ import sys
 from ctypes import POINTER, c_char_p, c_double, c_int32, c_int64, c_uint32, c_uint64, c_void_p
 from pathlib import Path
 
-ABI_VERSION = 46
+ABI_VERSION = 47
 
 OK = 0
 ERROR_ARGUMENT = -1
@@ -380,6 +380,7 @@ _SIGNATURES = {
     "shimmer_host_core_logandstream_set_reboot_on_disconnect": (c_int32, [_PROTOCOL, c_uint32, *_TIME]),
     "shimmer_host_core_logandstream_names": (c_char_p, [_PROTOCOL, c_uint32]),
     "shimmer_host_core_logandstream_names_valid": (c_int32, [_PROTOCOL]),
+    "shimmer_host_core_logandstream_names_platform": (c_int32, [_PROTOCOL]),
     "shimmer_host_core_logandstream_name_limit": (c_int32, [_PROTOCOL, c_uint32]),
     "shimmer_host_core_logandstream_name_problem": (c_char_p, [_PROTOCOL, c_uint32, c_char_p]),
     "shimmer_host_core_logandstream_name_preview": (c_char_p, [_PROTOCOL, c_uint32, c_char_p]),
@@ -740,6 +741,8 @@ _SIGNATURES = {
     "shimmer_host_core_if820_update_step_bytes": (c_void_p, [_UPDATE, POINTER(c_uint32)]),
     "shimmer_host_core_if820_update_step_text": (c_char_p, [_UPDATE]),
     "shimmer_host_core_if820_unsupported": (c_char_p, [_PROTOCOL]),
+    "shimmer_host_core_if820_unsupported_reason": (c_int32, [_PROTOCOL]),
+    "shimmer_host_core_if820_crc32": (c_uint32, [c_char_p, c_uint32]),
     "shimmer_host_core_if820_module_version": (c_char_p, [_PROTOCOL, c_char_p]),
     "shimmer_host_core_if820_update_available": (c_int32, [c_char_p, c_char_p]),
     # A whole calibration dump, and the bytes the firmware rewrites on a write (ABI 34)
@@ -754,6 +757,7 @@ _SIGNATURES = {
     "shimmer_host_core_logandstream_config_exg_mode_sensor": (c_char_p, [_CONFIG, c_uint32]),
     "shimmer_host_core_logandstream_config_exg_mode": (c_int32, [_CONFIG]),
     "shimmer_host_core_logandstream_config_set_exg_mode": (c_int32, [_CONFIG, c_int32]),
+    "shimmer_host_core_logandstream_config_set_exg_registers": (c_int32, [_CONFIG, c_uint32, c_char_p, c_uint32]),
     "shimmer_host_core_logandstream_config_rate_row_count": (c_uint32, [_CONFIG]),
     "shimmer_host_core_logandstream_config_rate_row": (
         c_int32,
@@ -805,6 +809,7 @@ _SIGNATURES = {
     "shimmer_host_core_logandstream_dock_read_names": (c_int32, [_DOCK, c_char_p, c_uint32]),
     "shimmer_host_core_logandstream_dock_names": (c_char_p, [_DOCK, c_uint32]),
     "shimmer_host_core_logandstream_dock_names_problem": (c_char_p, [_DOCK]),
+    "shimmer_host_core_logandstream_dock_names_platform": (c_int32, [_DOCK]),
     "shimmer_host_core_logandstream_dock_build_names": (
         c_void_p,
         [_DOCK, c_char_p, c_char_p, c_char_p, c_char_p, POINTER(c_uint32)],

@@ -23,7 +23,7 @@ import {
   State,
   type HostCore,
 } from "../../src/index.ts";
-import { if820UpdateAvailable } from "../../src/if820.ts";
+import { If820Unsupported, if820Crc32, if820UpdateAvailable } from "../../src/if820.ts";
 import {
   VERISENSE_PAYLOAD_CRC_CHECK_MOST,
   VERISENSE_REPORT_QUIET_MIN_MS,
@@ -57,6 +57,7 @@ import {
   DockProtocol,
   Format,
   LogAndStreamProtocol,
+  NamePlatform,
   SdDataFile,
   SdSession,
   audioModeRecordsSpeech,
@@ -1019,6 +1020,54 @@ export function apiTests(lib: HostCore, traces: Traces, assert: Assert): SharedT
         assert.equal(p.if820ModuleVersion(banner), "1.4.16.16");
         assert.equal(p.if820ModuleVersion(rn), null);
         p.close();
+      },
+    ],
+    [
+      "an image is checked against its CRC, and why a module may not be updated is a code",
+      () => {
+        // C ABI 47. The CRC-32 the update's VERIFY carries, of the standard check string.
+        assert.equal(if820Crc32(lib, Uint8Array.from("123456789", (c) => c.charCodeAt(0))), 0xcbf43926);
+        assert.equal(if820Crc32(lib, new Uint8Array(0)), 0);
+        const before = new LogAndStreamProtocol(lib);
+        assert.equal(before.if820UnsupportedReason(), If820Unsupported.UNKNOWN, "before the handshake");
+        before.close();
+        for (const [name, reason] of [
+          ["if820_shimmer3r_v1_01_022.trace", If820Unsupported.NONE],
+          ["if820_refused_on_shimmer3.trace", If820Unsupported.NOT_SHIMMER3R],
+          ["if820_refused_before_v1_01_022.trace", If820Unsupported.FIRMWARE_TOO_OLD],
+        ] as const) {
+          const p = afterProbes(lib, traces[name]!);
+          assert.equal(p.if820UnsupportedReason(), reason, name);
+          assert.equal(p.if820Unsupported() === null, reason === If820Unsupported.NONE, name);
+          p.close();
+        }
+        assert.deepEqual(Object.values(If820Unsupported), [0, 1, 2, 3, 4]);
+      },
+    ],
+    [
+      "a name record says which platform wrote it",
+      () => {
+        // C ABI 47.
+        const p = new LogAndStreamProtocol(lib);
+        assert.equal(p.namesPlatform, null, "no record read");
+        p.close();
+        const d = new DockProtocol(lib);
+        for (const line of traces["dock_connect_shimmer3r.trace"]!.split("\n")) {
+          const [kind, op, m, w, arg = ""] = line.split("\t");
+          if (kind !== "call") continue;
+          if (op === "connect") d.connect(Number(m), Number(w));
+          else if (op === "receive") d.receive(unhex(arg), Number(m), Number(w));
+        }
+        assert.equal(d.namesPlatform, null, "no record read");
+        const record = d.buildNames({ btClassic: "Acme", ble: "Acme", usbProduct: "Acme", usbManufacturer: "Acme" })!;
+        assert.equal(d.readNames(record), true);
+        assert.equal(d.namesPlatform, NamePlatform.SHIMMER3R);
+        // The flags' bits 1-2, read whether the record is valid or not: a Shimmer3's, its CRC now wrong.
+        record[3] = NamePlatform.SHIMMER3 << 1;
+        assert.equal(d.readNames(record), false);
+        assert.equal(d.namesPlatform, NamePlatform.SHIMMER3);
+        d.close();
+        assert.deepEqual(Object.values(NamePlatform), [0, 1, 2, 3]);
       },
     ],
     [

@@ -158,6 +158,12 @@ C ABI 22 adds the event channel and audio recording:
   read and build a calibration dump, `ParseRecord` and `Record` an inertial sensor's 21-byte record,
   and `Defaults(imu, sensorId)` and `Default(imu, sensorId, range)` give each sensor's defaults by
   `Imu`, for a host that edits calibrations with no device connected.
+- **C ABI 47:** `Configuration.SetExgRegisters(chip, registers)` replaces one ExG chip's ten
+  register bytes in the edit, which keeps the unit's calibrations and the button mode it was read
+  in, where a `Configuration` made again from the bytes loses them; `If820Update.Crc32(data)` is the
+  CRC a module image is checked against; `If820UnsupportedReason` gives why a module may not be
+  updated as an `If820.Unsupported`; and `NamesPlatform`, on the protocol and the dock, gives the
+  `NamePlatform` that wrote the name record read.
 - **The files beside a data file:** `FileRecords` reads an event file, an audio WAV's header (with
   the file's length, where the host knows it) and an audio fingerprint file. `SdCompanionKind.All`
   lists the kinds; the protocol's `SdCompanionPath` and `SdDataPathForCompanion` give a data path's

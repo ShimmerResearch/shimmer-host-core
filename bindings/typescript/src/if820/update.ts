@@ -175,3 +175,25 @@ export class If820Update {
 export function if820UpdateAvailable(lib: HostCore, banner: string, latest: string): boolean {
   return lib.core.if820UpdateAvailable(banner, latest) === 1;
 }
+
+/** The CRC-32 (IEEE) of `data`, unsigned: the one the update's VERIFY carries (C ABI 47). A host
+ * checks a downloaded image against the CRC its source gives before it sends it. */
+export function if820Crc32(lib: HostCore, data: Uint8Array): number {
+  return lib.core.if820Crc32(data);
+}
+
+/** Why a device's module may not be updated, as `LogAndStreamProtocol.if820UnsupportedReason()`
+ * gives it (C ABI 47). A firmware update mends `NOT_LOGANDSTREAM` and `FIRMWARE_TOO_OLD`; the
+ * update was never for a device that is `NOT_SHIMMER3R`. */
+export const If820Unsupported = {
+  /** The module may be updated. */
+  NONE: 0,
+  /** The device's hardware and firmware versions are not known (before the handshake). */
+  UNKNOWN: 1,
+  NOT_SHIMMER3R: 2,
+  /** A Shimmer3R on firmware other than LogAndStream. */
+  NOT_LOGANDSTREAM: 3,
+  /** A Shimmer3R on LogAndStream before v1.01.022. */
+  FIRMWARE_TOO_OLD: 4,
+} as const;
+export type If820Unsupported = (typeof If820Unsupported)[keyof typeof If820Unsupported];

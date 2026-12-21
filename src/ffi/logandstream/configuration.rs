@@ -606,6 +606,34 @@ pub extern "C" fn shimmer_host_core_logandstream_config_set_exg_mode(
     })
 }
 
+/// ABI 47. Replaces ExG chip `chip`'s (0 or 1) ten register bytes, configuration bytes 10-19 and
+/// then 20-29, with the `len` bytes at `data`, as a host sets a bank it edits by hand. Only those
+/// bytes change: the mode the chips are in, the sensors and the ExG settings then read what the
+/// bank holds, and the handle keeps all it knows of the device it was read from (its calibrations,
+/// the button mode it was read in). A host that makes a new handle from the edit's bytes instead
+/// loses both. Refused for another chip, or for anything but ten bytes.
+///
+/// # Safety
+/// `data` must point at `len` readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_host_core_logandstream_config_set_exg_registers(
+    c: *mut ShimmerLogAndStreamConfiguration,
+    chip: u32,
+    data: *const u8,
+    len: u32,
+) -> i32 {
+    if c.is_null() || data.is_null() {
+        return SHIMMER_ERROR_ARGUMENT;
+    }
+    let Some(registers) = bytes(data, len) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    with(c, SHIMMER_ERROR_INTERNAL, |c| {
+        let result = c.config.set_exg_registers(chip as usize, registers);
+        c.outcome(result)
+    })
+}
+
 /// How many rows of rates there are: each enabled sensor that has a rate of its own, the gyroscope,
 /// the wide-range accelerometer and the magnetometer, against the sampling rate.
 #[no_mangle]

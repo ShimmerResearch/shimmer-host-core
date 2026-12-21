@@ -117,6 +117,8 @@ public interface NativeLibrary extends Library {
 
 	int shimmer_host_core_logandstream_config_set_exg_mode(Pointer config, int i);
 
+	int shimmer_host_core_logandstream_config_set_exg_registers(Pointer config, int chip, byte[] data, int len);
+
 	int shimmer_host_core_logandstream_config_rate_row_count(Pointer config);
 
 	int shimmer_host_core_logandstream_config_rate_row(Pointer config, int i, PointerByReference sensor,
@@ -310,6 +312,8 @@ public interface NativeLibrary extends Library {
 	Pointer shimmer_host_core_logandstream_names(Pointer protocol, int field);
 
 	int shimmer_host_core_logandstream_names_valid(Pointer protocol);
+
+	int shimmer_host_core_logandstream_names_platform(Pointer protocol);
 
 	int shimmer_host_core_logandstream_name_limit(Pointer protocol, int field);
 
@@ -684,6 +688,10 @@ public interface NativeLibrary extends Library {
 
 	Pointer shimmer_host_core_if820_unsupported(Pointer protocol);
 
+	int shimmer_host_core_if820_unsupported_reason(Pointer protocol);
+
+	int shimmer_host_core_if820_crc32(byte[] data, int len);
+
 	Pointer shimmer_host_core_if820_module_version(Pointer protocol, String banner);
 
 	int shimmer_host_core_if820_update_available(String banner, String latest);
@@ -769,6 +777,8 @@ public interface NativeLibrary extends Library {
 	Pointer shimmer_host_core_logandstream_dock_names(Pointer dock, int field);
 
 	Pointer shimmer_host_core_logandstream_dock_names_problem(Pointer dock);
+
+	int shimmer_host_core_logandstream_dock_names_platform(Pointer dock);
 
 	Pointer shimmer_host_core_logandstream_dock_build_names(Pointer dock, String btClassic, String ble, String usbProduct,
 			String usbManufacturer, IntByReference len);
@@ -1386,7 +1396,7 @@ public interface NativeLibrary extends Library {
 	// What a configuration's device does with bytes 232 and 233, its default names and whether its
 	// bytes were written (ABI 45).
 	// A Shimmer3's and Shimmer3R's calibrations apart from a device (ABI 46).
-	int ABI_VERSION = 46;
+	int ABI_VERSION = 47;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;

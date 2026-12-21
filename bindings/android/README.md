@@ -116,6 +116,11 @@ input's edges, each with its own time) and a Shimmer3R's audio recording:
   `CalibrationCodecs.parseDump` and `dumpBytes` read and build a calibration dump, `parseRecord`
   and `record` an inertial sensor's 21-byte record, and `defaults(imu, sensorId)` and
   `defaultCalibration(imu, sensorId, range)` give each sensor's defaults by `CalibrationCodecs.Imu`.
+- **C ABI 47,** shared with the Java binding: `Configuration.setExgRegisters(chip, registers)`
+  replaces one ExG chip's ten register bytes in the edit; `If820Update.crc32(data)` is the CRC a
+  module image is checked against; `getIf820UnsupportedReason()` gives why a module may not be
+  updated as an `If820Unsupported`; and `getNamesPlatform()`, on the protocol and the dock, gives
+  the `NamePlatform` that wrote the name record read.
 - **The files written beside a data file:** `FileRecords.parseEventFile`, `parseAudioWavHeader`
   (with the whole file's length, where it is known) and `parseAudioFingerprintFile` give a file's
   records with their fields by key, or `getRefusal()` for a file that does not read.

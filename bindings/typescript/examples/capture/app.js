@@ -105,7 +105,7 @@ import {
   readBackVerdict,
   sdParent,
   GATED_SETTINGS,
-  editExgBank,
+  setExgBank,
   exgBankHex,
   exgChoices,
   exgHeldModes,
@@ -309,7 +309,7 @@ let drift = null;
 /** The device's configuration under edit (`Configuration`), and what the last change noted. */
 let edit = null;
 /** The identity the edit was taken as, where it is not the device's own (a test's board): null for
- * the device's. The ExG register banks' editor builds the edit again from bytes, as this one. */
+ * the device's. */
 let editIdentity = null;
 let editNotes = [];
 /** How many bytes of the edit the firmware's checks changed, at the last Write; null before one. */
@@ -3070,15 +3070,11 @@ function exgCard(c) {
   return card;
 }
 
-/** Chip `chip`'s 10 register bytes set from hex, into the edit (`editExgBank`): the edit is taken
- * again from its own bytes with those replaced, so the card and the sensors show what the banks now
- * hold. */
+/** Chip `chip`'s 10 register bytes set from hex, in the edit itself (`setExgBank`), so the card
+ * and the sensors show what the banks now hold. */
 function editExgBankHere(chip, text) {
-  const id = editIdentity ?? identityOf(session);
-  if (!edit || !id) throw new Error("no configuration to edit");
-  const next = editExgBank(lib, edit, id, chip, text, { eventChannel: session?.eventChannel, audio: session?.audio });
-  edit.close();
-  edit = next;
+  if (!edit) throw new Error("no configuration to edit");
+  setExgBank(edit, chip, text);
   return [];
 }
 

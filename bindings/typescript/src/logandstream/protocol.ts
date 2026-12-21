@@ -671,10 +671,28 @@ export class LogAndStreamProtocol {
     return { btClassic: field(0), ble: field(1), usbProduct: field(2), usbManufacturer: field(3), valid: valid === 1 };
   }
 
+  /** The platform that wrote the name record last read (`NamePlatform`, C ABI 47), whether the
+   * record is valid or not: recorded by the firmware that wrote the names, never enforced. Null
+   * before a record is read. */
+  get namesPlatform(): number | null {
+    const platform = this.core.logandstreamNamesPlatform(this.handle());
+    return platform < 0 ? null : platform;
+  }
+
   /** Why this device's Bluetooth module may not be updated; null if it may (a Shimmer3R on
    * LogAndStream v1.01.022 or later). Not known before the handshake. */
   if820Unsupported(): string | null {
     return this.core.if820Unsupported(this.handle());
+  }
+
+  /** `if820Unsupported`'s reason as a code a host acts on (`If820Unsupported` of the package's
+   * `/if820`, C ABI 47): `NONE` if the module may be updated, `UNKNOWN` before the handshake,
+   * `NOT_SHIMMER3R`, and the two that a firmware update mends, `NOT_LOGANDSTREAM` and
+   * `FIRMWARE_TOO_OLD`. */
+  if820UnsupportedReason(): number {
+    const reason = this.core.if820UnsupportedReason(this.handle());
+    if (reason < 0) throw new Error(`the shimmer-host-core library refused the call (${reason})`);
+    return reason;
   }
 
   /** An IF820's version from its banner (`readBluetoothModuleVersion`'s text), e.g. "1.4.18.18";

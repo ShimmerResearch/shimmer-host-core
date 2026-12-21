@@ -159,6 +159,18 @@ public final class If820Update implements AutoCloseable {
 		return NativeLibrary.Holder.LIB.shimmer_host_core_if820_update_available(banner, latest) == 1;
 	}
 
+	/**
+	 * The CRC-32 (IEEE) of {@code data}: the one the update's VERIFY carries (C ABI 47), as an
+	 * unsigned 32-bit value. A host checks a downloaded image against the CRC its source gives before
+	 * it sends it.
+	 */
+	public static long crc32(byte[] data) {
+		if (data == null) {
+			throw new IllegalArgumentException("no data");
+		}
+		return NativeLibrary.Holder.LIB.shimmer_host_core_if820_crc32(data, data.length) & 0xFFFFFFFFL;
+	}
+
 	@Override
 	public void close() {
 		if (mUpdate != null) {

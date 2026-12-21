@@ -14,7 +14,7 @@ namespace ShimmerResearch.HostCore.Interop
     public static class Abi
     {
         /// <summary>The ABI version this binding declares (SHIMMER_HOST_CORE_ABI_VERSION).</summary>
-        public const uint Version = 46;
+        public const uint Version = 47;
 
         public const int Ok = 0;
         public const int ErrorArgument = -1;
@@ -639,6 +639,7 @@ namespace ShimmerResearch.HostCore.Interop
         [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_sd_backup_path(ProtocolHandle p, byte[] cardPath, byte[] importStamp);
         [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_names(ProtocolHandle p, uint field);
         [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_names_valid(ProtocolHandle p);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_names_platform(ProtocolHandle p);
         [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_name_limit(ProtocolHandle p, uint field);
         [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_name_problem(ProtocolHandle p, uint field, byte[] text);
         [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_name_preview(ProtocolHandle p, uint field, byte[] text);
@@ -687,6 +688,7 @@ namespace ShimmerResearch.HostCore.Interop
         [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_config_exg_mode_sensor(ConfigurationHandle c, uint i);
         [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_config_exg_mode(ConfigurationHandle c);
         [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_config_set_exg_mode(ConfigurationHandle c, int i);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_config_set_exg_registers(ConfigurationHandle c, uint chip, byte[] data, uint len);
         [DllImport(Lib)] public static extern uint shimmer_host_core_logandstream_config_rate_row_count(ConfigurationHandle c);
         [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_config_rate_row(ConfigurationHandle c, uint i, out IntPtr sensor, out double hz, out int covers);
         [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_config_setting_gate(ConfigurationHandle c, byte[] key);
@@ -922,6 +924,8 @@ namespace ShimmerResearch.HostCore.Interop
         [DllImport(Lib)] public static extern byte* shimmer_host_core_if820_update_step_bytes(If820UpdateHandle u, out uint len);
         [DllImport(Lib)] public static extern IntPtr shimmer_host_core_if820_update_step_text(If820UpdateHandle u);
         [DllImport(Lib)] public static extern IntPtr shimmer_host_core_if820_unsupported(ProtocolHandle p);
+        [DllImport(Lib)] public static extern int shimmer_host_core_if820_unsupported_reason(ProtocolHandle p);
+        [DllImport(Lib)] public static extern uint shimmer_host_core_if820_crc32(byte[] data, uint len);
         [DllImport(Lib)] public static extern IntPtr shimmer_host_core_if820_module_version(ProtocolHandle p, byte[] banner);
         [DllImport(Lib)] public static extern int shimmer_host_core_if820_update_available(byte[] banner, byte[] latest);
 
@@ -966,6 +970,7 @@ namespace ShimmerResearch.HostCore.Interop
         [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_dock_read_names(DockHandle d, byte[] data, uint len);
         [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_dock_names(DockHandle d, uint field);
         [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_dock_names_problem(DockHandle d);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_dock_names_platform(DockHandle d);
         [DllImport(Lib)] public static extern byte* shimmer_host_core_logandstream_dock_build_names(DockHandle d, byte[] btClassic, byte[] ble, byte[] usbProduct, byte[] usbManufacturer, out uint len);
         [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_dock_name_limit(DockHandle d, uint field);
         [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_dock_name_problem(DockHandle d, uint field, byte[] text);

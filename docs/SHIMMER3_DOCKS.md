@@ -79,7 +79,8 @@ drained as a protocol is. Every binding wraps it as `DockProtocol`, beside its
   request's DOCK_RESULT, by `DockRequest`'s and `DockOutcome`'s fixed codes.
 - **The configuration** it read is edited with the configuration handle (`config_new_from_dock`).
 - **The names** are read and written through the memory calls and the library's name record
-  (`dock_read_names`, `dock_build_names`).
+  (`dock_read_names`, `dock_build_names`). `dock_names_platform` gives the platform that wrote the
+  record read (C ABI 47).
 - **From C ABI 21**, in every binding: `read_clock_set_time`, `write_expansion_board_id` and
   `enter_bootloader` (`SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_CLOCK_SET_TIME` to `_ENTER_BOOTLOADER`, 8 to 10).
 - **From C ABI 36**: the docked device's calibrations, their warnings and the bytes its firmware

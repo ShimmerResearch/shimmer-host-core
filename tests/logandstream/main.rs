@@ -37,6 +37,7 @@ mod data_rate_links;
 mod dock;
 mod event_channel;
 mod exg_mode_and_calibration;
+mod exg_registers;
 mod expansion_board;
 mod factory_test;
 mod factory_test_after_status_read;

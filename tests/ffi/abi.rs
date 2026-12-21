@@ -1451,7 +1451,7 @@ fn the_handshake_checksum_mode_is_set_and_a_mode_above_2_refused() {
 
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_host_core_abi_version(), 46);
+    assert_eq!(shimmer_host_core_abi_version(), 47);
     assert_eq!(
         text(shimmer_host_core_version()),
         env!("CARGO_PKG_VERSION")
@@ -9196,6 +9196,211 @@ fn the_header_gives_the_abi_46_codes_the_library_uses() {
         ("SHIMMER_LOGANDSTREAM_IMU_SHIMMER3R", SHIMMER_LOGANDSTREAM_IMU_SHIMMER3R),
     ] {
         assert_eq!(number(name), i64::from(code), "{}", name);
+    }
+}
+
+/// ABI 47's codes a binding takes from the header are the library's.
+#[test]
+fn the_header_gives_the_abi_47_codes_the_library_uses() {
+    let header = fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("include/shimmer_host_core.h"),
+    )
+    .unwrap();
+    let number = |name: &str| -> i64 {
+        let line = header
+            .lines()
+            .find(|l| l.starts_with("#define") && l.split_whitespace().nth(1) == Some(name))
+            .unwrap_or_else(|| panic!("the header does not define {}", name));
+        line.split_whitespace().nth(2).unwrap().parse().unwrap()
+    };
+    for (name, code) in [
+        ("SHIMMER_IF820_REASON_NONE", SHIMMER_IF820_REASON_NONE),
+        ("SHIMMER_IF820_REASON_UNKNOWN", SHIMMER_IF820_REASON_UNKNOWN),
+        ("SHIMMER_IF820_REASON_NOT_SHIMMER3R", SHIMMER_IF820_REASON_NOT_SHIMMER3R),
+        ("SHIMMER_IF820_REASON_NOT_LOGANDSTREAM", SHIMMER_IF820_REASON_NOT_LOGANDSTREAM),
+        ("SHIMMER_IF820_REASON_FIRMWARE_TOO_OLD", SHIMMER_IF820_REASON_FIRMWARE_TOO_OLD),
+        (
+            "SHIMMER_LOGANDSTREAM_NAME_PLATFORM_UNKNOWN",
+            SHIMMER_LOGANDSTREAM_NAME_PLATFORM_UNKNOWN,
+        ),
+        (
+            "SHIMMER_LOGANDSTREAM_NAME_PLATFORM_SHIMMER3",
+            SHIMMER_LOGANDSTREAM_NAME_PLATFORM_SHIMMER3,
+        ),
+        (
+            "SHIMMER_LOGANDSTREAM_NAME_PLATFORM_SHIMMER3R",
+            SHIMMER_LOGANDSTREAM_NAME_PLATFORM_SHIMMER3R,
+        ),
+        (
+            "SHIMMER_LOGANDSTREAM_NAME_PLATFORM_SHIMMER4_SDK",
+            SHIMMER_LOGANDSTREAM_NAME_PLATFORM_SHIMMER4_SDK,
+        ),
+    ] {
+        assert_eq!(number(name), i64::from(code), "{}", name);
+    }
+    assert_eq!(number("SHIMMER_HOST_CORE_ABI_VERSION"), 47);
+}
+
+/// A host replaces an ExG register bank in the configuration handle it is editing, which keeps
+/// the handle: ten bytes for chip 0 or 1, anything else refused with the bytes unchanged.
+#[test]
+fn a_host_replaces_an_exg_bank_in_the_handle_it_edits() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("conformance/traces");
+    let trace = fs::read_to_string(dir.join("logandstream/dock_connect_shimmer3r.trace")).unwrap();
+    let d = shimmer_host_core_logandstream_dock_new();
+    unsafe {
+        for line in trace.lines().filter(|l| l.starts_with("call\t")) {
+            let call: Vec<&str> = line.split('\t').collect();
+            assert_eq!(dock_call(d, &call), SHIMMER_OK);
+            dock_drain(d);
+        }
+        let c = shimmer_host_core_logandstream_config_new_from_dock(d);
+        assert!(!c.is_null());
+        let held = |c| {
+            let mut len = 0;
+            let bytes = shimmer_host_core_logandstream_config_bytes(c, &mut len);
+            std::slice::from_raw_parts(bytes, len as usize).to_vec()
+        };
+        let before = held(c);
+        let bank: [u8; 10] = [0x02, 0xA0, 0x10, 0x40, 0x40, 0x2D, 0x00, 0x00, 0x02, 0x03];
+        let set = |chip, len| {
+            shimmer_host_core_logandstream_config_set_exg_registers(c, chip, bank.as_ptr(), len)
+        };
+        assert_eq!(set(2, 10), SHIMMER_ERROR_REFUSED);
+        assert!(text(shimmer_host_core_logandstream_config_message(c)).contains("no ExG chip 2"));
+        assert_eq!(set(0, 9), SHIMMER_ERROR_REFUSED);
+        assert!(text(shimmer_host_core_logandstream_config_message(c)).contains("10 bytes, not 9"));
+        assert_eq!(held(c), before, "a refusal changes nothing");
+        assert_eq!(
+            shimmer_host_core_logandstream_config_set_exg_registers(c, 0, std::ptr::null(), 10),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_host_core_logandstream_config_set_exg_registers(
+                std::ptr::null_mut(),
+                0,
+                bank.as_ptr(),
+                10
+            ),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(set(1, 10), SHIMMER_OK);
+        let after = held(c);
+        assert_eq!(&after[20..30], &bank);
+        assert_eq!(&after[..20], &before[..20]);
+        assert_eq!(&after[30..], &before[30..]);
+        assert_eq!(set(0, 10), SHIMMER_OK);
+        assert_eq!(&held(c)[10..20], &bank);
+        shimmer_host_core_logandstream_config_free(c);
+        shimmer_host_core_logandstream_dock_free(d);
+    }
+}
+
+/// A host reads which platform wrote a name record: none before a record is read, then the
+/// record's own, which a record built for this device stamps with the device's platform.
+#[test]
+fn a_host_reads_the_platform_that_wrote_a_name_record() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("conformance/traces");
+    let trace = fs::read_to_string(dir.join("logandstream/dock_connect_shimmer3r.trace")).unwrap();
+    let d = shimmer_host_core_logandstream_dock_new();
+    unsafe {
+        for line in trace.lines().filter(|l| l.starts_with("call\t")) {
+            let call: Vec<&str> = line.split('\t').collect();
+            assert_eq!(dock_call(d, &call), SHIMMER_OK);
+            dock_drain(d);
+        }
+        assert_eq!(shimmer_host_core_logandstream_dock_names_platform(d), -1);
+        let name = CString::new("Acme").unwrap();
+        let mut len = 0;
+        let record = shimmer_host_core_logandstream_dock_build_names(
+            d,
+            name.as_ptr(),
+            name.as_ptr(),
+            name.as_ptr(),
+            name.as_ptr(),
+            &mut len,
+        );
+        assert_eq!(len, 80);
+        let mut record = std::slice::from_raw_parts(record, len as usize).to_vec();
+        assert_eq!(
+            shimmer_host_core_logandstream_dock_read_names(d, record.as_ptr(), 80),
+            1
+        );
+        assert_eq!(
+            shimmer_host_core_logandstream_dock_names_platform(d),
+            SHIMMER_LOGANDSTREAM_NAME_PLATFORM_SHIMMER3R
+        );
+        // The flags' bits 1-2, read whether the record is valid or not: a Shimmer3's, its CRC now
+        // wrong.
+        record[3] = 1 << 1;
+        assert_eq!(
+            shimmer_host_core_logandstream_dock_read_names(d, record.as_ptr(), 80),
+            0
+        );
+        assert_eq!(
+            shimmer_host_core_logandstream_dock_names_platform(d),
+            SHIMMER_LOGANDSTREAM_NAME_PLATFORM_SHIMMER3
+        );
+        assert_eq!(
+            shimmer_host_core_logandstream_dock_names_platform(std::ptr::null_mut()),
+            -1
+        );
+        shimmer_host_core_logandstream_dock_free(d);
+
+        let p = shimmer_host_core_logandstream_new();
+        assert_eq!(shimmer_host_core_logandstream_names_platform(p), -1);
+        assert_eq!(
+            shimmer_host_core_logandstream_names_platform(std::ptr::null_mut()),
+            -1
+        );
+        shimmer_host_core_logandstream_free(p);
+    }
+}
+
+/// A host checks an image against the CRC its source gives, and reads why a module may not be
+/// updated as a code: each device the traces connect, by the trace's own check.
+#[test]
+fn a_host_checks_an_image_and_reads_why_a_module_is_not_updated_as_a_code() {
+    unsafe {
+        let check = b"123456789";
+        assert_eq!(shimmer_host_core_if820_crc32(check.as_ptr(), 9), 0xCBF4_3926);
+        assert_eq!(shimmer_host_core_if820_crc32(check.as_ptr(), 0), 0);
+        assert_eq!(shimmer_host_core_if820_crc32(std::ptr::null(), 9), 0);
+
+        let p = shimmer_host_core_logandstream_new();
+        assert_eq!(
+            shimmer_host_core_if820_unsupported_reason(p),
+            SHIMMER_IF820_REASON_UNKNOWN
+        );
+        shimmer_host_core_logandstream_free(p);
+        assert_eq!(
+            shimmer_host_core_if820_unsupported_reason(std::ptr::null_mut()),
+            SHIMMER_ERROR_ARGUMENT
+        );
+    }
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("conformance/traces");
+    for (name, reason) in [
+        ("if820_shimmer3r_v1_01_022", SHIMMER_IF820_REASON_NONE),
+        ("if820_refused_on_shimmer3", SHIMMER_IF820_REASON_NOT_SHIMMER3R),
+        ("if820_refused_before_v1_01_022", SHIMMER_IF820_REASON_FIRMWARE_TOO_OLD),
+    ] {
+        let trace = fs::read_to_string(dir.join(format!("logandstream/{}.trace", name))).unwrap();
+        let p = shimmer_host_core_logandstream_new();
+        let mut asked = false;
+        for line in trace.lines().filter(|l| l.starts_with("call\t")) {
+            let call: Vec<&str> = line.split('\t').collect();
+            if call[1] == "if820unsupported" {
+                asked = true;
+                assert_eq!(shimmer_host_core_if820_unsupported_reason(p), reason, "{}", name);
+                let why = shimmer_host_core_if820_unsupported(p);
+                assert_eq!(why.is_null(), reason == SHIMMER_IF820_REASON_NONE, "{}", name);
+                break;
+            }
+            assert_eq!(make_call(p, &call), SHIMMER_OK, "{}", name);
+            drain(p);
+        }
+        assert!(asked, "{} asks whether the module may be updated", name);
+        unsafe { shimmer_host_core_logandstream_free(p) };
     }
 }
 

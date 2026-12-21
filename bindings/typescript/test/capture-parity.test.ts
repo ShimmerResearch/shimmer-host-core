@@ -628,6 +628,38 @@ test("capture-web layout: the platform's ADC names, the GSR trio, pressure and t
   );
 });
 
+test("capture-web layout: an ADC line with a derived sensor on it is the column of its ID", () => {
+  const both = (n: string, units: string) => [channel(n, Format.CALIBRATED, units), channel(n, Format.RAW, "no_units")];
+  const head = [channel("Timestamp", Format.CALIBRATED, "ms"), channel("Timestamp", Format.RAW, "Ticks")];
+  const names = (layout: ReturnType<typeof recordingLayoutCaptureWeb>) => recordingHeader(layout).split("\r\n")[0]!.split(",").slice(3).join(",");
+  // A Shimmer3R GSR+ with its PPG on: the library names line 0x12 for the PPG, the page for the ID.
+  // In the packet's order the column keeps its place, among the ADCs, not after every other.
+  const gsrPlus = [...head, ...both("Accel_LN_X", "m/(s^2)"), ...both("Battery", "mV"), ...both("PPG_A1", "mV"), ...both("GSR_Skin_Resistance", "kOhms")];
+  const layout = recordingLayoutCaptureWeb(gsrPlus, "Shimmer3R", false, [0x00, 0x12, 0x1c, 0x03]);
+  assert.equal(names(layout), "LN_ACCEL_X_RAW,PPG_RAW,GSR_RAW,BATTERY_RAW,PPG_CAL,BATTERY_CAL,GSR_RESISTANCE_CAL,LN_ACCEL_X_CAL");
+  assert.deepEqual(layout.unmapped, []);
+  // Each derived name, on each platform, is its line's column: a PPG on either of its two lines,
+  // the second PPG pair, and the resistance amplifier on ID 0x10's line.
+  const columns = (platform: "Shimmer3" | "Shimmer3R", lib: string[]) => {
+    const l = recordingLayoutCaptureWeb([...head, ...lib.flatMap((n) => both(n, "mV"))], platform, false);
+    assert.deepEqual(l.unmapped, [], `${platform} ${lib.join(" ")}`);
+    return names(l);
+  };
+  assert.equal(columns("Shimmer3R", ["PPG_A0", "PPG_A1"]), "INT_ADC_0_RAW,PPG_RAW,INT_ADC_0_CAL,PPG_CAL");
+  assert.equal(columns("Shimmer3R", ["PPG1_A0", "PPG1_A1", "PPG2_A3", "PPG2_A2"]), "INT_ADC_3_RAW,INT_ADC_0_RAW,PPG_RAW,INT_ADC_2_RAW,INT_ADC_3_CAL,INT_ADC_0_CAL,PPG_CAL,INT_ADC_2_CAL");
+  assert.equal(columns("Shimmer3R", ["Resistance_Amp"]), "INT_ADC_3_RAW,INT_ADC_3_CAL");
+  assert.equal(columns("Shimmer3", ["PPG_A12", "PPG_A13"]), "INT_EXP_ADC_A12_RAW,PPG_RAW,INT_EXP_ADC_A12_CAL,PPG_CAL");
+  assert.equal(
+    columns("Shimmer3", ["PPG1_A12", "PPG1_A13", "PPG2_A1", "PPG2_A14"]),
+    "INT_EXP_ADC_A1_RAW,INT_EXP_ADC_A12_RAW,PPG_RAW,INT_EXP_ADC_A14_RAW,INT_EXP_ADC_A1_CAL,INT_EXP_ADC_A12_CAL,PPG_CAL,INT_EXP_ADC_A14_CAL",
+  );
+  assert.equal(columns("Shimmer3", ["Resistance_Amp"]), "INT_EXP_ADC_A1_RAW,INT_EXP_ADC_A1_CAL");
+  // The skin temperature probe's value is degrees Celsius, not the line's millivolts: the library's name, said as unmapped.
+  const skin = recordingLayoutCaptureWeb([...head, ...both("Skin_Temperature", "Degrees Celsius")], "Shimmer3R", false);
+  assert.equal(names(skin), "Skin_Temperature_RAW,Skin_Temperature_CAL");
+  assert.deepEqual(skin.unmapped, ["Skin_Temperature"]);
+});
+
 test("capture-web layout in the packet's order, as the inquiry lists the channels", () => {
   const both = (n: string, units: string, raw = "no_units") => [channel(n, Format.CALIBRATED, units), channel(n, Format.RAW, raw)];
   const head = [channel("Timestamp", Format.CALIBRATED, "ms"), channel("Timestamp", Format.RAW, "Ticks")];

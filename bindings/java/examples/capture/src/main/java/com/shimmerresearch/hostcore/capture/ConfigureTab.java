@@ -445,12 +445,9 @@ final class ConfigureTab extends JPanel {
 		return card;
 	}
 
-	/** Chip {@code chip}'s registers from hex: the edit taken again from its own bytes with them in. Refused, it changes nothing. */
+	/** Chip {@code chip}'s registers from hex, set in the edit itself. Refused, it changes nothing. */
 	private List<String> editBank(Configuration c, int chip, String text) {
-		Figures f = device.figures();
-		Configuration next = ExgCard.withBank(c, chip, text, ExgCard.taker(device.identity(), f.eventMarkers, f.audio));
-		c.close();
-		edit = next;
+		ExgCard.setBank(c, chip, text);
 		return null;
 	}
 

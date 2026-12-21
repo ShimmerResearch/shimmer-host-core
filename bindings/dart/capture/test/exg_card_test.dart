@@ -155,36 +155,24 @@ void main() {
     }
     expect(gain(c), '1');
 
-    // A bank edited by hand: CH1SET and CH2SET at 0x05 is gain 6, and the card follows. The edit is
-    // a new configuration; the one it was made from is left as it was.
+    // A bank edited by hand, in the edit itself: CH1SET and CH2SET at 0x05 is gain 6, and the card
+    // follows.
     final List<String> typed = test[0].split(' ');
     typed[3] = '05';
     typed[4] = '05';
-    final Configuration edited = editExgBank(
-      c,
-      0,
-      typed.join(' '),
-      sr47,
-      eventChannel: f.eventChannel,
-      audio: f.audio,
-    );
-    expect(gain(edited), '6');
-    expect(exgBankHex(edited.bytes, 0).split(' ')[3], '05');
-    expect(exgBankHex(edited.bytes, 1), test[1]);
-    expect(exgBankHex(c.bytes, 0), test[0]);
+    setExgBank(c, 0, typed.join(' '));
+    expect(gain(c), '6');
+    expect(exgBankHex(c.bytes, 0).split(' ')[3], '05');
+    expect(exgBankHex(c.bytes, 1), test[1]);
 
     // Text that is not 10 bytes of hex is refused and changes nothing.
-    expect(
-      () => editExgBank(edited, 1, 'zz', sr47, eventChannel: f.eventChannel, audio: f.audio),
-      throwsA(isA<ExgBankRefused>()),
-    );
-    expect(exgBankHex(edited.bytes, 1), test[1]);
+    expect(() => setExgBank(c, 1, 'zz'), throwsA(isA<ExgBankRefused>()));
+    expect(exgBankHex(c.bytes, 1), test[1]);
 
     // Off turns the ExG sensors off.
-    edited.setExgMode(-1);
-    expect(edited.exgMode, -1);
-    expect(edited.sensors.where(isExgSensor).where(edited.sensorEnabled), isEmpty);
-    edited.dispose();
+    c.setExgMode(-1);
+    expect(c.exgMode, -1);
+    expect(c.sensors.where(isExgSensor).where(c.sensorEnabled), isEmpty);
     c.dispose();
     await d.disconnect();
   });

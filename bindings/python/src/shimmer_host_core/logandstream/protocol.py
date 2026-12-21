@@ -11,6 +11,7 @@ from .. import _native
 from ..clock import monotonic_ms, wall_ms
 from ..events import Battery, Event, EventType, Output, State
 from ..factory_test_report import FactoryTestOutcome, FactoryTestVerdict
+from ..if820.update import Unsupported
 from .configuration import Configuration
 
 
@@ -78,6 +79,16 @@ class DockResult:
     @staticmethod
     def from_values(v: Sequence[float], message: str) -> "DockResult":
         return DockResult(DockRequest(int(v[0])), DockOutcome(int(v[1])), message)
+
+
+class NamePlatform(enum.IntEnum):
+    """The platform that wrote a name record, as its flags give it (C ABI 47): recorded by the
+    firmware that wrote the names, never enforced."""
+
+    UNKNOWN = 0
+    SHIMMER3 = 1
+    SHIMMER3R = 2
+    SHIMMER4_SDK = 3
 
 
 class NameField(enum.IntEnum):
@@ -1678,6 +1689,13 @@ class LogAndStreamProtocol:
         field = lambda f: (self._lib.shimmer_host_core_logandstream_names(p, f) or b"").decode("utf-8")
         return NameRecord(Names(field(0), field(1), field(2), field(3)), valid == 1)
 
+    @property
+    def names_platform(self) -> Optional[NamePlatform]:
+        """The platform that wrote the name record last read (C ABI 47), whether the record is
+        valid or not; None before a record is read."""
+        platform = self._lib.shimmer_host_core_logandstream_names_platform(self._protocol())
+        return None if platform < 0 else NamePlatform(platform)
+
     def name_limit(self, field: NameField) -> int:
         """The most characters of ``field`` this device carries (8 for a Shimmer3's BLE prefix)."""
         return self._lib.shimmer_host_core_logandstream_name_limit(self._protocol(), int(field))
@@ -1688,6 +1706,16 @@ class LogAndStreamProtocol:
         LogAndStream v1.01.022 or later). Not known before the handshake."""
         why = self._lib.shimmer_host_core_if820_unsupported(self._protocol())
         return None if why is None else why.decode("utf-8")
+
+    @property
+    def if820_unsupported_reason(self) -> Unsupported:
+        """``if820_unsupported``'s reason as a code a host acts on (C ABI 47): ``NONE`` if the
+        module may be updated, ``UNKNOWN`` before the handshake, ``NOT_SHIMMER3R``, and the two a
+        firmware update mends, ``NOT_LOGANDSTREAM`` and ``FIRMWARE_TOO_OLD``."""
+        reason = self._lib.shimmer_host_core_if820_unsupported_reason(self._protocol())
+        if reason < 0:
+            raise RuntimeError(f"the shimmer-host-core library refused the call ({reason})")
+        return Unsupported(reason)
 
     def if820_module_version(self, banner: str) -> Optional[str]:
         """An IF820's version from its banner (``read_bluetooth_module_version``'s text), e.g.

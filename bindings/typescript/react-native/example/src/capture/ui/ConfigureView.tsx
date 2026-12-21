@@ -32,6 +32,7 @@ import {
   listedSensors,
   listedSettings,
   rateLines,
+  setExgBank,
 } from '../exgCard';
 import { baseName, readBytes } from '../files';
 import { LogLevel } from '../log';
@@ -255,7 +256,7 @@ function Editor(props: { device: Device }) {
         <ExgCard
           edit={edit}
           onChange={change}
-          onBank={(chip, text) => change(`ExG chip ${chip + 1}'s registers`, () => replace(d.editExgBank(edit, chip, text)))}
+          onBank={(chip, text) => change(`ExG chip ${chip + 1}'s registers`, () => setExgBank(edit, chip, text))}
         />
       ) : null}
       <Section title="Settings">
