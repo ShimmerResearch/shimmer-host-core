@@ -211,7 +211,7 @@ Windows with LLVM's libclang (`LIBCLANG`), which also needs the clang options `-
 (LLVM's `lib/clang/<version>`) to find `stdint.h` where Visual Studio's headers are not installed
 (`test-runs/2026-12-11-windows11-laptop-dart-native-regenerated.md`).
 
-The binding is at C ABI 46 (`bindingAbiVersion`), and refuses a library of any other version: each
+The binding is at C ABI 47 (`bindingAbiVersion`), and refuses a library of any other version: each
 class that makes a handle in the core checks it first. Beside `LogAndStreamProtocol`,
 `SdDataFile`, `If820Update` and the Verisense classes, it has:
 
@@ -258,6 +258,11 @@ class that makes a handle in the core checks it first. Beside `LogAndStreamProto
   and build a calibration dump, `parseRecord` and `record` an inertial sensor's 21-byte record, and
   `defaults(imu, sensorId)` and `defaultCalibration(imu, sensorId, range)` give each sensor's
   defaults by `Imu`;
+- C ABI 47. `Configuration.setExgRegisters(chip, registers)` replaces one ExG chip's ten register
+  bytes in the edit; `if820Crc32(data)` is the CRC a module image is checked against;
+  `if820UnsupportedReason` gives why a module may not be updated as an `If820Unsupported`; and
+  `namesPlatform`, on the protocol and the dock, gives the `NamePlatform` that wrote the name
+  record read;
 - the files written beside a data file (C ABI 22). `FileRecords.parseEventFile`,
   `parseAudioWavHeader` and `parseAudioFingerprintFile` read each into records of named fields,
   and throw `Refused` with the reason for a file that does not read. `SdCompanionKind.all` lists

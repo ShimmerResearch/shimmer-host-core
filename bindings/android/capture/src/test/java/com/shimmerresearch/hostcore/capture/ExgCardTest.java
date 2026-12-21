@@ -138,9 +138,7 @@ public class ExgCardTest {
 			String[] edited = test[0].split(" ");
 			edited[3] = "05";
 			edited[4] = "05";
-			Configuration next = ExgCard.withBank(c, 0, String.join(" ", edited), sr47);
-			c.close();
-			c = next;
+			ExgCard.setBank(c, 0, String.join(" ", edited));
 			assertEquals("6", gain(c));
 			assertEquals("05", ExgCard.bankHex(c.getBytes(), 0).split(" ")[3]);
 			assertEquals(test[1], ExgCard.bankHex(c.getBytes(), 1));
@@ -149,7 +147,7 @@ public class ExgCardTest {
 			byte[] before = c.getBytes();
 			for (String bad : new String[] { "zz", "", "00 11 22", "00 11 22 33 44 55 66 77 88 99 aa" }) {
 				try {
-					ExgCard.withBank(c, 1, bad, sr47).close();
+					ExgCard.setBank(c, 1, bad);
 					fail("taken: " + bad);
 				} catch (IllegalArgumentException e) {
 					assertEquals(ExgCard.BANK_FORM, e.getMessage());
@@ -165,15 +163,13 @@ public class ExgCardTest {
 	}
 
 	@Test
-	public void aBankIsRefusedBeforeTheDevicesIdentityIsRead() {
+	public void configurationBytesAreRefusedBeforeTheDevicesIdentityIsRead() {
 		needsTheLibrary();
-		try (Configuration c = board(47).apply(new byte[384])) {
-			try {
-				ExgCard.withBank(c, 0, "02 a0 10 40 40 2d 00 00 02 03", ExgCard.taker(null, null, null)).close();
-				fail("taken with no identity");
-			} catch (IllegalArgumentException e) {
-				assertTrue(e.getMessage(), e.getMessage().contains("identity"));
-			}
+		try {
+			ExgCard.taker(null, null, null).apply(new byte[384]).close();
+			fail("taken with no identity");
+		} catch (IllegalArgumentException e) {
+			assertTrue(e.getMessage(), e.getMessage().contains("identity"));
 		}
 	}
 

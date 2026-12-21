@@ -299,7 +299,13 @@ Calibrations apart from a device (C ABI 46), in `shimmer_host_core.logandstream`
 `parse_calibration_dump` and `calibration_dump_bytes` read and build a calibration dump,
 `parse_calibration_record` and `calibration_record` an inertial sensor's 21-byte record, and
 `calibration_defaults(imu, sensor_id)` and `default_calibration(imu, sensor_id, range)` give each
-sensor's defaults by `Imu`. `FileRecords.parse_event_file(data)`,
+sensor's defaults by `Imu`.
+C ABI 47: `Configuration.set_exg_registers(chip, registers)` replaces one ExG chip's ten register
+bytes in the edit, which keeps the unit's calibrations and the button mode it was read in, where a
+`Configuration` made again from the bytes loses them; `shimmer_host_core.if820.crc32(data)` is the
+CRC a module image is checked against; `if820_unsupported_reason` gives why a module may not be
+updated as an `if820.Unsupported`; and `names_platform`, on the protocol and the dock, gives the
+`NamePlatform` that wrote the name record read. `FileRecords.parse_event_file(data)`,
 `parse_audio_wav_header(data, file_length)` and `parse_audio_fingerprint_file(data)` read the
 files the firmware writes beside a data file into a `header` and `records`, each a dict of numbers
 and text by key, or raise `ValueError` saying why a file does not read. `sd_companion_kinds()` lists
@@ -684,9 +690,8 @@ On a board with ExG (`exg_modes` not empty) the ExG sensors are the **ExG card**
 "The ExG card"): Off and each of the board's modes as one choice (`set_exg_mode`), custom only
 while the chips hold it; what the chips hold; the gain and resolution; and,
 under **Advanced**, the rest of the library's ExG settings and the two chips' register banks
-(configuration bytes 10-19 and 20-29) as editable hex. A bank edited is taken into a new
-`Configuration` of the edit's bytes, read as the device is; anything but 10 bytes of hex is refused,
-saying so, and changes nothing. The settings list leaves the ExG settings to the card. The card was
+(configuration bytes 10-19 and 20-29) as editable hex. A bank edited is set in the edit itself
+(`set_exg_registers`); anything but 10 bytes of hex is refused, saying so, and changes nothing. The settings list leaves the ExG settings to the card. The card was
 tested on the recorded sensor read as an ECG/EMG/Resp (SR47) board, never on a real ExG board.
 
 The **Calibration** tab shows the chosen device's calibrations as the library reads them

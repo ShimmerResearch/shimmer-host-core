@@ -469,6 +469,26 @@ public final class Configuration implements AutoCloseable {
 	}
 
 	/**
+	 * Replaces ExG chip {@code chip}'s (0 or 1) ten register bytes, configuration bytes 10-19 and then
+	 * 20-29, as a host sets a bank it edits by hand (C ABI 47). Only those bytes change:
+	 * {@link #getExgMode()}, the sensors and the ExG settings then read what the bank holds, and this
+	 * configuration keeps all it knows of the device it was read from (the calibrations its dump gave
+	 * for the ranges not in use, the button mode it was read in), which one made again from these
+	 * bytes loses.
+	 *
+	 * @throws IllegalArgumentException with why, for another chip or for anything but ten bytes; nothing is changed
+	 */
+	public void setExgRegisters(int chip, byte[] registers) {
+		if (registers == null) {
+			throw new IllegalArgumentException("an ExG chip's registers are 10 bytes, not null");
+		}
+		if (chip < 0) {
+			throw new IllegalArgumentException("no ExG chip " + chip + ": the chips are 0 and 1");
+		}
+		check(mLib.shimmer_host_core_logandstream_config_set_exg_registers(config(), chip, registers, registers.length));
+	}
+
+	/**
 	 * Each enabled sensor's own rate against the sampling rate: the gyroscope, the wide-range
 	 * accelerometer and the magnetometer, as their settings hold them.
 	 */

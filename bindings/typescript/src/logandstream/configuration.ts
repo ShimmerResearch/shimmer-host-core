@@ -238,6 +238,20 @@ export class Configuration {
     return notes;
   }
 
+  /** Replaces ExG chip `chip`'s (0 or 1) ten register bytes, configuration bytes 10-19 and then
+   * 20-29, as a host sets a bank it edits by hand (C ABI 47). Only those bytes change: `exgMode`,
+   * the sensors and the ExG settings then read what the bank holds, and this configuration keeps
+   * all it knows of the device it was read from (its calibrations, the button mode it was read
+   * in), which one made again from these bytes loses. Throws a RangeError with why for another
+   * chip, or for anything but ten bytes, changing nothing. */
+  setExgRegisters(chip: number, registers: Uint8Array | readonly number[]): void {
+    if (!Number.isInteger(chip) || chip < 0 || chip > 0xffffffff) {
+      throw new RangeError(`no ExG chip ${chip}: the chips are 0 and 1`);
+    }
+    const bytes = registers instanceof Uint8Array ? registers : Uint8Array.from(registers);
+    this.check(this.core.logandstreamConfigSetExgRegisters(this.handle(), chip, bytes));
+  }
+
   /** Each enabled sensor's own rate against the sampling rate (C ABI 34): the gyroscope, the
    * wide-range accelerometer and the magnetometer, in that order; a sensor that is off or powered
    * down has no row. Whether a slower sensor is a fault is `problems`'s. */

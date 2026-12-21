@@ -725,6 +725,19 @@ namespace ShimmerResearch.HostCore.LogAndStream
             }
         }
 
+        /// <summary>
+        /// The platform that wrote the name record last read (C ABI 47), whether the record is valid
+        /// or not; null before a record is read.
+        /// </summary>
+        public NamePlatform? NamesPlatform
+        {
+            get
+            {
+                var platform = Native.shimmer_host_core_logandstream_names_platform(Handle);
+                return platform < 0 ? (NamePlatform?)null : (NamePlatform)platform;
+            }
+        }
+
         /// <summary>The most characters of <paramref name="field"/> this device carries (8 for a Shimmer3's BLE prefix).</summary>
         public int NameLimit(NameField field) => Native.shimmer_host_core_logandstream_name_limit(Handle, (uint)field);
 
@@ -746,6 +759,21 @@ namespace ShimmerResearch.HostCore.LogAndStream
         /// LogAndStream v1.01.022 or later). Not known before the handshake. See <see cref="If820.If820Update"/>.
         /// </summary>
         public string? If820Unsupported => Utf8.Read(Native.shimmer_host_core_if820_unsupported(Handle));
+
+        /// <summary>
+        /// <see cref="If820Unsupported"/>'s reason as a code a host acts on (C ABI 47):
+        /// <see cref="If820.Unsupported.None"/> if the module may be updated,
+        /// <see cref="If820.Unsupported.Unknown"/> before the handshake.
+        /// </summary>
+        public If820.Unsupported If820UnsupportedReason
+        {
+            get
+            {
+                var reason = Native.shimmer_host_core_if820_unsupported_reason(Handle);
+                Library.Check(reason, "protocol");
+                return (If820.Unsupported)reason;
+            }
+        }
 
         /// <summary>An IF820's version from its banner (<see cref="ReadBluetoothModuleVersion"/>'s text), e.g. "1.4.18.18"; null for another module.</summary>
         public string? If820ModuleVersion(string banner) =>

@@ -1175,6 +1175,30 @@ impl Configuration {
         }
     }
 
+    /// Replaces ExG chip `chip`'s (0 or 1) ten register bytes, configuration bytes 10-19 and then
+    /// 20-29, with `registers`, as a host sets a bank it edits by hand. Only those bytes change,
+    /// so the mode the chips are in, the sensors and the ExG settings then read what the bank
+    /// holds, and all the configuration knows of the device it was read from stays: the
+    /// calibrations its dump gave for the ranges not in use, which a later range change writes,
+    /// and the button mode it was read in. A host that made a new configuration from the edit's
+    /// bytes instead lost both. Refused for another chip, or for anything but ten bytes.
+    pub fn set_exg_registers(&mut self, chip: usize, registers: &[u8]) -> Result<(), String> {
+        const REGISTERS: usize = 10;
+        if chip > 1 {
+            return Err(format!("no ExG chip {}: the chips are 0 and 1", chip));
+        }
+        if registers.len() != REGISTERS {
+            return Err(format!(
+                "an ExG chip's registers are {} bytes, not {}",
+                REGISTERS,
+                registers.len()
+            ));
+        }
+        let at = 10 + chip * REGISTERS;
+        self.bytes[at..at + REGISTERS].copy_from_slice(registers);
+        Ok(())
+    }
+
     /// Each enabled sensor's own rate against the sampling rate: the gyroscope's (`imu_rate`), the
     /// wide-range accelerometer's (`wr_accel_rate`) and the magnetometer's (`mag_rate`), in that
     /// order, each as its setting's option reads. A sensor that is off, or whose rate has no hertz

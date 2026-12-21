@@ -369,6 +369,12 @@ public final class DockProtocol {
         string(shimmer_host_core_logandstream_dock_names_problem(d))
     }
 
+    /// The platform that wrote the record `readNames(_:)` last read (C ABI 47), whether the record
+    /// is valid or not; nil before one is read.
+    public var namesPlatform: NamePlatform? {
+        NamePlatform(rawValue: shimmer_host_core_logandstream_dock_names_platform(d))
+    }
+
     /// The 80-byte record of these names for this device, to write at `nameRecordOffset` with
     /// `writeExpansionBoardMemory(offset:_:)`; nil before the device is identified, or for a name it
     /// would not take (`nameProblem(_:_:)` says why).

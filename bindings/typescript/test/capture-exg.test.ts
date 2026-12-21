@@ -11,13 +11,13 @@ import { test } from "node:test";
 
 import {
   EXG_FRONT,
-  editExgBank,
   exgBankHex,
   exgChoices,
   exgHeldModes,
   exgHolds,
   exgSettings,
   parseExgBank,
+  setExgBank,
 } from "../src/capture.ts";
 import { TraceSensor } from "../src/index.ts";
 import { loadWasm } from "../src/wasm.ts";
@@ -116,8 +116,7 @@ test("the gain and resolution up front, every other ExG setting under Advanced",
 });
 
 test("the banks as hex: the test signal at the Java driver's gain 1, an edit to gain 6, bad hex refused", async () => {
-  const { s, c, id } = await exgBoard();
-  let edited: Configuration | null = null;
+  const { s, c } = await exgBoard();
   try {
     pick(c, "exg_test");
     const banks = [0, 1].map((chip) => exgBankHex(c.bytes, chip));
@@ -133,18 +132,18 @@ test("the banks as hex: the test signal at the Java driver's gain 1, an edit to 
     const v = banks[0].split(" ");
     v[3] = "05";
     v[4] = "05";
-    edited = editExgBank(lib, c, id, 0, v.join(" "));
-    assert.equal(exgBankHex(edited.bytes, 0).split(" ")[3], "05");
-    assert.equal(exgBankHex(edited.bytes, 1), banks[1], "the other chip unchanged");
-    assert.equal(gainLabel(edited), "6");
-    assert.equal(exgBankHex(c.bytes, 0), banks[0], "the edit it came from unchanged");
+    setExgBank(c, 0, v.join(" "));
+    assert.equal(exgBankHex(c.bytes, 0).split(" ")[3], "05");
+    assert.equal(exgBankHex(c.bytes, 1), banks[1], "the other chip unchanged");
+    assert.equal(gainLabel(c), "6", "the same edit reads what its bank now holds");
 
+    const held = Uint8Array.from(c.bytes);
     for (const bad of ["zz", "", "02 a0 10 40 40 2d 00 00 02", "02 a0 10 40 40 2d 00 00 02 03 04", "102 a0 10 40 40 2d 00 00 02 03"]) {
-      assert.throws(() => editExgBank(lib, c, id, 1, bad), /10 bytes of hex/, JSON.stringify(bad));
+      assert.throws(() => setExgBank(c, 1, bad), /10 bytes of hex/, JSON.stringify(bad));
     }
-    assert.throws(() => editExgBank(lib, c, id, 2, banks[0]!), /no ExG chip 3/);
+    assert.throws(() => setExgBank(c, 2, banks[0]!), /no ExG chip 3/);
+    assert.deepEqual(c.bytes, held, "a refusal changes nothing");
   } finally {
-    edited?.close();
     c.close();
     await s.close();
   }

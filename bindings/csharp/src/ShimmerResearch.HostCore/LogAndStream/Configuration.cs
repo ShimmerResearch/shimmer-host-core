@@ -293,6 +293,22 @@ namespace ShimmerResearch.HostCore.LogAndStream
         }
 
         /// <summary>
+        /// Replaces ExG chip <paramref name="chip"/>'s (0 or 1) ten register bytes, configuration bytes
+        /// 10-19 and then 20-29, as a host sets a bank it edits by hand (C ABI 47). Only those bytes
+        /// change: <see cref="ExgMode"/>, the sensors and the ExG settings then read what the bank holds,
+        /// and this configuration keeps all it knows of the device it was read from (the calibrations
+        /// its dump gave for the ranges not in use, the button mode it was read in), which one made
+        /// again from these bytes loses.
+        /// </summary>
+        /// <exception cref="ShimmerRefusedException">Another chip, or anything but ten bytes; nothing is changed.</exception>
+        public void SetExgRegisters(int chip, byte[] registers)
+        {
+            if (registers == null) throw new ArgumentNullException(nameof(registers));
+            if (chip < 0) throw new ShimmerRefusedException($"no ExG chip {chip}: the chips are 0 and 1");
+            Check(Native.shimmer_host_core_logandstream_config_set_exg_registers(Handle, (uint)chip, registers, (uint)registers.Length));
+        }
+
+        /// <summary>
         /// Each enabled sensor's own rate against the sampling rate (C ABI 34): the gyroscope, the
         /// wide-range accelerometer and the magnetometer, in that order; one that is off or powered down has no row.
         /// </summary>

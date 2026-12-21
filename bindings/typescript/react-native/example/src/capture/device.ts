@@ -54,7 +54,6 @@ import {
 
 import { ClockDrift, clockDifference, clockReading } from './clock';
 import { imageSavedLine, loadImage, READ_CANCELLED, readQuestion } from './configImage';
-import { editExgBank } from './exgCard';
 import { deviceFileName, join, writeBytes, writeText } from './files';
 import { newFigures, ReceptionStats, type DeviceFigures, type ReceptionPoint } from './figures';
 import { LogLevel, type LogEntry } from './log';
@@ -792,17 +791,6 @@ export class Device {
   get calibrationWarnings(): CalibrationWarning[] {
     const s = this.session;
     return s && !this.f.ended && this.f.hardware ? s.calibrationWarnings : [];
-  }
-
-  /** Chip `chip`'s ExG register bank of `edit` set from hex (bindings/CAPTURE.md, "The ExG card"):
-   * a new configuration of the edited bytes for this device, `identity` if given, else the
-   * device's own. Throws, changing nothing, for hex that is not 10 bytes; `edit` is left open. */
-  editExgBank(edit: Configuration, chip: number, text: string, identity?: Omit<DeviceIdentity, 'firmwareIdentifier'>): Configuration {
-    const id = identity ?? this.deviceIdentity;
-    if (!id) throw new Error('the device has not been identified');
-    const s = this.session;
-    const firmware = s instanceof ShimmerSession ? { eventChannel: s.eventChannel, audio: s.audio } : {};
-    return editExgBank(this.lib, edit, id, chip, text, firmware);
   }
 
   /** The device's calibrations, each sensor and range, as the library last read them; none over USB. */

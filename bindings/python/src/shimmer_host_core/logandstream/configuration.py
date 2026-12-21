@@ -446,6 +446,21 @@ class Configuration:
             for i in range(lib.shimmer_host_core_logandstream_config_note_count(c))
         ]
 
+    def set_exg_registers(self, chip: int, registers: bytes) -> None:
+        """Replaces ExG chip ``chip``'s (0 or 1) ten register bytes, configuration bytes 10-19 and
+        then 20-29, as a host sets a bank it edits by hand (C ABI 47). Only those bytes change:
+        ``exg_mode``, the sensors and the ExG settings then read what the bank holds, and this
+        configuration keeps all it knows of the device it was read from (the calibrations its dump
+        gave for the ranges not in use, the button mode it was read in), which one made again from
+        these bytes loses. Raises ValueError with why for another chip, or for anything but ten
+        bytes, changing nothing."""
+        if not 0 <= chip <= 0xFFFFFFFF:
+            raise ValueError(f"no ExG chip {chip}: the chips are 0 and 1")
+        data = bytes(registers)
+        self._check(
+            self._lib.shimmer_host_core_logandstream_config_set_exg_registers(self._config(), chip, data, len(data))
+        )
+
     @property
     def rate_rows(self) -> tuple[RateRow, ...]:
         """Each enabled sensor's own rate against the sampling rate: the gyroscope, the wide-range

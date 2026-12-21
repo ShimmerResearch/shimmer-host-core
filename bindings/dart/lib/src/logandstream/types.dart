@@ -535,6 +535,11 @@ final class SdResult {
   List<double> get values => [complete ? 1 : 0, commandCode.toDouble(), (status ?? -1).toDouble(), ...figures];
 }
 
+/// The platform that wrote a name record, as its flags give it (C ABI 47,
+/// SHIMMER_LOGANDSTREAM_NAME_PLATFORM_*, in their order): recorded by the firmware that wrote the
+/// names, never enforced.
+enum NamePlatform { unknown, shimmer3, shimmer3R, shimmer4Sdk }
+
 /// The device's four names (SHIMMER_NAME_*).
 enum NameField { btClassic, ble, usbProduct, usbManufacturer }
 

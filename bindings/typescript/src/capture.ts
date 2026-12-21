@@ -1984,27 +1984,14 @@ export function parseExgBank(text: string): number[] {
 }
 
 /**
- * Chip `chip`'s bank set from hex: a new configuration from `edit`'s bytes with those 10 replaced,
- * for the device `identity`, offering the event channel's and audio's settings where the firmware
- * has them. Throws for hex that is not 10 bytes, changing nothing; `edit` is left open, for the
- * caller to close once it takes the new one.
+ * Chip `chip`'s bank set from hex, in `edit` itself (`Configuration.setExgRegisters`): the card and
+ * the sensors then show what the banks hold, and the edit keeps what it knows of the device it was
+ * read from, which an edit made again from its own bytes loses. Throws for hex that is not 10
+ * bytes, changing nothing.
  */
-export function editExgBank(
-  lib: HostCore,
-  edit: Configuration,
-  identity: Omit<DeviceIdentity, "firmwareIdentifier">,
-  chip: number,
-  text: string,
-  firmware: { readonly eventChannel?: boolean | null; readonly audio?: boolean | null } = {},
-): Configuration {
+export function setExgBank(edit: Configuration, chip: number, text: string): void {
   if (chip !== 0 && chip !== 1) throw new Error(`no ExG chip ${chip + 1}`);
-  const values = parseExgBank(text);
-  const bytes = Uint8Array.from(edit.bytes);
-  bytes.set(values, exgBankStart(chip));
-  const next = Configuration.fromBytes(lib, bytes, identity);
-  if (firmware.eventChannel === true) next.setEventChannel(true);
-  if (firmware.audio === true) next.setAudio(true);
-  return next;
+  edit.setExgRegisters(chip, parseExgBank(text));
 }
 
 // --- The unit's identity over USB, its calibration from the configuration image, the read of it ---

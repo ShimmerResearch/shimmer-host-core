@@ -167,3 +167,9 @@ public final class If820Update {
 public func if820UpdateAvailable(banner: String, latest: String) -> Bool {
     banner.withCString { b in latest.withCString { shimmer_host_core_if820_update_available(b, $0) } } == 1
 }
+
+/// The CRC-32 (IEEE) of `data`: the one the update's VERIFY carries (C ABI 47). A host checks a
+/// downloaded image against the CRC its source gives before it sends it.
+public func if820Crc32(_ data: Data) -> UInt32 {
+    withBytes(data) { shimmer_host_core_if820_crc32($0, $1) }
+}
