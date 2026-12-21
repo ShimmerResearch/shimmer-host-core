@@ -1614,7 +1614,8 @@ async function startRecording({ held = false } = {}) {
   if (layout === "capture-web" && !withUnix) {
     log.warn("the recording has no Timestamp_Unix_CAL: the sensor's clock was not read before this stream, so there is no real wall-clock time to write");
   }
-  const { ticks, columns } = recordingLayout(layout, s.channels, platformOf(s.identity), withUnix);
+  // The inquiry's channel IDs give the packet's order, which shimmer-capture-web's columns follow.
+  const { ticks, columns } = recordingLayout(layout, s.channels, platformOf(s.identity), withUnix, s.protocol.inquiryChannelIds);
   recorder = { name, ticks, columns, rows: 0, writable, lines: [], written: Promise.resolve(), failed: null, timer: null };
   recorder.lines.push(recordingHeader(recorder));
   if (writable) recorder.timer = setInterval(() => flushRecording(recorder), 250);
