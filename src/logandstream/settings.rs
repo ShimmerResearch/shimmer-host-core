@@ -814,8 +814,9 @@ impl Configuration {
     /// normal mode has no code 8); on the LIS2DW12 one the current mode does not have becomes the
     /// mode's fastest, as the part runs it. On the LSM303AH a code only the other mode has puts the
     /// part in that mode (`lsm303ah_mode_for_rate`), where SensorLSM303AH.setLSM303DigitalAccelRate
-    /// makes it the current mode's fastest, a rate the user did not ask for. So a host may set the
-    /// rate and the mode in either order.
+    /// makes it the current mode's fastest, a rate the user did not ask for. A host sets the mode
+    /// before the rate all the same: the mode set last re-derives the rate from the sampling rate
+    /// (`set_wr_accel_low_power`), as the driver does for every part.
     fn option(&self, setting: &Setting, value: i64) -> Result<u8, String> {
         let modes: Vec<&Setting> = match (setting.key, self.device.imu) {
             ("wr_accel_rate", Imu::Shimmer3R) => {
@@ -889,21 +890,47 @@ impl Configuration {
                 // Out of "As before" (0, or a byte the firmware reads as 0), undock starts logging
                 // only through the log triggers (ShimBtnLogMode_doesUndockStartLogging), which
                 // the firmware clears while the mode is "As before" (ShimBtnLogMode_correct). In
-                // it, undock started logging when Start Logging On Button Press was off. So,
-                // unless the host has set the triggers itself, they carry that on: "Host command
+                // it, undock started logging when Start Logging On Button Press was off. So the
+                // change that leaves "As before" carries that on in the triggers: "Host command
                 // or undock" where undock started logging, "Host command only" where it did not.
                 // The Java driver leaves them at 0, so a device it sets out of "As before" no
-                // longer starts logging at undock. Only a device read in "As before" carries it:
-                // one set to "As before" and back before a write keeps the triggers it holds.
+                // longer starts logging at undock.
+                //
+                // Not carried, so that the triggers stand as they are:
+                // - where the host has set them itself (`log_triggers_set`);
+                // - on a device read out of "As before" (`read_as_before`): set to "As before" and
+                //   back before a write, it keeps the triggers it holds;
+                // - where the byte holds triggers in "As before". A device in it reads with them
+                //   cleared, so these are a device's from another mode or a host's, in bytes the
+                //   configuration was made from again;
+                // - on a later change of mode, whatever Start Logging On Button Press has become
+                //   since.
+                // Back in "As before", the triggers this carried are cleared, as the firmware
+                // clears them, and the next change out of it carries what undock does there then.
+                let leaving = self.button_mode_as_before();
                 let undock_started = self.bits(EXPERIMENT_0, 5, 0x01) == 0;
+                let held = matches!(
+                    self.button_log_mode_field(TRIGGER_SHIFT, 0x03) as u8,
+                    event_channel::LOG_TRIGGERS_HOST_UNDOCK | event_channel::LOG_TRIGGERS_NONE
+                );
                 self.set_button_log_mode_field(0, event_channel::BUTTON_MASK, v);
-                if v != 0 && self.read_as_before && !self.log_triggers_set {
+                if v == 0 && self.triggers_carried {
+                    self.set_button_log_mode_field(TRIGGER_SHIFT, 0x03, 0);
+                    self.triggers_carried = false;
+                } else if v != 0
+                    && leaving
+                    && self.read_as_before
+                    && !self.log_triggers_set
+                    && !held
+                {
                     let triggers = if undock_started { 1 } else { 0 };
                     self.set_button_log_mode_field(TRIGGER_SHIFT, 0x03, triggers);
+                    self.triggers_carried = true;
                 }
             }
             "log_triggers" => {
                 self.log_triggers_set = true;
+                self.triggers_carried = false;
                 self.set_button_log_mode_field(TRIGGER_SHIFT, 0x03, v)
             }
             "ttl_input" => self.set_button_log_mode_field(5, 0x01, v),

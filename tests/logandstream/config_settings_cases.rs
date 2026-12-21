@@ -742,18 +742,28 @@ fn a_low_power_lis2dw12_takes_the_slowest_rate_that_keeps_up() {
     assert_eq!(off.get("wr_accel_rate"), Some(0));
 }
 
-/// A saved Shimmer3 LSM303AH configuration applies in any order: a rate code that only the other
-/// power mode has is not refused.
+/// A Shimmer3 LSM303AH's power mode is set before its rate. Neither order is refused, but the
+/// mode set last re-derives the rate from the sampling rate, as the driver's setLowPowerAccelWR
+/// does for every part, so a rate set first does not stay.
 #[test]
-fn an_lsm303ah_rate_and_power_mode_apply_in_either_order() {
-    let mut c = shimmer3();
-    assert_eq!(c.get("wr_accel_low_power"), Some(0));
-    c.set("wr_accel_rate", 12).unwrap();
-    c.set("wr_accel_low_power", 1).unwrap();
-    let mut d = shimmer3();
-    d.set("wr_accel_low_power", 1).unwrap();
-    d.set("wr_accel_rate", 12).unwrap();
-    assert_eq!(d.get("wr_accel_rate"), Some(12));
+fn an_lsm303ah_power_mode_is_set_before_its_rate() {
+    let mut mode_first = shimmer3();
+    assert_eq!(mode_first.get("wr_accel_low_power"), Some(0));
+    mode_first.set("wr_accel_low_power", 1).unwrap();
+    mode_first.set("wr_accel_rate", 12).unwrap();
+    assert_eq!(mode_first.get("wr_accel_rate"), Some(12));
+    assert_eq!(mode_first.get("wr_accel_low_power"), Some(1));
+
+    // The rate first: it takes its mode, and the mode set after it re-derives the rate, here
+    // power-down as the accel is off.
+    let mut rate_first = shimmer3();
+    rate_first.set("wr_accel_rate", 12).unwrap();
+    assert_eq!(rate_first.get("wr_accel_low_power"), Some(1));
+    let mut derived = shimmer3();
+    derived.set("wr_accel_low_power", 1).unwrap();
+    rate_first.set("wr_accel_low_power", 1).unwrap();
+    assert_eq!(rate_first.get("wr_accel_rate"), derived.get("wr_accel_rate"));
+    assert_ne!(rate_first.get("wr_accel_rate"), Some(12));
 }
 
 /// A Shimmer3's LSM303AH rate code that only the other power mode has puts the part in that mode:
