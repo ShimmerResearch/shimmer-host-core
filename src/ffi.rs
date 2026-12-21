@@ -247,7 +247,7 @@ use crate::verisense::{FirmwareVersion, HardwareVersion};
 /// 44: no new call. Every name says its product family (DEV-1737): `shimmer_host_core_logandstream_*`
 /// and `shimmer_host_core_smartdock_*` for what had no prefix or `smart_dock_`, with their types and
 /// constants. docs/C_ABI_RENAMES.md lists each old name beside its new one; nothing else changed.
-pub const ABI_VERSION: u32 = 47;
+pub const ABI_VERSION: u32 = 48;
 
 pub const SHIMMER_OK: i32 = 0;
 /// A null handle or pointer.
@@ -635,6 +635,8 @@ pub struct ShimmerLogAndStream {
     current_name_text: CString,
     /// The text last asked of the Bluetooth module's update.
     current_if820_text: CString,
+    /// The Bluetooth module's label last asked for (ABI 48).
+    current_module_label: CString,
     /// The memory last read by address, as `memory_read` and `memory_read_values` gave it.
     current_memory_read: Vec<u8>,
     current_memory_values: [f64; 2],

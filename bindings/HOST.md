@@ -534,7 +534,7 @@ go one at a time, but for battery and status reads, which may be asked while str
 **The Bluetooth module's update** runs the library's update over the link's update channel.
 - **Before it starts.** It is refused before anything is sent, unless:
   - the session is READY with nothing under way;
-  - the device is a Shimmer3R on LogAndStream v1.01.022 or later (`shimmer_host_core_if820_unsupported` says why not, and `_if820_unsupported_reason` gives the reason as a code);
+  - the device is a Shimmer3R on LogAndStream v1.01.022 or later (`shimmer_host_core_if820_unsupported` says why not, and `_if820_unsupported_reason` gives the reason as a code; for a test build's image, LogAndStream v1.01.027 or later, and `_if820_unsupported_for` and `_if820_unsupported_reason_for`);
   - the link has an update channel.
 - **While it runs:**
   - every other command fails, saying the update is running, a stream's start among them;
@@ -601,6 +601,23 @@ firmware clears on every write, always). Every binding has them:
   reason is NOT_LOGANDSTREAM or FIRMWARE_TOO_OLD.
 - **`logandstream_names_platform` and `logandstream_dock_names_platform`** give the platform that
   wrote the name record last read (`SHIMMER_LOGANDSTREAM_NAME_PLATFORM_*`; `namesPlatform`).
+
+### C ABI 48: an Infineon test build's image, and the module's label
+
+- **`logandstream_bluetooth_module_label` and `logandstream_dock_bluetooth_module_label`** name the
+  Bluetooth module from `read_bluetooth_module_version`'s text the way every app shows it:
+  `IF820 v1.4.18.18 test_249`, `RN4678 v1.23` (`bluetoothModuleLabel`). A host shows this, not the
+  text, which is long and differs between modules (`docs/SHIMMER3_BLUETOOTH_SESSION.md`, "The
+  module's label").
+- **`if820_module_build`** reads the Infineon test build the module runs (`if820ModuleBuild`).
+- **`if820_update_offered`** says whether an image is an update for the module, from its version,
+  its build and the builds of its own version it replaces (`if820UpdateOffered`). A host that
+  offers test builds lists, beside each image, the builds it replaces. **`if820_update_installed`**
+  says when the module runs it (`if820UpdateInstalled`): a host checks this once an update has run,
+  where it compared versions before.
+- **`if820_unsupported_reason_for` and `if820_unsupported_for`** refuse a test build's image to a
+  Shimmer3R before LogAndStream v1.01.027 (`SHIMMER_IF820_REASON_BUILD_NOT_REPORTED`), which a
+  firmware update mends.
 
 ### Reconnecting after a lost link (C ABI 33)
 

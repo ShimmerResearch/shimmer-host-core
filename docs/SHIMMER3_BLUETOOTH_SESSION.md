@@ -472,7 +472,8 @@ connection.
   module's own, whole: an RN4678's banner on a Shimmer3, the IF820's version on a Shimmer3R. It is
   kept as the Java driver's `parseBtModuleVerBytes` keeps it, however the reply is split. The
   firmware also answers it while streaming, but not in-stream, so the library sends it from READY
-  only.
+  only. `bluetooth_module_label` (C ABI 48) names the module from that text the way every host
+  shows it (below).
 - **`toggle_led`** flips the firmware's red-LED override (TOGGLE_LED), from READY or while
   streaming, when its ACK is taken from among the packets. A toggle unanswered while streaming is
   given up after 2 s. There is no command to set it, but the STATUS carries it (red LED on), so a
@@ -595,19 +596,62 @@ never answered, and the link stalls. So:
 - **`module_version`** reads the IF820's banner, as GET_BT_VERSION_STR returns it
   (`CYW20820 app=v01.04.18.18, …`).
 - **`update_available`** offers an image only to an older IF820, never to another module.
+- **`module_build`** reads the Infineon test build an IF820 runs (C ABI 48). Every build of one
+  EZ-Serial version reports the same version: test_249, test_250 and the public release all answer
+  `app=v01.04.18.18`. From LogAndStream v1.01.027 a Shimmer3R adds the name its module's boot
+  banner gives (`…, hardware=0x50, build=test_249`). A public release has none, and neither does a
+  module on earlier firmware, so it reads as a public release.
+- **`update_offered`** (C ABI 48) takes an image's version, its build (none for a public release)
+  and the builds of its own version it replaces, "release" for the public one. An older version is
+  always offered it, and a newer one never. The same version is offered it only when the build the
+  module runs is listed and is not the image's own. Test builds' names can't be put in order, so
+  the image says what it replaces. `update_available` is `update_offered` with no build and an
+  empty list.
+- **`update_installed`** (C ABI 48) says when the module runs an image: a newer version, or the
+  same version and the same build. A host reads the module's version back once an update has run,
+  and the same version on another build is the old image still running.
+- **`unsupported_for`** (C ABI 48) is `unsupported` for an image that may be a test build. A test
+  build's image needs LogAndStream v1.01.027 or later (BUILD_NOT_REPORTED), the first that names
+  the build. On earlier firmware a module on that build reads as the public release, so the update
+  would be offered again once it had run.
 - **`if820_crc32`** is the CRC-32 the update's VERIFY carries, for a host that checks a downloaded
   image against the CRC its source gives before it sends it (C ABI 47).
 - **`if820_unsupported_reason`** gives why a device's module may not be updated as a code (C ABI
   47): the versions are not known yet, the device is not a Shimmer3R, its firmware is not
   LogAndStream, or its LogAndStream is before v1.01.022. A firmware update mends the last two, so
   a host can offer one for those and not for the others. `if820_unsupported` is the same reason in
-  words.
+  words. `if820_unsupported_reason_for` and `if820_unsupported_for` (C ABI 48) add BUILD_NOT_REPORTED,
+  for a test build's image, which a firmware update mends too.
+
+### The module's label
+
+`logandstream_bluetooth_module_label` (and the dock's, C ABI 48) names the module from
+`read_bluetooth_module_version`'s text, so that every app shows it the same way
+(`src/logandstream/bluetooth_module.rs`):
+
+| Module | Text | Label |
+|---|---|---|
+| IF820, a public release | `CYW20820 app=v01.04.18.18, stack=…` | `IF820 v1.4.18.18` |
+| IF820, a test build | `…, hardware=0x50, build=test_249` | `IF820 v1.4.18.18 test_249` |
+| RN42 | `Ver 4.77 RN-42 01/05/10 …` | `RN42 v4.77` |
+| RN4678 | `RN4678 V1.23 06/30/2021 …` | `RN4678 v1.23` |
+
+- **The module's name, not its chip's.** The IF820 is Ezurio's module around Infineon's CYW20820,
+  as the RN modules are Microchip's. Its version is written as Ezurio writes it, without the
+  firmware's zero padding.
+- **The RN modules** are the Java driver's table (`BluetoothModuleVersionDetails`): the first row
+  whose banner the text contains wins, so an RN42 on 4.77 is not taken for an RN41.
+- **A text no rule knows** is shown as it came, on one line: its line breaks and runs of spaces
+  become one space, and the NULs a fixed buffer leaves are dropped.
+- **An empty text** is no label: the firmware read no module.
 
 ### The update in the C ABI
 
 Through the C ABI it is a handle of its own (`shimmer_host_core_if820_update_*`), fed what a link's
 update channel reports and drained of its steps, with `if820_unsupported`,
-`if820_unsupported_reason`, `if820_module_version`, `if820_update_available` and `if820_crc32`. The BLE links of TypeScript (Web Bluetooth), Swift (CoreBluetooth) and
+`if820_unsupported_reason`, `if820_module_version`, `if820_update_available` and `if820_crc32`.
+C ABI 48 adds `if820_module_build`, `if820_update_offered`, `if820_update_installed`,
+`if820_unsupported_reason_for` and `if820_unsupported_for`. The BLE links of TypeScript (Web Bluetooth), Swift (CoreBluetooth) and
 Python (bleak) reach the service, and their sessions run the update (`bindings/HOST.md`). The
 TypeScript and Swift Capture apps have an update view.
 

@@ -147,6 +147,12 @@ export class DockProtocol {
     return this.call((d, m, w) => this.core.logandstreamDockReadBluetoothModuleVersion(d, m, w), t);
   }
 
+  /** The Bluetooth module's label from `readBluetoothModuleVersion`'s text (C ABI 48), as
+   * `LogAndStreamProtocol.bluetoothModuleLabel`: null for an empty text. */
+  bluetoothModuleLabel(text: string): string | null {
+    return this.core.logandstreamDockBluetoothModuleLabel(this.handle(), text);
+  }
+
   /** Runs the factory self-test's suite (0 everything, 1 the LEDs, 2 the chips, 3 the LED states),
    * as over Bluetooth: FACTORY_TESTING, then one FACTORY_TEST_RESULT with the report, then READY.
    * Calls made meanwhile wait. */

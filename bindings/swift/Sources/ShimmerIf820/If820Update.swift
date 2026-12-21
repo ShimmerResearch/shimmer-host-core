@@ -168,6 +168,35 @@ public func if820UpdateAvailable(banner: String, latest: String) -> Bool {
     banner.withCString { b in latest.withCString { shimmer_host_core_if820_update_available(b, $0) } } == 1
 }
 
+/// Whether an image is an update for the module whose banner this is (C ABI 48). The image is
+/// EZ-Serial `version`; `build` is its test build's name, nil for a public release; `replaces` are
+/// the builds of its own version it replaces, "release" for the public one. An older version is
+/// always offered it and a newer one never. The same version is offered it only when the build the
+/// module runs is listed and is not the image's own: Infineon's test builds all report the same
+/// version, and their names can't be put in order.
+public func if820UpdateOffered(banner: String, version: String, build: String? = nil, replaces: [String] = []) -> Bool {
+    banner.withCString { b in
+        version.withCString { v in
+            (build ?? "").withCString { u in
+                replaces.joined(separator: ",").withCString { r in
+                    shimmer_host_core_if820_update_offered(b, v, u, r)
+                }
+            }
+        }
+    } == 1
+}
+
+/// Whether the module whose banner this is now runs the image of `version` and `build` (nil for a
+/// public release) (C ABI 48): what a host checks once an update has run. A newer version counts;
+/// the same version only with the same build.
+public func if820UpdateInstalled(banner: String, version: String, build: String? = nil) -> Bool {
+    banner.withCString { b in
+        version.withCString { v in
+            (build ?? "").withCString { u in shimmer_host_core_if820_update_installed(b, v, u) }
+        }
+    } == 1
+}
+
 /// The CRC-32 (IEEE) of `data`: the one the update's VERIFY carries (C ABI 47). A host checks a
 /// downloaded image against the CRC its source gives before it sends it.
 public func if820Crc32(_ data: Data) -> UInt32 {

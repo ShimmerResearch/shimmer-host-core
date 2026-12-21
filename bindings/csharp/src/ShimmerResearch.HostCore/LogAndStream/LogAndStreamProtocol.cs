@@ -779,6 +779,40 @@ namespace ShimmerResearch.HostCore.LogAndStream
         public string? If820ModuleVersion(string banner) =>
             Utf8.Read(Native.shimmer_host_core_if820_module_version(Handle, Utf8.Z(banner)));
 
+        /// <summary>
+        /// Why this device's Bluetooth module may not take an image (C ABI 48), as
+        /// <see cref="If820Unsupported"/>, for an image that is a test build when
+        /// <paramref name="testBuild"/>: one needs LogAndStream v1.01.027 or later, the first that names
+        /// the build the module runs; any other v1.01.022 or later. Null if it may.
+        /// </summary>
+        public string? If820UnsupportedFor(bool testBuild) =>
+            Utf8.Read(Native.shimmer_host_core_if820_unsupported_for(Handle, testBuild ? 1 : 0));
+
+        /// <summary><see cref="If820UnsupportedFor"/>'s reason as a code (C ABI 48).</summary>
+        public If820.Unsupported If820UnsupportedReasonFor(bool testBuild)
+        {
+            var reason = Native.shimmer_host_core_if820_unsupported_reason_for(Handle, testBuild ? 1 : 0);
+            Library.Check(reason, "protocol");
+            return (If820.Unsupported)reason;
+        }
+
+        /// <summary>
+        /// The Infineon test build an IF820 runs, from its banner (C ABI 48): "test_249" for
+        /// <c>..., build=test_249</c>, which LogAndStream v1.01.027 and later add. Null for a public
+        /// release and for another module.
+        /// </summary>
+        public string? If820ModuleBuild(string banner) =>
+            Utf8.Read(Native.shimmer_host_core_if820_module_build(Handle, Utf8.Z(banner)));
+
+        /// <summary>
+        /// The Bluetooth module's label, as every app shows it (C ABI 48), from
+        /// <see cref="ReadBluetoothModuleVersion"/>'s text: "IF820 v1.4.18.18 test_249", "RN4678 v1.23".
+        /// A text no rule knows comes back as it came, on one line; null for an empty text (no module
+        /// read).
+        /// </summary>
+        public string? BluetoothModuleLabel(string text) =>
+            Utf8.Read(Native.shimmer_host_core_logandstream_bluetooth_module_label(Handle, Utf8.Z(text)));
+
         // --- The battery, the status, the link ------------------------------------------------
 
         /// <summary>Reads the battery now: a Battery event when the reply comes (among the packets while streaming).</summary>

@@ -35,7 +35,7 @@ def replay(target, name: str, until: str = "") -> None:
 
 
 def test_the_binding_is_at_abi_47() -> None:
-    assert _native.ABI_VERSION == 47 == _native.lib().shimmer_host_core_abi_version()
+    assert _native.ABI_VERSION == 48 == _native.lib().shimmer_host_core_abi_version()
 
 
 def test_a_bank_is_replaced_in_the_configuration_under_edit() -> None:
@@ -76,7 +76,7 @@ def test_why_a_module_may_not_be_updated_is_a_code(trace: str, reason: Unsupport
         replay(p, trace, "if820unsupported")
         assert p.if820_unsupported_reason is reason
         assert (p.if820_unsupported is None) == (reason is Unsupported.NONE)
-    assert [int(r) for r in Unsupported] == [0, 1, 2, 3, 4]
+    assert [int(r) for r in Unsupported] == [0, 1, 2, 3, 4, 5]
 
 
 def test_a_name_record_says_which_platform_wrote_it() -> None:

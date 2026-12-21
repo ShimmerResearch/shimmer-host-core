@@ -218,13 +218,44 @@ final class If820Update implements Finalizable {
 bool if820UpdateAvailable({required String banner, required String latest}) =>
     using((a) => shimmer_host_core_if820_update_available(stringIn(a, banner), stringIn(a, latest))) == 1;
 
+/// Whether an image is an update for the module whose banner this is (C ABI 48). The image is
+/// EZ-Serial [version]; [build] is its test build's name, null for a public release; [replaces] are
+/// the builds of its own version it replaces, "release" for the public one. An older version is
+/// always offered it and a newer one never. The same version is offered it only when the build the
+/// module runs is listed and is not the image's own: Infineon's test builds all report the same
+/// version, and their names can't be put in order.
+bool if820UpdateOffered({
+  required String banner,
+  required String version,
+  String? build,
+  List<String> replaces = const [],
+}) =>
+    using(
+      (a) => shimmer_host_core_if820_update_offered(
+        stringIn(a, banner),
+        stringIn(a, version),
+        stringIn(a, build ?? ''),
+        stringIn(a, replaces.join(',')),
+      ),
+    ) ==
+    1;
+
+/// Whether the module whose banner this is now runs the image of [version] and [build] (null for a
+/// public release) (C ABI 48): what a host checks once an update has run. A newer version counts;
+/// the same version only with the same build.
+bool if820UpdateInstalled({required String banner, required String version, String? build}) =>
+    using(
+      (a) => shimmer_host_core_if820_update_installed(stringIn(a, banner), stringIn(a, version), stringIn(a, build ?? '')),
+    ) ==
+    1;
+
 /// The CRC-32 (IEEE) of [data]: the one the update's VERIFY carries (C ABI 47). A host checks a
 /// downloaded image against the CRC its source gives before it sends it.
 int if820Crc32(List<int> data) => using((a) => shimmer_host_core_if820_crc32(bytesIn(a, data), data.length));
 
 /// Why a device's module may not be updated, as `LogAndStreamProtocol.if820UnsupportedReason`
 /// gives it (C ABI 47, SHIMMER_IF820_REASON_*, in their order). A firmware update mends
-/// [notLogAndStream] and [firmwareTooOld]; the update was never for a device that is
+/// [notLogAndStream], [firmwareTooOld] and [buildNotReported]; the update was never for a device that is
 /// [notShimmer3R].
 enum If820Unsupported {
   /// The module may be updated.
@@ -241,6 +272,10 @@ enum If820Unsupported {
 
   /// A Shimmer3R on LogAndStream before v1.01.022.
   firmwareTooOld,
+
+  /// An image that is a test build, and a Shimmer3R on LogAndStream before v1.01.027, which does
+  /// not name the build its module runs (C ABI 48).
+  buildNotReported,
 }
 
 /// A Shimmer3R's Bluetooth module update services (Infineon's OTA firmware upgrade, and the same

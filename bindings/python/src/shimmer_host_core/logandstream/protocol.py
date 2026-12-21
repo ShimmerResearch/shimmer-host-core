@@ -1723,6 +1723,36 @@ class LogAndStreamProtocol:
         v = self._lib.shimmer_host_core_if820_module_version(self._protocol(), banner.encode("utf-8"))
         return None if v is None else v.decode("utf-8")
 
+    def if820_unsupported_for(self, test_build: bool) -> Optional[str]:
+        """Why this device's Bluetooth module may not take an image (C ABI 48), as
+        ``if820_unsupported``, for an image that is a test build when ``test_build``: one needs
+        LogAndStream v1.01.027 or later, the first that names the build the module runs; any other
+        v1.01.022 or later. None if it may."""
+        why = self._lib.shimmer_host_core_if820_unsupported_for(self._protocol(), 1 if test_build else 0)
+        return None if why is None else why.decode("utf-8")
+
+    def if820_unsupported_reason_for(self, test_build: bool) -> Unsupported:
+        """``if820_unsupported_for``'s reason as a code (C ABI 48)."""
+        reason = self._lib.shimmer_host_core_if820_unsupported_reason_for(self._protocol(), 1 if test_build else 0)
+        if reason < 0:
+            raise RuntimeError(f"the shimmer-host-core library refused the call ({reason})")
+        return Unsupported(reason)
+
+    def if820_module_build(self, banner: str) -> Optional[str]:
+        """The Infineon test build an IF820 runs, from its banner (C ABI 48): "test_249" for
+        ``..., build=test_249``, which LogAndStream v1.01.027 and later add. None for a public
+        release and for another module."""
+        b = self._lib.shimmer_host_core_if820_module_build(self._protocol(), banner.encode("utf-8"))
+        return None if b is None else b.decode("utf-8")
+
+    def bluetooth_module_label(self, text: str) -> Optional[str]:
+        """The Bluetooth module's label, as every app shows it (C ABI 48), from
+        ``read_bluetooth_module_version``'s text: "IF820 v1.4.18.18 test_249", "RN4678 v1.23". A
+        text no rule knows comes back as it came, on one line; None for an empty text (no module
+        read)."""
+        label = self._lib.shimmer_host_core_logandstream_bluetooth_module_label(self._protocol(), text.encode("utf-8"))
+        return None if label is None else label.decode("utf-8")
+
     def name_problem(self, field: NameField, text: str) -> Optional[str]:
         """Why ``text`` cannot be ``field`` on this device: empty, too long, not printable ASCII, a
         comma; None if it can."""

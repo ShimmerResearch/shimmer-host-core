@@ -176,6 +176,29 @@ export function if820UpdateAvailable(lib: HostCore, banner: string, latest: stri
   return lib.core.if820UpdateAvailable(banner, latest) === 1;
 }
 
+/** Whether an image is an update for the module whose banner this is (C ABI 48). The image is
+ * EZ-Serial `version`; `build` is its test build's name, null for a public release; `replaces` are
+ * the builds of its own version it replaces, "release" for the public one. An older version is
+ * always offered it and a newer one never. The same version is offered it only when the build the
+ * module runs is listed and is not the image's own: Infineon's test builds all report the same
+ * version, and their names can't be put in order. */
+export function if820UpdateOffered(
+  lib: HostCore,
+  banner: string,
+  version: string,
+  build: string | null = null,
+  replaces: readonly string[] = [],
+): boolean {
+  return lib.core.if820UpdateOffered(banner, version, build ?? "", replaces.join(",")) === 1;
+}
+
+/** Whether the module whose banner this is now runs the image of `version` and `build` (null for a
+ * public release) (C ABI 48): what a host checks once an update has run. A newer version counts;
+ * the same version only with the same build. */
+export function if820UpdateInstalled(lib: HostCore, banner: string, version: string, build: string | null = null): boolean {
+  return lib.core.if820UpdateInstalled(banner, version, build ?? "") === 1;
+}
+
 /** The CRC-32 (IEEE) of `data`, unsigned: the one the update's VERIFY carries (C ABI 47). A host
  * checks a downloaded image against the CRC its source gives before it sends it. */
 export function if820Crc32(lib: HostCore, data: Uint8Array): number {
@@ -183,8 +206,8 @@ export function if820Crc32(lib: HostCore, data: Uint8Array): number {
 }
 
 /** Why a device's module may not be updated, as `LogAndStreamProtocol.if820UnsupportedReason()`
- * gives it (C ABI 47). A firmware update mends `NOT_LOGANDSTREAM` and `FIRMWARE_TOO_OLD`; the
- * update was never for a device that is `NOT_SHIMMER3R`. */
+ * gives it (C ABI 47). A firmware update mends `NOT_LOGANDSTREAM`, `FIRMWARE_TOO_OLD` and
+ * `BUILD_NOT_REPORTED`; the update was never for a device that is `NOT_SHIMMER3R`. */
 export const If820Unsupported = {
   /** The module may be updated. */
   NONE: 0,
@@ -195,5 +218,8 @@ export const If820Unsupported = {
   NOT_LOGANDSTREAM: 3,
   /** A Shimmer3R on LogAndStream before v1.01.022. */
   FIRMWARE_TOO_OLD: 4,
+  /** An image that is a test build, and a Shimmer3R on LogAndStream before v1.01.027, which does
+   * not name the build its module runs (C ABI 48). */
+  BUILD_NOT_REPORTED: 5,
 } as const;
 export type If820Unsupported = (typeof If820Unsupported)[keyof typeof If820Unsupported];

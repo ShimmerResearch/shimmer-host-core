@@ -37,6 +37,9 @@ public enum If820Unsupported: Int32, CaseIterable, Sendable {
     case notLogAndStream = 3
     /// A Shimmer3R on LogAndStream before v1.01.022.
     case firmwareTooOld = 4
+    /// An image that is a test build, and a Shimmer3R on LogAndStream before v1.01.027, which does
+    /// not name the build its module runs (C ABI 48).
+    case buildNotReported = 5
 }
 
 /// The four names, each a prefix the device completes with its MAC's last four hex digits but the

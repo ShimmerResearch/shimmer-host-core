@@ -171,6 +171,13 @@ class DockProtocol:
             self._lib.shimmer_host_core_logandstream_dock_read_bluetooth_module_version, monotonic_ms, wall_ms
         )
 
+    def bluetooth_module_label(self, text: str) -> Optional[str]:
+        """The Bluetooth module's label from ``read_bluetooth_module_version``'s text (C ABI 48), as
+        ``LogAndStreamProtocol.bluetooth_module_label``: None for an empty text."""
+        return _text(
+            self._lib.shimmer_host_core_logandstream_dock_bluetooth_module_label(self._dock(), text.encode("utf-8"))
+        )
+
     def start_factory_test(
         self, suite: int, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
     ) -> Output:

@@ -682,6 +682,31 @@ final class LogAndStreamProtocol implements Finalizable {
   String? if820ModuleVersion(String banner) =>
       using((a) => string(shimmer_host_core_if820_module_version(_handle, stringIn(a, banner))));
 
+  /// Why this device's Bluetooth module may not take an image (C ABI 48), as [if820Unsupported],
+  /// for an image that is a test build when [testBuild]: one needs LogAndStream v1.01.027 or later,
+  /// the first that names the build the module runs; any other v1.01.022 or later. Null if it may.
+  String? if820UnsupportedFor({required bool testBuild}) =>
+      string(shimmer_host_core_if820_unsupported_for(_handle, testBuild ? 1 : 0));
+
+  /// [if820UnsupportedFor]'s reason as a code (C ABI 48).
+  If820Unsupported if820UnsupportedReasonFor({required bool testBuild}) {
+    final reason = shimmer_host_core_if820_unsupported_reason_for(_handle, testBuild ? 1 : 0);
+    check(reason);
+    return If820Unsupported.values[reason];
+  }
+
+  /// The Infineon test build an IF820 runs, from its banner (C ABI 48): "test_249" for
+  /// `..., build=test_249`, which LogAndStream v1.01.027 and later add. Null for a public release
+  /// and for another module.
+  String? if820ModuleBuild(String banner) =>
+      using((a) => string(shimmer_host_core_if820_module_build(_handle, stringIn(a, banner))));
+
+  /// The Bluetooth module's label, as every app shows it (C ABI 48), from
+  /// [readBluetoothModuleVersion]'s text: "IF820 v1.4.18.18 test_249", "RN4678 v1.23". A text no
+  /// rule knows comes back as it came, on one line; null for an empty text (no module read).
+  String? bluetoothModuleLabel(String text) =>
+      using((a) => string(shimmer_host_core_logandstream_bluetooth_module_label(_handle, stringIn(a, text))));
+
   /// Reads the battery now: a BATTERY event when the reply comes.
   Output readBattery({int? monotonicMs, int? wallMs}) =>
       _call(monotonicMs, wallMs, (p, m, w) => shimmer_host_core_logandstream_read_battery(p, m, w));

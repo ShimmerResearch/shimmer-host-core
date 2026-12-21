@@ -190,6 +190,12 @@ public final class DockProtocol {
         try call(monotonicMs, wallMs) { shimmer_host_core_logandstream_dock_read_bluetooth_module_version($0, $1, $2) }
     }
 
+    /// The Bluetooth module's label from `readBluetoothModuleVersion`'s text (C ABI 48), as
+    /// `LogAndStreamProtocol.bluetoothModuleLabel`: nil for an empty text.
+    public func bluetoothModuleLabel(_ text: String) -> String? {
+        text.withCString { string(shimmer_host_core_logandstream_dock_bluetooth_module_label(d, $0)) }
+    }
+
     /// Runs the factory self-test's suite (0 everything, 1 the LEDs, 2 the chips, 3 the LED states),
     /// as over Bluetooth: FACTORY_TESTING, then one FACTORY_TEST_RESULT with the report, then READY.
     /// Calls made meanwhile wait.

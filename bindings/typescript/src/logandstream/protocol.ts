@@ -701,6 +701,34 @@ export class LogAndStreamProtocol {
     return this.core.if820ModuleVersion(this.handle(), banner);
   }
 
+  /** Why this device's Bluetooth module may not take an image (C ABI 48), as `if820Unsupported`,
+   * for an image that is a test build when `testBuild`: one needs LogAndStream v1.01.027 or later,
+   * the first that names the build the module runs; any other v1.01.022 or later. Null if it may. */
+  if820UnsupportedFor(testBuild: boolean): string | null {
+    return this.core.if820UnsupportedFor(this.handle(), testBuild);
+  }
+
+  /** `if820UnsupportedFor`'s reason as a code (`If820Unsupported`, C ABI 48). */
+  if820UnsupportedReasonFor(testBuild: boolean): number {
+    const reason = this.core.if820UnsupportedReasonFor(this.handle(), testBuild);
+    if (reason < 0) throw new Error(`the shimmer-host-core library refused the call (${reason})`);
+    return reason;
+  }
+
+  /** The Infineon test build an IF820 runs, from its banner (C ABI 48): "test_249" for
+   * `..., build=test_249`, which LogAndStream v1.01.027 and later add. Null for a public release
+   * and for another module. */
+  if820ModuleBuild(banner: string): string | null {
+    return this.core.if820ModuleBuild(this.handle(), banner);
+  }
+
+  /** The Bluetooth module's label, as every app shows it (C ABI 48), from
+   * `readBluetoothModuleVersion`'s text: "IF820 v1.4.18.18 test_249", "RN4678 v1.23". A text no
+   * rule knows comes back as it came, on one line; null for an empty text (no module read). */
+  bluetoothModuleLabel(text: string): string | null {
+    return this.core.logandstreamBluetoothModuleLabel(this.handle(), text);
+  }
+
   /** The most characters of `field` this device carries (8 for a Shimmer3's BLE prefix). */
   nameLimit(field: NameField): number {
     return this.core.logandstreamNameLimit(this.handle(), field);

@@ -11,6 +11,9 @@ pub const SHIMMER_IF820_REASON_UNKNOWN: i32 = 1;
 pub const SHIMMER_IF820_REASON_NOT_SHIMMER3R: i32 = 2;
 pub const SHIMMER_IF820_REASON_NOT_LOGANDSTREAM: i32 = 3;
 pub const SHIMMER_IF820_REASON_FIRMWARE_TOO_OLD: i32 = 4;
+/// ABI 48: an image of a test build, and a Shimmer3R on LogAndStream before v1.01.027, which
+/// would not name the build its module runs (`if820_unsupported_reason_for`).
+pub const SHIMMER_IF820_REASON_BUILD_NOT_REPORTED: i32 = 5;
 
 pub const SHIMMER_IF820_STEP_NONE: i32 = 0;
 /// Find the update service, its two characteristics, and subscribe: values `[attempt]`.
@@ -449,4 +452,125 @@ pub unsafe extern "C" fn shimmer_host_core_if820_update_available(
         (Some(b), Some(l)) => i32::from(crate::if820::update_available(b, l)),
         _ => SHIMMER_ERROR_ARGUMENT,
     }
+}
+
+/// ABI 48. Why this device's module may not take an image, as if820_unsupported_reason, for an
+/// image that is a test build when `test_build` is 1: one needs LogAndStream v1.01.027 or later
+/// (SHIMMER_IF820_REASON_BUILD_NOT_REPORTED), any other v1.01.022 or later.
+/// `SHIMMER_ERROR_ARGUMENT` for a null handle.
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_if820_unsupported_reason_for(
+    p: *mut ShimmerLogAndStream,
+    test_build: i32,
+) -> i32 {
+    if p.is_null() {
+        return SHIMMER_ERROR_ARGUMENT;
+    }
+    with(p, SHIMMER_ERROR_INTERNAL, |p| {
+        let model = p.protocol.model();
+        let known = known_hardware(&p.protocol).is_some();
+        crate::if820::unsupported_reason_for(
+            known.then_some(model.hardware_version),
+            known.then_some(model.firmware_identifier),
+            known.then_some(model.firmware_version),
+            test_build != 0,
+        )
+        .map_or(0, |why| why as i32)
+    })
+}
+
+/// ABI 48. if820_unsupported_reason_for in words; null if the module may take the image. Valid
+/// until the next of these update calls.
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_if820_unsupported_for(
+    p: *mut ShimmerLogAndStream,
+    test_build: i32,
+) -> *const c_char {
+    with(p, ptr::null(), |p| {
+        let model = p.protocol.model();
+        let known = known_hardware(&p.protocol).is_some();
+        let why = crate::if820::unsupported_for(
+            known.then_some(model.hardware_version),
+            known.then_some(model.firmware_identifier),
+            known.then_some(model.firmware_version),
+            test_build != 0,
+        );
+        match why {
+            Some(why) => {
+                p.current_if820_text = c_string(&why);
+                p.current_if820_text.as_ptr()
+            }
+            None => ptr::null(),
+        }
+    })
+}
+
+/// ABI 48. The Infineon test build an IF820 runs, from its banner (read_bluetooth_module_version's
+/// text, `…, build=test_249`): "test_249". Null for a public release, for another module and for
+/// a null string. Valid until the next of these update calls.
+///
+/// # Safety
+/// `banner` must be null or a NUL-terminated string.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_host_core_if820_module_build(
+    p: *mut ShimmerLogAndStream,
+    banner: *const c_char,
+) -> *const c_char {
+    let Some(banner) = host_str(banner) else {
+        return ptr::null();
+    };
+    with(p, ptr::null(), |p| match crate::if820::module_build(banner) {
+        Some(build) => {
+            p.current_if820_text = c_string(&build);
+            p.current_if820_text.as_ptr()
+        }
+        None => ptr::null(),
+    })
+}
+
+/// ABI 48. 1 if an image is an update for the module whose banner this is, 0 if not
+/// (`if820::update_offered`). The image is EZ-Serial `version`; `build` is its test build's name,
+/// null for a public release; `replaces` lists the builds of the image's own version it replaces,
+/// separated by commas, "release" for the public one, null or empty for none. An older version is
+/// always offered it, a newer one never. `SHIMMER_ERROR_ARGUMENT` for a null banner or version.
+///
+/// # Safety
+/// Each string must be null or NUL-terminated.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_host_core_if820_update_offered(
+    banner: *const c_char,
+    version: *const c_char,
+    build: *const c_char,
+    replaces: *const c_char,
+) -> i32 {
+    let (Some(banner), Some(version)) = (host_str(banner), host_str(version)) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    let build = host_str(build).filter(|b| !b.is_empty());
+    let replaces: Vec<&str> = host_str(replaces)
+        .map(|r| r.split(',').map(str::trim).filter(|r| !r.is_empty()).collect())
+        .unwrap_or_default();
+    catch_unwind(|| i32::from(crate::if820::update_offered(banner, version, build, &replaces)))
+        .unwrap_or(SHIMMER_ERROR_INTERNAL)
+}
+
+/// ABI 48. 1 if the module whose banner this is now runs an image of `version` and `build` (null
+/// for a public release), 0 if not (`if820::update_installed`): what a host waits for once an
+/// update has run. A newer version counts; the same version only with the same build.
+/// `SHIMMER_ERROR_ARGUMENT` for a null banner or version.
+///
+/// # Safety
+/// Each string must be null or NUL-terminated.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_host_core_if820_update_installed(
+    banner: *const c_char,
+    version: *const c_char,
+    build: *const c_char,
+) -> i32 {
+    let (Some(banner), Some(version)) = (host_str(banner), host_str(version)) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    let build = host_str(build).filter(|b| !b.is_empty());
+    catch_unwind(|| i32::from(crate::if820::update_installed(banner, version, build)))
+        .unwrap_or(SHIMMER_ERROR_INTERNAL)
 }
