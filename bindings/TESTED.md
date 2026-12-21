@@ -82,10 +82,9 @@ Span has run over a link from TypeScript and Python on Windows only ([Verisense]
 3. The C# README says Bluetooth Classic to Shimmers from a Mac has not been reliable. If C# does not
    claim it there, these two cells become –.
 
-**Owed beyond the table:** Python, the multi-slot base. Dart and Flutter have not yet run on a
-phone.
+**Owed beyond the table:** Python, the multi-slot base.
 
-Every ✅ links, through the binding's row in the matrix below, to its run.
+A ✅ cell names the unit, not the run: the run is in that binding's row of the matrix below.
 
 The Unity package (`bindings/csharp/unity`, DEV-1770) is the C# binding in Unity, pre-alpha, with no tag of its own: it has run in the editor and a Windows player on the recorded sensor, and on an Android phone with a Shimmer3R over BLE (the matrix's C# in Unity row).
 
