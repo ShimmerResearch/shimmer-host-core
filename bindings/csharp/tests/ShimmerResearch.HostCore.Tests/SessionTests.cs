@@ -213,6 +213,25 @@ namespace ShimmerResearch.HostCore.Tests
         }
 
         [Fact]
+        public async Task AListingTheCardRefusesThrowsWithItsResultAndTheFirmwaresStatus()
+        {
+            const string session = "DefaultTrial_1790927000/Shimmer_2F31-000";
+            using var link = Sensor("sd_card_companions");
+            await using var s = new ShimmerSession(link);
+            await Within(s.OpenAsync());
+            Assert.Equal(2, (await Within(s.SdListAllAsync($"events/{session}"))).Count);
+            // The card has no audio folder for this session: FatFs FR_NO_PATH, not a listing that failed.
+            var e = await Assert.ThrowsAsync<SdListingException>(() => Within(s.SdListAllAsync($"audio/{session}")));
+            Assert.IsAssignableFrom<ShimmerSessionException>(e); // still a session exception, with the listing's message
+            Assert.Equal(e.Result.Message, e.Message);
+            Assert.StartsWith($"SD listing of audio/{session}: refused", e.Message);
+            Assert.Equal(5, e.Status);
+            Assert.False(e.Result.Complete);
+            Assert.Equal($"audio/{session}", e.Path);
+            Assert.Equal(0, e.Listed);
+        }
+
+        [Fact]
         public async Task ReadsTheSdCardsFreeSpaceListsADirectoryWholeAndDownloadsAFileInOrder()
         {
             using var link = Sensor("sd_free_space", "sd_list_directory_paged", "sd_download_two_windows");

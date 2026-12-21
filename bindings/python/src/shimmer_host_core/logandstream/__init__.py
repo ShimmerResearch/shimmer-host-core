@@ -117,6 +117,7 @@ from .session import (
     ConfigurationResult,
     DataRateResult,
     LoggingResult,
+    SdListingError,
     Session,
     SessionError,
 )
@@ -180,6 +181,7 @@ __all__ = [
     "SdResult",
     "SdSession",
     "Session",
+    "SdListingError",
     "SessionError",
     "SrBoard",
     "StreamResumeAction",

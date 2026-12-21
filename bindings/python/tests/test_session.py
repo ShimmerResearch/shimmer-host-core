@@ -28,6 +28,7 @@ from shimmer_host_core.logandstream import (
     EventRecord,
     EventStreamResult,
     Format,
+    SdListingError,
     Session,
     SessionError,
     TimelineSource,
@@ -146,6 +147,20 @@ def test_the_sd_configuration_file_update_refused_while_logging_says_so() -> Non
         assert not result.complete
         assert result.message.startswith("SD configuration file update: refused (NACK)")
         assert s.state is State.READY
+
+
+def test_a_listing_the_card_refuses_raises_with_its_result_and_the_firmwares_status() -> None:
+    session = "DefaultTrial_1790927000/Shimmer_2F31-000"
+    with Session(TraceLink("sd_card_companions", pace=FAST)) as s:
+        assert len(s.sd_list_all(f"events/{session}")) == 2
+        # The card has no audio folder for this session: FatFs FR_NO_PATH, not a listing that failed.
+        with pytest.raises(SdListingError) as raised:
+            s.sd_list_all(f"audio/{session}")
+        e = raised.value
+        assert isinstance(e, SessionError), "still a SessionError, with the listing's message"
+        assert str(e) == e.result.message and str(e).startswith(f"SD listing of audio/{session}: refused")
+        assert e.status == 5 and not e.result.complete
+        assert e.path == f"audio/{session}" and e.listed == 0
 
 
 def test_the_sd_card_is_listed_whole_and_a_file_downloaded_in_order() -> None:
