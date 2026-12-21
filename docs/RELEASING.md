@@ -41,14 +41,8 @@ commits count", below, says which results stand together.
 3. **Its HIL runner:** the runner's quick group passes against real units, over each link the
    binding claims, as `hil/SPEC.md` defines the items and their pass and fail rules. Each link is
    run on at least one Shimmer3 and one Shimmer3R, each on the latest LogAndStream release, with
-   the firmware recorded. It is per link **and per operating system the binding claims**: a link
-   claimed on Windows, macOS and Linux passes on each of the three. The core is the same
-   everywhere, and the trace replays prove that. The link is not: each operating system brings its
-   own Bluetooth stack and serial ports. A browser uses the system's, so Chrome on Linux talks BLE
-   through BlueZ, as Python there does. The readiness table in
-   [bindings/TESTED.md](../bindings/TESTED.md#ready-to-release) lists the operating systems each
-   binding claims. A binding that does not support a link on an operating system says so in its
-   README, and the table marks it not claimed rather than owed.
+   the firmware recorded. It is per link, not per operating system: a link passes once on any
+   platform the binding runs on, and the matrix says which.
    An item passes once it has passed over each link, on each unit it covers: the whole group
    need not pass in one run. An item that failed is run again, and the failure and the rerun are
    recorded as two runs.
@@ -56,6 +50,14 @@ commits count", below, says which results stand together.
    RN4678 module, where the streaming keep-alive matters (`bindings/HOST.md`).
 4. **The record:** each run is a file in `bindings/test-runs/` and its cells in
    `bindings/TESTED.md`, failures included. The run file names the commit it was made at.
+5. **What the tag says it was tested on.** The gate asks for each link once, on any operating
+   system, so a release says where it was tested rather than waiting on every one. Each tag gets
+   a row in TESTED.md's [released table](../bindings/TESTED.md#released): the operating systems and
+   links its runs covered, the firmware, and each claimed operating system where it has not run.
+   The release notes say the same.
+6. **No known failure on a claimed operating system.** A link that failed on an operating system
+   the binding claims is fixed before the tag. Otherwise the binding stops claiming that link
+   there, in its README and the release notes.
 
 **Which commits count.** Results made at different commits stand together when nothing the
 binding is built from changed between them. That is the core (`src/`, `include/`, `Cargo.toml`,
@@ -135,8 +137,10 @@ Verisense, so its support stays in the library and the bindings, unreleased, unt
      publish fails, re-run that job.
    - **The other bindings:** tag the commit `<binding>-v<version>`, push the tag, and draft the
      GitHub Release with the binding's package, by hand until each has its own workflow.
-5. Write the release notes: the version and C ABI, what changed for this binding since its last
-   release, the units and firmware it was tested against with a link to each run, and any waiver.
+5. Write the release notes: the version and C ABI, and what changed for this binding since its
+   last release. Then the operating systems, links and firmware it was tested on, with a link to
+   each run, where it was not tested, and any waiver. Add the tag's row to TESTED.md's released table in the
+   same change as its last run's record.
 6. Bump the version on `main` when the last binding of a wave has released from it.
 
 ## Still to build

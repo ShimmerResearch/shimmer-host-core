@@ -67,32 +67,29 @@ results. Each one also ships Shimmer Capture, an example app that streams, confi
 | Dart | `dart:ffi`, with a build hook that builds the core; BLE for Flutter | Dart, Flutter | [bindings/dart](bindings/dart/README.md) |
 
 What a transport and a host must do in each binding is in [bindings/HOST.md](bindings/HOST.md).
-## What has been tested on a device
+## Releases and what they were tested on
 
-"Runs on" above is where a binding builds and its tests pass. This table says where each one has
-actually run against a real device, by product family. **Recordings only** means the binding
-replays the conformance traces and recorded sessions on every platform it builds for, but nothing
-has run against a device over a link.
+Each binding is released on its own, under its own tag. "Runs on" above is where a binding builds
+and its tests pass. This table is where each release was tested against a device, and where it
+was not.
 
-| Binding | Shimmer3 and Shimmer3R | Verisense | NeuroLynQ (the Span) |
+| Binding | Latest release | Tested on a device | Not tested on a device |
 |---|---|---|---|
-| Python | Windows, macOS, Linux | Recordings only | Windows |
-| TypeScript in Chrome | Windows, macOS | Recordings only | Windows (in Node) |
-| Java | Windows, macOS | Recordings only | Recordings only |
-| C# | Windows, macOS | Recordings only | Recordings only |
-| Swift | macOS | Recordings only | Recordings only |
-| Dart and Flutter | macOS | Recordings only | Recordings only |
-| React Native | Android | Recordings only | Recordings only |
-| Android (the AAR) | Android | Recordings only | Not yet |
+| Python | `python-v0.1.0`, C ABI 40 | Windows: BLE, Bluetooth Classic. Linux: Bluetooth Classic, and BLE on a Shimmer3R | macOS. BLE to a Shimmer3 from Linux fails |
+| TypeScript, in Chrome | `web-v0.1.0`, C ABI 40 | Windows: BLE, Bluetooth Classic, USB. macOS: BLE, USB | Linux. Bluetooth Classic on macOS |
+| Java, C#, Swift, Dart and Flutter, React Native, Android | Not released yet: build from `main` | – | – |
 
-**No binding has a Verisense link yet.** The library has the Verisense protocol, held to recorded
-sessions, but a host must supply the BLE link itself, and none has been run against a device.
+Each release is tested on a Shimmer3 (LogAndStream v1.01.015) and a Shimmer3R (v1.01.031).
+[bindings/TESTED.md](bindings/TESTED.md#released) has the runs behind each cell, and what `main`
+has run on since.
 
-An operating system in this table means the binding has run there on at least one device and
-link, not that every link passed there. What has passed on which operating system, link and unit,
-and what each binding still owes before release, is in
-[bindings/TESTED.md](bindings/TESTED.md#ready-to-release). Update this table when a cell's
-operating systems change, in the same change as the run's record.
+The other devices are not part of a release's tests yet:
+
+- **Verisense:** no binding has a Verisense link yet. Every binding's tests replay recorded
+  Verisense sessions, but none has run against a device.
+- **NeuroLynQ:** the Span has run over USB from Python, and from TypeScript in Node, on Windows.
+  The other bindings' tests replay recorded Span sessions, except the Android binding's, which do
+  not build at present.
 
 ## Getting started: Python on Ubuntu
 
