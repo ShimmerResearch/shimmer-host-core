@@ -215,6 +215,52 @@ dock never inquires, so they wait on the configuration, not on the channels: non
 *Added in C ABI 36, in every binding. Tests: `tests/logandstream/dock.rs`; traces
 `dock_calibrations_shimmer3r` and `dock_calibration_warning_stale_ln_accel_default`.*
 
+### The unit's calibrations, given by the host
+
+A unit read through a dock or its USB port gives its configuration and no calibration dump. Its
+calibrations are in a file it keeps on its SD card, `/Calibration/calib_<MAC>`, which is a
+calibration dump byte for byte. The host reads that file once the card is a drive, and gives it to
+the configuration.
+
+What the firmware does, on a Shimmer3 and a Shimmer3R alike:
+
+- **A configuration written through a dock is stored as it is.** The calibration dump is not
+  touched (`shimmer_dock_usart.c`, UART_PROP_INFOMEM). Over Bluetooth, SET_INFOMEM also files the
+  calibration blocks in the dump.
+- **At undock, while not sensing, the card's file wins.** The file is read into the dump. Each
+  sensor's calibration for its range in use is then written from the dump into the configuration
+  and the SD header (`LogAndStream_syncConfigAndCalibOnSd`). With no file, the file is written from
+  the dump.
+
+So a calibration block written through a dock lasts until undock, unless the file holds it too.
+After a docked configuration write the host writes the file as well, as Consensys does
+(`AbstractDock.parseCalibDumpFile` at dock, `writeCalibFile` after the configuration).
+
+A `Configuration` has three calls for this:
+
+- **`apply_calibration_dump(bytes)`** takes the file's bytes, or a GET_CALIB_DUMP reply. Each
+  record for a sensor and range the device has replaces what the configuration held. A blank or
+  short record, and one for a sensor the device does not carry, are passed over. It gives how many
+  records it took: 0 means the bytes were not this kind of device's dump. No configuration byte
+  changes. A range change then writes the unit's own calibration for the new range, where without
+  the file it writes the range's default.
+- **`set_calibration_for_range(sensor, range, …)`** holds a calibration a person typed, for any
+  range the device has. For the range in use the sensor's block takes it. For another range no byte
+  changes, and a later change to that range writes it.
+- **`calibration_dump()`** gives the dump to write to the card: every sensor and range the device
+  has, with the configuration's blocks folded in under their ranges in use, as the firmware files
+  a configuration written over Bluetooth (`ShimCalib_configBytesWriteToCalibDump`). A Shimmer3
+  LSM303DLHC's mag block goes in under the mag range the bytes set. A record for a sensor the
+  device does not carry is left out, as when the Java driver regenerates a dump.
+
+The library touches no file system: the host reads and writes the file.
+
+The Java driver leaves the Shimmer3R out of both steps (`ShimmerVerObject.isSupportedCalibDump`).
+The Shimmer3R firmware runs the same undock sync, so the library follows the firmware.
+
+*In the core from DEV-1801; the C ABI and the bindings follow. Tests:
+`tests/logandstream/calibration_from_host.rs`.*
+
 ### Calibrations apart from a device
 
 A host that shows, edits and saves calibrations with no device connected, from a file or to one,
