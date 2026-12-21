@@ -136,13 +136,15 @@
  * The unit's calibrations, given by the host (ABI 48). A unit read through a dock or its USB port
  * (config_new_from_dock, config_new) gives its configuration and no calibration dump, so a range
  * change can only write the new range's default. Its calibrations are in the file it keeps on its
- * SD card, /Calibration/calib_<MAC>, a calibration dump byte for byte, which the host reads once
- * the card is a drive. config_apply_calibration_dump takes that file: a range change then writes
- * the unit's own calibration for the new range. config_set_calibration_for_range holds a
- * calibration a person typed, for any range. After the configuration is written through the dock,
- * the host writes config_calibration_dump to the same file: at undock the unit reads the file and
- * sets each block from it, so a block written without the file lasts only until then. With no
- * file given there is no dump to write, and the unit writes its own file at undock.
+ * SD card, /Calibration/calib_<XXXX> (the last four hex digits of its MAC), a calibration dump
+ * byte for byte, which the host reads once the card is a drive. Docked, that file is the unit's
+ * calibration: at undock the unit sets each block from it. config_apply_calibration_dump takes it:
+ * the blocks for the ranges in use take its records, and a range change then writes the unit's own
+ * calibration for the new range. config_set_calibration_for_range holds a calibration a person
+ * typed, for any range; once one is typed, the host writes config_calibration_dump to the same
+ * file after the configuration is written through the dock, or the unit sets the block back from
+ * the file at undock. With no file given there is no dump to write, and the unit writes its own
+ * file at undock.
  *
  * The data-rate test. From READY, start_data_rate_test runs the firmware's SET_DATA_RATE_TEST for
  * the given time: the device sends test packets as fast as the link carries them and the core
@@ -2282,8 +2284,10 @@ int32_t shimmer_host_core_logandstream_config_set_exg_registers(ShimmerLogAndStr
 /* ABI 48. The unit's calibrations, given by the host (above). config_apply_calibration_dump
  * takes a calibration dump, the card's file or a GET_CALIB_DUMP reply: each record for a sensor and
  * range the device has replaces what the configuration held, except one for a range a calibration
- * was typed for. No configuration byte changes. It returns how many records it took, 0 for bytes
- * that are not this kind of device's dump; SHIMMER_ERROR_ARGUMENT for a null pointer with a length.
+ * was typed for. Docked, the card's file is the unit's calibration, so the block for a range in use
+ * takes the file's record where the two differ; no other byte changes. It returns how many records
+ * it took, 0 for bytes that are not this kind of device's dump (nothing changes); SHIMMER_ERROR_ARGUMENT
+ * for a null pointer with a length.
  * config_set_calibration_for_range sets a sensor's calibration (its dump sensor ID) at any of its
  * ranges, as write_calibration takes the values (offset 3, sensitivity 3, alignment 9 by rows),
  * dated calib_time_ms (milliseconds since 1970, the host's clock): for the range in use the

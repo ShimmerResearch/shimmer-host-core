@@ -436,10 +436,12 @@ impl Configuration {
 // - Unless a calibration was written over Bluetooth while the unit was docked
 //   (ShimBt_updateCalibDumpFile sets the RAM calibration flag). Then undock writes the dump to the
 //   file instead, and does not set the configuration from it.
-// So a calibration block written through a dock lasts only until undock, unless the file holds it
-// too: after a docked configuration write the host writes the file as well, as Consensys does
-// (AbstractDock.writeCalibFile, after the configuration). The file wins over a block the host did
-// not change, as it does at undock, so the dump to write holds the file's record there.
+// So, docked, the card's file is the unit's calibration: a calibration block written through a
+// dock lasts only until undock, unless the file holds it too. Consensys reads the file at dock
+// (AbstractDock.parseCalibDumpFile, FILE_DUMP, which outranks INFOMEM), so the configuration it
+// writes carries the file's records in its blocks, and it writes the file after the configuration
+// (AbstractDock.writeCalibFile). The library does the same: a file given puts its records in the
+// blocks for the ranges in use, and the dump to write holds the file's records.
 
 impl Configuration {
     /// Takes the unit's calibrations from a calibration dump the host read: the bytes of the SD
@@ -450,12 +452,15 @@ impl Configuration {
     /// the device does not have are passed over, and so is a range a person typed a calibration
     /// for (`set_calibration_for_range`), which the file is older than.
     ///
-    /// The configuration bytes are not changed. A block the host does not change is left as the
-    /// unit holds it: at undock the unit sets it from the file. A range change then writes the
-    /// unit's own calibration for the new range. Gives how many records were taken: 0 means the
-    /// bytes were not this kind of device's calibration dump, and leaves no dump to write back.
+    /// Docked, the card's file is the unit's calibration: at undock the unit sets each block for a
+    /// range in use from it. So the block for a range in use takes the file's record now, where
+    /// the two differ (a block an earlier docked range change set to the range's default, say), as
+    /// the configuration Consensys writes does; the bytes change nowhere else. A range change then
+    /// writes the unit's own calibration for the new range. Gives how many records were taken: 0
+    /// means the bytes were not this kind of device's calibration dump, changes nothing, and
+    /// leaves no dump to write back.
     pub fn apply_calibration_dump(&mut self, dump: &[u8]) -> usize {
-        let mut taken = 0;
+        let mut taken = Vec::new();
         for r in CalibrationFile::parse(dump).records {
             let key = (r.java_sensor_id(), r.range);
             let Some((_, c)) = self.calibrations.iter_mut().find(|(k, _)| *k == key) else {
@@ -466,12 +471,20 @@ impl Configuration {
                 continue;
             }
             c.parse_dump_record(r.time, &r.bytes, FILE_DUMP);
-            taken += 1;
+            taken.push(key);
         }
-        if taken > 0 {
+        for (at, sensor_id, range) in self.filed_blocks() {
+            if !taken.contains(&(sensor_id, range)) {
+                continue;
+            }
+            if let Some(record) = self.held(sensor_id, range).map(|c| c.record()) {
+                self.bytes[at..at + 21].copy_from_slice(&record);
+            }
+        }
+        if !taken.is_empty() {
             self.dump_given = true;
         }
-        taken
+        taken.len()
     }
 
     /// Sets the unit's calibration for a sensor at any of its ranges, as a person types one: set

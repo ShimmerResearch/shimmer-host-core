@@ -287,12 +287,12 @@ fn a_typed_calibration_is_held_for_its_range_with_no_dump_given() {
 }
 
 /// A block the unit holds that differs from its card's file, such as the range's default an
-/// earlier docked range change wrote while the unit stayed docked, gives way to the file's record
-/// in the dump to write back. At undock the unit sets the block from the file, so the file's
-/// record is the unit's. The block itself is left as the unit holds it, until the host changes it:
-/// a range change away and back writes the file's record.
+/// earlier docked range change wrote while the unit stayed docked, takes the file's record when
+/// the file is given: docked, the card's file is the unit's calibration, and at undock the unit
+/// sets the block from it. No other byte changes, and the dump to write back holds the file's
+/// record.
 #[test]
-fn a_block_the_host_did_not_change_gives_way_to_the_files_record() {
+fn a_block_that_differs_from_the_card_s_file_takes_the_file_s_record() {
     for session in [SHIMMER3R_SESSION, SHIMMER3_SESSION] {
         let (p, dump) = unit(session);
         let model = p.model();
@@ -312,15 +312,11 @@ fn a_block_the_host_did_not_change_gives_way_to_the_files_record() {
         assert_ne!(stale, file, "{}", session);
 
         config.apply_calibration_dump(&dump);
-        assert_eq!(config.bytes(), &bytes[..], "{}: the block left as read", session);
+        assert_eq!(config.bytes()[at..at + 21], file[..], "{}: the file's record", session);
+        assert_eq!(config.bytes(), &model.config[..], "{}: no other byte", session);
         let back = config.calibration_dump().unwrap().bytes();
         assert_eq!(record_of(&back, sensor, in_use), file, "{}: the file's", session);
         assert_eq!(back, CalibrationDump::of(model).bytes(), "{}", session);
-
-        let other = options(&config, key).into_iter().find(|&r| r != in_use).unwrap();
-        config.set(key, i64::from(other)).unwrap();
-        config.set(key, i64::from(in_use)).unwrap();
-        assert_eq!(config.bytes()[at..at + 21], file[..], "{}: away and back", session);
     }
 }
 
@@ -453,14 +449,14 @@ fn a_shimmer3_lsm303dlhc_mag_block_is_filed_under_the_mag_range_set() {
     assert_ne!(default(1), own);
     assert_eq!(record_of(&back, SENSOR_MPU9X50_GYRO, 0), gyro);
 
-    // The file's own record for range 4 is the unit's, over the block.
+    // The file's own record for range 4 is the unit's: the block takes it.
     let file4 = mag_record([-3, 4, -5], [460, 460, 410]);
     let mut config = dlhc(&own);
     let file = file_of(&config, &[(SENSOR_LSM303_MAG, 4, file4.clone())]);
     assert_eq!(config.apply_calibration_dump(&file), 1);
     let back = config.calibration_dump().unwrap().bytes();
     assert_eq!(record_of(&back, SENSOR_LSM303_MAG, 4), file4);
-    assert_eq!(config.bytes()[MAG_BLOCK], own[..], "the block left as read");
+    assert_eq!(config.bytes()[MAG_BLOCK], file4[..], "the block takes the file's record");
 }
 
 /// The default record of a DLHC mag range, as the configuration's device holds it.
