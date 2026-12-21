@@ -102,6 +102,8 @@ const char* kindName(Kind kind) {
       return "trial plan";
     case Kind::PortProbe:
       return "port probe";
+    case Kind::CalibrationCodec:
+      return "calibration codec";
   }
   return "handle";
 }

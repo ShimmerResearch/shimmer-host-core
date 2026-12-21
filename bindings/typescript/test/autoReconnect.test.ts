@@ -1,8 +1,8 @@
 /**
  * `startAutoReconnect`: a reconnect run over timers for a host that makes its own tries, timed by
  * the library's `Reconnector` on a test's clock: the default policy's waits, a try that connects, one
- * that overruns and is abandoned, one that connects after it was given up on, cancelling, and a
- * policy that gives up.
+ * that overruns and is abandoned, one that connects after it was given up on (also after another
+ * reconnected), cancelling, a policy that gives up, and a host's handlers that throw.
  */
 
 import assert from "node:assert/strict";
@@ -171,6 +171,67 @@ test("cancel abandons the try under way and ends it; a try that connects afterwa
   await settle();
   assert.deepEqual(seen, ["abandon 1 cancelled late=false", "abandon 1 cancelled late=true"]);
   run.cancel(); // again: nothing
+});
+
+test("a try given up on that connects after another reconnected is handed back as timed out, not cancelled", async () => {
+  const clock = new TestClock();
+  const seen: string[] = [];
+  const first = gate();
+  let started = 0;
+  const run = startAutoReconnect(lib, {
+    clock,
+    policy: { attemptTimeoutMs: 500, settleMs: 100, retryDelayMs: 50, backoffFactor: 1 },
+    attempt: async ({ attempt }) => {
+      started = attempt;
+      if (attempt === 1) return first.wait;
+    },
+    abandon: ({ attempt, reason, late }) => seen.push(`abandon ${attempt} ${reason} late=${late}`),
+  });
+  while (started < 2) await clock.step();
+  const result = await run.done;
+  assert.equal(result.outcome, "connected");
+  // The first try, given up on for its time, connects once the second has reconnected: the host
+  // is told why it was given up on, so it can tell it from a try the user cancelled.
+  first.resolve();
+  await settle();
+  assert.deepEqual(seen, ["abandon 1 timeout late=false", "abandon 1 timeout late=true"]);
+});
+
+test("a host's handler that throws, or rejects, does not stop the reconnect", async () => {
+  const clock = new TestClock();
+  const failed: number[] = [];
+  const unhandled: unknown[] = [];
+  const onUnhandled = (e: unknown): void => void unhandled.push(e);
+  process.on("unhandledRejection", onUnhandled);
+  try {
+    const hung = gate();
+    let started = 0;
+    const run = startAutoReconnect(lib, {
+      clock,
+      policy: { attemptTimeoutMs: 500, settleMs: 100, retryDelayMs: 50, backoffFactor: 1 },
+      attempt: async ({ attempt }) => {
+        started = attempt;
+        if (attempt === 1) throw new Error("refused");
+        if (attempt === 2) return hung.wait;
+      },
+      abandon: async () => {
+        throw new Error("the host's abandon rejected");
+      },
+      onAttemptFailed: ({ attempt }) => {
+        failed.push(attempt);
+        throw new Error("the host's onAttemptFailed threw");
+      },
+    });
+    while (started < 3) await clock.step();
+    const result = await run.done;
+    assert.equal(result.outcome, "connected");
+    assert.equal(result.attempts, 3);
+    assert.deepEqual(failed, [1, 2]);
+    await settle();
+    assert.deepEqual(unhandled, []);
+  } finally {
+    process.off("unhandledRejection", onUnhandled);
+  }
 });
 
 test("cancelled before the first try, it starts none", async () => {

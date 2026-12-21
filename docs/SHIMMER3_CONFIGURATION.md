@@ -165,6 +165,34 @@ dock never inquires, so they wait on the configuration, not on the channels: non
 *Added in C ABI 36, in every binding. Tests: `tests/logandstream/dock.rs`; traces
 `dock_calibrations_shimmer3r` and `dock_calibration_warning_stale_ln_accel_default`.*
 
+### Calibrations apart from a device
+
+A host that shows, edits and saves calibrations with no device connected, from a file or to one,
+has the same rules without a protocol handle (`calibration_codec_*` and four free calls):
+
+- **A calibration dump read and built.** `calibration_codec_parse_dump` reads one as the Java
+  driver's calibByteDumpParse does: any bytes are read, an all-zero dump holds no records, and a
+  record cut short ends them. Each record keeps its sensor ID, range, 8-byte time (32768 Hz ticks,
+  LSB first; all zero for the firmware's defaults) and calibration bytes as they stand.
+  `calibration_codec_start_dump` and `calibration_codec_add_record` build one from a device's
+  version and records in order, and `calibration_codec_dump` gives its bytes, as
+  `write_calibration_dump` takes them. The device's own dump is read and written by the same code.
+- **A 21-byte record read and written.** `calibration_codec_parse_record` reads an inertial
+  sensor's record into `write_calibration`'s 15 values, and `calibration_codec_record` writes one,
+  as the Java driver's parseCalParamByteArray and generateCalParamByteArray do: big-endian, offsets
+  truncated toward zero, sensitivities and the alignment (in hundredths) rounded half up. A gyro's
+  sensitivities are kept in hundredths: `calibration_sensitivity_scale` gives 100 for it, 1 for the
+  others.
+- **Each sensor's defaults** by IMU (`SHIMMER_LOGANDSTREAM_IMU_*`: a Shimmer3, a Shimmer3 with the
+  newer IMU, a Shimmer3R), sensor ID and range: `default_calibration_ranges` says which ranges have
+  them, `default_calibration_range` which range's apply (the sensor's default range where the range
+  asked has none: a Shimmer3's LSM303DLHC mag has no range 0), `calibration_codec_default` gives
+  them, and `calibration_unit` names the calibrated units. They are the defaults a connected
+  device's calibrations start from.
+
+*Added in C ABI 46, in every binding. Tests: `tests/logandstream/calibration_codecs.rs` and
+`tests/ffi/abi.rs`.*
+
 ### How it is checked
 
 Checked against the Java driver to the last bit, every byte of the 384 (`tools/java-reference`,
@@ -192,8 +220,16 @@ configuration written back and read back the same
 - **`config_setting_gate`** says why the event-channel, audio and TCXO settings are held.
 - **`read_configuration`** reads the whole configuration again from the unit, and holds it in place
   of the handshake's copy ([above](#the-configuration-read-again)).
+- **`config_default_text`** is what a text setting becomes when it is set empty, for the field's
+  placeholder: `device_name` "Shimmer_" and the last four hex digits of the MAC address the bytes
+  hold, `trial_name` "DefaultTrial", as the Java driver names them (`Configuration::default_text`).
+- **`config_blank`** says the bytes were never written: the first six are 0xFF, as an erased
+  configuration memory reads (`Configuration::blank`).
+- **`config_board_support`** and **`config_button_log_mode_behaviour`** say what the device does with
+  byte 232 ([SHIMMER3_EVENTS_AND_AUDIO.md](SHIMMER3_EVENTS_AND_AUDIO.md#the-event-channel-in-the-c-abi)).
 
-*In the C ABI from 34, in every binding (`bindings/HOST.md`).*
+*In the C ABI from 34, in every binding (`bindings/HOST.md`); the default names, blank bytes and
+byte 232's behaviour from 45.*
 
 ## The bytes the protocol last read
 

@@ -13,12 +13,16 @@ import sys
 from ctypes import POINTER, c_char_p, c_double, c_int32, c_int64, c_uint32, c_uint64, c_void_p
 from pathlib import Path
 
-ABI_VERSION = 44
+ABI_VERSION = 46
 
 OK = 0
 ERROR_ARGUMENT = -1
 ERROR_INTERNAL = -2
 ERROR_REFUSED = -3  # a change, a Verisense request, payload or data payload refused; *_message or *_refusal says why
+
+IMU_SHIMMER3 = 1  # ABI 46: the IMUs whose sensors have defaults
+IMU_SHIMMER3_NEW_IMU = 2
+IMU_SHIMMER3R = 3
 
 EVENT_NONE = 0
 EVENT_STATE_CHANGED = 1
@@ -227,6 +231,7 @@ _VRETRY = c_void_p  # a Verisense connection's retries
 _DFU = c_void_p  # a Verisense's firmware update, or its buttonless entry
 _ATTEMPTS = c_void_p  # the attempts at a Verisense's firmware update
 _CALIBRATION = c_void_p  # a Verisense's calibration blob
+_CODEC = c_void_p  # a Shimmer3's or Shimmer3R's calibrations apart from a device
 _RECORDS = c_void_p  # a file written beside a data file, read
 _RECORDED = c_void_p  # the recorded sensor
 _RECONNECTOR = c_void_p  # a reconnect after a lost link
@@ -423,6 +428,48 @@ _SIGNATURES = {
     "shimmer_host_core_logandstream_config_set_audio": (c_int32, [_CONFIG, c_uint32]),
     "shimmer_host_core_logandstream_config_apply_firmware_rules": (c_int32, [_PROTOCOL, _CONFIG]),
     "shimmer_host_core_logandstream_audio_mode_records_speech": (c_int32, [c_uint32]),
+    # ABI 45: what a configuration's device does with bytes 232 and 233, its default names, and
+    # whether its bytes were ever written.
+    "shimmer_host_core_logandstream_config_board_support": (c_int32, [_CONFIG]),
+    "shimmer_host_core_logandstream_config_button_log_mode_behaviour": (c_int32, [_CONFIG]),
+    "shimmer_host_core_logandstream_sound_level_supported_by_readback": (c_int32, [c_uint32, c_uint32]),
+    "shimmer_host_core_logandstream_config_default_text": (c_char_p, [_CONFIG, c_char_p]),
+    "shimmer_host_core_logandstream_config_blank": (c_int32, [_CONFIG]),
+    # Calibrations apart from a device (ABI 46)
+    "shimmer_host_core_logandstream_calibration_codec_new": (_CODEC, []),
+    "shimmer_host_core_logandstream_calibration_codec_free": (None, [_CODEC]),
+    "shimmer_host_core_logandstream_calibration_codec_parse_dump": (c_int32, [_CODEC, c_char_p, c_uint32]),
+    "shimmer_host_core_logandstream_calibration_codec_start_dump": (c_int32, [_CODEC, *[c_uint32] * 5]),
+    "shimmer_host_core_logandstream_calibration_codec_dump_header": (
+        POINTER(c_double),
+        [_CODEC, POINTER(c_uint32)],
+    ),
+    "shimmer_host_core_logandstream_calibration_codec_record_count": (c_uint32, [_CODEC]),
+    "shimmer_host_core_logandstream_calibration_codec_record_sensor_id": (c_int32, [_CODEC, c_uint32]),
+    "shimmer_host_core_logandstream_calibration_codec_record_range": (c_int32, [_CODEC, c_uint32]),
+    "shimmer_host_core_logandstream_calibration_codec_record_time": (c_void_p, [_CODEC, c_uint32, POINTER(c_uint32)]),
+    "shimmer_host_core_logandstream_calibration_codec_record_bytes": (c_void_p, [_CODEC, c_uint32, POINTER(c_uint32)]),
+    "shimmer_host_core_logandstream_calibration_codec_add_record": (
+        c_int32,
+        [_CODEC, c_uint32, c_uint32, c_char_p, c_uint32, c_char_p, c_uint32],
+    ),
+    "shimmer_host_core_logandstream_calibration_codec_dump": (c_void_p, [_CODEC, POINTER(c_uint32)]),
+    "shimmer_host_core_logandstream_calibration_codec_parse_record": (
+        POINTER(c_double),
+        [_CODEC, c_char_p, c_uint32, c_double, POINTER(c_uint32)],
+    ),
+    "shimmer_host_core_logandstream_calibration_codec_record": (
+        c_void_p,
+        [_CODEC, POINTER(c_double), POINTER(c_double), POINTER(c_double), c_double, POINTER(c_uint32)],
+    ),
+    "shimmer_host_core_logandstream_calibration_codec_default": (
+        POINTER(c_double),
+        [_CODEC, c_int32, c_uint32, c_uint32, POINTER(c_uint32)],
+    ),
+    "shimmer_host_core_logandstream_default_calibration_ranges": (c_uint32, [c_int32, c_uint32]),
+    "shimmer_host_core_logandstream_default_calibration_range": (c_int32, [c_int32, c_uint32, c_uint32]),
+    "shimmer_host_core_logandstream_calibration_sensitivity_scale": (c_int32, [c_uint32]),
+    "shimmer_host_core_logandstream_calibration_unit": (c_char_p, [c_uint32]),
     # The button mode in two parts (ABI 23)
     "shimmer_host_core_logandstream_button_mode_records_presses": (c_int32, [c_uint32]),
     "shimmer_host_core_logandstream_button_mode_logging": (c_int32, [c_uint32]),

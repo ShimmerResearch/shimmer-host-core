@@ -1,0 +1,27 @@
+{
+  "name": "com.shimmerresearch.hostcore",
+  "version": "0.1.0",
+  "displayName": "Shimmer host-core",
+  "description": "Shimmer3 and Shimmer3R in Unity, through shimmer-host-core's C# binding: configure, stream and decode. Pre-Alpha.",
+  "unity": "2022.3",
+  "author": {
+    "name": "Shimmer Research",
+    "url": "https://www.shimmersensing.com"
+  },
+  "license": "LicenseRef-Shimmer-Hardware",
+  "dependencies": {
+    "com.unity.modules.androidjni": "1.0.0"
+  },
+  "keywords": [
+    "shimmer",
+    "bluetooth",
+    "biosignals"
+  ],
+  "samples": [
+    {
+      "displayName": "Vitals walk",
+      "description": "A walk round a blocky landscape past three walls of blocks, each scrolling one of a Shimmer's live signals. Built in code from flat-coloured cubes. Runs on the recorded sensor in the editor and on a Shimmer over BLE on Android.",
+      "path": "Samples~/VitalsWalk"
+    }
+  ]
+}

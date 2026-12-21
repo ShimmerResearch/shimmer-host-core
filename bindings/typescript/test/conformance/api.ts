@@ -60,6 +60,7 @@ import {
   SdDataFile,
   SdSession,
   audioModeRecordsSpeech,
+  soundLevelSupportedByReadback,
   buttonLoggingOptions,
   canRecordPressesWith,
   chooseSessionFiles,
@@ -69,6 +70,13 @@ import {
   splitButtonMode,
   srBoards,
   withPressRecording,
+  Imu,
+  calibrationDefaults,
+  calibrationDumpBytes,
+  calibrationRecord,
+  defaultCalibration,
+  parseCalibrationDump,
+  parseCalibrationRecord,
 } from "../../src/logandstream.ts";
 import { handshakeUntilWrite, unhex, utf8, type Assert, type SharedTest, type Traces } from "./common.ts";
 
@@ -187,6 +195,195 @@ export function apiTests(lib: HostCore, traces: Traces, assert: Assert): SharedT
         c.close();
         assert.throws(() => c.applyFirmwareRules(p), /closed/);
         p.close();
+      },
+    ],
+    [
+      "a host asks what a configuration's device does with bytes 232 and 233, its default names and whether the bytes were written (C ABI 45)",
+      () => {
+        const p = afterProbes(lib, traces["event_channel_probe_answered.trace"]!);
+        const c = p.editConfiguration()!;
+        const id = p.deviceIdentity!;
+        assert.deepEqual(c.boardSupport, { recordsPresses: true, ttlInput: true });
+        // A Shimmer3R with an SR48-6-0 board has neither input; a Shimmer3's board of that number has both.
+        const onBoard = (hardwareVersion: number, bytes: Uint8Array) =>
+          Configuration.fromBytes(lib, bytes, {
+            ...id,
+            hardwareVersion,
+            expansionBoardId: 48,
+            expansionBoardRevision: 6,
+            expansionBoardSpecial: 0,
+          });
+        const sr48 = onBoard(10, c.bytes);
+        assert.deepEqual(sr48.boardSupport, { recordsPresses: false, ttlInput: false });
+        const shimmer3 = onBoard(3, c.bytes);
+        assert.deepEqual(shimmer3.boardSupport, { recordsPresses: true, ttlInput: true });
+        sr48.close();
+        shimmer3.close();
+
+        // Byte 232 as the firmware reads it, with Start Logging On Button Press (byte 217 bit 5).
+        const none = {
+          pressTogglesLogging: false,
+          doublePress: false,
+          recordsPresses: false,
+          undockStartsLogging: false,
+          loggingDisabled: false,
+          buttonDisabled: false,
+        };
+        const cases: [number, boolean, Partial<typeof none>][] = [
+          [0x00, false, { undockStartsLogging: true }], // legacy: Start Logging On Button Press decides
+          [0x00, true, { pressTogglesLogging: true }],
+          [0x01, false, { buttonDisabled: true }],
+          [0x02, false, { pressTogglesLogging: true }],
+          [0x0b, false, { pressTogglesLogging: true, doublePress: true, undockStartsLogging: true }],
+          [0x05, false, { recordsPresses: true }],
+          [0x12, false, { pressTogglesLogging: true, loggingDisabled: true }],
+        ];
+        for (const [raw, buttonStart, holds] of cases) {
+          const bytes = c.bytes;
+          bytes[232] = raw;
+          bytes[217] = buttonStart ? bytes[217]! | 0x20 : bytes[217]! & ~0x20;
+          const e = Configuration.fromBytes(lib, bytes, id);
+          assert.equal(e.buttonLogModeBehaviour, null, "without the event channel");
+          e.setEventChannel(true);
+          assert.deepEqual(e.buttonLogModeBehaviour, { ...none, ...holds }, `0x${raw.toString(16)}, button start ${buttonStart}`);
+          e.close();
+        }
+
+        // The sound level read back: bit 4 kept, cleared, or never asked.
+        assert.equal(soundLevelSupportedByReadback(lib, 0x11, 0x11), true);
+        assert.equal(soundLevelSupportedByReadback(lib, 0x11, 0x01), false);
+        assert.equal(soundLevelSupportedByReadback(lib, 0x01, 0x11), null);
+        assert.throws(() => soundLevelSupportedByReadback(lib, 256, 0), (e: unknown) => e instanceof RangeError);
+
+        // The default names, from the bytes' MAC address, and what an empty name is set to.
+        const mac = c.bytes.slice(224, 230);
+        const hex = (b: number) => b.toString(16).toUpperCase().padStart(2, "0");
+        const deviceName = `Shimmer_${hex(mac[4]!)}${hex(mac[5]!)}`;
+        assert.equal(c.defaultText("device_name"), deviceName);
+        assert.equal(c.defaultText("trial_name"), "DefaultTrial");
+        assert.throws(() => c.defaultText("gsr_range"), (e: unknown) => e instanceof RangeError);
+        c.setText("device_name", "");
+        assert.equal(c.getText("device_name"), deviceName);
+
+        // Blank bytes, as erased memory reads them; the device's own were written.
+        assert.equal(c.blank, false);
+        const erased = c.bytes;
+        erased.fill(0xff, 0, 6);
+        const blank = Configuration.fromBytes(lib, erased, id);
+        assert.equal(blank.blank, true);
+        blank.close();
+        c.close();
+        assert.throws(() => c.blank, /closed/);
+        p.close();
+      },
+    ],
+    [
+      "a host reads and builds a calibration dump, its 21-byte records and each sensor's defaults with no device (C ABI 46)",
+      () => {
+        const identity = [1, 0, 0, 0, 1, 0, 0, 0, 1] as const;
+        const kionix = calibrationRecord(lib, {
+          offset: [2047, 2047, 2047],
+          sensitivity: [83, 83, 83],
+          alignment: [0, -1, 0, -1, 0, 0, 0, 0, -1],
+        });
+        assert.deepEqual(
+          Array.from(kionix),
+          [7, 0xff, 7, 0xff, 7, 0xff, 0, 83, 0, 83, 0, 83, 0, 0x9c, 0, 0x9c, 0, 0, 0, 0, 0x9c],
+        );
+
+        // A two-record dump goes round unchanged.
+        const version = { hardwareVersion: 10, firmwareIdentifier: 3, firmwareMajor: 1, firmwareMinor: 0, firmwareInternal: 22 };
+        const records = [
+          { sensorId: 0x0100, range: 0, time: new Uint8Array(8), bytes: kionix },
+          { sensorId: 0x0200, range: 2, time: new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]), bytes: kionix },
+        ];
+        const dump = calibrationDumpBytes(lib, version, records);
+        const parsed = parseCalibrationDump(lib, dump);
+        assert.equal(parsed.statedLength, dump.length - 2);
+        assert.deepEqual(parsed.version, version);
+        assert.equal(parsed.records.length, 2);
+        assert.deepEqual(
+          parsed.records.map((r) => [r.sensorId, r.range, Array.from(r.time), Array.from(r.bytes)]),
+          records.map((r) => [r.sensorId, r.range, Array.from(r.time), Array.from(r.bytes)]),
+        );
+        assert.deepEqual(Array.from(calibrationDumpBytes(lib, parsed.version, parsed.records)), Array.from(dump));
+        const inside = parseCalibrationRecord(lib, parsed.records[1]!.bytes)!;
+        assert.deepEqual(inside.offset, [2047, 2047, 2047]);
+        assert.deepEqual(inside.sensitivity, [83, 83, 83]);
+        // An all-zero dump holds no records; a record cut short is dropped.
+        assert.equal(parseCalibrationDump(lib, new Uint8Array(64)).records.length, 0);
+        assert.equal(parseCalibrationDump(lib, dump.subarray(0, dump.length - 5)).records.length, 1);
+        // What a dump cannot hold.
+        const bad = { sensorId: 37, range: 0, time: new Uint8Array(7), bytes: kionix };
+        assert.throws(() => calibrationDumpBytes(lib, version, [bad]), (e: unknown) => e instanceof RangeError);
+        assert.throws(
+          () => calibrationDumpBytes(lib, { ...version, firmwareMinor: 256 }, []),
+          (e: unknown) => e instanceof RangeError,
+        );
+
+        // The 21-byte record: big-endian, alignment in hundredths, a gyro's sensitivity over 100.
+        const record = new Uint8Array([
+          0x00, 0x64, 0x00, 0xc8, 0xff, 0xce, 0x03, 0xe8, 0x03, 0xe8, 0x03, 0xe8, 100, 0, 0, 0, 100, 0, 0, 0, 100,
+        ]);
+        assert.deepEqual(parseCalibrationRecord(lib, record), {
+          offset: [100, 200, -50],
+          sensitivity: [1000, 1000, 1000],
+          alignment: [...identity],
+        });
+        const gyro = new Uint8Array([0, 0, 0, 0, 0, 0, 0x33, 0x2c, 0x33, 0x2c, 0x33, 0x2c, 100, 0, 0, 0, 100, 0, 0, 0, 100]);
+        assert.deepEqual(parseCalibrationRecord(lib, gyro, 100)!.sensitivity, [131, 131, 131]);
+        assert.equal(parseCalibrationRecord(lib, new Uint8Array(21).fill(0xff)), null);
+        assert.equal(parseCalibrationRecord(lib, new Uint8Array(21)), null);
+        assert.equal(parseCalibrationRecord(lib, new Uint8Array(20).fill(0x11)), null);
+        assert.equal(parseCalibrationRecord(lib, record, 0), null, "a scale that is not a positive number");
+        const roundTrip = calibrationRecord(lib, {
+          offset: [2047, -5, 100],
+          sensitivity: [83, 84, 85],
+          alignment: [0, -1, 0, -1, 0, 0, 0, 0, -1],
+        });
+        assert.deepEqual(parseCalibrationRecord(lib, roundTrip), {
+          offset: [2047, -5, 100],
+          sensitivity: [83, 84, 85],
+          alignment: [0, -1, 0, -1, 0, 0, 0, 0, -1],
+        });
+        const truncated = calibrationRecord(lib, { offset: [2.9, -2.9, 100.4], sensitivity: [1, 1, 1], alignment: [...identity] });
+        assert.deepEqual(parseCalibrationRecord(lib, truncated)!.offset, [2, -2, 100], "offsets truncated toward zero");
+        const scaled = calibrationRecord(lib, { offset: [0, 0, 0], sensitivity: [131, 65.5, 32.8], alignment: [...identity] }, 100);
+        assert.deepEqual(parseCalibrationRecord(lib, scaled, 100)!.sensitivity, [131, 65.5, 32.8]);
+        assert.throws(
+          () => calibrationRecord(lib, { offset: [0, 0, 0], sensitivity: [1, 1, 1], alignment: [...identity] }, 0),
+          (e: unknown) => e instanceof RangeError,
+        );
+
+        // Each sensor's defaults, by IMU, sensor ID and range.
+        const s = (imu: Imu, id: number, r: number) => defaultCalibration(lib, imu, id, r)!.values.sensitivity;
+        assert.deepEqual([0, 1, 2, 3].map((r) => s(Imu.SHIMMER3, 31, r)), [
+          [1631, 1631, 1631],
+          [815, 815, 815],
+          [408, 408, 408],
+          [135, 135, 135],
+        ]);
+        assert.deepEqual([0, 2, 3, 1].map((r) => s(Imu.SHIMMER3_NEW_IMU, 31, r)[0]), [1671, 836, 418, 209]);
+        assert.deepEqual(s(Imu.SHIMMER3R, 37, 0), [1672, 1672, 1672]);
+        assert.deepEqual(s(Imu.SHIMMER3R, 38, 5), [7, 7, 7]);
+        assert.deepEqual(calibrationDefaults(lib, Imu.SHIMMER3R, 38), {
+          unit: "deg/s",
+          sensitivityScale: 100,
+          ranges: [0, 1, 2, 3, 4, 5],
+          defaultRange: 0,
+        });
+        assert.deepEqual([0, 1, 2, 3].map((r) => s(Imu.SHIMMER3R, 41, r)[0]), [6842, 3421, 2281, 1711]);
+        assert.deepEqual(defaultCalibration(lib, Imu.SHIMMER3R, 40, 0)!.values.offset, [10, 10, 10]);
+        // A Shimmer3's LSM303DLHC mag has no range 0: range 1's defaults.
+        const mag = defaultCalibration(lib, Imu.SHIMMER3, 32, 0)!;
+        assert.equal(mag.range, 1);
+        assert.deepEqual(mag.values.sensitivity, [1100, 1100, 980]);
+        assert.equal(mag.unit, "local_flux");
+        assert.equal(calibrationDefaults(lib, Imu.SHIMMER3, 32)!.defaultRange, 1);
+        assert.equal(defaultCalibration(lib, Imu.SHIMMER3R, 39, 0)!.unit, "m/(s^2)");
+        // A sensor the IMU does not have.
+        assert.equal(defaultCalibration(lib, Imu.SHIMMER3, 40, 0), null);
+        assert.equal(calibrationDefaults(lib, Imu.SHIMMER3, 41), null);
       },
     ],
     [

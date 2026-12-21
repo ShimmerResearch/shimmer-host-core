@@ -19,7 +19,7 @@ serial stack) and its clocks, and each language binds one C interface.
 > section 4, *API Support Policy*, of Shimmer's
 > [Support Policy](https://www.shimmersensing.com/wp-content/uploads/2026/09/Shimmer-Support-Policy-0926.pdf)
 > (September 2026). The C ABI still gains calls with each release, so expect changes. Each binding
-> is released on its own, once its hardware test has passed at the release commit:
+> is released on its own, once its hardware tests have passed:
 > [docs/RELEASING.md](docs/RELEASING.md).
 
 ## What it covers
@@ -68,6 +68,33 @@ results. Each one also ships Shimmer Capture, an example app that streams, confi
 
 What a transport and a host must do in each binding is in [bindings/HOST.md](bindings/HOST.md).
 What has run on which platform, link and unit is in [bindings/TESTED.md](bindings/TESTED.md).
+
+## Getting started: Python on Ubuntu
+
+The quickest way to see a Shimmer3 or Shimmer3R streaming is the Python binding and its example
+app, Shimmer Capture. The package is not on PyPI yet, so the library is built from this checkout,
+which needs Rust ([rustup.rs](https://rustup.rs); the checkout picks its own toolchain).
+
+```
+sudo apt install build-essential git curl python3-venv
+git clone https://github.com/ShimmerResearch/shimmer-host-core.git
+cd shimmer-host-core
+cargo build --release
+cd bindings/python
+python3 -m venv .venv && . .venv/bin/activate
+pip install -e ".[capture]"
+python examples/capture --check recorded           # no device: the library's recorded Shimmer3R
+python examples/stream_ble.py Shimmer3R-XXXX 10    # 10 s from a Shimmer3R over BLE, by its name
+python examples/capture                            # Shimmer Capture: connect, configure, stream, record
+```
+
+- **Your own code** starts from [`examples/stream_ble.py`](bindings/python/examples/stream_ble.py),
+  a whole host in about a hundred lines, or from `Session`, which does the same in a few calls:
+  [bindings/python](bindings/python/README.md).
+- **A Shimmer3 on Linux** connects over Bluetooth Classic, not BLE: pair it and bind its serial
+  port first, as [bindings/python](bindings/python/README.md) says for Shimmer
+  Capture. [bindings/TESTED.md](bindings/TESTED.md) has what has run on Linux.
+- **Windows and macOS** take the same steps from `git clone` on.
 
 ## How it works
 

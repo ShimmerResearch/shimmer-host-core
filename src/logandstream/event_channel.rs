@@ -446,6 +446,19 @@ impl Default for BoardSupport {
     }
 }
 
+/// What byte 232 of configuration bytes does on a device with this board (`describe`), with Start
+/// Logging On Button Press and single touch start read from bytes 217 and 218 beside it; None for
+/// bytes too short to hold byte 232.
+pub fn describe_bytes(bytes: &[u8], board: BoardSupport) -> Option<ButtonLogModeBehaviour> {
+    let raw = *bytes.get(BUTTON_LOG_MODE_BYTE)?;
+    Some(describe(
+        raw,
+        bytes[EXPERIMENT_0] & USER_BUTTON_ENABLE != 0,
+        bytes[EXPERIMENT_1] & SINGLE_TOUCH != 0,
+        board.single_touch,
+    ))
+}
+
 /// Makes, on configuration bytes about to be written, the checks the firmware makes on byte 232
 /// when it takes a configuration (`ShimConfig_checkAndCorrectConfig`, log-and-stream-common
 /// `Configuration/shimmer_config.c`), so that what a host writes is what it reads back:

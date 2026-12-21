@@ -89,6 +89,7 @@ import {
   sdDownloadPlan,
   sdListCompanions,
   sdLogBlockedReason,
+  sdWalk,
   calibrationDumpName,
   calibrationDumpProblem,
   calibrationFileKind,
@@ -1613,7 +1614,8 @@ async function startRecording({ held = false } = {}) {
   if (layout === "capture-web" && !withUnix) {
     log.warn("the recording has no Timestamp_Unix_CAL: the sensor's clock was not read before this stream, so there is no real wall-clock time to write");
   }
-  const { ticks, columns } = recordingLayout(layout, s.channels, platformOf(s.identity), withUnix);
+  // The inquiry's channel IDs give the packet's order, which shimmer-capture-web's columns follow.
+  const { ticks, columns } = recordingLayout(layout, s.channels, platformOf(s.identity), withUnix, s.protocol.inquiryChannelIds);
   recorder = { name, ticks, columns, rows: 0, writable, lines: [], written: Promise.resolve(), failed: null, timer: null };
   recorder.lines.push(recordingHeader(recorder));
   if (writable) recorder.timer = setInterval(() => flushRecording(recorder), 250);
@@ -2285,22 +2287,21 @@ $("btnSdOpen").addEventListener("click", () =>
   }),
 );
 
-/** The files under the ticked entries, folders walked (listing what has not been listed). */
+/** The files under the ticked entries, folders walked by the package's sdWalk (listing what has
+ * not been listed, and keeping what it lists for the view). */
 async function sdFilesSelected(s) {
   const files = [];
-  const walk = async (dir) => {
-    for (const e of sdCard.folders.get(dir) ?? (await sdList(s, dir))) {
-      const path = sdChild(dir, e.name);
-      if (e.nameTruncated) log.warn(`${path} is skipped: its name is longer than the card gives`);
-      else if (e.directory) await walk(path);
-      else files.push({ path, size: e.size });
-    }
-  };
   for (const e of sdCard.folders.get(sdCard.at) ?? []) {
     const path = sdChild(sdCard.at, e.name);
     if (!sdCard.selected.has(path)) continue;
-    if (e.directory) await walk(path);
-    else files.push({ path, size: e.size });
+    if (!e.directory) {
+      files.push({ path, size: e.size });
+      continue;
+    }
+    const tree = await sdWalk(s, path, { held: sdCard.folders, onListed: (dir, entries) => sdCard.folders.set(dir, entries) });
+    for (const p of tree.skipped) log.warn(`${p} is skipped: its name is longer than the card gives`);
+    for (const p of tree.tooDeep) log.warn(`${p} is skipped: it is deeper than a download walks`);
+    files.push(...tree.files.map((f) => ({ path: f.path, size: f.size })));
   }
   return files;
 }

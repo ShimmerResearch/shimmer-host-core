@@ -23,8 +23,11 @@ from shimmer_host_core.logandstream import (
     SdCompanionKind,
     SdDataFile,
     SdSession,
+    BoardSupport,
+    ButtonLogModeBehaviour,
     audio_mode_records_speech,
     sd_companion_kinds,
+    sound_level_supported_by_readback,
 )
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -79,7 +82,7 @@ def test_the_event_channel_and_audio_codes_are_the_header_s() -> None:
         fields = line.split()
         if len(fields) >= 3 and fields[0] == "#define" and fields[2].strip("()").lstrip("-").isdigit():
             defined[fields[1]] = int(fields[2].strip("()"))
-    assert defined["SHIMMER_HOST_CORE_ABI_VERSION"] == _native.ABI_VERSION == 44
+    assert defined["SHIMMER_HOST_CORE_ABI_VERSION"] == _native.ABI_VERSION == 46
     for name in ("EVENT_STREAM_RESULT", "EVENT_RECORD", "EVENT_CHANNEL_STATUS", "AUDIO_SUPPORT", "AUDIO_STATUS"):
         assert defined[f"SHIMMER_EVENT_LOGANDSTREAM_{name}"] == EventType[name].value
     assert EventType.AUDIO_STATUS.value == 34
@@ -326,6 +329,67 @@ def test_the_firmware_s_checks_are_made_on_a_configuration() -> None:
         closed.close()
         with pytest.raises(ValueError, match="closed"):
             c.apply_firmware_rules(closed)
+
+
+def test_what_a_configuration_s_device_does_with_bytes_232_and_233() -> None:
+    """C ABI 45, after the event_channel_probe_answered trace: the board's inputs, on this device's
+    board and on a Shimmer3R's SR48-6-0; byte 232's behaviour as the firmware reads it, with Start
+    Logging On Button Press; the sound level read back; the default names a host shows as
+    placeholders; and blank bytes."""
+    p, _ = replayed("event_channel_probe_answered")
+    with p, p.edit_configuration() as c:
+        assert c.board_support == BoardSupport(records_presses=True, ttl_input=True)
+        with Configuration(c.bytes, 10, 1, 1, 25, 48, 6, 0) as sr48:
+            assert sr48.board_support == BoardSupport(records_presses=False, ttl_input=False)
+
+        none = dict.fromkeys(
+            (
+                "press_toggles_logging",
+                "double_press",
+                "records_presses",
+                "undock_starts_logging",
+                "logging_disabled",
+                "button_disabled",
+            ),
+            False,
+        )
+        for raw, button_start, holds in (
+            (0x00, False, {"undock_starts_logging": True}),  # legacy: byte 217 decides
+            (0x00, True, {"press_toggles_logging": True}),
+            (0x01, False, {"button_disabled": True}),
+            (0x02, False, {"press_toggles_logging": True}),
+            (0x0B, False, {"press_toggles_logging": True, "double_press": True, "undock_starts_logging": True}),
+            (0x05, False, {"records_presses": True}),
+            (0x12, False, {"press_toggles_logging": True, "logging_disabled": True}),
+        ):
+            data = bytearray(c.bytes)
+            data[232] = raw
+            data[217] = data[217] | 0x20 if button_start else data[217] & ~0x20
+            with Configuration(bytes(data), 10, 1, 1, 25, 48, 8, 1) as e:
+                assert e.button_log_mode_behaviour is None, "without the event channel"
+                e.set_event_channel(True)
+                assert e.button_log_mode_behaviour == ButtonLogModeBehaviour(**{**none, **holds}), (hex(raw), button_start)
+
+        assert sound_level_supported_by_readback(0x11, 0x11) is True
+        assert sound_level_supported_by_readback(0x11, 0x01) is False
+        assert sound_level_supported_by_readback(0x01, 0x11) is None
+        with pytest.raises(ValueError, match="byte"):
+            sound_level_supported_by_readback(256, 0)
+
+        mac = c.bytes[224:230]
+        device_name = f"Shimmer_{mac[4]:02X}{mac[5]:02X}"
+        assert c.default_text("device_name") == device_name
+        assert c.default_text("trial_name") == "DefaultTrial"
+        with pytest.raises(ValueError, match="no text setting"):
+            c.default_text("gsr_range")
+        c.set_text("device_name", "")
+        assert c.get_text("device_name") == device_name
+
+        assert c.blank is False
+        erased = bytearray(c.bytes)
+        erased[:6] = b"\xff" * 6
+        with Configuration(bytes(erased), 10, 1, 1, 25, 48, 8, 1) as blank:
+            assert blank.blank is True
 
 
 def test_the_modes_that_record_speech() -> None:

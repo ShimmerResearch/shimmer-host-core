@@ -107,7 +107,15 @@ input's edges, each with its own time) and a Shimmer3R's audio recording:
   For bytes read some other way, `Configuration.setEventChannel` and `setAudio` say so.
   `Configuration.applyFirmwareRules(protocol)` makes the firmware's own checks before a write, and
   returns how many bytes it changed. Raw audio records speech: `Configuration.audioModeRecordsSpeech`
-  says which modes keep it, so that an app asks the user before writing one.
+  says which modes keep it, so that an app asks the user before writing one. Shared with the Java
+  binding, C ABI 45's: `boardSupport()` (a Shimmer3R's SR48-6-0 board neither records presses nor
+  has the TTL input), `buttonLogModeBehaviour()` (what byte 232 does as the firmware reads it, null
+  without the event channel), `Configuration.soundLevelSupportedByReadback(written, readBack)`,
+  `defaultText(key)` (the name an empty `device_name` or `trial_name` becomes) and `isBlank()`.
+- **Calibrations apart from a device (C ABI 46):** shared with the Java binding,
+  `CalibrationCodecs.parseDump` and `dumpBytes` read and build a calibration dump, `parseRecord`
+  and `record` an inertial sensor's 21-byte record, and `defaults(imu, sensorId)` and
+  `defaultCalibration(imu, sensorId, range)` give each sensor's defaults by `CalibrationCodecs.Imu`.
 - **The files written beside a data file:** `FileRecords.parseEventFile`, `parseAudioWavHeader`
   (with the whole file's length, where it is known) and `parseAudioFingerprintFile` give a file's
   records with their fields by key, or `getRefusal()` for a file that does not read.

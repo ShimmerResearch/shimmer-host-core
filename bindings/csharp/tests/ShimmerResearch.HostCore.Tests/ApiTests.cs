@@ -7,6 +7,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using ShimmerResearch.HostCore;
 using ShimmerResearch.HostCore.If820;
 using ShimmerResearch.HostCore.Interop;
@@ -1157,6 +1158,199 @@ namespace ShimmerResearch.HostCore.Tests
             Assert.Equal((0, 0xFF, 0xFF), (after[218] & 0x10, (int)after[232], (int)after[233]));
             fresh.Dispose();
             Assert.Throws<ObjectDisposedException>(() => other.ApplyFirmwareRules(fresh));
+        }
+
+        [Fact]
+        public void AHostAsksWhatAConfigurationsDeviceDoesWithBytes232And233()
+        {
+            // C ABI 45: the board's inputs, byte 232's behaviour as the firmware reads it, the sound
+            // level read back, the default names a host shows as placeholders, and blank bytes.
+            using var p = AfterTrace("event_channel_probe_answered");
+            using var c = p.EditConfiguration()!;
+            Assert.Equal(new BoardSupport(true, true), c.BoardSupport);
+            using (var sr48 = new Configuration(c.Bytes, 10, 1, 1, 25, 48, 6, 0))
+                Assert.Equal(new BoardSupport(false, false), sr48.BoardSupport);
+
+            var cases = new (int Raw, bool ButtonStart, ButtonLogModeBehaviour Holds)[]
+            {
+                (0x00, false, new(false, false, false, true, false, false)), // legacy: byte 217 decides
+                (0x00, true, new(true, false, false, false, false, false)),
+                (0x01, false, new(false, false, false, false, false, true)),
+                (0x02, false, new(true, false, false, false, false, false)),
+                (0x0B, false, new(true, true, false, true, false, false)),
+                (0x05, false, new(false, false, true, false, false, false)),
+                (0x12, false, new(true, false, false, false, true, false)),
+            };
+            foreach (var (raw, buttonStart, holds) in cases)
+            {
+                var bytes = c.Bytes;
+                bytes[232] = (byte)raw;
+                bytes[217] = (byte)(buttonStart ? bytes[217] | 0x20 : bytes[217] & ~0x20);
+                using var e = new Configuration(bytes, 10, 1, 1, 25, 48, 8, 1);
+                Assert.Null(e.ButtonLogModeBehaviour);
+                e.SetEventChannel(true);
+                Assert.Equal(holds, e.ButtonLogModeBehaviour);
+            }
+
+            Assert.True(Configuration.SoundLevelSupportedByReadback(0x11, 0x11));
+            Assert.False(Configuration.SoundLevelSupportedByReadback(0x11, 0x01));
+            Assert.Null(Configuration.SoundLevelSupportedByReadback(0x01, 0x11));
+            Assert.Throws<ShimmerLibraryException>(() => Configuration.SoundLevelSupportedByReadback(256, 0));
+
+            var mac = c.Bytes;
+            var deviceName = $"Shimmer_{mac[228]:X2}{mac[229]:X2}";
+            Assert.Equal(deviceName, c.DefaultText("device_name"));
+            Assert.Equal("DefaultTrial", c.DefaultText("trial_name"));
+            Assert.Throws<ShimmerRefusedException>(() => c.DefaultText("gsr_range"));
+            c.SetText("device_name", "");
+            Assert.Equal(deviceName, c.GetText("device_name"));
+
+            Assert.False(c.IsBlank);
+            var erased = c.Bytes;
+            for (var i = 0; i < 6; i++) erased[i] = 0xFF;
+            using (var blank = new Configuration(erased, 10, 1, 1, 25, 48, 8, 1))
+                Assert.True(blank.IsBlank);
+        }
+
+        [Fact]
+        public void TheAbi45CodesAreTheHeaders()
+        {
+            var header = File.ReadAllText(Path.Combine(TraceReplayTests.Root, "include", "shimmer_host_core.h"));
+            int Defined(string name)
+            {
+                var m = Regex.Match(header, $@"^#define {name} (\d+)", RegexOptions.Multiline);
+                Assert.True(m.Success, $"{name} is not defined");
+                return int.Parse(m.Groups[1].Value);
+            }
+            Assert.Equal(Defined("SHIMMER_LOGANDSTREAM_BOARD_RECORDS_PRESSES"), Abi.BoardRecordsPresses);
+            Assert.Equal(Defined("SHIMMER_LOGANDSTREAM_BOARD_TTL_INPUT"), Abi.BoardTtlInput);
+            Assert.Equal(Defined("SHIMMER_LOGANDSTREAM_BUTTON_PRESS_TOGGLES_LOGGING"), Abi.ButtonPressTogglesLogging);
+            Assert.Equal(Defined("SHIMMER_LOGANDSTREAM_BUTTON_DOUBLE_PRESS"), Abi.ButtonDoublePress);
+            Assert.Equal(Defined("SHIMMER_LOGANDSTREAM_BUTTON_RECORDS_PRESSES"), Abi.ButtonRecordsPresses);
+            Assert.Equal(Defined("SHIMMER_LOGANDSTREAM_BUTTON_UNDOCK_STARTS_LOGGING"), Abi.ButtonUndockStartsLogging);
+            Assert.Equal(Defined("SHIMMER_LOGANDSTREAM_BUTTON_LOGGING_DISABLED"), Abi.ButtonLoggingDisabled);
+            Assert.Equal(Defined("SHIMMER_LOGANDSTREAM_BUTTON_DISABLED"), Abi.ButtonDisabled);
+        }
+
+        // C ABI 46: a Shimmer3's and Shimmer3R's calibrations apart from a device.
+
+        private static readonly double[] Identity = { 1, 0, 0, 0, 1, 0, 0, 0, 1 };
+
+        private static CalibrationValues Values(double[] offset, double[] sensitivity, double[] alignment) =>
+            new CalibrationValues(offset, sensitivity, alignment);
+
+        private static readonly CalibrationValues Kionix =
+            Values(new double[] { 2047, 2047, 2047 }, new double[] { 83, 83, 83 }, new double[] { 0, -1, 0, -1, 0, 0, 0, 0, -1 });
+
+        private static void SameValues(CalibrationValues expected, CalibrationValues? actual)
+        {
+            Assert.NotNull(actual);
+            Assert.Equal(expected.Values, actual!.Values);
+        }
+
+        [Fact]
+        public void TheAbi46CodesAreTheHeaders()
+        {
+            var header = File.ReadAllText(Path.Combine(TraceReplayTests.Root, "include", "shimmer_host_core.h"));
+            int Defined(string name) => int.Parse(Regex.Match(header, $@"^#define {name} (\d+)", RegexOptions.Multiline).Groups[1].Value);
+            Assert.Equal(46, Defined("SHIMMER_HOST_CORE_ABI_VERSION"));
+            Assert.Equal((int)Imu.Shimmer3, Defined("SHIMMER_LOGANDSTREAM_IMU_SHIMMER3"));
+            Assert.Equal((int)Imu.Shimmer3NewImu, Defined("SHIMMER_LOGANDSTREAM_IMU_SHIMMER3_NEW_IMU"));
+            Assert.Equal((int)Imu.Shimmer3R, Defined("SHIMMER_LOGANDSTREAM_IMU_SHIMMER3R"));
+        }
+
+        [Fact]
+        public void ATwoRecordCalibrationDumpGoesRoundUnchanged()
+        {
+            var record = CalibrationCodecs.Record(Kionix);
+            Assert.Equal(new byte[] { 7, 0xFF, 7, 0xFF, 7, 0xFF, 0, 83, 0, 83, 0, 83, 0, 0x9C, 0, 0x9C, 0, 0, 0, 0, 0x9C }, record);
+            var version = new CalibrationDumpVersion(10, 3, 1, 0, 22);
+            var records = new[]
+            {
+                new CalibrationDumpRecord(0x0100, 0, new byte[8], record),
+                new CalibrationDumpRecord(0x0200, 2, new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 }, record),
+            };
+            var dump = CalibrationCodecs.DumpBytes(version, records);
+            var parsed = CalibrationCodecs.ParseDump(dump);
+            Assert.Equal(dump.Length - 2, parsed.StatedLength);
+            Assert.Equal(version, parsed.Version);
+            Assert.Equal(records, parsed.Records);
+            Assert.Equal(dump, CalibrationCodecs.DumpBytes(parsed.Version, parsed.Records));
+            SameValues(Kionix, CalibrationCodecs.ParseRecord(parsed.Records[1].Data));
+        }
+
+        [Fact]
+        public void AnAllZeroDumpHoldsNoRecordsAndARecordCutShortIsDropped()
+        {
+            Assert.Empty(CalibrationCodecs.ParseDump(new byte[64]).Records);
+            var one = CalibrationCodecs.DumpBytes(new CalibrationDumpVersion(3, 2, 0, 11, 5),
+                new[] { new CalibrationDumpRecord(1, 0, new byte[8], CalibrationCodecs.Record(Kionix)) });
+            var cut = CalibrationCodecs.ParseDump(one.Take(one.Length - 5).ToArray());
+            Assert.Empty(cut.Records);
+            Assert.Equal(3, cut.Version.HardwareVersion);
+        }
+
+        [Fact]
+        public void WhatACalibrationDumpCannotHoldIsRefused()
+        {
+            var version = new CalibrationDumpVersion(10, 3, 1, 0, 22);
+            Assert.Throws<ArgumentException>(() => CalibrationCodecs.DumpBytes(version, new[] { new CalibrationDumpRecord(37, 0, new byte[7], new byte[21]) }));
+            Assert.Throws<ArgumentException>(() => CalibrationCodecs.DumpBytes(version, new[] { new CalibrationDumpRecord(37, 0, new byte[8], new byte[256]) }));
+            Assert.Throws<ArgumentException>(() => CalibrationCodecs.DumpBytes(new CalibrationDumpVersion(10, 3, 1, 256, 0), Array.Empty<CalibrationDumpRecord>()));
+        }
+
+        [Fact]
+        public void ACalibrationRecordReadsBigEndianWithTheAlignmentInHundredths()
+        {
+            var record = new byte[] { 0x00, 0x64, 0x00, 0xC8, 0xFF, 0xCE, 0x03, 0xE8, 0x03, 0xE8, 0x03, 0xE8, 100, 0, 0, 0, 100, 0, 0, 0, 100 };
+            SameValues(Values(new double[] { 100, 200, -50 }, new double[] { 1000, 1000, 1000 }, Identity), CalibrationCodecs.ParseRecord(record));
+            var gyro = new byte[] { 0, 0, 0, 0, 0, 0, 0x33, 0x2C, 0x33, 0x2C, 0x33, 0x2C, 100, 0, 0, 0, 100, 0, 0, 0, 100 };
+            Assert.Equal(new double[] { 131, 131, 131 }, CalibrationCodecs.ParseRecord(gyro, 100)!.Sensitivity);
+            Assert.Null(CalibrationCodecs.ParseRecord(Enumerable.Repeat((byte)0xFF, 21).ToArray()));
+            Assert.Null(CalibrationCodecs.ParseRecord(new byte[21]));
+            Assert.Null(CalibrationCodecs.ParseRecord(Enumerable.Repeat((byte)0x11, 20).ToArray()));
+            Assert.Null(CalibrationCodecs.ParseRecord(record, 0));
+        }
+
+        [Fact]
+        public void ACalibrationRecordWrittenTruncatesOffsetsAndKeepsAGyrosHundredths()
+        {
+            var v = Values(new double[] { 2047, -5, 100 }, new double[] { 83, 84, 85 }, new double[] { 0, -1, 0, -1, 0, 0, 0, 0, -1 });
+            SameValues(v, CalibrationCodecs.ParseRecord(CalibrationCodecs.Record(v)));
+            var truncated = CalibrationCodecs.Record(Values(new[] { 2.9, -2.9, 100.4 }, new double[] { 1, 1, 1 }, Identity));
+            Assert.Equal(new double[] { 2, -2, 100 }, CalibrationCodecs.ParseRecord(truncated)!.Offset);
+            var scaled = CalibrationCodecs.Record(Values(new double[3], new[] { 131, 65.5, 32.8 }, Identity), 100);
+            Assert.Equal(new[] { 131, 65.5, 32.8 }, CalibrationCodecs.ParseRecord(scaled, 100)!.Sensitivity);
+            Assert.Throws<ArgumentException>(() => CalibrationCodecs.Record(Kionix, 0));
+        }
+
+        private static double Sensitivity(Imu imu, int sensorId, int range) => CalibrationCodecs.Default(imu, sensorId, range)!.Values.Sensitivity[0];
+
+        [Fact]
+        public void EachSensorsDefaultCalibrationByImuSensorAndRange()
+        {
+            Assert.Equal(new double[] { 1631, 815, 408, 135 }, Enumerable.Range(0, 4).Select(r => Sensitivity(Imu.Shimmer3, 31, r)));
+            Assert.Equal(new double[] { 1671, 836, 418, 209 }, new[] { 0, 2, 3, 1 }.Select(r => Sensitivity(Imu.Shimmer3NewImu, 31, r)));
+            Assert.Equal(1672, Sensitivity(Imu.Shimmer3R, 37, 0));
+            Assert.Equal(7, Sensitivity(Imu.Shimmer3R, 38, 5));
+            var gyro = CalibrationCodecs.Defaults(Imu.Shimmer3R, 38)!;
+            Assert.Equal(("deg/s", 100, 0), (gyro.Unit, gyro.SensitivityScale, gyro.DefaultRange));
+            Assert.Equal(new[] { 0, 1, 2, 3, 4, 5 }, gyro.Ranges);
+            Assert.Equal(new double[] { 6842, 3421, 2281, 1711 }, Enumerable.Range(0, 4).Select(r => Sensitivity(Imu.Shimmer3R, 41, r)));
+            Assert.Equal(new double[] { 10, 10, 10 }, CalibrationCodecs.Default(Imu.Shimmer3R, 40, 0)!.Values.Offset);
+            Assert.Equal("m/(s^2)", CalibrationCodecs.Default(Imu.Shimmer3R, 39, 0)!.Unit);
+        }
+
+        [Fact]
+        public void AShimmer3sLsm303dlhcMagFallsBackToRange1AndASensorTheImuLacksHasNoDefaults()
+        {
+            var mag = CalibrationCodecs.Default(Imu.Shimmer3, 32, 0)!;
+            Assert.Equal(1, mag.Range);
+            Assert.Equal(new double[] { 1100, 1100, 980 }, mag.Values.Sensitivity);
+            Assert.Equal("local_flux", mag.Unit);
+            Assert.Equal(1, CalibrationCodecs.Defaults(Imu.Shimmer3, 32)!.DefaultRange);
+            Assert.Null(CalibrationCodecs.Default(Imu.Shimmer3, 40, 0));
+            Assert.Null(CalibrationCodecs.Defaults(Imu.Shimmer3, 41));
         }
 
         [Fact]

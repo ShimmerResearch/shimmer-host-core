@@ -1032,6 +1032,69 @@ public interface NativeLibrary extends Library {
 
 	int shimmer_host_core_logandstream_audio_mode_records_speech(int value);
 
+	// What a configuration's device does with bytes 232 and 233, its default names, and whether its
+	// bytes were ever written (ABI 45)
+
+	int shimmer_host_core_logandstream_config_board_support(Pointer config);
+
+	int shimmer_host_core_logandstream_config_button_log_mode_behaviour(Pointer config);
+
+	int shimmer_host_core_logandstream_sound_level_supported_by_readback(int written, int readBack);
+
+	Pointer shimmer_host_core_logandstream_config_default_text(Pointer config, String key);
+
+	int shimmer_host_core_logandstream_config_blank(Pointer config);
+
+	// A Shimmer3's and Shimmer3R's calibrations apart from a device (ABI 46): a calibration dump's
+	// bytes read and built, a 21-byte record read and written, and each sensor's defaults
+
+	int IMU_SHIMMER3 = 1;
+	int IMU_SHIMMER3_NEW_IMU = 2;
+	int IMU_SHIMMER3R = 3;
+
+	Pointer shimmer_host_core_logandstream_calibration_codec_new();
+
+	void shimmer_host_core_logandstream_calibration_codec_free(Pointer codec);
+
+	int shimmer_host_core_logandstream_calibration_codec_parse_dump(Pointer codec, byte[] data, int len);
+
+	int shimmer_host_core_logandstream_calibration_codec_start_dump(Pointer codec, int hardwareVersion,
+			int firmwareIdentifier, int firmwareMajor, int firmwareMinor, int firmwareInternal);
+
+	Pointer shimmer_host_core_logandstream_calibration_codec_dump_header(Pointer codec, IntByReference count);
+
+	int shimmer_host_core_logandstream_calibration_codec_record_count(Pointer codec);
+
+	int shimmer_host_core_logandstream_calibration_codec_record_sensor_id(Pointer codec, int i);
+
+	int shimmer_host_core_logandstream_calibration_codec_record_range(Pointer codec, int i);
+
+	Pointer shimmer_host_core_logandstream_calibration_codec_record_time(Pointer codec, int i, IntByReference len);
+
+	Pointer shimmer_host_core_logandstream_calibration_codec_record_bytes(Pointer codec, int i, IntByReference len);
+
+	int shimmer_host_core_logandstream_calibration_codec_add_record(Pointer codec, int sensorId, int range,
+			byte[] time, int timeLen, byte[] data, int len);
+
+	Pointer shimmer_host_core_logandstream_calibration_codec_dump(Pointer codec, IntByReference len);
+
+	Pointer shimmer_host_core_logandstream_calibration_codec_parse_record(Pointer codec, byte[] data, int len,
+			double sensitivityScale, IntByReference count);
+
+	Pointer shimmer_host_core_logandstream_calibration_codec_record(Pointer codec, double[] offset,
+			double[] sensitivity, double[] alignment, double sensitivityScale, IntByReference len);
+
+	Pointer shimmer_host_core_logandstream_calibration_codec_default(Pointer codec, int imu, int sensorId, int range,
+			IntByReference count);
+
+	int shimmer_host_core_logandstream_default_calibration_ranges(int imu, int sensorId);
+
+	int shimmer_host_core_logandstream_default_calibration_range(int imu, int sensorId, int range);
+
+	int shimmer_host_core_logandstream_calibration_sensitivity_scale(int sensorId);
+
+	String shimmer_host_core_logandstream_calibration_unit(int sensorId);
+
 	// The files written beside a data file (ABI 22)
 
 	Pointer shimmer_host_core_logandstream_event_file_parse(byte[] data, int len);
@@ -1320,7 +1383,10 @@ public interface NativeLibrary extends Library {
 	// the actions it held, and no call is new.
 	// Every name says its product family (ABI 44): logandstream_ and smartdock_ where there was no
 	// prefix or smart_dock_, and no call is new.
-	int ABI_VERSION = 44;
+	// What a configuration's device does with bytes 232 and 233, its default names and whether its
+	// bytes were written (ABI 45).
+	// A Shimmer3's and Shimmer3R's calibrations apart from a device (ABI 46).
+	int ABI_VERSION = 46;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;

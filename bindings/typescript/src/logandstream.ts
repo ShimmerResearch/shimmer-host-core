@@ -36,13 +36,29 @@ export {
   buttonLoggingOptions,
   canRecordPressesWith,
   joinButtonMode,
+  soundLevelSupportedByReadback,
   splitButtonMode,
   withPressRecording,
 } from "./logandstream/configuration.ts";
+export {
+  Imu,
+  calibrationDefaults,
+  calibrationDumpBytes,
+  calibrationRecord,
+  defaultCalibration,
+  parseCalibrationDump,
+  parseCalibrationRecord,
+  type CalibrationDefaults,
+  type CalibrationDump,
+  type CalibrationDumpRecord,
+  type CalibrationDumpVersion,
+  type DefaultCalibration,
+} from "./logandstream/calibrationCodecs.ts";
 export { DockProtocol, EXPANSION_BOARD_MEMORY_SIZE, NAME_RECORD_OFFSET, NAME_RECORD_SIZE } from "./logandstream/dock.ts";
 export { DockSession, type DockSessionHandlers } from "./logandstream/dockSession.ts";
 export { srBoards } from "./logandstream/expansionBoard.ts";
 export {
+  SdListingError,
   ShimmerSession,
   type CommandResult,
   type ConfigurationResult,
@@ -93,6 +109,8 @@ export {
   SdCommand,
   SdResult,
   TimelineSource,
+  type BoardSupport,
+  type ButtonLogModeBehaviour,
   type ButtonLoggingOption,
   type ButtonModeParts,
   type Calibration,
