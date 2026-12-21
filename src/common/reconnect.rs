@@ -97,6 +97,11 @@ pub fn reconnect_delay_ms(policy: &ReconnectPolicy, attempt: u32) -> u64 {
     if attempt <= 1 {
         return policy.initial_delay_ms;
     }
+    // No wait grows to no wait: once the power is infinite, 0 times it is not a number, which the
+    // cap below would take for the longest wait.
+    if policy.retry_delay_ms == 0 {
+        return 0;
+    }
     let exponent = (attempt - 2).min(i32::MAX as u32) as i32;
     let grown = policy.retry_delay_ms as f64 * policy.backoff_factor.powi(exponent);
     let capped = grown.min(policy.max_delay_ms as f64);

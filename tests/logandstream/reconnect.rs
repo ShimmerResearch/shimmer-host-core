@@ -105,6 +105,20 @@ fn waits_round_to_the_millisecond() {
 }
 
 #[test]
+fn a_retry_delay_of_zero_stays_zero_however_many_tries() {
+    // Past try 1025 the default factor's power is infinite; no wait times that is still no wait.
+    let p = ReconnectPolicy {
+        retry_delay_ms: 0,
+        ..policy()
+    };
+    let waits: Vec<u64> = [2, 3, 1025, 1026, 5000, u32::MAX]
+        .iter()
+        .map(|&n| reconnect_delay_ms(&p, n))
+        .collect();
+    assert_eq!(waits, [0, 0, 0, 0, 0, 0]);
+}
+
+#[test]
 fn next_delay_and_giving_up() {
     let p = policy();
     assert_eq!(next_reconnect_delay_ms(&p, 1, 0), Some(2000));
