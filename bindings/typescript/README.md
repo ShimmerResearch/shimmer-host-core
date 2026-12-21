@@ -190,7 +190,7 @@ with the calibration in force and the defaults.
 A Shimmer3R's SD card (LogAndStream v1.01.011 or later) is read over Bluetooth: `sdFreeSpace`,
 `sdListDirectory` (16 entries at a time; the session's `sdListAll` asks until none follow, and
 rejects a listing that is not complete with an `SdListingError`, which keeps its `SdResult`, the
-firmware's FatFs status and the entries listed before; `sdWalk` lists a folder's whole tree),
+firmware's FatFs status and how many entries it had listed; `sdWalk` lists a folder's whole tree),
 `sdFileInfo`, `sdDelete` (inside `data/`, or `events/` and `audio/` where the firmware writes them)
 and `sdDownload` from an offset (TRANSFERRING, each verified run of bytes an SD_DATA, then the
 SD_RESULT; `sdAbort` stops it), each ending with one SD_RESULT (`SdResult.of(e)`: complete, the status, the
