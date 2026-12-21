@@ -219,6 +219,28 @@ final class Configuration implements Finalizable {
     );
   }
 
+  /// Replaces ExG chip [chip]'s (0 or 1) ten register bytes, configuration bytes 10-19 and then
+  /// 20-29, as a host sets a bank it edits by hand (C ABI 47). Only those bytes change: [exgMode],
+  /// the sensors and the ExG settings then read what the bank holds, and this configuration keeps
+  /// all it knows of the device it was read from (the calibrations its dump gave for the ranges not
+  /// in use, the button mode it was read in), which one made again from these bytes loses. Throws
+  /// [Refused] for another chip, or for anything but ten bytes, changing nothing.
+  void setExgRegisters(int chip, List<int> registers) {
+    if (chip < 0 || chip > 0xffffffff) {
+      throw Refused('no ExG chip $chip: the chips are 0 and 1');
+    }
+    _check(
+      using(
+        (a) => shimmer_host_core_logandstream_config_set_exg_registers(
+          _handle,
+          chip,
+          bytesIn(a, registers),
+          registers.length,
+        ),
+      ),
+    );
+  }
+
   /// Each enabled sensor's own rate against the sampling rate (C ABI 34): the gyroscope, the
   /// wide-range accelerometer and the magnetometer, in that order; one that is off or powered down
   /// has no row.

@@ -105,6 +105,7 @@ export {
   FactoryTestResult,
   Format,
   NameField,
+  NamePlatform,
   NamesResult,
   SdCommand,
   SdResult,

@@ -4,6 +4,14 @@ use crate::ffi::*;
 
 // --- The Bluetooth module's update (ABI 16) ---------------------------------------------------------
 
+/// `if820_unsupported_reason`'s codes (ABI 47): `if820::Unsupported`, and 0 for a module that may
+/// be updated.
+pub const SHIMMER_IF820_REASON_NONE: i32 = 0;
+pub const SHIMMER_IF820_REASON_UNKNOWN: i32 = 1;
+pub const SHIMMER_IF820_REASON_NOT_SHIMMER3R: i32 = 2;
+pub const SHIMMER_IF820_REASON_NOT_LOGANDSTREAM: i32 = 3;
+pub const SHIMMER_IF820_REASON_FIRMWARE_TOO_OLD: i32 = 4;
+
 pub const SHIMMER_IF820_STEP_NONE: i32 = 0;
 /// Find the update service, its two characteristics, and subscribe: values `[attempt]`.
 pub const SHIMMER_IF820_STEP_OPEN: i32 = 1;
@@ -365,6 +373,42 @@ pub extern "C" fn shimmer_host_core_if820_unsupported(
             None => ptr::null(),
         }
     })
+}
+
+/// ABI 47. Why this device's Bluetooth module may not be updated, as a code a host acts on
+/// (`SHIMMER_IF820_REASON_*`): 0 if it may; 1 where the device's hardware and firmware versions
+/// are not known (before the handshake); 2 for a device that is not a Shimmer3R; 3 for a Shimmer3R
+/// on firmware other than LogAndStream; 4 for one on LogAndStream before v1.01.022.
+/// `if820_unsupported` is the same reason in words. `SHIMMER_ERROR_ARGUMENT` for a null handle.
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_if820_unsupported_reason(p: *mut ShimmerLogAndStream) -> i32 {
+    if p.is_null() {
+        return SHIMMER_ERROR_ARGUMENT;
+    }
+    with(p, SHIMMER_ERROR_INTERNAL, |p| {
+        let model = p.protocol.model();
+        let known = known_hardware(&p.protocol).is_some();
+        crate::if820::unsupported_reason(
+            known.then_some(model.hardware_version),
+            known.then_some(model.firmware_identifier),
+            known.then_some(model.firmware_version),
+        )
+        .map_or(0, |why| why as i32)
+    })
+}
+
+/// ABI 47. The CRC-32 (IEEE, reflected, polynomial 0xEDB88320) of `len` bytes at `data`: the one
+/// the module update's VERIFY carries, which a host checks a downloaded image against before it
+/// sends it. 0 for a null pointer, as for no bytes.
+///
+/// # Safety
+/// `data` must point at `len` readable bytes (it may be null if `len` is 0).
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_host_core_if820_crc32(data: *const u8, len: u32) -> u32 {
+    match bytes(data, len) {
+        Some(data) => catch_unwind(|| crate::if820::crc32(data)).unwrap_or(0),
+        None => 0,
+    }
 }
 
 /// An IF820's version from its banner (`read_bluetooth_module_version`'s text): "1.4.18.18"; null

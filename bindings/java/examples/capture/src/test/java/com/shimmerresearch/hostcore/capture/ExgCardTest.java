@@ -159,20 +159,18 @@ public class ExgCardTest {
 			String[] edited = test[0].split(" ");
 			edited[3] = "05";
 			edited[4] = "0x05";
-			Configuration next = ExgCard.withBank(c, 0, String.join(" ", edited), id);
-			c.close();
-			c = next;
+			ExgCard.setBank(c, 0, String.join(" ", edited));
 			assertEquals("6", gain(c));
 			assertEquals("05", ExgCard.bankHex(c.getBytes(), 0).split(" ")[3]);
 			assertEquals(test[1], ExgCard.bankHex(c.getBytes(), 1));
-			// The event channel and audio said again, so their settings are listed as the device's edit lists them.
+			// The edit is the same one: the event channel's and audio's settings are still listed.
 			assertTrue(FormRows.heldSettings(c).toString(), c.settingGate("button_mode") == null);
 
 			// A bank that is not 10 bytes of hex is refused, and changes nothing.
 			byte[] before = c.getBytes();
 			for (String bad : new String[] { "zz", "", "00 11 22", "00 11 22 33 44 55 66 77 88 99 aa", "000 11 22 33 44 55 66 77 88 99" }) {
 				try {
-					ExgCard.withBank(c, 1, bad, id).close();
+					ExgCard.setBank(c, 1, bad);
 					fail("taken: " + bad);
 				} catch (IllegalArgumentException e) {
 					assertEquals(ExgCard.BANK_FORM, e.getMessage());

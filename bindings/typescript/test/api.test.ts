@@ -206,6 +206,9 @@ const traces = Object.fromEntries(
       "calibration_warning_stale_ln_accel_default.trace",
       "calibration_warning_none.trace",
       "sd_calibration_warning_stale_ln_accel_default.trace",
+      "if820_shimmer3r_v1_01_022.trace",
+      "if820_refused_on_shimmer3.trace",
+      "if820_refused_before_v1_01_022.trace",
     ].map(async (name) => [
       name,
       await readFile(traceUrl(name), "utf8"),

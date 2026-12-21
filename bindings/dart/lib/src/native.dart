@@ -88,6 +88,9 @@ external int shimmer_host_core_file_records_record_count(ffi.Pointer<ShimmerFile
 @ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerFileRecords>)>()
 external ffi.Pointer<ffi.Char> shimmer_host_core_file_records_refusal(ffi.Pointer<ShimmerFileRecords> records);
 
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ffi.Uint8>, ffi.Uint32)>()
+external int shimmer_host_core_if820_crc32(ffi.Pointer<ffi.Uint8> data, int len);
+
 @ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Pointer<ffi.Char>)>()
 external ffi.Pointer<ffi.Char> shimmer_host_core_if820_module_version(
   ffi.Pointer<ShimmerLogAndStream> protocol,
@@ -96,6 +99,9 @@ external ffi.Pointer<ffi.Char> shimmer_host_core_if820_module_version(
 
 @ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStream>)>()
 external ffi.Pointer<ffi.Char> shimmer_host_core_if820_unsupported(ffi.Pointer<ShimmerLogAndStream> protocol);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>)>()
+external int shimmer_host_core_if820_unsupported_reason(ffi.Pointer<ShimmerLogAndStream> protocol);
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Char>)>()
 external int shimmer_host_core_if820_update_available(ffi.Pointer<ffi.Char> banner, ffi.Pointer<ffi.Char> latest);
@@ -669,6 +675,16 @@ external int shimmer_host_core_logandstream_config_set_exg_mode(
   int i,
 );
 
+@ffi.Native<
+  ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>, ffi.Uint32, ffi.Pointer<ffi.Uint8>, ffi.Uint32)
+>()
+external int shimmer_host_core_logandstream_config_set_exg_registers(
+  ffi.Pointer<ShimmerLogAndStreamConfiguration> config,
+  int chip,
+  ffi.Pointer<ffi.Uint8> data,
+  int len,
+);
+
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>, ffi.Double)>()
 external int shimmer_host_core_logandstream_config_set_sampling_rate(
   ffi.Pointer<ShimmerLogAndStreamConfiguration> config,
@@ -961,6 +977,9 @@ external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_dock_names(
   ffi.Pointer<ShimmerLogAndStreamDock> dock,
   int field,
 );
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamDock>)>()
+external int shimmer_host_core_logandstream_dock_names_platform(ffi.Pointer<ShimmerLogAndStreamDock> dock);
 
 @ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStreamDock>)>()
 external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_dock_names_problem(
@@ -1258,6 +1277,9 @@ external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_names(
   ffi.Pointer<ShimmerLogAndStream> protocol,
   int field,
 );
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>)>()
+external int shimmer_host_core_logandstream_names_platform(ffi.Pointer<ShimmerLogAndStream> protocol);
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>)>()
 external int shimmer_host_core_logandstream_names_valid(ffi.Pointer<ShimmerLogAndStream> protocol);
@@ -4228,7 +4250,7 @@ final class ShimmerVerisenseSession extends ffi.Opaque {}
 final class ShimmerVerisenseStream extends ffi.Opaque {}
 
 // The header's constants.
-const int SHIMMER_HOST_CORE_ABI_VERSION = 46;
+const int SHIMMER_HOST_CORE_ABI_VERSION = 47;
 const int SHIMMER_OK = 0;
 const int SHIMMER_ERROR_ARGUMENT = -1;
 const int SHIMMER_ERROR_INTERNAL = -2;
@@ -4248,6 +4270,10 @@ const int SHIMMER_LOGANDSTREAM_NAME_BT_CLASSIC = 0;
 const int SHIMMER_LOGANDSTREAM_NAME_BLE = 1;
 const int SHIMMER_LOGANDSTREAM_NAME_USB_PRODUCT = 2;
 const int SHIMMER_LOGANDSTREAM_NAME_USB_MANUFACTURER = 3;
+const int SHIMMER_LOGANDSTREAM_NAME_PLATFORM_UNKNOWN = 0;
+const int SHIMMER_LOGANDSTREAM_NAME_PLATFORM_SHIMMER3 = 1;
+const int SHIMMER_LOGANDSTREAM_NAME_PLATFORM_SHIMMER3R = 2;
+const int SHIMMER_LOGANDSTREAM_NAME_PLATFORM_SHIMMER4_SDK = 3;
 const int SHIMMER_EVENT_NONE = 0;
 const int SHIMMER_EVENT_STATE_CHANGED = 1;
 const int SHIMMER_EVENT_INITIALISED = 2;
@@ -4342,6 +4368,11 @@ const int SHIMMER_IF820_STEP_WRITE = 4;
 const int SHIMMER_IF820_STEP_PROGRESS = 5;
 const int SHIMMER_IF820_STEP_STATUS = 6;
 const int SHIMMER_IF820_STEP_FINISHED = 7;
+const int SHIMMER_IF820_REASON_NONE = 0;
+const int SHIMMER_IF820_REASON_UNKNOWN = 1;
+const int SHIMMER_IF820_REASON_NOT_SHIMMER3R = 2;
+const int SHIMMER_IF820_REASON_NOT_LOGANDSTREAM = 3;
+const int SHIMMER_IF820_REASON_FIRMWARE_TOO_OLD = 4;
 const int SHIMMER_RECONNECT_ACTION_NONE = 0;
 const int SHIMMER_RECONNECT_ACTION_START_ATTEMPT = 1;
 const int SHIMMER_RECONNECT_ACTION_ABANDON_ATTEMPT = 2;

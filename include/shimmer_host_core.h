@@ -764,9 +764,12 @@
  * for 4 s drops the link and reconnects (five tries) to go on at the next size (63, then 20); each
  * answer is bounded (10 s, VERIFY 30 s). An empty image makes an update whose start finishes it.
  * Apart from it: if820_unsupported says why this device's module may not be updated (it may on a
- * Shimmer3R on LogAndStream v1.01.022 or later), if820_module_version reads an IF820's version from
- * the read_bluetooth_module_version text, and if820_update_available says whether an image of a
- * version is an update for that module (only for an older IF820).
+ * Shimmer3R on LogAndStream v1.01.022 or later), and if820_unsupported_reason (ABI 47) gives that
+ * reason as a code, for a host that offers a firmware update where the firmware is what is
+ * missing; if820_module_version reads an IF820's version from the read_bluetooth_module_version
+ * text; if820_update_available says whether an image of a version is an update for that module
+ * (only for an older IF820); and if820_crc32 (ABI 47) is the CRC-32 VERIFY carries, to check a
+ * downloaded image against what its source says of it.
  *
  * Reconnecting after a lost link (ABI 33). A device out of range or switched off ends the link; a
  * host reconnects by the platform's id for the same device (BLE) or by reopening the same serial
@@ -868,7 +871,8 @@
  *   The names over the dock. The name record (see "The device's names") is 80 bytes of that
  *   memory at host offset 1936. dock_names_unsupported says why this firmware has none; the host
  *   reads the record with dock_read_expansion_board_memory and gives its bytes to dock_read_names
- *   (1 if the firmware takes it, then dock_names and dock_names_problem); dock_build_names builds
+ *   (1 if the firmware takes it, then dock_names and dock_names_problem, and from ABI 47
+ *   dock_names_platform, the platform that wrote it); dock_build_names builds
  *   the record of four names, stamped with this device's platform, which the host writes there.
  *   dock_name_limit, dock_name_problem, dock_name_preview and dock_stock_name are name_limit,
  *   name_problem, name_preview and stock_name for this device. The device takes new names at its
@@ -1691,7 +1695,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_HOST_CORE_ABI_VERSION 46
+#define SHIMMER_HOST_CORE_ABI_VERSION 47
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -1724,6 +1728,12 @@ extern "C" {
 #define SHIMMER_LOGANDSTREAM_NAME_BLE 1
 #define SHIMMER_LOGANDSTREAM_NAME_USB_PRODUCT 2
 #define SHIMMER_LOGANDSTREAM_NAME_USB_MANUFACTURER 3
+/* ABI 47. The platform that wrote a name record (names_platform, dock_names_platform): the
+   record's flags, recorded by the firmware that wrote the names and never enforced. */
+#define SHIMMER_LOGANDSTREAM_NAME_PLATFORM_UNKNOWN 0
+#define SHIMMER_LOGANDSTREAM_NAME_PLATFORM_SHIMMER3 1
+#define SHIMMER_LOGANDSTREAM_NAME_PLATFORM_SHIMMER3R 2
+#define SHIMMER_LOGANDSTREAM_NAME_PLATFORM_SHIMMER4_SDK 3
 
 /* Events, as returned by shimmer_host_core_logandstream_next_event. */
 #define SHIMMER_EVENT_NONE 0
@@ -2146,6 +2156,9 @@ const char *shimmer_host_core_logandstream_sd_backup_path(ShimmerLogAndStream *p
 const char *shimmer_host_core_logandstream_names(ShimmerLogAndStream *protocol, uint32_t field);
 /* 1 if the record last read is valid, 0 if not, -1 before one is read */
 int32_t shimmer_host_core_logandstream_names_valid(ShimmerLogAndStream *protocol);
+/* ABI 47. The platform that wrote the record last read (SHIMMER_LOGANDSTREAM_NAME_PLATFORM_*),
+   whether the record is valid or not; -1 before one is read */
+int32_t shimmer_host_core_logandstream_names_platform(ShimmerLogAndStream *protocol);
 /* The most characters of a name this device carries; -1 for another field */
 int32_t shimmer_host_core_logandstream_name_limit(ShimmerLogAndStream *protocol, uint32_t field);
 /* Why text cannot be the name; NULL if it can. The name text makes on this device. This
@@ -2245,6 +2258,16 @@ const char *shimmer_host_core_logandstream_config_exg_mode_label(ShimmerLogAndSt
 const char *shimmer_host_core_logandstream_config_exg_mode_sensor(ShimmerLogAndStreamConfiguration *config, uint32_t i);
 int32_t shimmer_host_core_logandstream_config_exg_mode(ShimmerLogAndStreamConfiguration *config);
 int32_t shimmer_host_core_logandstream_config_set_exg_mode(ShimmerLogAndStreamConfiguration *config, int32_t i);
+/* ABI 47. Replaces ExG chip `chip`'s (0 or 1) ten register bytes, configuration bytes 10-19 and
+ * then 20-29, with the len bytes at data, as a host sets a bank it edits by hand. Only those bytes
+ * change: the mode the chips are in, the sensors and the ExG settings then read what the bank
+ * holds, and the handle keeps all it knows of the device it was read from (its calibrations, the
+ * button mode it was read in). A host that makes a new handle from the edit's bytes instead loses
+ * both, so a button mode set to "As before" and back then carries the undock start into the log
+ * triggers of a device that never held "As before". SHIMMER_ERROR_REFUSED for another chip, or for
+ * anything but ten bytes (config_message says why); SHIMMER_ERROR_ARGUMENT for a null pointer. */
+int32_t shimmer_host_core_logandstream_config_set_exg_registers(ShimmerLogAndStreamConfiguration *config,
+                                                      uint32_t chip, const uint8_t *data, uint32_t len);
 /* ABI 34. Each enabled sensor's own rate against the sampling rate: the gyroscope ("gyro"), the
  * wide-range accelerometer ("accel_wr") and the magnetometer ("mag"), in that order, as the
  * setting each reads holds it; a sensor that is off or powered down has no row. Row i gives the
@@ -2546,6 +2569,17 @@ const uint8_t *shimmer_host_core_if820_update_step_bytes(ShimmerIf820Update *upd
 const char *shimmer_host_core_if820_update_step_text(ShimmerIf820Update *update);
 /* NULL if this device's module may be updated */
 const char *shimmer_host_core_if820_unsupported(ShimmerLogAndStream *protocol);
+/* ABI 47. if820_unsupported's reason as a code a host acts on: 0 if the module may be updated. */
+#define SHIMMER_IF820_REASON_NONE 0
+#define SHIMMER_IF820_REASON_UNKNOWN 1           /* the device's versions are not known (before the handshake) */
+#define SHIMMER_IF820_REASON_NOT_SHIMMER3R 2     /* the update is for a Shimmer3R only */
+#define SHIMMER_IF820_REASON_NOT_LOGANDSTREAM 3  /* a Shimmer3R on firmware other than LogAndStream */
+#define SHIMMER_IF820_REASON_FIRMWARE_TOO_OLD 4  /* a Shimmer3R on LogAndStream before v1.01.022 */
+/* SHIMMER_IF820_REASON_*; SHIMMER_ERROR_ARGUMENT for a null handle */
+int32_t shimmer_host_core_if820_unsupported_reason(ShimmerLogAndStream *protocol);
+/* ABI 47. The CRC-32 (IEEE) of len bytes, the one VERIFY carries: what a host checks a downloaded
+   image against before it sends it. 0 for a null pointer, as for no bytes */
+uint32_t shimmer_host_core_if820_crc32(const uint8_t *data, uint32_t len);
 /* NULL for another module */
 const char *shimmer_host_core_if820_module_version(ShimmerLogAndStream *protocol,
                                                       const char *banner);
@@ -2738,6 +2772,9 @@ int32_t shimmer_host_core_logandstream_dock_read_names(ShimmerLogAndStreamDock *
 const char *shimmer_host_core_logandstream_dock_names(ShimmerLogAndStreamDock *dock, uint32_t field);
 /* Why the record last read is not valid; NULL if it is, or before one is read */
 const char *shimmer_host_core_logandstream_dock_names_problem(ShimmerLogAndStreamDock *dock);
+/* ABI 47. The platform that wrote the record last read (SHIMMER_LOGANDSTREAM_NAME_PLATFORM_*);
+   -1 before one is read */
+int32_t shimmer_host_core_logandstream_dock_names_platform(ShimmerLogAndStreamDock *dock);
 /* The 80-byte record of these names for this device, to write at SHIMMER_LOGANDSTREAM_NAME_RECORD_OFFSET; NULL
    before the device is identified, or for a name it would not take. Valid until the next call */
 const uint8_t *shimmer_host_core_logandstream_dock_build_names(ShimmerLogAndStreamDock *dock, const char *bt_classic,

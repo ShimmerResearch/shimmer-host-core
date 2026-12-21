@@ -105,23 +105,16 @@ public func parseExgBank(_ text: String) throws -> [UInt8] {
     return bytes
 }
 
-/// Chip `chip`'s register bank set from hex: a new configuration from `c`'s bytes with those 10
-/// replaced, for the device `device` (the edit's identity), with the event channel's and audio's
-/// settings where the device has said it has them. `c` is left as it was; a refused edit throws.
-public func editExgBank(
-    _ c: Configuration, chip: Int, hex text: String, device: DeviceIdentity, eventChannel: Bool?, audio: Bool?
-) throws -> Configuration {
+/// Chip `chip`'s register bank set from hex, in `c` itself (`Configuration.setExgRegisters`): the
+/// card and the sensors then show what the banks hold, and `c` keeps what it knows of the device
+/// it was read from, which one made again from its own bytes loses. A refused edit throws, and
+/// changes nothing.
+public func setExgBank(_ c: Configuration, chip: Int, hex text: String) throws {
     let bank = try parseExgBank(text)
-    var bytes = c.bytes
-    let start = 10 + chip * 10
-    guard chip == 0 || chip == 1, bytes.count >= start + 10 else {
+    guard chip == 0 || chip == 1 else {
         throw ExgBankRefused(description: "no ExG registers to edit")
     }
-    for (i, b) in bank.enumerated() { bytes[bytes.startIndex + start + i] = b }
-    let next = try Configuration(bytes, device: device)
-    if eventChannel == true { try next.setEventChannel(true) }
-    if audio == true { try next.setAudio(true) }
-    return next
+    try c.setExgRegisters(chip, Data(bank))
 }
 
 /// The sensors in the layout's groups, in order (as the TypeScript app groups them), so that a

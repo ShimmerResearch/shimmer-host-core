@@ -218,6 +218,31 @@ final class If820Update implements Finalizable {
 bool if820UpdateAvailable({required String banner, required String latest}) =>
     using((a) => shimmer_host_core_if820_update_available(stringIn(a, banner), stringIn(a, latest))) == 1;
 
+/// The CRC-32 (IEEE) of [data]: the one the update's VERIFY carries (C ABI 47). A host checks a
+/// downloaded image against the CRC its source gives before it sends it.
+int if820Crc32(List<int> data) => using((a) => shimmer_host_core_if820_crc32(bytesIn(a, data), data.length));
+
+/// Why a device's module may not be updated, as `LogAndStreamProtocol.if820UnsupportedReason`
+/// gives it (C ABI 47, SHIMMER_IF820_REASON_*, in their order). A firmware update mends
+/// [notLogAndStream] and [firmwareTooOld]; the update was never for a device that is
+/// [notShimmer3R].
+enum If820Unsupported {
+  /// The module may be updated.
+  none,
+
+  /// The device's hardware and firmware versions are not known (before the handshake).
+  unknown,
+
+  /// Not a Shimmer3R.
+  notShimmer3R,
+
+  /// A Shimmer3R on firmware other than LogAndStream.
+  notLogAndStream,
+
+  /// A Shimmer3R on LogAndStream before v1.01.022.
+  firmwareTooOld,
+}
+
 /// A Shimmer3R's Bluetooth module update services (Infineon's OTA firmware upgrade, and the same
 /// for signed images), with their control point and data characteristic. Neither is advertised.
 abstract final class If820UpdateGatt {

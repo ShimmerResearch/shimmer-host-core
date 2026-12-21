@@ -63,20 +63,14 @@ class _ConfigureViewState extends State<ConfigureView> {
     });
   }
 
-  /// Chip [chip]'s register bank as typed, into the edit: a new configuration from the edit's bytes
-  /// with those 10 replaced, for the device's identity. Text that is not 10 bytes of hex is refused,
-  /// with why, and changes nothing.
+  /// Chip [chip]'s register bank as typed, set in the edit itself. Text that is not 10 bytes of hex
+  /// is refused, with why, and changes nothing.
   void _editBank(int chip, String text) {
     final config = c;
     if (config == null) return;
     setState(() {
       try {
-        final DeviceIdentity? id = d.deviceIdentity;
-        if (id == null) throw const ExgBankRefused('no configuration to edit');
-        final f = d.figures();
-        final next = editExgBank(config, chip, text, id, eventChannel: f.eventChannel, audio: f.audio);
-        config.dispose();
-        c = next;
+        setExgBank(config, chip, text);
         notes = const [];
         refused = null;
       } on ExgBankRefused catch (e) {

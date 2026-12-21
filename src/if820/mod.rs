@@ -110,29 +110,68 @@ pub fn crc32(data: &[u8]) -> u32 {
     !crc
 }
 
+/// Why a sensor's module may not be updated (`unsupported_reason`), for a host that acts on the
+/// reason: one that offers a firmware update where the firmware is what is missing, and says
+/// nothing for a sensor the update was never for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unsupported {
+    /// The sensor's hardware and firmware versions are not known.
+    Unknown = 1,
+    /// Not a Shimmer3R.
+    NotShimmer3R = 2,
+    /// A Shimmer3R on firmware other than LogAndStream.
+    NotLogAndStream = 3,
+    /// A Shimmer3R on LogAndStream before v1.01.022.
+    FirmwareTooOld = 4,
+}
+
+impl Unsupported {
+    /// The reason in words. The two firmware reasons read alike: what the update needs.
+    pub fn message(self) -> String {
+        let (min_major, min_minor, min_internal) = MIN_SENSOR_FIRMWARE;
+        match self {
+            Unsupported::Unknown => {
+                "the sensor's hardware and firmware versions are not known".into()
+            }
+            Unsupported::NotShimmer3R => "the module update is for a Shimmer3R only".into(),
+            Unsupported::NotLogAndStream | Unsupported::FirmwareTooOld => format!(
+                "the module update needs LogAndStream v{}.{:02}.{:03} or later on the sensor",
+                min_major, min_minor, min_internal
+            ),
+        }
+    }
+}
+
 /// Why this sensor's module may not be updated, or None if it may: a Shimmer3R on LogAndStream
 /// v1.01.022 or later. A sensor whose versions are not known may not.
+pub fn unsupported_reason(
+    hardware: Option<u8>,
+    firmware_identifier: Option<u16>,
+    firmware: Option<(u16, u8, u8)>,
+) -> Option<Unsupported> {
+    let (Some(hardware), Some(identifier), Some(firmware)) = (hardware, firmware_identifier, firmware)
+    else {
+        return Some(Unsupported::Unknown);
+    };
+    if hardware != SHIMMER_3R {
+        return Some(Unsupported::NotShimmer3R);
+    }
+    if identifier != LOGANDSTREAM {
+        return Some(Unsupported::NotLogAndStream);
+    }
+    if firmware < MIN_SENSOR_FIRMWARE {
+        return Some(Unsupported::FirmwareTooOld);
+    }
+    None
+}
+
+/// `unsupported_reason` in words, or None if the module may be updated.
 pub fn unsupported(
     hardware: Option<u8>,
     firmware_identifier: Option<u16>,
     firmware: Option<(u16, u8, u8)>,
 ) -> Option<String> {
-    let (min_major, min_minor, min_internal) = MIN_SENSOR_FIRMWARE;
-    let needs = format!(
-        "the module update needs LogAndStream v{}.{:02}.{:03} or later on the sensor",
-        min_major, min_minor, min_internal
-    );
-    let (Some(hardware), Some(identifier), Some(firmware)) = (hardware, firmware_identifier, firmware)
-    else {
-        return Some("the sensor's hardware and firmware versions are not known".into());
-    };
-    if hardware != SHIMMER_3R {
-        return Some("the module update is for a Shimmer3R only".into());
-    }
-    if identifier != LOGANDSTREAM || firmware < MIN_SENSOR_FIRMWARE {
-        return Some(needs);
-    }
-    None
+    unsupported_reason(hardware, firmware_identifier, firmware).map(Unsupported::message)
 }
 
 /// An IF820's version, as its banner gives it (`CYW20820 app=v01.04.18.18, stack=…`, the fields

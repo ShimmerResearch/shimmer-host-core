@@ -825,6 +825,51 @@ fn other_sensors_and_older_firmware_are_refused() {
     assert_eq!(unsupported(None, None, None).as_deref(), unknown);
 }
 
+/// Each refusal has its own reason for a host that acts on it, the two firmware ones reading
+/// alike in words; a sensor that may be updated has none.
+#[test]
+fn each_refusal_has_a_reason_a_host_can_act_on() {
+    let reason = unsupported_reason;
+    let s3r = |id: u16, v: (u16, u8, u8)| reason(Some(SHIMMER_3R), Some(id), Some(v));
+    assert_eq!(s3r(LOGANDSTREAM, (1, 1, 22)), None);
+    assert_eq!(s3r(LOGANDSTREAM, (1, 1, 21)), Some(Unsupported::FirmwareTooOld));
+    // Other firmware is that, whatever its version.
+    assert_eq!(s3r(1, (1, 1, 30)), Some(Unsupported::NotLogAndStream));
+    assert_eq!(s3r(1, (0, 1, 0)), Some(Unsupported::NotLogAndStream));
+    assert_eq!(
+        reason(Some(SHIMMER_3), Some(LOGANDSTREAM), Some((1, 1, 30))),
+        Some(Unsupported::NotShimmer3R)
+    );
+    assert_eq!(reason(Some(SHIMMER_3R), Some(LOGANDSTREAM), None), Some(Unsupported::Unknown));
+    assert_eq!(reason(None, None, None), Some(Unsupported::Unknown));
+    assert_eq!(
+        [
+            Unsupported::Unknown as i32,
+            Unsupported::NotShimmer3R as i32,
+            Unsupported::NotLogAndStream as i32,
+            Unsupported::FirmwareTooOld as i32,
+        ],
+        [1, 2, 3, 4]
+    );
+    assert_eq!(
+        Unsupported::NotLogAndStream.message(),
+        Unsupported::FirmwareTooOld.message()
+    );
+    // The words are the reason's.
+    for (hardware, id, firmware) in [
+        (Some(SHIMMER_3R), Some(LOGANDSTREAM), Some((1, 1, 21))),
+        (Some(SHIMMER_3R), Some(1), Some((1, 1, 30))),
+        (Some(SHIMMER_3), Some(LOGANDSTREAM), Some((1, 1, 30))),
+        (None, None, None),
+        (Some(SHIMMER_3R), Some(LOGANDSTREAM), Some((1, 1, 22))),
+    ] {
+        assert_eq!(
+            unsupported(hardware, id, firmware),
+            reason(hardware, id, firmware).map(Unsupported::message)
+        );
+    }
+}
+
 /// Through the protocol, after the handshake: a Shimmer3R on LogAndStream v1.01.022 (the recorded
 /// unit, its firmware version set so) may be updated; the recorded unit as it is (v1.01.016), and
 /// the recorded Shimmer3, may not.

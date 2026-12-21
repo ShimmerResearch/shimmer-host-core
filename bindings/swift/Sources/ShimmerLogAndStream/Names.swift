@@ -12,6 +12,33 @@ public enum NameField: UInt32, CaseIterable, Sendable {
     case usbManufacturer = 3
 }
 
+/// The platform that wrote a name record, as its flags give it (C ABI 47,
+/// SHIMMER_LOGANDSTREAM_NAME_PLATFORM_): recorded by the firmware that wrote the names, never
+/// enforced.
+public enum NamePlatform: Int32, CaseIterable, Sendable {
+    /// Not recorded.
+    case unknown = 0
+    case shimmer3 = 1
+    case shimmer3R = 2
+    case shimmer4Sdk = 3
+}
+
+/// Why a device's Bluetooth module may not be updated, as
+/// `LogAndStreamProtocol.if820UnsupportedReason` gives it (C ABI 47, SHIMMER_IF820_REASON_). A
+/// firmware update mends `notLogAndStream` and `firmwareTooOld`; the update was never for a device
+/// that is `notShimmer3R`.
+public enum If820Unsupported: Int32, CaseIterable, Sendable {
+    /// The module may be updated.
+    case none = 0
+    /// The device's hardware and firmware versions are not known (before the handshake).
+    case unknown = 1
+    case notShimmer3R = 2
+    /// A Shimmer3R on firmware other than LogAndStream.
+    case notLogAndStream = 3
+    /// A Shimmer3R on LogAndStream before v1.01.022.
+    case firmwareTooOld = 4
+}
+
 /// The four names, each a prefix the device completes with its MAC's last four hex digits but the
 /// manufacturer.
 public struct Names: Equatable, Sendable {

@@ -436,6 +436,13 @@ Calibrations apart from a device (C ABI 46): `parseCalibrationDump(lib, bytes)` 
 `parseCalibrationRecord(lib, bytes, scale)` and `calibrationRecord(lib, values, scale)` an inertial
 sensor's 21-byte record, and `calibrationDefaults(lib, imu, sensorId)` and
 `defaultCalibration(lib, imu, sensorId, range)` give each sensor's defaults by `Imu`.
+C ABI 47: `c.setExgRegisters(chip, registers)` replaces one ExG chip's ten register bytes in the
+edit, which keeps the unit's calibrations and the button mode it was read in, where a
+`Configuration` made again from the bytes loses them (the Capture kit's `setExgBank(edit, chip, text)`
+does it from hex, in place of `editExgBank`); `if820Crc32(lib, data)` is the CRC a module image is
+checked against; `p.if820UnsupportedReason()` gives why a module may not be updated as an
+`If820Unsupported`; and `namesPlatform`, on the protocol and the dock, gives the `NamePlatform` that
+wrote the name record read.
 
 ```ts
 await session.probeAudio();

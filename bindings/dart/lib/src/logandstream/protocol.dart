@@ -5,6 +5,7 @@ import 'package:ffi/ffi.dart';
 
 import '../core.dart';
 import '../errors.dart';
+import '../if820/if820_update.dart';
 import '../native.dart';
 import '../types.dart';
 import 'configuration.dart';
@@ -661,6 +662,21 @@ final class LogAndStreamProtocol implements Finalizable {
 
   /// Why this device's Bluetooth module may not be updated; null if it may.
   String? get if820Unsupported => string(shimmer_host_core_if820_unsupported(_handle));
+
+  /// [if820Unsupported]'s reason as a code a host acts on (C ABI 47): [If820Unsupported.none] if
+  /// the module may be updated, [If820Unsupported.unknown] before the handshake.
+  If820Unsupported get if820UnsupportedReason {
+    final reason = shimmer_host_core_if820_unsupported_reason(_handle);
+    check(reason);
+    return If820Unsupported.values[reason];
+  }
+
+  /// The platform that wrote the name record last read (C ABI 47), whether the record is valid or
+  /// not; null before a record is read.
+  NamePlatform? get namesPlatform {
+    final platform = shimmer_host_core_logandstream_names_platform(_handle);
+    return platform < 0 ? null : NamePlatform.values[platform];
+  }
 
   /// An IF820's version from [readBluetoothModuleVersion]'s text; null for another module.
   String? if820ModuleVersion(String banner) =>

@@ -77,6 +77,16 @@ export const NameField = {
 
 export type NameField = (typeof NameField)[keyof typeof NameField];
 
+/** The platform that wrote a name record, as its flags give it (C ABI 47): recorded by the firmware
+ * that wrote the names, never enforced. `protocol.namesPlatform`. */
+export const NamePlatform = {
+  UNKNOWN: 0,
+  SHIMMER3: 1,
+  SHIMMER3R: 2,
+  SHIMMER4_SDK: 3,
+} as const;
+export type NamePlatform = (typeof NamePlatform)[keyof typeof NamePlatform];
+
 /** The four names, each a prefix the device completes with its MAC's last four hex digits but the
  * manufacturer. */
 export interface Names {

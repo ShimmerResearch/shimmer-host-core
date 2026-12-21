@@ -764,6 +764,13 @@ jsi::Value logandstreamNamesValid(jsi::Runtime& rt, Handles& h, const jsi::Value
   return number(shimmer_host_core_logandstream_names_valid(protocol_));
 }
 
+// int32_t shimmer_host_core_logandstream_names_platform(ShimmerLogAndStream *protocol)
+jsi::Value logandstreamNamesPlatform(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "logandstreamNamesPlatform", a, n, 1);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_logandstream_names_platform(protocol_));
+}
+
 // int32_t shimmer_host_core_logandstream_name_limit(ShimmerLogAndStream *protocol, uint32_t field)
 jsi::Value logandstreamNameLimit(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "logandstreamNameLimit", a, n, 2);
@@ -1092,6 +1099,14 @@ jsi::Value logandstreamConfigSetExgMode(jsi::Runtime& rt, Handles& h, const jsi:
   Args args(rt, "logandstreamConfigSetExgMode", a, n, 2);
   auto* config_ = static_cast<ShimmerLogAndStreamConfiguration*>(h.get(args, 0, Kind::Configuration));
   return number(shimmer_host_core_logandstream_config_set_exg_mode(config_, args.i32(1)));
+}
+
+// int32_t shimmer_host_core_logandstream_config_set_exg_registers(ShimmerLogAndStreamConfiguration *config, uint32_t chip, const uint8_t *data, uint32_t len)
+jsi::Value logandstreamConfigSetExgRegisters(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "logandstreamConfigSetExgRegisters", a, n, 3);
+  auto* config_ = static_cast<ShimmerLogAndStreamConfiguration*>(h.get(args, 0, Kind::Configuration));
+  Bytes data_(args, 2);
+  return number(shimmer_host_core_logandstream_config_set_exg_registers(config_, args.u32(1), data_.data(), data_.size()));
 }
 
 // uint32_t shimmer_host_core_logandstream_config_rate_row_count(ShimmerLogAndStreamConfiguration *config)
@@ -2031,6 +2046,21 @@ jsi::Value if820Unsupported(jsi::Runtime& rt, Handles& h, const jsi::Value* a, s
   return text(rt, shimmer_host_core_if820_unsupported(protocol_));
 }
 
+// int32_t shimmer_host_core_if820_unsupported_reason(ShimmerLogAndStream *protocol)
+jsi::Value if820UnsupportedReason(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "if820UnsupportedReason", a, n, 1);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_if820_unsupported_reason(protocol_));
+}
+
+// uint32_t shimmer_host_core_if820_crc32(const uint8_t *data, uint32_t len)
+jsi::Value if820Crc32(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "if820Crc32", a, n, 1);
+  Bytes data_(args, 0);
+  (void)h;
+  return number(shimmer_host_core_if820_crc32(data_.data(), data_.size()));
+}
+
 // const char *shimmer_host_core_if820_module_version(ShimmerLogAndStream *protocol, const char *banner)
 jsi::Value if820ModuleVersion(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "if820ModuleVersion", a, n, 2);
@@ -2489,6 +2519,13 @@ jsi::Value logandstreamDockNamesProblem(jsi::Runtime& rt, Handles& h, const jsi:
   Args args(rt, "logandstreamDockNamesProblem", a, n, 1);
   auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
   return text(rt, shimmer_host_core_logandstream_dock_names_problem(dock_));
+}
+
+// int32_t shimmer_host_core_logandstream_dock_names_platform(ShimmerLogAndStreamDock *dock)
+jsi::Value logandstreamDockNamesPlatform(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "logandstreamDockNamesPlatform", a, n, 1);
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_host_core_logandstream_dock_names_platform(dock_));
 }
 
 // const uint8_t *shimmer_host_core_logandstream_dock_build_names(ShimmerLogAndStreamDock *dock, const char *bt_classic, const char *ble, const char *usb_product, const char *usb_manufacturer, uint32_t *len)
@@ -5304,6 +5341,7 @@ const CoreFunction kCoreFunctions[] = {
     {"logandstreamSdBackupPath", 3, logandstreamSdBackupPath},
     {"logandstreamNames", 2, logandstreamNames},
     {"logandstreamNamesValid", 1, logandstreamNamesValid},
+    {"logandstreamNamesPlatform", 1, logandstreamNamesPlatform},
     {"logandstreamNameLimit", 2, logandstreamNameLimit},
     {"logandstreamNameProblem", 3, logandstreamNameProblem},
     {"logandstreamNamePreview", 3, logandstreamNamePreview},
@@ -5348,6 +5386,7 @@ const CoreFunction kCoreFunctions[] = {
     {"logandstreamConfigExgModeSensor", 2, logandstreamConfigExgModeSensor},
     {"logandstreamConfigExgMode", 1, logandstreamConfigExgMode},
     {"logandstreamConfigSetExgMode", 2, logandstreamConfigSetExgMode},
+    {"logandstreamConfigSetExgRegisters", 3, logandstreamConfigSetExgRegisters},
     {"logandstreamConfigRateRowCount", 1, logandstreamConfigRateRowCount},
     {"logandstreamConfigRateRow", 2, logandstreamConfigRateRow},
     {"logandstreamConfigSettingGate", 2, logandstreamConfigSettingGate},
@@ -5474,6 +5513,8 @@ const CoreFunction kCoreFunctions[] = {
     {"if820UpdateStepBytes", 1, if820UpdateStepBytes},
     {"if820UpdateStepText", 1, if820UpdateStepText},
     {"if820Unsupported", 1, if820Unsupported},
+    {"if820UnsupportedReason", 1, if820UnsupportedReason},
+    {"if820Crc32", 1, if820Crc32},
     {"if820ModuleVersion", 2, if820ModuleVersion},
     {"if820UpdateAvailable", 2, if820UpdateAvailable},
     {"reconnectorNew", 1, reconnectorNew},
@@ -5536,6 +5577,7 @@ const CoreFunction kCoreFunctions[] = {
     {"logandstreamDockReadNames", 2, logandstreamDockReadNames},
     {"logandstreamDockNames", 2, logandstreamDockNames},
     {"logandstreamDockNamesProblem", 1, logandstreamDockNamesProblem},
+    {"logandstreamDockNamesPlatform", 1, logandstreamDockNamesPlatform},
     {"logandstreamDockBuildNames", 5, logandstreamDockBuildNames},
     {"logandstreamDockNameLimit", 2, logandstreamDockNameLimit},
     {"logandstreamDockNameProblem", 3, logandstreamDockNameProblem},
@@ -5902,7 +5944,7 @@ const CoreFunction kCoreFunctions[] = {
     {"neurolynqPortProbeStepText", 3, neurolynqPortProbeStepText},
 };
 
-const size_t kCoreFunctionCount = 698;
+const size_t kCoreFunctionCount = 703;
 
 void freeOwned(Kind kind, void* ptr) {
   switch (kind) {

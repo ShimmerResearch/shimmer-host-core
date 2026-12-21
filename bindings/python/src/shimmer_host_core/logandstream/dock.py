@@ -17,6 +17,7 @@ from .protocol import (
     DockResult,
     FactoryTestResult,
     NameField,
+    NamePlatform,
     NameRecord,
     Names,
     RewrittenRange,
@@ -359,6 +360,13 @@ class DockProtocol:
         """Why the record ``read_names`` last read is not valid; None if it is, or before one is
         read."""
         return _text(self._lib.shimmer_host_core_logandstream_dock_names_problem(self._dock()))
+
+    @property
+    def names_platform(self) -> Optional[NamePlatform]:
+        """The platform that wrote the record ``read_names`` last read (C ABI 47), whether the
+        record is valid or not; None before one is read."""
+        platform = self._lib.shimmer_host_core_logandstream_dock_names_platform(self._dock())
+        return None if platform < 0 else NamePlatform(platform)
 
     def build_names(self, names: Names) -> Optional[bytes]:
         """The 80-byte record of these names for this device, to write at ``NAME_RECORD_OFFSET``

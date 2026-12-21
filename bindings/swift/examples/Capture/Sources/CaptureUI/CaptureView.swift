@@ -705,17 +705,14 @@ struct ConfigurationView: View {
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.secondary.opacity(0.4)))
     }
 
-    /// Chip `chip`'s bank as typed, into the edit: a new configuration from the edit's bytes with
-    /// those 10 replaced, for the edit's device. Text that is not 10 bytes of hex is refused, with
-    /// why, and changes nothing.
+    /// Chip `chip`'s bank as typed, set in the edit itself. Text that is not 10 bytes of hex is
+    /// refused, with why, and changes nothing.
     private func editBank(_ chip: Int) {
         change("ExG chip \(chip + 1)'s registers") { () throws -> [String] in
-            guard let c = edit, let id = session.deviceIdentity() else {
+            guard let c = edit else {
                 throw ExgBankRefused(description: "no configuration to edit")
             }
-            let figures = session.figures()
-            edit = try editExgBank(
-                c, chip: chip, hex: banks[chip], device: id, eventChannel: figures.eventChannel, audio: figures.audio)
+            try setExgBank(c, chip: chip, hex: banks[chip])
             return []
         }
     }

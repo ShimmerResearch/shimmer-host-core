@@ -144,6 +144,31 @@ departs from the driver (DEV-1798):
 
 Setting the sampling rate keeps the low-power rate only while the gyro is on.
 
+### An ExG register bank set by hand
+
+`config_set_exg_registers` replaces one ExG chip's ten register bytes (chip 0's are configuration
+bytes 10-19, chip 1's 20-29) in the configuration under edit, as a host does for a bank its user
+types as hex. Only those bytes change. The ExG mode, the sensors and the ExG settings then read
+what the bank holds. It is refused, changing nothing, for another chip or for anything but ten
+bytes.
+
+A host could instead make a new configuration from the edit's bytes with the bank in. That
+configuration knows only what its bytes say, so it has lost what the edit held of the device it was
+read from:
+
+- **The calibrations for the ranges not in use.** The configuration bytes hold one calibration
+  block per sensor, for the range in use. The others came from the device's calibration dump. A
+  range change after the bank was replaced then writes the default calibration for the new range,
+  not the unit's own.
+- **The button mode the device was read in.** Bytes that hold "As before" are taken for a device
+  read in it. The next change out of it then carries the undock start into the log triggers. The
+  edit would have kept the triggers it held.
+
+*Added in C ABI 47, in every binding (`set_exg_registers`), and used by each Capture app's ExG card.
+Tests: `tests/logandstream/exg_registers.rs` sets a bank on the recorded Shimmer3, then changes the
+wide-range accelerometer's range to each of its three other ranges. In place, the calibration
+written is the unit's own each time. Made again from the bytes, it is the default each time.*
+
 ### Written by their own commands
 
 - **The ExG chips' registers:** `write_exg_registers` (SET_EXG_REGS).
@@ -271,6 +296,8 @@ configuration written back and read back the same
 - **`config_sensor_unavailable`** says why a sensor cannot be turned on: the board does not carry
   it. The boards that do are named.
 - **`config_exg_mode*` and `config_set_exg_mode`** are the ExG modes as a picker's choices.
+- **`config_set_exg_registers`** replaces one ExG chip's ten register bytes in the edit
+  ([above](#an-exg-register-bank-set-by-hand)).
 - **`config_rate_row*`** give each enabled sensor's rate against the sampling rate.
 - **`config_setting_gate`** says why the event-channel, audio and TCXO settings are held.
 - **`read_configuration`** reads the whole configuration again from the unit, and holds it in place
@@ -404,6 +431,12 @@ digits of the MAC (`XXXX` if it is not known), the names a prefix makes are:
 
 The library does not derive the BLE and USB names from the Classic one: the record holds each of
 them.
+
+`names_platform` gives the platform that wrote the record last read: unknown, a Shimmer3, a
+Shimmer3R or the Shimmer4 SDK, from bits 1-2 of the record's flags byte (`EEPROM_BRAND_PLATFORM`).
+The firmware that writes the names records it and never enforces it, and it is read whether the
+record is valid or not, so a host can tell a record a Shimmer3 wrote from one a Shimmer3R wrote. A
+dock gives the same for the record it read (`dock_names_platform`). *Added in C ABI 47.*
 
 Only a Shimmer3R on LogAndStream v1.01.009 or later, or a Shimmer3 on v1.01.004 or later, has the
 record (DEV-949). The library refuses the calls unsent on others.

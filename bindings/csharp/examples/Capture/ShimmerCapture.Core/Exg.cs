@@ -99,29 +99,17 @@ namespace ShimmerCapture
         }
 
         /// <summary>
-        /// The edit taken again from its own bytes with chip <paramref name="chip"/>'s registers set from
-        /// hex, so the card and the sensors show what the banks now hold. The event channel's and audio's
-        /// settings are kept where the device said it has them. The caller disposes of the old edit.
+        /// Chip <paramref name="chip"/>'s registers set from hex, in the edit itself
+        /// (<see cref="Configuration.SetExgRegisters"/>): the card and the sensors then show what the
+        /// banks hold, and the edit keeps what it knows of the device it was read from, which one made
+        /// again from its own bytes loses.
         /// </summary>
         /// <exception cref="ArgumentException">Not 10 bytes of hex (<see cref="BankFormat"/>); nothing is changed.</exception>
-        public static Configuration EditBank(Configuration c, DeviceIdentity device, int chip, string text, bool eventChannel = false, bool audio = false)
+        public static void SetBank(Configuration c, int chip, string text)
         {
             if (chip != 0 && chip != 1) throw new ArgumentOutOfRangeException(nameof(chip));
             var bank = ParseBank(text) ?? throw new ArgumentException(BankFormat, nameof(text));
-            var bytes = c.Bytes;
-            Array.Copy(bank, 0, bytes, 10 + chip * 10, 10);
-            var next = new Configuration(bytes, device);
-            try
-            {
-                if (eventChannel) next.SetEventChannel(true);
-                if (audio) next.SetAudio(true);
-            }
-            catch
-            {
-                next.Dispose();
-                throw;
-            }
-            return next;
+            c.SetExgRegisters(chip, bank);
         }
     }
 }

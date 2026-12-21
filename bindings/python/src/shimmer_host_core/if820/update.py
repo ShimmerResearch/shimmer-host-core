@@ -4,6 +4,7 @@ C ABI (bindings/HOST.md)."""
 from __future__ import annotations
 
 import ctypes
+import enum
 from dataclasses import dataclass
 from typing import Optional
 
@@ -185,3 +186,26 @@ def update_available(banner: str, latest: str) -> bool:
     """Whether an image of version ``latest`` is an update for the module whose banner this is
     (``read_bluetooth_module_version``'s text): only for an IF820 on an older version."""
     return _native.lib().shimmer_host_core_if820_update_available(banner.encode("utf-8"), latest.encode("utf-8")) == 1
+
+
+def crc32(data: bytes) -> int:
+    """The CRC-32 (IEEE) of ``data``: the one the update's VERIFY carries (C ABI 47). A host checks
+    a downloaded image against the CRC its source gives before it sends it."""
+    data = bytes(data)
+    return _native.lib().shimmer_host_core_if820_crc32(data, len(data))
+
+
+class Unsupported(enum.IntEnum):
+    """Why a device's module may not be updated, as ``LogAndStreamProtocol.if820_unsupported_reason``
+    gives it (C ABI 47). A firmware update mends ``NOT_LOGANDSTREAM`` and ``FIRMWARE_TOO_OLD``; the
+    update was never for a device that is ``NOT_SHIMMER3R``."""
+
+    NONE = 0
+    """The module may be updated."""
+    UNKNOWN = 1
+    """The device's hardware and firmware versions are not known (before the handshake)."""
+    NOT_SHIMMER3R = 2
+    NOT_LOGANDSTREAM = 3
+    """A Shimmer3R on firmware other than LogAndStream."""
+    FIRMWARE_TOO_OLD = 4
+    """A Shimmer3R on LogAndStream before v1.01.022."""

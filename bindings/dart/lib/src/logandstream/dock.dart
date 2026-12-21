@@ -400,6 +400,13 @@ final class DockProtocol implements Finalizable {
   /// Why the record [readNames] last read is not valid; null if it is, or before one is read.
   String? get namesProblem => string(shimmer_host_core_logandstream_dock_names_problem(_handle));
 
+  /// The platform that wrote the record [readNames] last read (C ABI 47), whether the record is
+  /// valid or not; null before one is read.
+  NamePlatform? get namesPlatform {
+    final platform = shimmer_host_core_logandstream_dock_names_platform(_handle);
+    return platform < 0 ? null : NamePlatform.values[platform];
+  }
+
   /// The 80-byte record of these names for this device, to write at [nameRecordOffset] with
   /// [writeExpansionBoardMemory]; null before the device is identified, or for a name it would not
   /// take ([nameProblem] says why).
