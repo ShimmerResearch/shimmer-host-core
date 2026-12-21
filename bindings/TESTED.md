@@ -122,7 +122,7 @@ when it merges. There:
 
 | Binding | Run against a device | Not yet |
 |---|---|---|
-| Python | Windows, C ABI 45 on its branch: the outlet over BLE on a Shimmer3R (v1.01.027), every sample received by an inlet. Earlier, at C ABI 40 (as `main` had it then): that unit over BLE and a Shimmer3 over Classic in one LabRecorder file | A Shimmer3 since C ABI 40. macOS and Linux against a device. The stamps against true time (the sync-pulse test), which the draft waits on |
+| Python | Windows, C ABI 45 on its branch: the outlet over BLE on a Shimmer3R (v1.01.027), every sample received by an inlet. Earlier, on its branch at C ABI 40: that unit over BLE and a Shimmer3 over Classic in one LabRecorder file | A Shimmer3 since the branch's C ABI 40. macOS and Linux against a device. The stamps against true time (the sync-pulse test), which the draft waits on |
 | Java, C# | Their tests and the stream clock trace only | Any run against a device |
 
 ## The matrix
