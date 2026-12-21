@@ -77,11 +77,15 @@ was not.
 |---|---|---|---|---|---|
 | Python | `python-v0.1.0`, C ABI 40 | Windows: BLE, Bluetooth Classic. Linux: Bluetooth Classic, and BLE on a Shimmer3R | macOS | BLE to a Shimmer3 from Linux fails | Shimmer3 v1.01.015, Shimmer3R v1.01.031 |
 | TypeScript, in Chrome | `web-v0.1.0`, C ABI 40 | Windows: BLE, Bluetooth Classic, USB. macOS: BLE, USB | Linux. Bluetooth Classic on macOS | None found | Shimmer3 v1.01.015, Shimmer3R v1.01.031 |
-| Java, C#, Swift, Dart and Flutter, React Native, Android | Not released yet: build from `main` | – | – | – | – |
+| Java, C# (and its Unity package), Swift, Dart and Flutter, React Native, Android | Not released yet: build from `main` | – | – | – | – |
 
 The firmware is the LogAndStream release on each unit tested.
 [bindings/TESTED.md](bindings/TESTED.md#released) has the runs behind each cell, and what `main`
 has run on since.
+
+**Lab Streaming Layer (LSL):** an LSL outlet for the Python, Java and C# bindings is in development
+([#219](https://github.com/ShimmerResearch/shimmer-host-core/pull/219)). It is in no release yet,
+and appears in this table with the first release that holds it.
 
 The other devices are not part of a release's tests yet:
 
