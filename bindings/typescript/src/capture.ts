@@ -216,14 +216,21 @@ export class StreamFigures {
     return span > 0 && n > 1 ? ((n - 1) / span) * 1000 : 0;
   }
 
-  /** The bytes per second over the window: the packets after its first, over the span of their
-   * arrival times. 0 once the stream has stalled, or with no packet size given. */
+  /** The bytes per second over the window: the packets that arrived after its first arrival, over
+   * the span from that arrival to the last. A link that delivers packets in bursts opens the window
+   * with a whole burst at its first arrival time, and none of that burst counts: it arrived before
+   * the span began. 0 once the stream has stalled, or with no packet size given. */
   throughputBps(nowMs: number): number {
     this.prune(nowMs);
-    const n = this.arrivals.length - this.head;
+    const a = this.arrivals;
+    const n = a.length - this.head;
     if (n < 2 || this.packetBytes <= 0 || this.stalled(nowMs)) return 0;
-    const span = this.arrivals[this.arrivals.length - 1]!.t - this.arrivals[this.head]!.t;
-    return span > 0 ? ((n - 1) * this.packetBytes * 1000) / span : 0;
+    const first = a[this.head]!.t;
+    const span = a[a.length - 1]!.t - first;
+    if (span <= 0) return 0;
+    let atFirst = 1;
+    while (atFirst < n && a[this.head + atFirst]!.t === first) atFirst++;
+    return ((n - atFirst) * this.packetBytes * 1000) / span;
   }
 
   /** The samples received over the last second, in Hz, measured afresh once a second has passed. */
