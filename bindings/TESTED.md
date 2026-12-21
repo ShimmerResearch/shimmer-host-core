@@ -79,6 +79,9 @@ matrix below.
 | C# (`csharp`) | Windows | ✅ | ✅ ² | ✅ | ✅ | ✅ | not run |
 | | macOS | – | – | not run ³ | not run ³ | not run | ✅ (dock) |
 | | Linux | – | – | not run | not run | not run | not run |
+| C# in Unity (the package; no tag of its own) | Android, a phone | ✅ | not run | – | – | – | – |
+| | Android, a Quest | not run | not run | – | – | – | – |
+| | Windows, macOS, iOS: no BLE link in the package yet | – | – | – | – | – | – |
 | Swift (`swift`) | macOS | ✅ | ✅ | not run | not run | ✅ | ✅ (dock) |
 | | iOS | not run | not run | – | – | – | – |
 | Dart and Flutter (`dart`) | macOS | ✅ | ✅ | – | – | – | – |
@@ -101,6 +104,8 @@ matrix below.
 - **Swift:** Classic, on both units.
 - **C#:** nothing, with the open finding (²). Whether it claims Classic on macOS (³) is for its
   release notes to say.
+- **C# in Unity:** the package is released with the C# binding, not on its own. Its phone run is
+  on a Shimmer3R only, and a Quest (`arm64-v8a`) has not run.
 - **Web, Java, Dart and Flutter, React Native, the Android AAR:** nothing. Each "not run" on an
   operating system they claim goes into the tag's row as not tested.
 
@@ -109,6 +114,15 @@ has a Verisense link yet, and NeuroLynQ's Span has run over a link from TypeScri
 Windows only ([Verisense](#verisense), [NeuroLynQ](#neurolynq)).
 
 The Unity package (`bindings/csharp/unity`, DEV-1770) is the C# binding in Unity, pre-alpha, with no tag of its own: it has run in the editor and a Windows player on the recorded sensor, and on an Android phone with a Shimmer3R over BLE (the matrix's C# in Unity row).
+
+**Lab Streaming Layer (LSL), not on `main` yet.** The LSL stream, its clock and an outlet are on
+the open draft [#219](https://github.com/ShimmerResearch/shimmer-host-core/pull/219), with
+wrappers in Python, Java and C#; its runs are recorded on its branch and land here with it. There:
+
+| Binding | Run against a device | Not yet |
+|---|---|---|
+| Python | Windows, C ABI 45: the outlet over BLE on a Shimmer3R (v1.01.027), every sample received by an inlet. Earlier, at C ABI 40: that unit over BLE and a Shimmer3 over Classic in one LabRecorder file | A Shimmer3 at C ABI 45. macOS and Linux against a device. The stamps against true time (the sync-pulse test), which the draft waits on |
+| Java, C# | Their tests and the stream clock trace only | Any run against a device |
 
 ## The matrix
 
