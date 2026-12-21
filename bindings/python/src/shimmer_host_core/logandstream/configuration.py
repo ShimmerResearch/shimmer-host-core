@@ -5,7 +5,7 @@ from __future__ import annotations
 import ctypes
 import enum
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Optional, Sequence
 
 from .. import _native
 from ..setting import Setting, SettingOption
@@ -205,6 +205,14 @@ class RateRow:
     hz: float
     covers: bool
     """The sensor takes a sample at least as often as the stream's."""
+
+
+def _doubles(values: Sequence[float], count: int, what: str):
+    """``count`` values as a C array of doubles; ValueError for another number of them."""
+    values = [float(v) for v in values]
+    if len(values) != count:
+        raise ValueError(f"a calibration's {what} is {count} values, not {len(values)}")
+    return (ctypes.c_double * count)(*values)
 
 
 class Configuration:
@@ -460,6 +468,69 @@ class Configuration:
         self._check(
             self._lib.shimmer_host_core_logandstream_config_set_exg_registers(self._config(), chip, data, len(data))
         )
+
+    def apply_calibration_dump(self, data: Optional[bytes]) -> int:
+        """Gives this configuration the unit's calibration dump (C ABI 48): the card's
+        ``/Calibration/calib_<last four hex digits of the MAC>`` for a unit read through a dock or
+        its USB port, which gives its configuration and no calibrations, or a GET_CALIB_DUMP reply.
+        Each record for a sensor and range the device has replaces what the configuration held,
+        except one for a range ``set_calibration_for_range`` typed a calibration for; a range change
+        then writes the unit's own calibration for the new range. The blocks for the ranges in use
+        take the file's records where the two differ (as Consensys's configuration does: docked, the
+        card's file is the calibrations' source); nothing else changes. Returns how many records it
+        took: 0 for bytes that are not this kind of device's dump (an empty or blank file, one cut
+        short, another kind of device's), and for None, which change nothing."""
+        data = b"" if data is None else bytes(data)
+        taken = self._lib.shimmer_host_core_logandstream_config_apply_calibration_dump(self._config(), data, len(data))
+        self._check(taken)
+        return taken
+
+    def set_calibration_for_range(
+        self,
+        sensor_id: int,
+        range: int,
+        offset: Sequence[float],
+        sensitivity: Sequence[float],
+        alignment: Sequence,
+        calib_time_ms: int,
+    ) -> None:
+        """Sets a sensor's calibration (its dump sensor ID) at any of its ranges (C ABI 48), as
+        ``LogAndStreamProtocol.write_calibration`` takes the values: the offset (3 values), the
+        sensitivity (3) and the alignment (9 by rows, or 3 rows of 3), dated ``calib_time_ms``
+        (milliseconds since 1970, this host's clock). For the range in use the sensor's block takes
+        it; for another, a later change to that range writes it. A calibration dump given after it
+        (``apply_calibration_dump``) leaves it as typed. A Shimmer3 LSM303DLHC's mag block holds the
+        calibration of the mag range set, as the firmware files it. Raises ValueError with why for a
+        sensor or range the device has no calibration for, a value that is not a number or a time
+        before 1970, changing nothing, and for values that are not 3, 3 and 9."""
+        rows = list(alignment)
+        if rows and isinstance(rows[0], Sequence):
+            rows = [v for row in rows for v in row]
+        values = (
+            _doubles(offset, 3, "offset"),
+            _doubles(sensitivity, 3, "sensitivity"),
+            _doubles(rows, 9, "alignment"),
+        )
+        if not (0 <= sensor_id <= 0xFFFFFFFF and 0 <= range <= 0xFFFFFFFF):
+            raise ValueError(f"the device has no calibration for sensor {sensor_id} at range {range}")
+        if not -(1 << 63) <= calib_time_ms < (1 << 63):
+            raise ValueError(f"no calibration time {calib_time_ms}")
+        self._check(
+            self._lib.shimmer_host_core_logandstream_config_set_calibration_for_range(
+                self._config(), sensor_id, range, *values, calib_time_ms
+            )
+        )
+
+    def calibration_dump(self) -> Optional[bytes]:
+        """The calibration dump to write to the card's ``/Calibration/calib_<last four hex digits of
+        the MAC>`` after a docked configuration write (C ABI 48), as this configuration holds every
+        sensor and range: the records ``apply_calibration_dump`` took, and the calibrations
+        ``set_calibration_for_range`` typed since. At undock the unit reads the file and takes it.
+        None until a dump was given: without one, the ranges the unit holds and the host never saw
+        would be written back as defaults."""
+        n = ctypes.c_uint32()
+        ptr = self._lib.shimmer_host_core_logandstream_config_calibration_dump(self._config(), ctypes.byref(n))
+        return ctypes.string_at(ptr, n.value) if ptr else None
 
     @property
     def rate_rows(self) -> tuple[RateRow, ...]:

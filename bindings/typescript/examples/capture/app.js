@@ -95,6 +95,8 @@ import {
   calibrationFileKind,
   calibrationFileName,
   calibrationFileText,
+  cardCalibrationFileNameProblem,
+  cardCalibrationFileText,
   configurationImageName,
   configurationImageProblem,
   configurationReadVerdict,
@@ -312,6 +314,9 @@ let edit = null;
  * the device's. */
 let editIdentity = null;
 let editNotes = [];
+/** The docked unit's calibration file from its card, as the person gave it ({ name, bytes }): given
+ * to each configuration the page takes of the unit (C ABI 48); null with none. */
+let cardCalFile = null;
 /** How many bytes of the edit the firmware's checks changed, at the last Write; null before one. */
 let firmwareChecks = null;
 /** The event markers and audio view of the sensor connected: what the probes said, the markers and
@@ -415,6 +420,8 @@ function render() {
   // A file is opened by the library, with or without a sensor.
   $("btnMarkersOpen").disabled = lib === null;
   renderBase();
+  // The card's calibration file is a docked unit's: over Bluetooth the dump is read from the sensor.
+  $("btnCfgCalFile").hidden = !overUsb(s);
   if (edit && changedBytes() === 0) $("btnCfgWrite").disabled = true;
   if (!sdCard?.selected.size) $("btnSdDownload").disabled = true;
   const moduleWhy = moduleBlocked();
@@ -1252,6 +1259,7 @@ async function finish() {
   edit?.close();
   edit = null;
   editNotes = [];
+  cardCalFile = null;
   renderConfig();
   renderCalibration();
   showImageBanner(null);
@@ -2886,9 +2894,46 @@ function takeEdit() {
   edit = session?.identity ? session.editConfiguration() : null;
   editIdentity = null;
   editNotes = [];
+  giveCardCalibration(edit);
   renderConfig();
   takeCalibrations();
 }
+
+/** Gives a docked unit's configuration the calibration file the person gave from its card (C ABI
+ * 48), and logs what it took: so that a range change writes the unit's own calibration, not the
+ * range's default. The blocks of the ranges in use take the file's records, as an edit. */
+function giveCardCalibration(c) {
+  if (c === null || cardCalFile === null || !overUsb(session)) return;
+  const taken = c.applyCalibrationDump(cardCalFile.bytes);
+  const text = cardCalibrationFileText(cardCalFile.name, taken);
+  if (taken > 0) log.log(text);
+  else log.warn(text);
+}
+
+// The card's calibration file, for a docked unit: the unit's card is a drive on this computer, and
+// the file is /Calibration/calib_<the last four hex digits of its MAC>. It is kept, and given again
+// to each configuration taken afresh (Revert, Read from device, Load .bin). Nothing is written back.
+$("btnCfgCalFile").addEventListener("click", () => $("fileCfgCalFile").click());
+$("fileCfgCalFile").addEventListener("change", async (e) => {
+  const file = e.target.files?.[0];
+  e.target.value = "";
+  if (!file || !overUsb(session) || !edit) return;
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const named = cardCalibrationFileNameProblem(file.name, session.macAddress);
+  if (named !== null) {
+    log.warn(named);
+    showToast(named, "warn");
+  }
+  cardCalFile = { name: file.name, bytes };
+  const taken = edit.applyCalibrationDump(bytes);
+  const text = cardCalibrationFileText(file.name, taken);
+  if (taken > 0) log.log(text);
+  else {
+    log.warn(text);
+    showToast(text, "warn");
+  }
+  renderConfig();
+});
 
 /** A label of the Java driver's, some of which are HTML. */
 
@@ -3159,6 +3204,7 @@ function loadImage(name, bytes) {
   edit.close();
   edit = next;
   editNotes = [];
+  giveCardCalibration(edit);
   $("cfgStopped").hidden = true;
   showImageBanner(null);
   renderConfig();

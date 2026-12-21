@@ -443,6 +443,15 @@ does it from hex, in place of `editExgBank`); `if820Crc32(lib, data)` is the CRC
 checked against; `p.if820UnsupportedReason()` gives why a module may not be updated as an
 `If820Unsupported`; and `namesPlatform`, on the protocol and the dock, gives the `NamePlatform` that
 wrote the name record read.
+C ABI 48: a docked unit gives its configuration and no calibrations, which are on its card, in
+`/Calibration/calib_<the last four hex digits of its MAC>`, a calibration dump byte for byte.
+`c.applyCalibrationDump(file)` gives that file to the configuration under edit (the records it
+took): the blocks of the ranges in use take the file's records, as Consensys's configuration does,
+and nothing else changes; a range change then writes the unit's own calibration for the new range,
+not the range's default; `c.setCalibrationForRange(sensorId, range, offset, sensitivity, alignment,
+calibTimeMs)` holds a calibration typed for any range, which a file given later leaves as typed; and
+`c.calibrationDump()`, null until a file was given, is the dump to write back to the card after the
+configuration is written through the dock, which the unit takes at undock. Not yet run on a device.
 
 ```ts
 await session.probeAudio();

@@ -121,6 +121,13 @@ input's edges, each with its own time) and a Shimmer3R's audio recording:
   module image is checked against; `getIf820UnsupportedReason()` gives why a module may not be
   updated as an `If820Unsupported`; and `getNamesPlatform()`, on the protocol and the dock, gives
   the `NamePlatform` that wrote the name record read.
+- **C ABI 48,** shared with the Java binding: `Configuration.applyCalibrationDump(bytes)` gives a
+  docked unit's configuration its card's calibration file (`Calibration/calib_<the MAC's last four
+  hex digits>`), so a range change writes the unit's own calibration for the new range, and returns
+  how many records it took; `setCalibrationForRange(sensorId, range, offset, sensitivity, alignment,
+  calibTimeMs)` types a sensor's calibration for any of its ranges; and `getCalibrationDump()` is the
+  dump to write back to the card after a docked write, null until one was given. Android has no USB
+  link yet, so it has no docked configuration to give one to.
 - **The files written beside a data file:** `FileRecords.parseEventFile`, `parseAudioWavHeader`
   (with the whole file's length, where it is known) and `parseAudioFingerprintFile` give a file's
   records with their fields by key, or `getRefusal()` for a file that does not read.

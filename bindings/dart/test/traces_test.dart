@@ -413,6 +413,36 @@ List<String> dockAnswer(DockProtocol d, String op, List<String> args) {
           .map((r) => '${r.start}+${r.length}/${r.mask.toRadixString(16).padLeft(2, '0')}')
           .join(' ');
       return ['rewrittenbytes\t${ranges.isEmpty ? 'none' : ranges}'];
+    // C ABI 48: a configuration of the docked device given the card's calibration file, then edits.
+    case 'hostcalibrations':
+      final c = d.editConfiguration()!;
+      try {
+        final taken = c.applyCalibrationDump(args[0] == '-' ? const <int>[] : bytes(args[0]));
+        if (args[1] != '-') {
+          for (final edit in args[1].split(',')) {
+            final at = edit.indexOf('=');
+            final (name, value) = (edit.substring(0, at), edit.substring(at + 1));
+            if (name.startsWith('calibration:')) {
+              final f = name.substring('calibration:'.length).split(':');
+              final v = [for (final x in value.split(';')) double.parse(x)];
+              c.setCalibrationForRange(
+                sensorId: int.parse(f[0]),
+                range: int.parse(f[1]),
+                offset: v.sublist(0, 3),
+                sensitivity: v.sublist(3, 6),
+                alignment: v.sublist(6, 15),
+                calibTimeMs: int.parse(f[2]),
+              );
+            } else {
+              c.set(name, int.parse(value));
+            }
+          }
+        }
+        final dump = c.calibrationDump;
+        return ['hostcalibrations\t$taken\t${hex(c.bytes)}\t${dump == null ? 'none' : hex(dump)}'];
+      } finally {
+        c.dispose();
+      }
     default:
       return const [];
   }

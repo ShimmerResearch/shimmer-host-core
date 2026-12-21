@@ -982,7 +982,7 @@ namespace ShimmerResearch.HostCore.LogAndStream
             throw new KeyNotFoundException($"{name} ({format.ToString().ToLowerInvariant()}) is not a channel");
         }
 
-        private static double[] Doubles(IReadOnlyList<double> values, int count, string what)
+        internal static double[] Doubles(IReadOnlyList<double> values, int count, string what)
         {
             if (values.Count != count)
                 throw new ArgumentException($"a calibration's {what} is {count} values, not {values.Count}", what);

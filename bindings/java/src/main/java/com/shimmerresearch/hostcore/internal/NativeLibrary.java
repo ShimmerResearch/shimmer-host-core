@@ -119,6 +119,15 @@ public interface NativeLibrary extends Library {
 
 	int shimmer_host_core_logandstream_config_set_exg_registers(Pointer config, int chip, byte[] data, int len);
 
+	// The unit's calibrations, given by the host (ABI 48)
+
+	int shimmer_host_core_logandstream_config_apply_calibration_dump(Pointer config, byte[] data, int len);
+
+	int shimmer_host_core_logandstream_config_set_calibration_for_range(Pointer config, int sensorId, int range,
+			double[] offset, double[] sensitivity, double[] alignment, long calibTimeMs);
+
+	Pointer shimmer_host_core_logandstream_config_calibration_dump(Pointer config, IntByReference len);
+
 	int shimmer_host_core_logandstream_config_rate_row_count(Pointer config);
 
 	int shimmer_host_core_logandstream_config_rate_row(Pointer config, int i, PointerByReference sensor,
@@ -1396,7 +1405,8 @@ public interface NativeLibrary extends Library {
 	// What a configuration's device does with bytes 232 and 233, its default names and whether its
 	// bytes were written (ABI 45).
 	// A Shimmer3's and Shimmer3R's calibrations apart from a device (ABI 46).
-	int ABI_VERSION = 47;
+	// A docked configuration given the card's calibration file, and a calibration typed for any range (ABI 48).
+	int ABI_VERSION = 48;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;

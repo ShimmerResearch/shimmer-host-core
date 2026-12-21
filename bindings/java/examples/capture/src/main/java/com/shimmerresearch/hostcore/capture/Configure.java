@@ -2,15 +2,19 @@ package com.shimmerresearch.hostcore.capture;
 
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 import com.shimmerresearch.hostcore.logandstream.Calibration;
+import com.shimmerresearch.hostcore.logandstream.Configuration;
 
 /**
  * The configuration editor's and the calibration view's words beside the library's own settings
  * and calibrations, the same in every app (bindings/CAPTURE.md, "The configuration"): the sensors'
  * names, the Java driver's labels made plain, each calibrated sensor's range setting, where a
- * calibration was read, and how many bytes an edit changes.
+ * calibration was read, how many bytes an edit changes, and a docked unit's card calibration file
+ * given to the edit.
  */
 final class Configure {
 
@@ -70,6 +74,33 @@ final class Configure {
 		default:
 			return "nowhere";
 		}
+	}
+
+	/**
+	 * The name of the calibration file the firmware keeps on a unit's card, in its {@code Calibration}
+	 * folder: {@code calib_} and the last four hex digits of the unit's MAC; null for no MAC.
+	 */
+	static String calibrationFileName(String mac) {
+		String hex = mac == null ? "" : mac.replaceAll("[^0-9A-Fa-f]", "");
+		return hex.length() < 4 ? null : "calib_" + hex.substring(hex.length() - 4).toUpperCase(Locale.ROOT);
+	}
+
+	/**
+	 * The card's calibration file given to a docked unit's configuration (C ABI 48), so a range change
+	 * writes the unit's own calibration for the new range; how many records it took. What to log goes
+	 * to {@code log}: a warning first where the file's name is not this unit's ({@code calib_} and its
+	 * MAC's last four hex digits; none checked for a null MAC), then how many records it took. The
+	 * file is taken whatever its name.
+	 */
+	static int giveCalibrationFile(Configuration c, String name, byte[] bytes, String mac, List<String> log) {
+		String own = calibrationFileName(mac);
+		if (own != null && !own.equalsIgnoreCase(name)) {
+			log.add("WARN " + name + " is not named for this unit (" + own + ")");
+		}
+		int taken = c.applyCalibrationDump(bytes);
+		log.add(taken > 0 ? "Calibration file " + name + ": " + taken + " records taken"
+				: "Calibration file " + name + " is not this device's calibration dump: nothing taken");
+		return taken;
 	}
 
 	/** How many bytes {@code edited} changes of {@code device}'s. */

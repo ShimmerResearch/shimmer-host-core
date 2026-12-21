@@ -14,7 +14,7 @@ namespace ShimmerResearch.HostCore.Interop
     public static class Abi
     {
         /// <summary>The ABI version this binding declares (SHIMMER_HOST_CORE_ABI_VERSION).</summary>
-        public const uint Version = 47;
+        public const uint Version = 48;
 
         public const int Ok = 0;
         public const int ErrorArgument = -1;
@@ -689,6 +689,9 @@ namespace ShimmerResearch.HostCore.Interop
         [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_config_exg_mode(ConfigurationHandle c);
         [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_config_set_exg_mode(ConfigurationHandle c, int i);
         [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_config_set_exg_registers(ConfigurationHandle c, uint chip, byte[] data, uint len);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_config_apply_calibration_dump(ConfigurationHandle c, byte[] data, uint len);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_config_set_calibration_for_range(ConfigurationHandle c, uint sensorId, uint range, double[] offset, double[] sensitivity, double[] alignment, long calibTimeMs);
+        [DllImport(Lib)] public static extern byte* shimmer_host_core_logandstream_config_calibration_dump(ConfigurationHandle c, out uint len);
         [DllImport(Lib)] public static extern uint shimmer_host_core_logandstream_config_rate_row_count(ConfigurationHandle c);
         [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_config_rate_row(ConfigurationHandle c, uint i, out IntPtr sensor, out double hz, out int covers);
         [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_config_setting_gate(ConfigurationHandle c, byte[] key);

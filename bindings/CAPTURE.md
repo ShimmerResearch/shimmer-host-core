@@ -556,6 +556,17 @@ and Classic devices, in a row of its own, and does what the dock protocol does:
 - **The configuration:** the configuration editor (above), on what the dock read; Write writes the
   changed 128-byte chunks and reads them back. The dock has no command for the ExG registers: they
   go as configuration bytes.
+- **The card's calibration file** (C ABI 48; the TypeScript, Python and Java apps): **Calibration
+  file…**, beside the configuration editor, opens a file picker for the unit's `Calibration/calib_<XXXX>` on its card, which is a
+  drive while docked (`XXXX`, the last four hex digits of its MAC). The app gives the file to the
+  configuration under edit (`applyCalibrationDump`), and again to each configuration it takes
+  afresh (Revert, Read from device). A block that differs from the file's record for its range in
+  use takes the file's, marked as an edit, and a range change writes the unit's own calibration for
+  the new range, not the range's default. The log says `Calibration file calib_2F31: <n> records taken`, or
+  `Calibration file <name> is not this device's calibration dump: nothing taken`; a file named for
+  another unit is taken with a warning, `<name> is not named for this unit (calib_<XXXX>)`, since a
+  dump names no MAC. Nothing is written back: the app types no calibration while docked, so the
+  file already holds what a range change wrote (`HOST.md`, the USB link).
 - **The names** (where the app has the names view): the name record, 80 bytes of the expansion
   board's memory at host offset 1936, read and written through the dock's memory calls and the
   library's name record (`dock_read_names`, `dock_build_names`), each name previewed and checked as

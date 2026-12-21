@@ -917,10 +917,47 @@ public class TraceReplayTest {
 		case "rewrittenbytes":
 			got.add(rewrittenBytesLine(d.getConfigRewrittenRanges()));
 			break;
+		// C ABI 48: a configuration of the docked device given the card's calibration file, then edited.
+		case "hostcalibrations":
+			got.add(hostCalibrationsLine(d, call[4], call[5]));
+			break;
 		default:
 			throw new AssertionError(where + ": unknown call " + call[1]);
 		}
 		return out;
+	}
+
+	/**
+	 * A {@code hostcalibrations} query's answer: a new configuration of the docked device, given the
+	 * file ({@code -} gives none), then each edit in order, a setting's {@code key=n} or a calibration
+	 * typed for a range, {@code calibration:<sensor ID>:<range>:<time ms>=<15 values joined by ;>}.
+	 */
+	static String hostCalibrationsLine(DockProtocol d, String file, String edits) {
+		try (Configuration c = d.editConfiguration()) {
+			int taken = c.applyCalibrationDump(file.equals("-") ? new byte[0] : unhex(file));
+			if (!edits.equals("-")) {
+				for (String edit : edits.split(",")) {
+					int eq = edit.indexOf('=');
+					String name = edit.substring(0, eq);
+					String value = edit.substring(eq + 1);
+					if (name.startsWith("calibration:")) {
+						String[] f = name.substring("calibration:".length()).split(":");
+						String[] text = value.split(";");
+						assertEquals(edit, 15, text.length);
+						double[] v = new double[15];
+						for (int k = 0; k < 15; k++) {
+							v[k] = Double.parseDouble(text[k]);
+						}
+						c.setCalibrationForRange(Integer.parseInt(f[0]), Integer.parseInt(f[1]), Arrays.copyOfRange(v, 0, 3),
+								Arrays.copyOfRange(v, 3, 6), Arrays.copyOfRange(v, 6, 15), Long.parseLong(f[2]));
+					} else {
+						c.set(name, Long.parseLong(value));
+					}
+				}
+			}
+			byte[] dump = c.getCalibrationDump();
+			return "hostcalibrations\t" + taken + "\t" + hex(c.getBytes()) + "\t" + (dump == null ? "none" : hex(dump));
+		}
 	}
 
 	/**

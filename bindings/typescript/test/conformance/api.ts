@@ -1071,6 +1071,52 @@ export function apiTests(lib: HostCore, traces: Traces, assert: Assert): SharedT
       },
     ],
     [
+      "a docked configuration is given the card's calibration file",
+      () => {
+        // C ABI 48. The recorded Shimmer3 in its dock: its configuration and no calibration dump.
+        const d = new DockProtocol(lib);
+        for (const line of traces["dock_connect_shimmer3.trace"]!.split("\n")) {
+          const [kind, op, m, w, arg = ""] = line.split("\t");
+          if (kind !== "call") continue;
+          if (op === "connect") d.connect(Number(m), Number(w));
+          else if (op === "receive") d.receive(unhex(arg), Number(m), Number(w));
+        }
+        // The card's file: the one the range change trace gives.
+        const given = traces["dock_range_change_with_the_cards_calibration_file.trace"]!
+          .split("\n")
+          .map((line) => line.split("\t"))
+          .find((f) => f[0] === "call" && f[1] === "hostcalibrations" && f[4] !== "-")!;
+        const file = unhex(given[4]!);
+        const c = d.editConfiguration()!;
+        const before = c.bytes;
+        assert.equal(c.calibrationDump(), null, "no file given");
+        const [offset, sensitivity] = [[1, -2, 3], [14.5, 14.5, 14.5]];
+        const alignment = [0, -1, 0, -1, 0, 0, 0, 0, -1];
+        const gyro = 30; // the MPU9X50 gyro
+        assert.throws(() => c.setCalibrationForRange(gyro, 99, offset, sensitivity, alignment, 0), /at range 99/);
+        assert.throws(() => c.setCalibrationForRange(gyro, 0, offset, sensitivity, alignment, -1), /before 1970/);
+        assert.throws(() => c.setCalibrationForRange(gyro, 0, offset, sensitivity, alignment.slice(1), 0), /not 3, 3 and 8/);
+        assert.throws(() => c.setCalibrationForRange(gyro, -1, offset, sensitivity, alignment, 0), /at range -1/);
+        assert.throws(() => c.setCalibrationForRange(gyro, 0, offset, sensitivity, alignment, 0.5), /whole milliseconds/);
+        assert.deepEqual(c.bytes, before, "a refusal changes nothing");
+        assert.equal(c.applyCalibrationDump(new Uint8Array(0)), 0);
+        assert.equal(c.calibrationDump(), null, "nothing taken");
+
+        const other = c.get("gyro_range") === 0 ? 1 : 0;
+        c.setCalibrationForRange(gyro, other, offset, sensitivity, alignment, 1797000000000);
+        assert.deepEqual(c.bytes, before, "a range not in use: no byte changes");
+        const taken = c.applyCalibrationDump(file);
+        assert.ok(taken >= 8, `${taken} records`);
+        assert.deepEqual(c.bytes, before, "the file changes no byte");
+        const written = c.calibrationDump()!;
+        assert.deepEqual(Array.from(written.slice(2, 4)), [3, 0], "a Shimmer3's");
+        c.set("gyro_range", other);
+        assert.deepEqual(Array.from(c.bytes.slice(55, 61)), [0, 1, 0xff, 0xfe, 0, 3], "the typed offsets");
+        c.close();
+        d.close();
+      },
+    ],
+    [
       "an SD data file reader's sampling rate is the header's, and NaN before it",
       () => {
         // The trace's INITIALISED: "Shimmer3 GSR+ (SR48-3-0), LogAndStream v1.01.005, 51.2 Hz, SD data file".

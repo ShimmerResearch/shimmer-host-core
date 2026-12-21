@@ -168,7 +168,10 @@ sensor's defaults (`logandstream_calibration_codec_*`, Kind::CalibrationCodec, a
 `_unit`): 698 functions; C ABI 47 an ExG bank set in the edit, a module image's CRC, why a module
 may not be updated as a code, and the platform that wrote a name record
 (`logandstream_config_set_exg_registers`, `if820_crc32`, `if820_unsupported_reason`,
-`logandstream_names_platform`, `logandstream_dock_names_platform`): 703 functions; each regenerated with `node scripts/generate-core.mjs`
+`logandstream_names_platform`, `logandstream_dock_names_platform`): 703 functions; C ABI 48 a
+configuration given a docked unit's calibration file, a calibration typed for a range, and the dump
+to write back (`logandstream_config_apply_calibration_dump`, `_set_calibration_for_range`,
+`_calibration_dump`): 706 functions; each regenerated with `node scripts/generate-core.mjs`
 and checked by `npm test` against the header and `Core`; likewise called on the WebAssembly core only, not yet on a device. On
 React Native a `ReconnectingSession` takes a factory of `BlePlxLink`s to the same device, each made
 once `whenModuleUpdateIdle(device)` has resolved.

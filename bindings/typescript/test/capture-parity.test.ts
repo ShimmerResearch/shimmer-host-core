@@ -19,6 +19,9 @@ import {
   calibrationFileKind,
   calibrationFileName,
   calibrationFileText,
+  cardCalibrationFileName,
+  cardCalibrationFileNameProblem,
+  cardCalibrationFileText,
   parseCalibrationFile,
   parseCsvLayout,
   platformOf,
@@ -766,4 +769,21 @@ test("a silent USB port: the dock's unanswered first read says to try the other 
   assert.match(SILENT_DOCK_PORT_HINT, /did not answer the dock protocol/);
   assert.match(SILENT_DOCK_PORT_HINT, /two USB serial ports with the same name/);
   assert.match(SILENT_DOCK_PORT_HINT, /try the other\.$/);
+});
+
+test("a docked unit's calibration file is named for its MAC, and what it gave is told", () => {
+  // C ABI 48: the firmware names it calib_ and the last four hex digits of its MAC.
+  assert.equal(cardCalibrationFileName("E747AA7D2F31"), "calib_2F31");
+  assert.equal(cardCalibrationFileName("e7:47:aa:7d:2f:31"), "calib_2F31");
+  assert.equal(cardCalibrationFileName(null), null);
+  assert.equal(cardCalibrationFileName("2F3"), null);
+  assert.equal(cardCalibrationFileNameProblem("calib_2F31", "E747AA7D2F31"), null);
+  assert.equal(cardCalibrationFileNameProblem("CALIB_2f31", "E747AA7D2F31"), null, "case is not the name");
+  assert.equal(cardCalibrationFileNameProblem("calib_3E36", "E747AA7D2F31"), "calib_3E36 is not named for this unit (calib_2F31)");
+  assert.equal(cardCalibrationFileNameProblem("calib_3E36", null), null, "no MAC to judge it by");
+  assert.equal(cardCalibrationFileText("calib_2F31", 10), "Calibration file calib_2F31: 10 records taken");
+  assert.equal(
+    cardCalibrationFileText("notes.txt", 0),
+    "Calibration file notes.txt is not this device's calibration dump: nothing taken",
+  );
 });

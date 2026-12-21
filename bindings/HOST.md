@@ -240,6 +240,20 @@ a time); call `tick` when `next_deadline` is due (each request waits 500 ms, the
 `SERIAL_PORT_TIMEOUT`); and call `link_lost` when the port goes away (unplugged, undocked, a read or
 write that fails). The device answers nothing while it boots, and a docked device does not log.
 
+**The unit's calibrations** (C ABI 48). The dock reads no calibration dump: a docked unit's
+calibrations are in a file on its SD card, `/Calibration/calib_<XXXX>`, `XXXX` being the last four
+hex digits of its MAC, which is a calibration dump byte for byte. Docked, that file is the unit's
+calibration: at undock the unit sets the configuration's blocks from it. Once the card is a drive,
+the host reads the file and gives it to the configuration it edits (`config_apply_calibration_dump`),
+and gives it again to each configuration it takes afresh. The blocks for the ranges in use take the
+file's records, and a range change then writes the unit's own calibration for the new range, not
+the range's default. When a calibration was typed (`config_set_calibration_for_range`), the host
+writes `config_calibration_dump` to the same file after the configuration write, or the unit sets
+the block back from the file at undock. The library touches no file system. `docs/SHIMMER3_CONFIGURATION.md`, the
+unit's calibrations given by the host, has the firmware's rules, and the one case a host cannot
+see: a calibration written over Bluetooth while docked, which the unit writes over the file at
+undock.
+
 ### The base's link (Base6, Base15)
 
 A multi-slot base is an FTDI FT4232H (USB 0403:6011), so one USB cable carries four serial ports,
@@ -601,6 +615,30 @@ firmware clears on every write, always). Every binding has them:
   reason is NOT_LOGANDSTREAM or FIRMWARE_TOO_OLD.
 - **`logandstream_names_platform` and `logandstream_dock_names_platform`** give the platform that
   wrote the name record last read (`SHIMMER_LOGANDSTREAM_NAME_PLATFORM_*`; `namesPlatform`).
+
+### C ABI 48: a docked unit's calibrations, given by the host
+
+- **`logandstream_config_apply_calibration_dump`** gives a configuration the card's calibration
+  file, or a GET_CALIB_DUMP reply, and says how many records it took: 0 for bytes that are not this
+  kind of device's dump (`applyCalibrationDump`). The blocks for the ranges in use take the file's
+  records, as Consensys's configuration does; a range change then writes the unit's own
+  calibration for the new range.
+- **`logandstream_config_set_calibration_for_range`** holds a calibration typed for any range the
+  device has, dated with the host's clock in milliseconds since 1970 (`setCalibrationForRange`).
+  The range in use takes it at once; another range, when it is changed to. A file given later does
+  not replace it.
+- **`logandstream_config_calibration_dump`** gives the dump to write to the card after a docked
+  configuration write: the file's records, with the calibrations typed since in their place
+  (`calibrationDump`). None until a file was given.
+- A Shimmer3's LSM303DLHC mag block holds the calibration of the mag range set, as the firmware
+  files it; the Java driver files range 1's there whatever the range. A calibration typed for this
+  mag goes to its own range, and a mag range change writes the new range's calibration into the
+  block.
+
+The USB link (above) says when a host calls them. Every binding has them, in its own naming:
+`applyCalibrationDump`, `setCalibrationForRange` and `calibrationDump` (Java's `getCalibrationDump`,
+C#'s `CalibrationDump` property, Python's `apply_calibration_dump`, `set_calibration_for_range` and
+`calibration_dump`). The Java, Python and TypeScript Capture apps use them (`CAPTURE.md`).
 
 ### Reconnecting after a lost link (C ABI 33)
 

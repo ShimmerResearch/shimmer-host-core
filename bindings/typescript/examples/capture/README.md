@@ -30,6 +30,16 @@ the configuration image's calibration, read-only), the red LED,
 the reboot on disconnect, the event markers and the two statuses beside them, the module's update)
 is greyed out, its tooltip saying why.
 
+A docked unit gives its configuration and no calibrations; they are on its card, a drive on the
+computer while docked. **Calibration file…** (Configure, over USB only; C ABI 48) gives the card's
+`Calibration/calib_<the last four hex digits of the MAC>` to the configuration under edit
+(`applyCalibrationDump`): the blocks of the ranges in use take the file's records, shown as an edit
+like any other, and a range change then writes the unit's own calibration for the new range, not
+the range's default. The log says how many records it took, or that the file is not this device's
+calibration dump; a file not named for this unit is warned of, and taken all the same. The page
+keeps the file and gives it again to each configuration it takes afresh (Revert, Read from device,
+Load .bin); it writes nothing back to the card. Not yet run against a unit.
+
 It is here to prove the library behind a real UI, and to replace the JavaScript pages (webBLEDemos,
 and shimmer-capture-web, the Shimmer Capture in use today), which are not replaced yet.
 `bindings/CAPTURE.md` lists what shimmer-capture-web does that this page does not do yet, row by

@@ -1129,7 +1129,28 @@ def dock_answer(d: DockProtocol, op: str, args: list) -> list:
         return calibration_warning_lines(d.calibration_warnings)
     if op == "rewrittenbytes":
         return [rewritten_bytes_line(d.config_rewritten_ranges)]
+    if op == "hostcalibrations":
+        return [host_calibrations_line(d, args[0], args[1])]
     return []
+
+
+def host_calibrations_line(d: DockProtocol, dump: str, edits: str) -> str:
+    """A ``hostcalibrations`` query's answer (C ABI 48): a new configuration of the docked device,
+    given the card's calibration file (``-`` for none), then the edits in order: ``key=n``, or
+    ``calibration:<sensor>:<range>:<time ms>=<15 values joined by ;>``. Its records taken, its
+    bytes and the dump to write back."""
+    with d.edit_configuration() as c:
+        taken = c.apply_calibration_dump(b"" if dump == "-" else bytes.fromhex(dump))
+        for edit in [] if edits == "-" else edits.split(","):
+            name, value = edit.split("=", 1)
+            if name.startswith("calibration:"):
+                sensor, rng, time = (int(x) for x in name[len("calibration:") :].split(":"))
+                v = [float(x) for x in value.split(";")]
+                c.set_calibration_for_range(sensor, rng, v[0:3], v[3:6], v[6:15], time)
+            else:
+                c.set(name, int(value))
+        back = c.calibration_dump()
+        return f"hostcalibrations\t{taken}\t{c.bytes.hex()}\t{'none' if back is None else back.hex()}"
 
 
 def dock_event_lines(events) -> list:

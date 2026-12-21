@@ -1063,6 +1063,41 @@ function dockAnswer(d, op, args) {
       x.shimmer_host_core_logandstream_dock_calibration_warning(d, k),
     ]);
   }
+  // ABI 48: a configuration of the docked device given the card's calibration file, then edits.
+  if (op === "hostcalibrations") {
+    const c = x.shimmer_host_core_logandstream_config_new_from_dock(d);
+    if (!c) throw new Error("a configuration once the dock has read it");
+    try {
+      const file = args[0] === "-" ? new Uint8Array(0) : unhex(args[0]);
+      const taken = withBytes(file, (ptr, len) => x.shimmer_host_core_logandstream_config_apply_calibration_dump(c, ptr, len));
+      if (taken < 0) throw new Error(`config_apply_calibration_dump returned ${taken}`);
+      for (const edit of args[1].split(",").filter((e) => e !== "-")) {
+        const [name, value] = edit.split("=");
+        let rc;
+        if (name.startsWith("calibration:")) {
+          const [sensor, range, time] = name.slice("calibration:".length).split(":");
+          const v = value.split(";").map(Number);
+          rc = withDoubles(v.slice(0, 3), (o) =>
+            withDoubles(v.slice(3, 6), (s) =>
+              withDoubles(v.slice(6, 15), (a) =>
+                x.shimmer_host_core_logandstream_config_set_calibration_for_range(c, Number(sensor), Number(range), o, s, a, BigInt(time)),
+              ),
+            ),
+          );
+        } else {
+          rc = withText(name, (k) => x.shimmer_host_core_logandstream_config_set(c, k, BigInt(value)));
+        }
+        if (rc !== 0) throw new Error(`hostcalibrations edit ${edit} refused: ${rc}`);
+      }
+      const bytes = x.shimmer_host_core_logandstream_config_bytes(c, scratch);
+      const held = hex(memory().slice(bytes, bytes + lengthOut()));
+      const dump = x.shimmer_host_core_logandstream_config_calibration_dump(c, scratch);
+      const back = dump ? hex(memory().slice(dump, dump + lengthOut())) : "none";
+      return [`hostcalibrations\t${taken}\t${held}\t${back}`];
+    } finally {
+      x.shimmer_host_core_logandstream_config_free(c);
+    }
+  }
   if (op === "rewrittenbytes") {
     const ranges = [];
     for (let r = 0; r < x.shimmer_host_core_logandstream_dock_config_rewritten_range_count(d); r++) {
@@ -1135,6 +1170,7 @@ function dockCall(d, op, mono, wall, args) {
     case "calibrations":
     case "calibrationwarnings":
     case "rewrittenbytes":
+    case "hostcalibrations":
       return 0;
     default:
       throw new Error(`unknown dock call ${op}`);

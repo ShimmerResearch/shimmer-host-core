@@ -1109,6 +1109,33 @@ jsi::Value logandstreamConfigSetExgRegisters(jsi::Runtime& rt, Handles& h, const
   return number(shimmer_host_core_logandstream_config_set_exg_registers(config_, args.u32(1), data_.data(), data_.size()));
 }
 
+// int32_t shimmer_host_core_logandstream_config_apply_calibration_dump(ShimmerLogAndStreamConfiguration *config, const uint8_t *data, uint32_t len)
+jsi::Value logandstreamConfigApplyCalibrationDump(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "logandstreamConfigApplyCalibrationDump", a, n, 2);
+  auto* config_ = static_cast<ShimmerLogAndStreamConfiguration*>(h.get(args, 0, Kind::Configuration));
+  Bytes data_(args, 1);
+  return number(shimmer_host_core_logandstream_config_apply_calibration_dump(config_, data_.data(), data_.size()));
+}
+
+// int32_t shimmer_host_core_logandstream_config_set_calibration_for_range( ShimmerLogAndStreamConfiguration *config, uint32_t sensor_id, uint32_t range, const double *offset, const double *sensitivity, const double *alignment, int64_t calib_time_ms)
+jsi::Value logandstreamConfigSetCalibrationForRange(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "logandstreamConfigSetCalibrationForRange", a, n, 7);
+  auto* config_ = static_cast<ShimmerLogAndStreamConfiguration*>(h.get(args, 0, Kind::Configuration));
+  Doubles offset_(args, 3, 3);
+  Doubles sensitivity_(args, 4, 3);
+  Doubles alignment_(args, 5, 9);
+  return number(shimmer_host_core_logandstream_config_set_calibration_for_range(config_, args.u32(1), args.u32(2), offset_.data(), sensitivity_.data(), alignment_.data(), args.i64(6)));
+}
+
+// const uint8_t *shimmer_host_core_logandstream_config_calibration_dump(ShimmerLogAndStreamConfiguration *config, uint32_t *len)
+jsi::Value logandstreamConfigCalibrationDump(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "logandstreamConfigCalibrationDump", a, n, 1);
+  auto* config_ = static_cast<ShimmerLogAndStreamConfiguration*>(h.get(args, 0, Kind::Configuration));
+  uint32_t outLen = 0;
+  const uint8_t* out = shimmer_host_core_logandstream_config_calibration_dump(config_, &outLen);
+  return bytes(rt, out, outLen);
+}
+
 // uint32_t shimmer_host_core_logandstream_config_rate_row_count(ShimmerLogAndStreamConfiguration *config)
 jsi::Value logandstreamConfigRateRowCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "logandstreamConfigRateRowCount", a, n, 1);
@@ -5387,6 +5414,9 @@ const CoreFunction kCoreFunctions[] = {
     {"logandstreamConfigExgMode", 1, logandstreamConfigExgMode},
     {"logandstreamConfigSetExgMode", 2, logandstreamConfigSetExgMode},
     {"logandstreamConfigSetExgRegisters", 3, logandstreamConfigSetExgRegisters},
+    {"logandstreamConfigApplyCalibrationDump", 2, logandstreamConfigApplyCalibrationDump},
+    {"logandstreamConfigSetCalibrationForRange", 7, logandstreamConfigSetCalibrationForRange},
+    {"logandstreamConfigCalibrationDump", 1, logandstreamConfigCalibrationDump},
     {"logandstreamConfigRateRowCount", 1, logandstreamConfigRateRowCount},
     {"logandstreamConfigRateRow", 2, logandstreamConfigRateRow},
     {"logandstreamConfigSettingGate", 2, logandstreamConfigSettingGate},
@@ -5944,7 +5974,7 @@ const CoreFunction kCoreFunctions[] = {
     {"neurolynqPortProbeStepText", 3, neurolynqPortProbeStepText},
 };
 
-const size_t kCoreFunctionCount = 703;
+const size_t kCoreFunctionCount = 706;
 
 void freeOwned(Kind kind, void* ptr) {
   switch (kind) {
