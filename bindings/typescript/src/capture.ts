@@ -407,9 +407,26 @@ const ADC_SHIMMER3R: [string, string, number][] = [
 const LIBRARY_ONLY =
   /^(Clock 3_LSB|RealTime|Batt_Percentage|Packet_Reception_Rate_(Current|Trial)|System_Timestamp(_Plot(_Zeroed)?)?|Event_Marker|ECGtoHR_FW|ECG_LL-LA_(24|16)BIT)$/;
 
+/**
+ * The ADC line a derived sensor's channel is on, by the library's name for the line. With a derived
+ * sensor set, the library names an internal ADC line for what is on it, as the Java driver does: a
+ * PPG for its line (`PPG_A13`, `PPG1_A0`, `PPG2_A3`), the resistance amplifier on ID 0x10's. Their
+ * values are the line's own, so shimmer-capture-web's column is the one it names for the ID.
+ * `Skin_Temperature` is not among them: its calibrated value is degrees Celsius, not the line's
+ * millivolts, so it keeps the library's name.
+ */
+function adcLineOf(adcs: readonly [string, string, number][], name: string): string {
+  const ppg = /^PPG[12]?_(A\d+)$/.exec(name);
+  if (ppg) return `Int_Exp_${ppg[1]}`;
+  if (name === "Resistance_Amp") return adcs.find(([, , id]) => id === 0x10)![0];
+  return name;
+}
+
 function sdkChannelOf(platform: "Shimmer3" | "Shimmer3R", name: string): SdkChannel | undefined {
   for (const [lib, c] of COMMON_NAMES) if (lib === name) return c;
-  for (const [lib, sdk, id] of platform === "Shimmer3R" ? ADC_SHIMMER3R : ADC_SHIMMER3) if (lib === name) return scalar(sdk, id);
+  const adcs = platform === "Shimmer3R" ? ADC_SHIMMER3R : ADC_SHIMMER3;
+  const line = adcLineOf(adcs, name);
+  for (const [lib, sdk, id] of adcs) if (lib === line) return scalar(sdk, id);
   if (/^Pressure_BMP\d+$/.test(name)) return { name: "PRESSURE", id: 0x1b, cal: "pressure", rank: 0 };
   if (/^Temperature_BMP\d+$/.test(name)) return { name: "TEMPERATURE", id: 0x1a, cal: "pressure", rank: 1 };
   return undefined;
@@ -459,7 +476,9 @@ export interface CaptureWebLayout extends RecordingColumns {
  * (`LN_ACCEL_X`, `GYRO_X`, `BATTERY`, `EXT_ADC_0`), upper case; units are the library's, which are
  * the SDK's strings. Dropped, because the SDK's frame has no such field: the clock channel, the
  * battery percentage, the packet reception rates, the system timestamps, the event marker, and the
- * library's own ECG heart rate and derived lead (`LIBRARY_ONLY`). `GSR_RAW` is the counts, the
+ * library's own ECG heart rate and derived lead (`LIBRARY_ONLY`). An ADC line with a PPG or the
+ * resistance amplifier on it is the column of its ID (`PPG_A1` on a Shimmer3R is `PPG`, `PPG_A0`
+ * is `INT_ADC_0`), as shimmer-capture-web names it whatever is on the line. `GSR_RAW` is the counts, the
  * library's raw `GSR_Skin_Resistance`. `withUnix` adds the `Timestamp_Unix_CAL` column, whose values
  * are the library's plot time when the stream is placed on the sensor's clock (`RealTime` channel
  * of `LogAndStreamProtocol.timeline`).
