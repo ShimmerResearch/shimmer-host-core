@@ -81,7 +81,7 @@ matrix below.
 | | Linux | – | – | not run | not run | not run | not run |
 | C# in Unity (the package; no tag of its own) | Android, a phone | ✅ | not run | – | – | – | – |
 | | Android, a Quest | not run | not run | – | – | – | – |
-| | Windows, macOS, iOS: no BLE link in the package yet | – | – | – | – | – | – |
+| | Windows, macOS, iOS: no BLE link in the package yet. On Windows the editor and a player have streamed from the recorded sensor | – | – | – | – | – | – |
 | Swift (`swift`) | macOS | ✅ | ✅ | not run | not run | ✅ | ✅ (dock) |
 | | iOS | not run | not run | – | – | – | – |
 | Dart and Flutter (`dart`) | macOS | ✅ | ✅ | – | – | – | – |
@@ -112,8 +112,6 @@ matrix below.
 Verisense and NeuroLynQ are outside the gate, which covers the Shimmer3 and Shimmer3R. No binding
 has a Verisense link yet, and NeuroLynQ's Span has run over a link from TypeScript and Python on
 Windows only ([Verisense](#verisense), [NeuroLynQ](#neurolynq)).
-
-The Unity package (`bindings/csharp/unity`, DEV-1770) is the C# binding in Unity, pre-alpha, with no tag of its own: it has run in the editor and a Windows player on the recorded sensor, and on an Android phone with a Shimmer3R over BLE (the matrix's C# in Unity row).
 
 **Lab Streaming Layer (LSL), not on `main` yet.** The LSL stream, its clock and an outlet are on
 the open draft [#219](https://github.com/ShimmerResearch/shimmer-host-core/pull/219), with
