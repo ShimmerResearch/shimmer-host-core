@@ -73,13 +73,13 @@ Each binding is released on its own, under its own tag. "Runs on" above is where
 and its tests pass. This table is where each release was tested against a device, and where it
 was not.
 
-| Binding | Latest release | Tested on a device | Not tested on a device |
-|---|---|---|---|
-| Python | `python-v0.1.0`, C ABI 40 | Windows: BLE, Bluetooth Classic. Linux: Bluetooth Classic, and BLE on a Shimmer3R | macOS. BLE to a Shimmer3 from Linux fails |
-| TypeScript, in Chrome | `web-v0.1.0`, C ABI 40 | Windows: BLE, Bluetooth Classic, USB. macOS: BLE, USB | Linux. Bluetooth Classic on macOS |
-| Java, C#, Swift, Dart and Flutter, React Native, Android | Not released yet: build from `main` | – | – |
+| Binding | Latest release | Tested on a device | Not tested on a device | Known problems | Firmware tested |
+|---|---|---|---|---|---|
+| Python | `python-v0.1.0`, C ABI 40 | Windows: BLE, Bluetooth Classic. Linux: Bluetooth Classic, and BLE on a Shimmer3R | macOS | BLE to a Shimmer3 from Linux fails | Shimmer3 v1.01.015, Shimmer3R v1.01.031 |
+| TypeScript, in Chrome | `web-v0.1.0`, C ABI 40 | Windows: BLE, Bluetooth Classic, USB. macOS: BLE, USB | Linux. Bluetooth Classic on macOS | None found | Shimmer3 v1.01.015, Shimmer3R v1.01.031 |
+| Java, C#, Swift, Dart and Flutter, React Native, Android | Not released yet: build from `main` | – | – | – | – |
 
-Each release is tested on a Shimmer3 (LogAndStream v1.01.015) and a Shimmer3R (v1.01.031).
+The firmware is the LogAndStream release on each unit tested.
 [bindings/TESTED.md](bindings/TESTED.md#released) has the runs behind each cell, and what `main`
 has run on since.
 
