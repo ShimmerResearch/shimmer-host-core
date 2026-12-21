@@ -96,10 +96,11 @@ pub struct Configuration {
     /// expansion board decide which settings and sensors exist and how a change is made.
     pub(crate) device: DeviceModel,
     pub(crate) bytes: Vec<u8>,
-    /// The device's calibrations, by sensor ID and range, as they stood before any edit: a
-    /// connected device's as its handshake read them (its configuration's calibration blocks,
-    /// then its calibration dump), else the defaults with the blocks the bytes hold. A range
-    /// change writes the new range's into its block, as the Java driver's model does.
+    /// The device's calibrations, by sensor ID and range: a connected device's as its handshake
+    /// read them (its configuration's calibration blocks, then its calibration dump), else the
+    /// defaults with the blocks the bytes hold; then as the host gave them
+    /// (`apply_calibration_dump`, `set_calibration_for_range`). A range change writes the new
+    /// range's into its block, as the Java driver's model does.
     pub(crate) calibrations: Vec<((u16, u8), KinematicCalibration)>,
     /// Whether the firmware has configuration byte 232 (the event channel, DEV-971), as the device
     /// answered: its settings exist only then (`set_event_channel`).

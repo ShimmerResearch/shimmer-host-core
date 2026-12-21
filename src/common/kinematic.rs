@@ -114,6 +114,8 @@ pub const UNKNOWN: u8 = 0;
 pub const SD_HEADER: u8 = 1;
 pub const INFOMEM: u8 = 3;
 pub const RADIO_DUMP: u8 = 4;
+/// A calibration dump the host gave: the file a unit keeps on its SD card.
+pub const FILE_DUMP: u8 = 5;
 
 const ALIGNMENT_SCALE: f64 = 100.0;
 

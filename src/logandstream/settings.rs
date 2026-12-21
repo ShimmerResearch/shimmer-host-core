@@ -970,7 +970,7 @@ impl Configuration {
             .iter()
             .find(|(key, _)| *key == (SENSOR_LSM303_MAG, range))
             .map(|(_, c)| c)
-            .filter(|c| c.source == RADIO_DUMP);
+            .filter(|c| c.source >= RADIO_DUMP);
         // A block all 0xFF or all 0 holds no calibration, as a record is read
         // (`KinematicCalibration::parse`).
         let blank = |b: &[u8; 21]| b.iter().all(|&x| x == 0xFF) || b.iter().all(|&x| x == 0);
