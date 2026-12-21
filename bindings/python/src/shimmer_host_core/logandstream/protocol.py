@@ -29,6 +29,12 @@ class DockRequest(enum.IntEnum):
     READ_CLOCK_SET_TIME = 8
     WRITE_EXPANSION_BOARD_ID = 9
     ENTER_BOOTLOADER = 10
+    READ_CALIBRATION_FLAGS = 11
+    """``read_calibration_flags`` (C ABI 48)."""
+    READ_CALIBRATION_DUMP = 12
+    """``read_calibration_dump`` (C ABI 48)."""
+    CLEAR_CALIBRATION_FLAG = 13
+    """``clear_calibration_flag`` (C ABI 48)."""
 
 
 class DockOutcome(enum.IntEnum):
@@ -49,6 +55,8 @@ class DockOutcome(enum.IntEnum):
     """The reply does not hold what its property holds."""
     UNFINISHED = 7
     """The link was lost, or the protocol failed, first."""
+    CHANGED_DURING_READ = 8
+    """The calibration image in RAM changed during each of three reads (C ABI 48)."""
 
 
 @dataclass(frozen=True)
@@ -79,6 +87,44 @@ class DockResult:
     @staticmethod
     def from_values(v: Sequence[float], message: str) -> "DockResult":
         return DockResult(DockRequest(int(v[0])), DockOutcome(int(v[1])), message)
+
+
+@dataclass(frozen=True)
+class DockCalibrationDump:
+    """A docked unit's calibration flags and change count, and the calibration image in RAM that
+    ``DockProtocol.read_calibration_dump`` read (C ABI 48): a CALIBRATION_DUMP's, just before the
+    request's DOCK_RESULT. While a unit is docked the card is the host's, so a calibration written
+    over Bluetooth stays in RAM, and undocking writes it over the card's calibration file."""
+
+    flags: int
+    """The flags: bit 0 (``CALIBRATION_RAM_NEWER``) set says undocking will write the image in RAM
+    over the card's calibration file."""
+    count: int
+    """The count of changes to the image since the unit booted, 8 bits and wrapping."""
+    image: bytes
+    """The image in RAM, its two length bytes and as many as they say: a calibration dump as the
+    card's file holds one (``parse_calibration_dump`` reads it). Empty for
+    ``read_calibration_flags``, which reads the flags alone."""
+
+    @classmethod
+    def of(cls, event: Event) -> Optional[DockCalibrationDump]:
+        """CALIBRATION_DUMP's; None for any other event."""
+        return event._detail(cls)
+
+    @property
+    def ram_newer(self) -> bool:
+        """Whether undocking will write the image in RAM over the card's calibration file (the
+        flags' bit 0)."""
+        return bool(self.flags & _native.DOCK_CALIBRATION_RAM_NEWER)
+
+    @property
+    def values(self) -> tuple:
+        """The flags and the count as the C ABI gives them."""
+        return (float(self.flags), float(self.count))
+
+    @staticmethod
+    def from_values(v: Sequence[float], image: bytes) -> "DockCalibrationDump":
+        return DockCalibrationDump(int(v[0]), int(v[1]), bytes(image))
 
 
 class NamePlatform(enum.IntEnum):

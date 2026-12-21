@@ -6,7 +6,7 @@
  */
 
 /** The ABI version this binding is written for: SHIMMER_HOST_CORE_ABI_VERSION. */
-export const ABI_VERSION = 47;
+export const ABI_VERSION = 48;
 
 /** What `device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to SHIMMER_LOGANDSTREAM_DEVICE_EXPANSION_BOARD_SPECIAL,
  * 1 to 8 in this order. */
@@ -665,6 +665,11 @@ export interface Core {
     monotonicMs: number,
     wallMs: number,
   ): number;
+  /** ABI 48: the docked calibration, the flag and the image in RAM; each ends with one DOCK_RESULT,
+   * the reads after a CALIBRATION_DUMP. */
+  logandstreamDockReadCalibrationFlags(d: Handle, monotonicMs: number, wallMs: number): number;
+  logandstreamDockReadCalibrationDump(d: Handle, monotonicMs: number, wallMs: number): number;
+  logandstreamDockClearCalibrationFlag(d: Handle, monotonicMs: number, wallMs: number): number;
   logandstreamDockState(d: Handle): number;
   /** On the monotonic clock; negative if nothing is pending. */
   logandstreamDockNextDeadline(d: Handle): number;
@@ -693,6 +698,7 @@ export interface Core {
   logandstreamDockEventText(d: Handle): string | null;
   /** Empty for an event without values. */
   logandstreamDockEventValues(d: Handle): Float64Array;
+  /** Null but for EXPANSION_BOARD_MEMORY and (ABI 48) CALIBRATION_DUMP; empty for the flags alone. */
   logandstreamDockEventBytes(d: Handle): Uint8Array<ArrayBuffer> | null;
   logandstreamDockNamesUnsupported(d: Handle): string | null;
   /** 1 valid, 0 not. */

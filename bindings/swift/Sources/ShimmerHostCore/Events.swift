@@ -86,6 +86,10 @@ public enum EventType: Int32, Sendable {
     case expansionBoardMemory = 19
     /// How a `DockProtocol` request ended; see `Event.dock`.
     case dockResult = 20
+    /// The docked unit's calibration flags and change count, from
+    /// `DockProtocol.readCalibrationFlags`, and the image in its RAM `readCalibrationDump` read,
+    /// just before its DOCK_RESULT (C ABI 48); see `Event.calibrationDump` and `Event.packet`.
+    case calibrationDump = 61
     /// Which of a base's slots hold a Shimmer, from `SmartDockProtocol.connect` and
     /// `readOccupancy`, and when the base sends them unasked; see `Event.occupancy`.
     case occupancy = 21
@@ -221,8 +225,9 @@ public struct Event: Equatable, Sendable {
     /// `battery`, `status` and `realTimeClockMs`). Empty for an event that has none.
     public var values: [Double]
     /// A SAMPLE's data packet as received, without its header and checksum, or its record as the
-    /// SD data file holds it; an SD_DATA's and an EXPANSION_BOARD_MEMORY's bytes; a Verisense's
-    /// stream payload, data response, calibration blob or debug command's reply.
+    /// SD data file holds it; an SD_DATA's and an EXPANSION_BOARD_MEMORY's bytes; a
+    /// CALIBRATION_DUMP's image (C ABI 48), empty for the flags alone; a Verisense's stream payload,
+    /// data response, calibration blob or debug command's reply.
     public var packet: Data?
     /// An SD_RESULT's entries: a listing's, or a file's details' one.
     public var sdEntries: [SdEntry]

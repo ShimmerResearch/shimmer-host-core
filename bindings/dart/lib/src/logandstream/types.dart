@@ -5,7 +5,7 @@
 import 'dart:typed_data';
 
 import '../types.dart';
-import 'dock.dart' show DockResult;
+import 'dock.dart' show DockCalibrationDump, DockResult;
 
 enum Format {
   /// Calibrated: the Java driver's CAL.
@@ -828,6 +828,10 @@ extension LogAndStreamEvent on Event {
 
   /// DOCK_RESULT's; null for codes this binding does not know.
   DockResult? get dock => type == EventType.dockResult ? DockResult.fromValues(values, message ?? '') : null;
+
+  /// CALIBRATION_DUMP's (C ABI 48): the docked unit's calibration flags, change count and image.
+  DockCalibrationDump? get calibrationDump =>
+      type == EventType.calibrationDump ? DockCalibrationDump.fromValues(values, packet) : null;
 
   /// An SD_DATA's offset in the file.
   int? get sdOffset => type == EventType.sdData && values.isNotEmpty ? _integer(values.first) : null;

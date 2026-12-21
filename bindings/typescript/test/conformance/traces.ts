@@ -36,6 +36,7 @@ import {
   ButtonMode,
   Configuration,
   DeviceStatus,
+  DockCalibrationDump,
   DockProtocol,
   DockResult,
   EventChannelStatus,
@@ -260,6 +261,12 @@ function eventLines(events: readonly Event[], channels: readonly Channel[]): str
         // From the typed result, so that its reading of the codes is checked too.
         lines.push(`event\tdockresult\t${bits(DockResult.of(e).request)} ${bits(DockResult.of(e).outcome)}\t${DockResult.of(e).message}`);
         break;
+      case EventType.CALIBRATION_DUMP: {
+        // From the typed view, so that its reading of the values is checked too (C ABI 48).
+        const c = DockCalibrationDump.of(e);
+        lines.push(`event\tcalibrationdump\t${bits(c.flags)} ${bits(c.count)}\t${hex(c.image)}`);
+        break;
+      }
       // A base's, from the typed fields too.
       case EventType.OCCUPANCY:
         lines.push(`event\toccupancy\t${e.occupancy.map((held) => bits(held ? 1 : 0)).join(" ")}`);
@@ -778,6 +785,10 @@ const DOCK_CALLS: Record<string, DockCall> = {
   writeboardid: (d, m, w, a) => d.writeExpansionBoardId(Number(a[0]), unhex(a[1]!), m, w),
   enterbootloader: (d, m, w, a) => d.enterBootloader(Number(a[0]), m, w),
   writeboard: (d, m, w, a) => d.writeExpansionBoard(Number(a[0]), Number(a[1]), Number(a[2]), m, w),
+  // The docked calibration (C ABI 48).
+  readcalibrationflags: (d, m, w) => d.readCalibrationFlags(m, w),
+  readcalibrationdump: (d, m, w) => d.readCalibrationDump(m, w),
+  clearcalibrationflag: (d, m, w) => d.clearCalibrationFlag(m, w),
 };
 
 /** A dock query's answer, the trace's lines before the deadline. */

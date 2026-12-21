@@ -14,7 +14,9 @@ public final class DockResult {
 		READ_BATTERY, READ_REAL_TIME_CLOCK, SET_REAL_TIME_CLOCK, READ_CONFIGURATION, WRITE_CONFIGURATION,
 		READ_EXPANSION_BOARD_MEMORY, WRITE_EXPANSION_BOARD_MEMORY, READ_BLUETOOTH_MODULE_VERSION,
 		/** C ABI 21. */
-		READ_CLOCK_SET_TIME, WRITE_EXPANSION_BOARD_ID, ENTER_BOOTLOADER
+		READ_CLOCK_SET_TIME, WRITE_EXPANSION_BOARD_ID, ENTER_BOOTLOADER,
+		/** C ABI 48: the docked calibration. */
+		READ_CALIBRATION_FLAGS, READ_CALIBRATION_DUMP, CLEAR_CALIBRATION_FLAG
 	}
 
 	/** How it ended, by the C ABI's fixed codes (SHIMMER_DOCK_), in their order. */
@@ -33,7 +35,12 @@ public final class DockResult {
 		/** The reply does not hold what its property holds. */
 		MALFORMED_REPLY,
 		/** The link was lost, or the protocol failed, first. */
-		UNFINISHED
+		UNFINISHED,
+		/**
+		 * C ABI 48: the calibration image in RAM changed during each of three reads (its change count
+		 * moved between its pages).
+		 */
+		CHANGED_DURING_READ
 	}
 
 	public final Request request;

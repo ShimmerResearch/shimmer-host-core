@@ -75,6 +75,12 @@ namespace ShimmerResearch.HostCore
         ExpansionBoardMemory = Abi.EventExpansionBoardMemory,
         /// <summary>How a dock's request ended; see <see cref="LogAndStream.DockResult.Of(Event)"/>.</summary>
         DockResult = Abi.EventDockResult,
+        /// <summary>
+        /// A dock's (C ABI 48): the docked unit's calibration flags and change count, and its calibration
+        /// image in RAM (<see cref="Event.Packet"/>, empty for the flags alone); see
+        /// <see cref="LogAndStream.DockCalibrationDump.Of(Event)"/>.
+        /// </summary>
+        CalibrationDump = Abi.EventCalibrationDump,
         /// <summary>A base's: which slots hold a Shimmer; see <see cref="Event.Occupancy"/>.</summary>
         Occupancy = Abi.EventOccupancy,
         /// <summary>A base's: the slot routed to the Shimmer's UART, or none; see <see cref="SmartDock.ActiveSlot.Of(Event)"/>.</summary>
@@ -183,7 +189,7 @@ namespace ShimmerResearch.HostCore
         /// </summary>
         public IReadOnlyList<double>? Values { get; internal set; }
 
-        /// <summary>A Sample's data packet as received (or its record as an SD data file holds it); SdData's and ExpansionBoardMemory's bytes.</summary>
+        /// <summary>A Sample's data packet as received (or its record as an SD data file holds it); SdData's, ExpansionBoardMemory's and CalibrationDump's bytes.</summary>
         public byte[]? Packet { get; internal set; }
 
         public Battery? Battery { get; internal set; }

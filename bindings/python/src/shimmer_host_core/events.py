@@ -102,6 +102,11 @@ class EventType(enum.Enum):
     ``memory_offset`` and ``packet``."""
     DOCK_RESULT = _native.EVENT_DOCK_RESULT
     """How a ``DockProtocol`` request ended; see ``DockResult.of``."""
+    CALIBRATION_DUMP = _native.EVENT_CALIBRATION_DUMP
+    """A docked unit's calibration flags and change count, and for
+    ``DockProtocol.read_calibration_dump`` the calibration image in RAM (C ABI 48), just before its
+    DOCK_RESULT: ``values`` and ``packet`` (empty for the flags alone). See
+    ``DockCalibrationDump.of``."""
     OCCUPANCY = _native.EVENT_OCCUPANCY
     """Which of a base's slots hold a Shimmer, from ``SmartDockProtocol.connect`` and
     ``read_occupancy``, and when the base sends them unasked; see ``occupancy``."""

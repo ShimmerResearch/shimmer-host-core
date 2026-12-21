@@ -44,8 +44,8 @@ family shares is the package's root:
   So a family's values on an event are read through the family: each `of(event)` gives its value
   for an event that carries it, and null for any other, and for an event narrowed by its `type`
   the value, not null. `/logandstream`'s are `DeviceStatus`, `DataRate`, `SdResult`,
-  `NamesResult`, `DockResult`, `FactoryTestResult`, `EventStreamResult`, `EventRecord`,
-  `EventChannelStatus`, `AudioSupport` and `AudioStatus`; `/smartdock`'s `ActiveSlot` and
+  `NamesResult`, `DockResult`, `DockCalibrationDump`, `FactoryTestResult`, `EventStreamResult`,
+  `EventRecord`, `EventChannelStatus`, `AudioSupport` and `AudioStatus`; `/smartdock`'s `ActiveSlot` and
   `SmartDockResult`; `/neurolynq`'s `SpanSettings`, `RadioFrame`, `NodeData`, `NodeStatus`,
   `SpanResult`, `NodeResult` and the node storage's (`NodeStorageInfo`, `NodeStorageSession`,
   `NodeStorageFile`, `NodeStorageWindow`, `NodeStorageProgress`). The event itself carries the C
@@ -443,6 +443,15 @@ does it from hex, in place of `editExgBank`); `if820Crc32(lib, data)` is the CRC
 checked against; `p.if820UnsupportedReason()` gives why a module may not be updated as an
 `If820Unsupported`; and `namesPlatform`, on the protocol and the dock, gives the `NamePlatform` that
 wrote the name record read.
+C ABI 48, the docked calibration: while a unit is docked the card is the host's, so a calibration
+written over Bluetooth stays in RAM and undocking writes it over the card's calibration file. On a
+dock, `readCalibrationFlags()` and `readCalibrationDump()` give a CALIBRATION_DUMP before their
+result (`DockCalibrationDump.of(e)`: `flags`, `count`, the change count, `image`, the image in RAM
+as the card's file holds a calibration dump, empty for the flags alone, and `ramNewer`, the flags'
+bit 0, `CALIBRATION_RAM_NEWER`), and `clearCalibrationFlag()` clears the flag, so that at undock the
+unit loads the card's file; with `DockRequest` 11 to 13, `DockOutcome.CHANGED_DURING_READ` for an
+image that changed during each of 3 reads, and `CALIBRATION_RAM_SIZE`, the most image a unit holds.
+Firmware without it answers BAD_COMMAND, saying it is not supported, and the dock stays READY.
 
 ```ts
 await session.probeAudio();

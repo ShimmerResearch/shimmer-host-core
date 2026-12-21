@@ -964,6 +964,7 @@ function if820Replay(name, trace) {
 
 const EXPANSION_BOARD_MEMORY = 19;
 const DOCK_RESULT = 20;
+const CALIBRATION_DUMP = 61;
 
 /** Everything one dock call produced, in the trace's form: writes, events, the next deadline. */
 function dockDrain(d) {
@@ -982,6 +983,13 @@ function dockDrain(d) {
       const offset = bits();
       const ptr = x.shimmer_host_core_logandstream_dock_event_bytes(d, scratch);
       lines.push(`event\tmemory\t${offset}\t${hex(memory().slice(ptr, ptr + lengthOut()))}`);
+    } else if (kind === CALIBRATION_DUMP) {
+      // The docked calibration (ABI 48): the flags and the change count, then the image; none for
+      // the flags alone, whose pointer is not null but has no bytes to read.
+      const values = bits();
+      const ptr = x.shimmer_host_core_logandstream_dock_event_bytes(d, scratch);
+      const len = lengthOut();
+      lines.push(`event\tcalibrationdump\t${values}\t${len ? hex(memory().slice(ptr, ptr + len)) : ""}`);
     } else if (kind === DOCK_RESULT) lines.push(`event\tdockresult\t${bits()}\t${eventText()}`);
     else if (kind === FACTORY_TEST_RESULT) {
       lines.push(`event\tfactorytest\t${bits()}\t${hex(encoder.encode(eventText()))}`);
@@ -1126,6 +1134,13 @@ function dockCall(d, op, mono, wall, args) {
       return x.shimmer_host_core_logandstream_dock_enter_bootloader(d, Number(args[0]), mono, wall);
     case "writeboard":
       return x.shimmer_host_core_logandstream_dock_write_expansion_board(d, Number(args[0]), Number(args[1]), Number(args[2]), mono, wall);
+    // ABI 48: the docked calibration flag and image in RAM.
+    case "readcalibrationflags":
+      return x.shimmer_host_core_logandstream_dock_read_calibration_flags(d, mono, wall);
+    case "readcalibrationdump":
+      return x.shimmer_host_core_logandstream_dock_read_calibration_dump(d, mono, wall);
+    case "clearcalibrationflag":
+      return x.shimmer_host_core_logandstream_dock_clear_calibration_flag(d, mono, wall);
     case "clocksettime":
     case "identity":
     case "namesunsupported":

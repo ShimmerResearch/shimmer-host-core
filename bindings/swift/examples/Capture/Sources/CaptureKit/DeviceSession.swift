@@ -910,7 +910,8 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
         case .factoryTestReportText:
             // The report as it comes (C ABI 27); the app shows it whole, from the result.
             break
-        case .expansionBoardMemory, .dockResult, .occupancy, .activeSlot, .smartDockRestarted, .smartDockResult:
+        case .expansionBoardMemory, .dockResult, .calibrationDump, .occupancy, .activeSlot, .smartDockRestarted,
+            .smartDockResult:
             // A dock's own (DockSession's) and a base's; a Bluetooth protocol makes none of them.
             break
         case .verisenseReady, .verisenseResult, .verisenseStream, .verisenseSyncData, .verisenseSyncResult,

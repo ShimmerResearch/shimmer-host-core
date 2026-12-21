@@ -13,7 +13,7 @@ import sys
 from ctypes import POINTER, c_char_p, c_double, c_int32, c_int64, c_uint32, c_uint64, c_void_p
 from pathlib import Path
 
-ABI_VERSION = 47
+ABI_VERSION = 48
 
 OK = 0
 ERROR_ARGUMENT = -1
@@ -46,6 +46,7 @@ EVENT_NAMES_RESULT = 18
 EVENT_FACTORY_TEST_REPORT_TEXT = 42  # the factory test's report as it comes (ABI 27)
 EVENT_EXPANSION_BOARD_MEMORY = 19  # a dock's (ABI 17)
 EVENT_DOCK_RESULT = 20
+EVENT_CALIBRATION_DUMP = 61  # a dock's docked calibration (ABI 48)
 EVENT_OCCUPANCY = 21  # a base's (ABI 18)
 EVENT_ACTIVE_SLOT = 22
 EVENT_SMARTDOCK_RESTARTED = 23
@@ -84,6 +85,11 @@ DEVICE_FIRMWARE_INTERNAL = 5
 DEVICE_EXPANSION_BOARD_ID = 6
 DEVICE_EXPANSION_BOARD_REVISION = 7
 DEVICE_EXPANSION_BOARD_SPECIAL = 8
+
+# The docked calibration (ABI 48): a CALIBRATION_DUMP's flags' bit 0, and the most image the unit
+# holds.
+DOCK_CALIBRATION_RAM_NEWER = 1
+DOCK_CALIBRATION_RAM_SIZE = 1024
 
 # What shimmer_host_core_verisense_next_received returns (ABI 11).
 VERISENSE_RECEIVED_NONE = 0
@@ -793,6 +799,10 @@ _SIGNATURES = {
     ),
     "shimmer_host_core_logandstream_dock_enter_bootloader": (c_int32, [_DOCK, c_uint32, *_TIME]),
     "shimmer_host_core_logandstream_dock_write_expansion_board": (c_int32, [_DOCK, c_uint32, c_uint32, c_uint32, *_TIME]),
+    # The docked calibration flag and image in RAM (ABI 48)
+    "shimmer_host_core_logandstream_dock_read_calibration_flags": (c_int32, [_DOCK, *_TIME]),
+    "shimmer_host_core_logandstream_dock_read_calibration_dump": (c_int32, [_DOCK, *_TIME]),
+    "shimmer_host_core_logandstream_dock_clear_calibration_flag": (c_int32, [_DOCK, *_TIME]),
     "shimmer_host_core_logandstream_dock_state": (c_int32, [_DOCK]),
     "shimmer_host_core_logandstream_dock_next_deadline": (c_int64, [_DOCK]),
     "shimmer_host_core_logandstream_dock_mac_address": (c_char_p, [_DOCK]),

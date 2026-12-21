@@ -17,7 +17,7 @@ import com.shimmerresearch.hostcore.internal.NativeLibrary;
  * over its dock's UART, as the Java driver's CommsProtocolWiredShimmerViaDock speaks it. A
  * different protocol from the Bluetooth one, with no streaming: the device's identity, its
  * configuration, battery and clock, its expansion board's memory (where its names are), the
- * Bluetooth module's version and the factory self-test.
+ * Bluetooth module's version, the factory self-test and (C ABI 48) the calibration image in RAM.
  * <p>
  * Driven as {@link LogAndStreamProtocol} is: the host opens the serial port (bindings/HOST.md),
  * calls {@link #connect}, passes every chunk it reads to {@link #receive}, calls {@link #tick} at
@@ -34,6 +34,13 @@ public final class DockProtocol implements AutoCloseable {
 	/** Where the name record is in that memory, and its size. */
 	public static final int NAME_RECORD_OFFSET = 1936;
 	public static final int NAME_RECORD_SIZE = 80;
+	/**
+	 * The calibration flags' bit 0 (C ABI 48): set, undocking writes the calibration image in RAM over
+	 * the card's calibration file. See {@link DockCalibrationDump#ramNewer}.
+	 */
+	public static final int CALIBRATION_RAM_NEWER = 1;
+	/** The most calibration image the unit holds in RAM, its two length bytes included (C ABI 48). */
+	public static final int CALIBRATION_RAM_SIZE = 1024;
 
 	private static final State[] STATES = State.values();
 
@@ -214,6 +221,42 @@ public final class DockProtocol implements AutoCloseable {
 			long wallMs) {
 		check(mLib.shimmer_host_core_logandstream_dock_write_expansion_board(dock(), boardId, revision, specialRevision,
 				monotonicMs, wallMs));
+		return drain();
+	}
+
+	// --- The docked calibration (C ABI 48) -----------------------------------------------------------
+
+	/**
+	 * READ CALIB_DUMP with length 0 (C ABI 48): a {@link Event.Type#CALIBRATION_DUMP} with the flags and
+	 * the change count and no image ({@link DockCalibrationDump#of}), then its result, whose message
+	 * says what the flag means. Firmware without the property answers BAD_CMD: the result is
+	 * {@link DockResult.Outcome#BAD_COMMAND}, saying it is not supported, and the dock stays READY.
+	 */
+	public Output readCalibrationFlags(long monotonicMs, long wallMs) {
+		check(mLib.shimmer_host_core_logandstream_dock_read_calibration_flags(dock(), monotonicMs, wallMs));
+		return drain();
+	}
+
+	/**
+	 * Reads the calibration image in RAM, whole (C ABI 48): READ CALIB_DUMP in pages of 128 from
+	 * offset 0, then one {@link Event.Type#CALIBRATION_DUMP} with the image, a calibration dump as the
+	 * card's file holds one, and its result. If the image changes between pages, a DISCARDED says so
+	 * and it is read again; after three reads that each changed, the result is
+	 * {@link DockResult.Outcome#CHANGED_DURING_READ}. A length past {@link #CALIBRATION_RAM_SIZE} ends
+	 * {@link DockResult.Outcome#MALFORMED_REPLY}.
+	 */
+	public Output readCalibrationDump(long monotonicMs, long wallMs) {
+		check(mLib.shimmer_host_core_logandstream_dock_read_calibration_dump(dock(), monotonicMs, wallMs));
+		return drain();
+	}
+
+	/**
+	 * WRITE CALIB_DUMP 0 (C ABI 48): clears the flag, so that at undock the unit loads the card's
+	 * calibration file rather than writing its image in RAM over it. Clear it only once the file the
+	 * unit should take has been written (bindings/HOST.md).
+	 */
+	public Output clearCalibrationFlag(long monotonicMs, long wallMs) {
+		check(mLib.shimmer_host_core_logandstream_dock_clear_calibration_flag(dock(), monotonicMs, wallMs));
 		return drain();
 	}
 
@@ -480,6 +523,12 @@ public final class DockProtocol implements AutoCloseable {
 		}
 		case NativeLibrary.EVENT_DOCK_RESULT:
 			return new Event(Event.Type.DOCK_RESULT, null, message, v, null);
+		case NativeLibrary.EVENT_CALIBRATION_DUMP: {
+			// For the flags alone the pointer is not null but holds nothing: never read.
+			Pointer bytes = mLib.shimmer_host_core_logandstream_dock_event_bytes(d, len);
+			byte[] image = bytes == null || len.getValue() == 0 ? new byte[0] : bytes.getByteArray(0, len.getValue());
+			return new Event(Event.Type.CALIBRATION_DUMP, null, null, v, image);
+		}
 		default:
 			throw new IllegalStateException("unknown dock event kind " + kind + " from the shimmer-host-core library");
 		}

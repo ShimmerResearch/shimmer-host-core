@@ -26,13 +26,16 @@
 //! which `configure::Configuration::of` edits as it edits a Bluetooth device's), the battery's
 //! reading (`BatteryStatus`), the clock's encoding (`protocol::rtc_bytes`,
 //! `calibration::rtc_ms_from_ticks`) and the factory test's report (`factory_test`). The dock has
-//! no streaming, no calibration dump and no LED.
+//! no streaming and no LED. Its calibration dump is not the Bluetooth one's: firmware with
+//! UART_PROP_CALIB_DUMP (DEV-1826) gives the image in RAM, with the flag that says undocking will
+//! write it over the card's calibration file (`read_calibration_dump`).
 
 use crate::common::frame::{
     front, request_frame, DockOutcome, Frame, Front, ACK_RESPONSE, COMPONENT_BAT,
     COMPONENT_DAUGHTER_CARD, COMPONENT_MAIN_PROCESSOR, DATA_RESPONSE, PROPERTY_BAT_VALUE,
-    PROPERTY_CARD_ID, PROPERTY_CURR_LOCAL_TIME, PROPERTY_ENTER_BOOTLOADER, PROPERTY_INFOMEM,
-    PROPERTY_MAC, PROPERTY_RTC_CFG_TIME, PROPERTY_VER, READ, REPLY_TIMEOUT_MS, WRITE,
+    PROPERTY_CALIB_DUMP, PROPERTY_CARD_ID, PROPERTY_CURR_LOCAL_TIME, PROPERTY_ENTER_BOOTLOADER,
+    PROPERTY_INFOMEM, PROPERTY_MAC, PROPERTY_RTC_CFG_TIME, PROPERTY_VER, READ, REPLY_TIMEOUT_MS,
+    WRITE,
 };
 use std::collections::VecDeque;
 use std::ops::Range;
@@ -77,6 +80,16 @@ pub const MEMORY_CHUNK: usize = 128;
 pub const EXPANSION_BOARD_MEMORY_SIZE: usize = 2032;
 /// The identity page CARD_ID reads in full, of which the first three bytes are the board.
 const CARD_ID_SIZE: usize = 16;
+/// The calibration flags' bit 0 (UART_CALIB_RAM_NEWER): the calibration image in RAM is newer
+/// than the card's calibration file, and undocking will write it there. The other bits are 0.
+pub const CALIBRATION_RAM_NEWER: u8 = 0x01;
+/// The calibration image the unit holds in RAM, at most (SHIMMER_CALIB_RAM_MAX, on both
+/// platforms): CALIB_DUMP reads no further.
+pub const CALIBRATION_RAM_SIZE: usize = 1024;
+/// How many times `read_calibration_dump` reads the image before it gives up on one that keeps
+/// changing, as the bench rig reads it (log-and-stream-common `Test/hil/rig/dock.py`,
+/// read_calib_dump).
+pub const CALIBRATION_DUMP_READS: u8 = 3;
 /// What each call asks the device for; each code is fixed, for the C ABI.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DockRequest {
@@ -91,6 +104,9 @@ pub enum DockRequest {
     ReadClockSetTime = 8,
     WriteExpansionBoardId = 9,
     EnterBootloader = 10,
+    ReadCalibrationFlags = 11,
+    ReadCalibrationDump = 12,
+    ClearCalibrationFlag = 13,
 }
 
 impl DockRequest {
@@ -108,6 +124,9 @@ impl DockRequest {
             DockRequest::ReadClockSetTime => "clock set time read",
             DockRequest::WriteExpansionBoardId => "expansion board identity write",
             DockRequest::EnterBootloader => "bootloader entry",
+            DockRequest::ReadCalibrationFlags => "calibration flags read",
+            DockRequest::ReadCalibrationDump => "calibration dump read",
+            DockRequest::ClearCalibrationFlag => "calibration flag clear",
         }
     }
 }
@@ -134,6 +153,14 @@ pub enum DockEvent {
     /// result.
     ExpansionBoardMemory {
         offset: u16,
+        bytes: Vec<u8>,
+    },
+    /// What `read_calibration_flags` or `read_calibration_dump` read, just before its result:
+    /// the flags (`CALIBRATION_RAM_NEWER`), the change count, and for the dump the calibration
+    /// image in RAM, its two length bytes and as many bytes as they say (none for the flags).
+    CalibrationDump {
+        flags: u8,
+        count: u8,
         bytes: Vec<u8>,
     },
     /// How a call ended; every call but `connect` and `start_factory_test` ends with exactly one,
@@ -180,6 +207,23 @@ fn identity_not_read_back(offset: usize, written: &[u8], page: &[u8]) -> Option<
         written.len(),
         offset
     ))
+}
+
+/// What the calibration flags say, for a result's text.
+fn calibration_flags_text(flags: u8, count: u8) -> String {
+    if flags & CALIBRATION_RAM_NEWER != 0 {
+        format!(
+            "the flag is set: undocking writes the calibration image in RAM over the card's \
+             calibration file (change count {})",
+            count
+        )
+    } else {
+        format!(
+            "the flag is clear: the card's calibration file is the unit's calibration (change \
+             count {})",
+            count
+        )
+    }
 }
 
 /// A memory request's payload: the length, then the offset, LSB first, then any bytes to write
@@ -242,6 +286,29 @@ impl Exchange {
         }
     }
 
+    /// A read of `length` bytes of the calibration image in RAM at `offset`: `[length][offset
+    /// LSB][offset MSB]`, as INFOMEM's. Length 0 reads the flags and the change count alone.
+    fn calibration_page(offset: usize, length: usize) -> Self {
+        Exchange::read(
+            COMPONENT_MAIN_PROCESSOR,
+            PROPERTY_CALIB_DUMP,
+            memory_payload(false, offset, length, &[]),
+        )
+    }
+
+    /// For a calibration image read, its offset and length; its reply holds two bytes more.
+    fn calibration_range(&self) -> Option<(usize, usize)> {
+        (self.command == READ
+            && self.component == COMPONENT_MAIN_PROCESSOR
+            && self.property == PROPERTY_CALIB_DUMP)
+            .then(|| {
+                (
+                    u16::from_le_bytes([self.payload[1], self.payload[2]]) as usize,
+                    self.payload[0] as usize,
+                )
+            })
+    }
+
     /// For a memory request, its offset and length.
     fn memory_range(&self) -> Option<(usize, usize)> {
         match (self.component, self.property) {
@@ -279,6 +346,13 @@ impl Exchange {
             (COMPONENT_MAIN_PROCESSOR, PROPERTY_ENTER_BOOTLOADER) => {
                 ("MAIN_PROCESSOR", "ENTER_BOOTLOADER".to_string())
             }
+            (COMPONENT_MAIN_PROCESSOR, PROPERTY_CALIB_DUMP) => match self.calibration_range() {
+                Some((offset, length)) => (
+                    "MAIN_PROCESSOR",
+                    format!("CALIB_DUMP {}@{}", length, offset),
+                ),
+                None => ("MAIN_PROCESSOR", "CALIB_DUMP".to_string()),
+            },
             (COMPONENT_BAT, PROPERTY_BAT_VALUE) => ("BAT", "VALUE".to_string()),
             (COMPONENT_DAUGHTER_CARD, PROPERTY_CARD_ID) => ("DAUGHTER_CARD", "CARD_ID".to_string()),
             (COMPONENT_DAUGHTER_CARD, PROPERTY_CARD_MEM) => {
@@ -328,6 +402,10 @@ struct Call {
     /// queued), and whether the device acknowledged the clock.
     set_clock: bool,
     clock_set: bool,
+    /// The calibration flags and change count a calibration read last took, and how many times
+    /// a calibration dump read started again because the count moved.
+    calibration: Option<(u8, u8)>,
+    restarts: u8,
     /// The first failure, which ends it (or, for a configuration write, its writes).
     failure: Option<(DockOutcome, String)>,
     /// What a complete call reports.
@@ -348,6 +426,8 @@ impl Call {
             acknowledged: 0,
             set_clock: false,
             clock_set: false,
+            calibration: None,
+            restarts: 0,
             failure: None,
             text: String::new(),
         }
@@ -759,6 +839,59 @@ impl DockProtocol {
         self.request("read_bluetooth_module_version", request, read, now)
     }
 
+    /// Reads the docked unit's calibration flags: READ CALIB_DUMP with length 0 (log-and-stream-
+    /// common DEV-1826, `docs/SHIMMER3_DOCK_PROTOCOL.md` §4.5; the Java driver has no such
+    /// request). A CALIBRATION_DUMP with the flags and the change count and no bytes, then its
+    /// result, whose text says what the flag means.
+    ///
+    /// While a unit is docked, the card is the host's, so a calibration written over Bluetooth
+    /// cannot reach the card's calibration file. The firmware keeps it in RAM and sets the flag
+    /// (`CALIBRATION_RAM_NEWER`) instead, and undocking writes the image in RAM over the file.
+    /// Clear, the card's file is the unit's calibration. Set, `read_calibration_dump` reads the
+    /// image the file is about to lose.
+    ///
+    /// Firmware without the property answers BAD_CMD: the result's outcome is `BadCommand`, and
+    /// its text says this firmware cannot be asked. Nothing else changes; the protocol stays
+    /// READY.
+    pub fn read_calibration_flags(&mut self, now: Time) -> DockOutput {
+        let read = Exchange::calibration_page(0, 0);
+        let request = DockRequest::ReadCalibrationFlags;
+        self.request("read_calibration_flags", request, read, now)
+    }
+
+    /// Reads the docked unit's calibration image in RAM, whole: READ CALIB_DUMP in pages of 128
+    /// from offset 0, for as long as its first two bytes say (they do not count themselves), as
+    /// the Bluetooth link's GET_CALIB_DUMP is read. Every reply carries the flags and the change
+    /// count. The count moves whenever the image changes, so if it differs from the first page's,
+    /// a Bluetooth write landed between the pages, and the image is read again from offset 0, with
+    /// a DISCARDED saying so. After `CALIBRATION_DUMP_READS` reads that each changed, the result's
+    /// outcome is `ChangedDuringRead`.
+    ///
+    /// Read whole, a CALIBRATION_DUMP with the last page's flags and count and the image, then
+    /// its result. The image is a calibration dump, as the card's file holds one. A length that
+    /// reads more than `CALIBRATION_RAM_SIZE` ends the read `MalformedReply`. Firmware without the
+    /// property answers BAD_CMD, as for `read_calibration_flags`.
+    pub fn read_calibration_dump(&mut self, now: Time) -> DockOutput {
+        let mut out = DockOutput::default();
+        if !self.accepts("read_calibration_dump", &mut out) {
+            return out;
+        }
+        let call = Call::new(Job::Request(DockRequest::ReadCalibrationDump));
+        self.queue(call, now, out)
+    }
+
+    /// Clears the docked unit's calibration flag: WRITE CALIB_DUMP with the one byte 0. At undock
+    /// the unit then loads the card's calibration file and rebuilds its configuration from it,
+    /// rather than writing its image in RAM over the file. So a host clears it only once it has
+    /// written the file it wants the unit to take: a host that clears it without writing the file
+    /// gives up a calibration written over Bluetooth while docked. Firmware without the property
+    /// answers BAD_CMD, as for `read_calibration_flags`.
+    pub fn clear_calibration_flag(&mut self, now: Time) -> DockOutput {
+        let write = Exchange::write(COMPONENT_MAIN_PROCESSOR, PROPERTY_CALIB_DUMP, vec![0]);
+        let request = DockRequest::ClearCalibrationFlag;
+        self.request("clear_calibration_flag", request, write, now)
+    }
+
     /// Runs the firmware's factory self-test (`factory_test`: 0 everything, 1 the LEDs, 2 the
     /// chips, 3 the LEDs in the device's operating states), as the Java driver's readMainTest:
     /// WRITE to the TEST component, the suite as its property, no payload. The device
@@ -1009,6 +1142,11 @@ impl DockProtocol {
                     ));
                 }
             }
+            Job::Request(DockRequest::ReadCalibrationDump) => {
+                // The first page; it says how many more there are (`take_calibration_page`).
+                call.exchanges
+                    .push_back(Exchange::calibration_page(0, MEMORY_CHUNK));
+            }
             Job::Request(DockRequest::WriteExpansionBoardMemory) => {
                 for (i, data) in call.bytes.chunks(MEMORY_CHUNK).enumerate() {
                     let at = call.offset + i * MEMORY_CHUNK;
@@ -1227,6 +1365,22 @@ impl DockProtocol {
                 out.events.push(DockEvent::RealTimeClock(ms));
             }
             (COMPONENT_RADIO_BLUETOOTH, PROPERTY_BT_FW_VER) => call.text = java_utf8(payload),
+            (COMPONENT_MAIN_PROCESSOR, PROPERTY_CALIB_DUMP) => {
+                let (offset, length) = exchange.calibration_range().expect("a calibration read");
+                if payload.len() != 2 + length {
+                    return Err(format!(
+                        "{} byte(s); the flags, the change count and {} byte(s) were asked for",
+                        payload.len(),
+                        length
+                    ));
+                }
+                let (flags, count, image) = (payload[0], payload[1], &payload[2..]);
+                if call.job == Job::Request(DockRequest::ReadCalibrationDump) {
+                    Self::take_calibration_page(call, offset, flags, count, image, out)?;
+                } else {
+                    call.calibration = Some((flags, count));
+                }
+            }
             _ => call.read.extend_from_slice(payload),
         }
         if call.job == Job::Connect && call.exchanges.is_empty() {
@@ -1239,6 +1393,67 @@ impl DockProtocol {
                 self.mac.as_deref().unwrap_or("unknown")
             )));
         }
+        Ok(())
+    }
+
+    /// Takes in a page of the calibration image. The first page (offset 0) gives the image's
+    /// length, and the pages after it are planned from that; each later page's change count must
+    /// be the first's, or the image changed between them and is read again from offset 0.
+    fn take_calibration_page(
+        call: &mut Call,
+        offset: usize,
+        flags: u8,
+        count: u8,
+        image: &[u8],
+        out: &mut DockOutput,
+    ) -> Result<(), String> {
+        if offset == 0 {
+            // The image starts with its own length, which does not count those two bytes.
+            let length = u16::from_le_bytes([image[0], image[1]]) as usize + 2;
+            if length > CALIBRATION_RAM_SIZE {
+                return Err(format!(
+                    "the image's length reads {} byte(s), more than the {} the unit holds",
+                    length, CALIBRATION_RAM_SIZE
+                ));
+            }
+            call.calibration = Some((flags, count));
+            call.length = length;
+            call.read.clear();
+            call.read
+                .extend_from_slice(&image[..image.len().min(length)]);
+            for at in (MEMORY_CHUNK..length).step_by(MEMORY_CHUNK) {
+                let size = MEMORY_CHUNK.min(length - at);
+                call.exchanges
+                    .push_back(Exchange::calibration_page(at, size));
+            }
+            return Ok(());
+        }
+        let first = call.calibration.map_or(count, |(_, c)| c);
+        if count == first {
+            call.calibration = Some((flags, count));
+            call.read.extend_from_slice(image);
+            return Ok(());
+        }
+        call.exchanges.clear();
+        call.restarts += 1;
+        if call.restarts >= CALIBRATION_DUMP_READS {
+            call.failure.get_or_insert((
+                DockOutcome::ChangedDuringRead,
+                format!(
+                    "the image changed while it was read, each of {} times (its change count \
+                     moved between its pages)",
+                    CALIBRATION_DUMP_READS
+                ),
+            ));
+            return Ok(());
+        }
+        out.events.push(DockEvent::Discarded(format!(
+            "the calibration image changed while it was read (its change count went from {} to \
+             {} at offset {}); reading it again",
+            first, count, offset
+        )));
+        call.exchanges
+            .push_back(Exchange::calibration_page(0, MEMORY_CHUNK));
         Ok(())
     }
 
@@ -1364,10 +1579,53 @@ impl DockProtocol {
                 call.bytes.len(),
                 call.offset
             ),
+            DockRequest::ReadCalibrationFlags | DockRequest::ReadCalibrationDump
+                if call.failure.is_none() =>
+            {
+                let (flags, count) = call.calibration.unwrap_or_default();
+                let bytes = if request == DockRequest::ReadCalibrationDump {
+                    call.read.clone()
+                } else {
+                    Vec::new()
+                };
+                let read = match request {
+                    DockRequest::ReadCalibrationDump => {
+                        format!(
+                            "{} byte(s) of the calibration image in RAM read; ",
+                            bytes.len()
+                        )
+                    }
+                    _ => String::new(),
+                };
+                out.events.push(DockEvent::CalibrationDump {
+                    flags,
+                    count,
+                    bytes,
+                });
+                format!("{}{}", read, calibration_flags_text(flags, count))
+            }
+            DockRequest::ClearCalibrationFlag => {
+                "cleared: at undock the unit loads the card's calibration file".to_string()
+            }
             _ => call.text.clone(),
         };
+        let calibration = matches!(
+            request,
+            DockRequest::ReadCalibrationFlags
+                | DockRequest::ReadCalibrationDump
+                | DockRequest::ClearCalibrationFlag
+        );
         let (outcome, text) = match call.failure {
             None => (DockOutcome::Complete, text),
+            // Firmware before DEV-1826 has no CALIB_DUMP: not supported, rather than a fault.
+            Some((DockOutcome::BadCommand, _)) if calibration => (
+                DockOutcome::BadCommand,
+                format!(
+                    "{}: not supported; this firmware answers BAD_CMD, so it cannot say whether \
+                     undocking will write its calibration over the card's file",
+                    what
+                ),
+            ),
             Some((outcome, why)) if request == DockRequest::WriteConfiguration => {
                 (outcome, format!("{}: {}; {}", what, why, text))
             }

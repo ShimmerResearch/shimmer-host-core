@@ -1,14 +1,15 @@
 /**
  * The USB link (UsbSerialLink, over a stand-in for a Web Serial port) and DockSession, against the
  * recorded sensor answering from dock_capture_view (bindings/CAPTURE.md): the port opened as
- * bindings/HOST.md says, each command a Capture app makes over USB, and the port's loss.
+ * bindings/HOST.md says, each command a Capture app makes over USB, and the port's loss; and each of
+ * the dock's codes as the header defines it.
  */
 
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
-import { FactoryTestVerdict, State, TraceSensor } from "../src/index.ts";
+import { ABI_VERSION, EventType, FactoryTestVerdict, State, TraceSensor } from "../src/index.ts";
 import { loadWasm } from "../src/wasm.ts";
 import {
   DOCK_SERIAL_OPTIONS,
@@ -18,7 +19,16 @@ import {
   type SerialOpenSettings,
   type SerialPortLike,
 } from "../src/web.ts";
-import { DockOutcome, DockSession, NameField, srBoards } from "../src/logandstream.ts";
+import {
+  CALIBRATION_RAM_NEWER,
+  CALIBRATION_RAM_SIZE,
+  DockOutcome,
+  DockRequest,
+  DockSession,
+  EXPANSION_BOARD_MEMORY_SIZE,
+  NameField,
+  srBoards,
+} from "../src/logandstream.ts";
 import { traceUrl } from "./traceFiles.ts";
 
 const root = new URL("../../../", import.meta.url);
@@ -356,4 +366,23 @@ test("the docked device's calibrations, their warnings and the bytes its firmwar
     );
     assert.ok(s.calibrations.some((c) => c.sensor === "accel_ln" && c.own));
   });
+});
+
+test("each of the dock's codes is the header's, C ABI 48's docked calibration among them", async () => {
+  // A code read into a name is written straight back, so the traces cannot see a wrong one.
+  const header = await readFile(new URL("include/shimmer_host_core.h", root), "utf8");
+  const defined = (name: string) => Number(header.match(new RegExp(`^#define ${name} (\\d+)`, "m"))?.[1]);
+  const codes: [string, number][] = [
+    ["SHIMMER_HOST_CORE_ABI_VERSION", ABI_VERSION],
+    ["SHIMMER_EVENT_LOGANDSTREAM_EXPANSION_BOARD_MEMORY", EventType.EXPANSION_BOARD_MEMORY],
+    ["SHIMMER_EVENT_LOGANDSTREAM_DOCK_RESULT", EventType.DOCK_RESULT],
+    ["SHIMMER_EVENT_LOGANDSTREAM_CALIBRATION_DUMP", EventType.CALIBRATION_DUMP],
+    ...Object.entries(DockRequest).map(([k, v]): [string, number] => [`SHIMMER_LOGANDSTREAM_DOCK_REQUEST_${k}`, v]),
+    ...Object.entries(DockOutcome).map(([k, v]): [string, number] => [`SHIMMER_LOGANDSTREAM_DOCK_${k}`, v]),
+    ["SHIMMER_LOGANDSTREAM_DOCK_CALIBRATION_RAM_NEWER", CALIBRATION_RAM_NEWER],
+    ["SHIMMER_LOGANDSTREAM_DOCK_CALIBRATION_RAM_SIZE", CALIBRATION_RAM_SIZE],
+    ["SHIMMER_LOGANDSTREAM_DOCK_EXPANSION_BOARD_MEMORY_SIZE", EXPANSION_BOARD_MEMORY_SIZE],
+  ];
+  for (const [name, code] of codes) assert.equal(defined(name), code, name);
+  assert.equal(ABI_VERSION, 48);
 });

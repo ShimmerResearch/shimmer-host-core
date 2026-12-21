@@ -82,6 +82,7 @@ namespace ShimmerResearch.HostCore.Tests
             Assert.True(names.Count(n => n.StartsWith("if820_", StringComparison.Ordinal)) >= 10);
             Assert.True(names.Count(n => n.StartsWith("dock_", StringComparison.Ordinal)) >= 20);
             Assert.True(names.Count(n => n.StartsWith("dock_configuration_clock_", StringComparison.Ordinal)) >= 2);
+            Assert.True(names.Count(n => n.StartsWith("dock_calibration_dump_", StringComparison.Ordinal)) >= 4);
             Assert.True(names.Count(n => n.StartsWith("smart_dock_", StringComparison.Ordinal)) >= 20);
             Assert.True(names.Count(n => n.StartsWith("sd_session_", StringComparison.Ordinal)) >= 3);
             Assert.True(names.Count(n => n.StartsWith("factory_report_", StringComparison.Ordinal)) >= 11);
@@ -880,6 +881,10 @@ namespace ShimmerResearch.HostCore.Tests
                 case "writeboardid": return d.WriteExpansionBoardId(uint.Parse(a[0]), FromHex(a[1]), m, w);
                 case "enterbootloader": return d.EnterBootloader(uint.Parse(a[0]), m, w);
                 case "writeboard": return d.WriteExpansionBoard(uint.Parse(a[0]), uint.Parse(a[1]), uint.Parse(a[2]), m, w);
+                // C ABI 48: the docked calibration flag and image in RAM.
+                case "readcalibrationflags": return d.ReadCalibrationFlags(m, w);
+                case "readcalibrationdump": return d.ReadCalibrationDump(m, w);
+                case "clearcalibrationflag": return d.ClearCalibrationFlag(m, w);
                 // Queries: their answers come first, below.
                 case "clocksettime":
                 case "identity":
@@ -959,7 +964,7 @@ namespace ShimmerResearch.HostCore.Tests
             return got;
         }
 
-        /// <summary>A dock's events in the trace's form: the protocol's, and its own two from their typed results.</summary>
+        /// <summary>A dock's events in the trace's form: the protocol's, and its own three from their typed results.</summary>
         private static List<string> DockEventLines(IEnumerable<Event> events)
         {
             var lines = new List<string>();
@@ -974,6 +979,13 @@ namespace ShimmerResearch.HostCore.Tests
                     {
                         var result = DockResult.Of(e)!;
                         lines.Add($"event\tdockresult\t{Bits(result.Values)}\t{result.Message}");
+                        break;
+                    }
+                    case EventType.CalibrationDump:
+                    {
+                        var dump = DockCalibrationDump.Of(e)!;
+                        Assert.Equal(dump.Image, e.Packet);
+                        lines.Add($"event\tcalibrationdump\t{Bits(new double[] { dump.Flags, dump.Count })}\t{Hex(dump.Image)}");
                         break;
                     }
                     default:

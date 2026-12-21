@@ -89,6 +89,10 @@ export const EventType = {
   EXPANSION_BOARD_MEMORY: 19,
   /** How a `DockProtocol` request ended; see `dock`. */
   DOCK_RESULT: 20,
+  /** The docked calibration (C ABI 48), from `DockProtocol.readCalibrationFlags` and
+   * `readCalibrationDump`, just before its DOCK_RESULT: the flags and the change count, and the
+   * image in RAM (none for the flags alone); see `DockCalibrationDump.of(e)`. */
+  CALIBRATION_DUMP: 61,
   /** Which of a base's slots hold a Shimmer, from `SmartDockProtocol.connect` and
    * `readOccupancy`, and when the base sends its slots unasked; see `occupancy`. */
   OCCUPANCY: 21,
@@ -314,6 +318,14 @@ export type Event =
       /** The request and the outcome, as the C ABI gives them. */
       readonly values: Float64Array;
       readonly message: string;
+    }
+  | {
+      readonly type: typeof EventType.CALIBRATION_DUMP;
+      /** The flags and the change count, as the C ABI gives them. */
+      readonly values: Float64Array;
+      /** The image in RAM: its two length bytes and as many as they say, a calibration dump as the
+       * card's file holds one; empty for the flags alone. */
+      readonly bytes: Uint8Array<ArrayBuffer>;
     }
   | {
       readonly type: typeof EventType.OCCUPANCY;

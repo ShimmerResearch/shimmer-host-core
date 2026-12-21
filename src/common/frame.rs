@@ -53,6 +53,13 @@ pub const PROPERTY_INFOMEM: u8 = 0x06;
 /// only, from LogAndStream v1.00.027.
 pub const PROPERTY_ENTER_BOOTLOADER: u8 = 0x09;
 
+/// The main processor's calibration dump as it is in RAM (UART_PROP_CALIB_DUMP), on a Shimmer3 and
+/// a Shimmer3R: read, `[length][offset LSB][offset MSB]`, answered with a flags byte, a change
+/// count, then `length` bytes of the image; written, one byte, 0, which clears the flag
+/// (log-and-stream-common DEV-1826, `docs/SHIMMER3_DOCK_PROTOCOL.md` §4.5). The Java driver has
+/// no such property.
+pub const PROPERTY_CALIB_DUMP: u8 = 0x0D;
+
 /// The battery: `[adc LSB][adc MSB][charger status]`.
 pub const PROPERTY_BAT_VALUE: u8 = 0x02;
 
@@ -94,6 +101,9 @@ pub enum DockOutcome {
     MalformedReply = 6,
     /// The link was lost, or the protocol failed, first.
     Unfinished = 7,
+    /// The memory read changed while it was read, each time it was read: a docked unit's
+    /// calibration image, whose change count moved between its pages on every attempt.
+    ChangedDuringRead = 8,
 }
 
 impl DockOutcome {
@@ -124,6 +134,7 @@ impl DockOutcome {
             DockOutcome::DamagedReply => "its reply's CRC failed",
             DockOutcome::MalformedReply => "its reply does not hold what the property holds",
             DockOutcome::Unfinished => "not finished",
+            DockOutcome::ChangedDuringRead => "it changed while it was read, each time",
         }
     }
 }

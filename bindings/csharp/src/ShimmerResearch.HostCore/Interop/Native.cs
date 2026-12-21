@@ -14,7 +14,7 @@ namespace ShimmerResearch.HostCore.Interop
     public static class Abi
     {
         /// <summary>The ABI version this binding declares (SHIMMER_HOST_CORE_ABI_VERSION).</summary>
-        public const uint Version = 47;
+        public const uint Version = 48;
 
         public const int Ok = 0;
         public const int ErrorArgument = -1;
@@ -66,6 +66,9 @@ namespace ShimmerResearch.HostCore.Interop
         public const int DockRequestReadClockSetTime = 8;
         public const int DockRequestWriteExpansionBoardId = 9;
         public const int DockRequestEnterBootloader = 10;
+        public const int DockRequestReadCalibrationFlags = 11;
+        public const int DockRequestReadCalibrationDump = 12;
+        public const int DockRequestClearCalibrationFlag = 13;
 
         public const int DockComplete = 0;
         public const int DockBadCommand = 1;
@@ -75,10 +78,19 @@ namespace ShimmerResearch.HostCore.Interop
         public const int DockDamagedReply = 5;
         public const int DockMalformedReply = 6;
         public const int DockUnfinished = 7;
+        public const int DockChangedDuringRead = 8;
 
         public const int DockExpansionBoardMemorySize = 2032;
         public const int NameRecordOffset = 1936;
         public const int NameRecordSize = 80;
+
+        // The docked calibration image in RAM (ABI 48)
+        /// <summary>[flags, count], and dock_event_bytes: the image, empty for the flags alone</summary>
+        public const int EventCalibrationDump = 61;
+        /// <summary>The flags' bit 0: undocking will write the image in RAM over the card's calibration file</summary>
+        public const int DockCalibrationRamNewer = 1;
+        /// <summary>The most image the unit holds, in bytes</summary>
+        public const int DockCalibrationRamSize = 1024;
 
         public const int SmartDockRequestReadOccupancy = 0;
         public const int SmartDockRequestReadActiveSlot = 1;
@@ -954,6 +966,10 @@ namespace ShimmerResearch.HostCore.Interop
         [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_dock_write_expansion_board_id(DockHandle d, uint offset, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_dock_enter_bootloader(DockHandle d, uint seconds, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_dock_write_expansion_board(DockHandle d, uint boardId, uint revision, uint specialRevision, ulong monotonicMs, ulong wallMs);
+        // The docked calibration flag and image in RAM (ABI 48)
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_dock_read_calibration_flags(DockHandle d, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_dock_read_calibration_dump(DockHandle d, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_dock_clear_calibration_flag(DockHandle d, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_dock_state(DockHandle d);
         [DllImport(Lib)] public static extern long shimmer_host_core_logandstream_dock_next_deadline(DockHandle d);
         [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_dock_mac_address(DockHandle d);

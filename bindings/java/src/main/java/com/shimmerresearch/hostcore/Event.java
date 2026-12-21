@@ -12,6 +12,7 @@ package com.shimmerresearch.hostcore;
  * {@link com.shimmerresearch.hostcore.logandstream.SdResult#of SdResult},
  * {@link com.shimmerresearch.hostcore.logandstream.NamesResult#of NamesResult},
  * {@link com.shimmerresearch.hostcore.logandstream.DockResult#of DockResult},
+ * {@link com.shimmerresearch.hostcore.logandstream.DockCalibrationDump#of DockCalibrationDump},
  * {@link com.shimmerresearch.hostcore.logandstream.EventStreamResult#of EventStreamResult},
  * {@link com.shimmerresearch.hostcore.logandstream.EventRecord#of EventRecord},
  * {@link com.shimmerresearch.hostcore.logandstream.EventChannelStatus#of EventChannelStatus} and
@@ -193,7 +194,14 @@ public final class Event {
 		/** The Span restarted, and holds the settings it stored. */
 		POWER_ON_RESET,
 		/** How a {@code SpanProtocol} request ended; see {@code SpanResult.of}. */
-		SPAN_RESULT
+		SPAN_RESULT,
+		/**
+		 * The docked calibration (C ABI 48), from {@code DockProtocol.readCalibrationFlags} and
+		 * {@code readCalibrationDump}, just before their {@link #DOCK_RESULT}: {@link #values} are the
+		 * flags and the change count, {@link #packet} the image in RAM (empty for the flags alone). See
+		 * {@code DockCalibrationDump.of}.
+		 */
+		CALIBRATION_DUMP
 	}
 
 	/** FACTORY_TEST_RESULT's outcomes, its second value: the TEST END line came. */
@@ -234,14 +242,14 @@ public final class Event {
 	 * radio frame's seven for RADIO_FRAME, then the reading's three for NODE_DATA or the status's four
 	 * for NODE_STATUS, and SPAN_RESULT's two (see {@code SpanSettings.of}, {@link #spectrum},
 	 * {@code RadioFrame.of}, {@code NodeData.of}, {@code NodeStatus.of} and {@code SpanResult.of});
-	 * null for other events.
+	 * CALIBRATION_DUMP's two (see {@code DockCalibrationDump.of}); null for other events.
 	 */
 	public final double[] values;
 	/**
 	 * A SAMPLE's data packet as received, without its header and checksum, or its record as the SD
 	 * data file holds it; an SD_DATA's and an EXPANSION_BOARD_MEMORY's bytes; the radio payload after
-	 * its AM id of NODE_DATA, NODE_STATUS and RADIO_FRAME (their {@code RadioFrame.payload}); null for
-	 * others.
+	 * its AM id of NODE_DATA, NODE_STATUS and RADIO_FRAME (their {@code RadioFrame.payload}); a
+	 * CALIBRATION_DUMP's image, empty for the flags alone; null for others.
 	 */
 	public final byte[] packet;
 	/**

@@ -795,15 +795,17 @@
  * speak a different protocol from the Bluetooth one, as log-and-stream-common's
  * docs/SHIMMER3_DOCK_PROTOCOL.md specifies and the Java driver's CommsProtocolWiredShimmerViaDock
  * speaks it: frames of '$', a command, a length, a component and a property, a payload and a
- * CRC-16; one request at a time, answered with a reply or an ACK, or refused. It has no streaming,
- * no calibration dump and no LED. A ShimmerLogAndStreamDock (dock_new) is one serial port's, fed and drained as
+ * CRC-16; one request at a time, answered with a reply or an ACK, or refused. It has no streaming
+ * and no LED, and its calibration dump is the image in RAM (ABI 48, below), not the Bluetooth one's.
+ * A ShimmerLogAndStreamDock (dock_new) is one serial port's, fed and drained as
  * a protocol is: dock_connect once the port is open, dock_receive with every chunk it reads,
  * dock_tick at dock_next_deadline, dock_link_lost when the port goes; after each, every write
  * (dock_next_write, each one write to the port) and every event (dock_next_event and the
  * dock_event_ accessors). Its events are a protocol's kinds where they are the same thing, with the
  * same values and text: STATE_CHANGED (DISCONNECTED, CONNECTING, READY, FAILED, FACTORY_TESTING),
  * INITIALISED (no channels follow), ERROR, DISCARDED, LINK_LOST, BATTERY, REAL_TIME_CLOCK and
- * FACTORY_TEST_RESULT; and two of its own, EXPANSION_BOARD_MEMORY and DOCK_RESULT.
+ * FACTORY_TEST_RESULT; and three of its own, EXPANSION_BOARD_MEMORY, DOCK_RESULT and (ABI 48)
+ * CALIBRATION_DUMP.
  *   dock_connect identifies the device as the Java dock does: READ MAC (sent once more if it
  *     fails), READ VER (a Shimmer3 from LogAndStream v1.01.003, or a Shimmer3R), the expansion
  *     board's identity, then the configuration in three chunks of 128. Then INITIALISED, its text
@@ -859,6 +861,27 @@
  *       Either identity write whose page reads back other than written (an EEPROM write that
  *         failed) ends SHIMMER_LOGANDSTREAM_DOCK_MALFORMED_REPLY (ABI 24), event_text saying what was written
  *         and what read back; the device still takes the board it read.
+ *       The docked calibration (ABI 48), log-and-stream-common's UART_PROP_CALIB_DUMP (DEV-1826).
+ *         While a unit is docked the card is the host's, so a calibration written over Bluetooth
+ *         stays in RAM, the unit sets a flag, and undocking writes the image in RAM over the card's
+ *         calibration file, /Calibration/calib_<XXXX>. A CALIBRATION_DUMP's event_values are the
+ *         flags (bit 0, SHIMMER_LOGANDSTREAM_DOCK_CALIBRATION_RAM_NEWER: undocking will write the
+ *         image over the file) and a count of changes to the image since boot, 8 bits and wrapping;
+ *         dock_event_bytes is the image, its two length bytes and as many as they say, a calibration
+ *         dump as the file holds one. Firmware without the property answers each request BAD_CMD:
+ *         SHIMMER_LOGANDSTREAM_DOCK_BAD_COMMAND, event_text saying it is not supported, and the
+ *         dock stays READY.
+ *       dock_read_calibration_flags: READ CALIB_DUMP with length 0; a CALIBRATION_DUMP with no
+ *         bytes first, and event_text says what the flag means.
+ *       dock_read_calibration_dump: READ CALIB_DUMP in pages of 128 from offset 0, for as long as
+ *         the image's first two bytes say; a CALIBRATION_DUMP first. If the count moves between
+ *         pages, a Bluetooth write landed between them, and the image is read again from offset 0,
+ *         a DISCARDED saying so; after three reads that each changed, it ends
+ *         SHIMMER_LOGANDSTREAM_DOCK_CHANGED_DURING_READ. A length past the unit's 1024 bytes ends
+ *         SHIMMER_LOGANDSTREAM_DOCK_MALFORMED_REPLY.
+ *       dock_clear_calibration_flag: WRITE CALIB_DUMP 0, so that at undock the unit loads the
+ *         card's file. A host clears it only once it has written the file it wants the unit to
+ *         take; bindings/HOST.md gives the whole docked flow.
  *   dock_start_factory_test, from READY, runs the factory self-test's suite, as start_factory_test
  *     does over Bluetooth, with the same report and the same times: FACTORY_TESTING, then exactly
  *     one FACTORY_TEST_RESULT (refused for an error reply, unanswered without an ACK within
@@ -1695,7 +1718,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_HOST_CORE_ABI_VERSION 47
+#define SHIMMER_HOST_CORE_ABI_VERSION 48
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -2666,6 +2689,9 @@ typedef struct ShimmerLogAndStreamDock ShimmerLogAndStreamDock;
 #define SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_CLOCK_SET_TIME 8      /* ABI 21 */
 #define SHIMMER_LOGANDSTREAM_DOCK_REQUEST_WRITE_EXPANSION_BOARD_ID 9 /* ABI 21 */
 #define SHIMMER_LOGANDSTREAM_DOCK_REQUEST_ENTER_BOOTLOADER 10        /* ABI 21 */
+#define SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_CALIBRATION_FLAGS 11  /* ABI 48 */
+#define SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_CALIBRATION_DUMP 12   /* ABI 48 */
+#define SHIMMER_LOGANDSTREAM_DOCK_REQUEST_CLEAR_CALIBRATION_FLAG 13  /* ABI 48 */
 /* Its outcome, the second */
 #define SHIMMER_LOGANDSTREAM_DOCK_COMPLETE 0
 #define SHIMMER_LOGANDSTREAM_DOCK_BAD_COMMAND 1   /* BAD_CMD: the device does not take that component and property */
@@ -2675,6 +2701,12 @@ typedef struct ShimmerLogAndStreamDock ShimmerLogAndStreamDock;
 #define SHIMMER_LOGANDSTREAM_DOCK_DAMAGED_REPLY 5 /* the reply's own CRC failed */
 #define SHIMMER_LOGANDSTREAM_DOCK_MALFORMED_REPLY 6 /* the reply does not hold what its property holds */
 #define SHIMMER_LOGANDSTREAM_DOCK_UNFINISHED 7    /* the link was lost, or the protocol failed, first */
+#define SHIMMER_LOGANDSTREAM_DOCK_CHANGED_DURING_READ 8 /* ABI 48: the image changed during each read */
+
+/* ABI 48: the docked calibration image in RAM (above) */
+#define SHIMMER_EVENT_LOGANDSTREAM_CALIBRATION_DUMP 61 /* event_values [flags, count], dock_event_bytes */
+#define SHIMMER_LOGANDSTREAM_DOCK_CALIBRATION_RAM_NEWER 1 /* the flags' bit 0 */
+#define SHIMMER_LOGANDSTREAM_DOCK_CALIBRATION_RAM_SIZE 1024 /* the most image the unit holds */
 
 /* The expansion board memory the dock reaches, and the name record in it */
 #define SHIMMER_LOGANDSTREAM_DOCK_EXPANSION_BOARD_MEMORY_SIZE 2032
@@ -2738,6 +2770,13 @@ int32_t shimmer_host_core_logandstream_dock_write_expansion_board(ShimmerLogAndS
                                                         uint32_t revision,
                                                         uint32_t special_revision,
                                                         uint64_t monotonic_ms, uint64_t wall_ms);
+/* ABI 48: the docked calibration flag and image in RAM (above) */
+int32_t shimmer_host_core_logandstream_dock_read_calibration_flags(ShimmerLogAndStreamDock *dock,
+                                                                   uint64_t monotonic_ms, uint64_t wall_ms);
+int32_t shimmer_host_core_logandstream_dock_read_calibration_dump(ShimmerLogAndStreamDock *dock,
+                                                                  uint64_t monotonic_ms, uint64_t wall_ms);
+int32_t shimmer_host_core_logandstream_dock_clear_calibration_flag(ShimmerLogAndStreamDock *dock,
+                                                                   uint64_t monotonic_ms, uint64_t wall_ms);
 /* Queries */
 int32_t shimmer_host_core_logandstream_dock_state(ShimmerLogAndStreamDock *dock);
 /* Monotonic ms, or -1: none */
@@ -2761,7 +2800,7 @@ int32_t shimmer_host_core_logandstream_dock_event_state(ShimmerLogAndStreamDock 
 const char *shimmer_host_core_logandstream_dock_event_text(ShimmerLogAndStreamDock *dock);
 /* NULL: no values */
 const double *shimmer_host_core_logandstream_dock_event_values(ShimmerLogAndStreamDock *dock, uint32_t *count);
-/* NULL: not EXPANSION_BOARD_MEMORY */
+/* NULL: not EXPANSION_BOARD_MEMORY or (ABI 48) CALIBRATION_DUMP; *len 0 for the flags alone */
 const uint8_t *shimmer_host_core_logandstream_dock_event_bytes(ShimmerLogAndStreamDock *dock, uint32_t *len);
 /* The names over the dock. NULL if this firmware has a name record (and before dock_connect has
    read the versions) */

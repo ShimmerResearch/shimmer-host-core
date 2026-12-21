@@ -2014,6 +2014,21 @@ impl TracedDock {
         self.record(call, out)
     }
 
+    pub fn read_calibration_flags(&mut self, t: u64) -> DockOutput {
+        let out = self.p.read_calibration_flags(time(t));
+        self.record(Self::call_line("readcalibrationflags", t), out)
+    }
+
+    pub fn read_calibration_dump(&mut self, t: u64) -> DockOutput {
+        let out = self.p.read_calibration_dump(time(t));
+        self.record(Self::call_line("readcalibrationdump", t), out)
+    }
+
+    pub fn clear_calibration_flag(&mut self, t: u64) -> DockOutput {
+        let out = self.p.clear_calibration_flag(time(t));
+        self.record(Self::call_line("clearcalibrationflag", t), out)
+    }
+
     /// The time the device's clock was last set to, as dock_clock_set_time gives it (C ABI 21):
     /// `clocksettime  <its bits as a double, or none>`.
     pub fn clock_set_time(&mut self, t: u64) -> Option<i64> {
@@ -2224,6 +2239,15 @@ pub fn dock_output_lines(out: &DockOutput, p: &DockProtocol) -> Vec<String> {
             DockEvent::ExpansionBoardMemory { offset, bytes } => format!(
                 "event\tmemory\t{}\t{}",
                 bits(&[f64::from(*offset)]),
+                hex(bytes)
+            ),
+            DockEvent::CalibrationDump {
+                flags,
+                count,
+                bytes,
+            } => format!(
+                "event\tcalibrationdump\t{}\t{}",
+                bits(&[f64::from(*flags), f64::from(*count)]),
                 hex(bytes)
             ),
             DockEvent::RequestResult {
