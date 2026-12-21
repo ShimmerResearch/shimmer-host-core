@@ -41,8 +41,14 @@ commits count", below, says which results stand together.
 3. **Its HIL runner:** the runner's quick group passes against real units, over each link the
    binding claims, as `hil/SPEC.md` defines the items and their pass and fail rules. Each link is
    run on at least one Shimmer3 and one Shimmer3R, each on the latest LogAndStream release, with
-   the firmware recorded. It is per link, not per operating system: a link passes once on any
-   platform the binding runs on, and the matrix says which.
+   the firmware recorded. It is per link **and per operating system the binding claims**: a link
+   claimed on Windows, macOS and Linux passes on each of the three. The core is the same
+   everywhere, and the trace replays prove that. The link is not: each operating system brings its
+   own Bluetooth stack and serial ports. A browser uses the system's, so Chrome on Linux talks BLE
+   through BlueZ, as Python there does. The readiness table in
+   [bindings/TESTED.md](../bindings/TESTED.md#ready-to-release) lists the operating systems each
+   binding claims. A binding that does not support a link on an operating system says so in its
+   README, and the table marks it not claimed rather than owed.
    An item passes once it has passed over each link, on each unit it covers: the whole group
    need not pass in one run. An item that failed is run again, and the failure and the rerun are
    recorded as two runs.

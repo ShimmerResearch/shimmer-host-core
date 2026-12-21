@@ -67,7 +67,32 @@ results. Each one also ships Shimmer Capture, an example app that streams, confi
 | Dart | `dart:ffi`, with a build hook that builds the core; BLE for Flutter | Dart, Flutter | [bindings/dart](bindings/dart/README.md) |
 
 What a transport and a host must do in each binding is in [bindings/HOST.md](bindings/HOST.md).
-What has run on which platform, link and unit is in [bindings/TESTED.md](bindings/TESTED.md).
+## What has been tested on a device
+
+"Runs on" above is where a binding builds and its tests pass. This table says where each one has
+actually run against a real device, by product family. **Recordings only** means the binding
+replays the conformance traces and recorded sessions on every platform it builds for, but nothing
+has run against a device over a link.
+
+| Binding | Shimmer3 and Shimmer3R | Verisense | NeuroLynQ (the Span) |
+|---|---|---|---|
+| Python | Windows, macOS, Linux | Recordings only | Windows |
+| TypeScript in Chrome | Windows, macOS | Recordings only | Windows (in Node) |
+| Java | Windows, macOS | Recordings only | Recordings only |
+| C# | Windows, macOS | Recordings only | Recordings only |
+| Swift | macOS | Recordings only | Recordings only |
+| Dart and Flutter | macOS | Recordings only | Recordings only |
+| React Native | Android | Recordings only | Recordings only |
+| Android (the AAR) | Android | Recordings only | Not yet |
+
+**No binding has a Verisense link yet.** The library has the Verisense protocol, held to recorded
+sessions, but a host must supply the BLE link itself, and none has been run against a device.
+
+An operating system in this table means the binding has run there on at least one device and
+link, not that every link passed there. What has passed on which operating system, link and unit,
+and what each binding still owes before release, is in
+[bindings/TESTED.md](bindings/TESTED.md#ready-to-release). Update this table when a cell's
+operating systems change, in the same change as the run's record.
 
 ## Getting started: Python on Ubuntu
 
