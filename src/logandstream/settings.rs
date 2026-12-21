@@ -10,17 +10,16 @@
 //! (`Configuration::event_channel`), and byte 233's where a Shimmer3R's firmware records audio
 //! (`Configuration::audio`), neither of which the Java driver has yet.
 
-use crate::common::kinematic::RADIO_DUMP;
 use crate::common::setting::Setting;
 use crate::logandstream::audio::{self, AUDIO_MODE_BYTE, AUDIO_MODE_OPTIONS};
-use crate::logandstream::configure::{self, corrected_sampling_rate, set_bits, Configuration};
+use crate::logandstream::configure::{corrected_sampling_rate, set_bits, Configuration};
 use crate::logandstream::event_channel::{
     self, BUTTON_LOG_MODE_BYTE, BUTTON_MODE_OPTIONS, LOG_TRIGGER_OPTIONS, TRIGGER_SHIFT,
 };
 use crate::logandstream::exg;
 use crate::logandstream::model::{
     Feature, Imu, PRESSURE_SENSOR_BMP180, PRESSURE_SENSOR_BMP280, PRESSURE_SENSOR_BMP581,
-    SENSOR_LSM303_MAG, SHIMMER_3R,
+    SHIMMER_3R,
 };
 
 // Configuration bytes (ConfigByteLayoutShimmer3).
@@ -983,33 +982,15 @@ impl Configuration {
     /// its calibration dump under the range written with it (ShimCalib_configBytesWriteToCalibDump),
     /// so a block left as it was would give the new range the old range's calibration.
     ///
-    /// The device's calibration for a range is its calibration dump's record; else, for the range
-    /// the bytes were read with, the block they hold; else the range's default. The block cannot
-    /// come through `rewrite_calibration_block`: the model files it under range 1, the range the
-    /// driver decodes with whatever range is set (`DeviceModel::calibration_blocks`).
+    /// The device's calibration for a range is the one the configuration holds: its calibration
+    /// dump's record, else, for the range the bytes were read with, the block they hold, else the
+    /// range's default (`configure::refile_lsm303dlhc_mag`); then what the host gave
+    /// (`apply_calibration_dump`, `set_calibration_for_range`).
     pub(crate) fn set_mag_range(&mut self, range: u8) {
         self.set_field(SETUP_2, 5, 0x07, range);
-        if self.device.imu != Imu::Shimmer3 {
-            return;
+        if self.device.imu == Imu::Shimmer3 {
+            self.rewrite_calibration_block(CALIBRATION_MAG);
         }
-        let own = self
-            .calibrations
-            .iter()
-            .find(|(key, _)| *key == (SENSOR_LSM303_MAG, range))
-            .map(|(_, c)| c)
-            .filter(|c| c.source >= RADIO_DUMP);
-        // A block all 0xFF or all 0 holds no calibration, as a record is read
-        // (`KinematicCalibration::parse`).
-        let blank = |b: &[u8; 21]| b.iter().all(|&x| x == 0xFF) || b.iter().all(|&x| x == 0);
-        let record = match (own, self.mag_as_read) {
-            (Some(c), _) => c.record(),
-            (None, Some((read, block))) if read == range && !blank(&block) => block,
-            _ => match self.device.calibration(SENSOR_LSM303_MAG, range) {
-                Some(default) => default.record(),
-                None => return,
-            },
-        };
-        self.bytes[CALIBRATION_MAG..CALIBRATION_MAG + 21].copy_from_slice(&record);
     }
 
     /// The second mag's range (a Shimmer3R's LIS3MDL), in the field the LSM303's mag range has
@@ -1028,18 +1009,8 @@ impl Configuration {
         debug_assert!(CALIBRATION_BLOCKS.contains(&block));
         // The ranges in use as the edited bytes hold them; the calibrations the blocks parse to
         // are not the device's for those ranges, so they come from `calibrations`.
-        let d = &self.device;
-        let mut model = configure::device(
-            d.hardware_version,
-            d.firmware_identifier,
-            d.firmware_version,
-            d.expansion_board,
-        );
-        model.apply_config_bytes(&self.bytes);
-        let Some(&(at, sensor_id, range)) = model
-            .calibration_blocks()
-            .iter()
-            .find(|&&(at, _, _)| at == block)
+        let Some(&(at, sensor_id, range)) =
+            self.filed_blocks().iter().find(|&&(at, _, _)| at == block)
         else {
             return;
         };

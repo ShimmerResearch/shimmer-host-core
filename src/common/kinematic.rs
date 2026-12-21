@@ -116,6 +116,9 @@ pub const INFOMEM: u8 = 3;
 pub const RADIO_DUMP: u8 = 4;
 /// A calibration dump the host gave: the file a unit keeps on its SD card.
 pub const FILE_DUMP: u8 = 5;
+/// A calibration a person typed (`Configuration::set_calibration_for_range`). It outranks a
+/// file given after it.
+pub const USER_MODIFIED: u8 = 6;
 
 const ALIGNMENT_SCALE: f64 = 100.0;
 

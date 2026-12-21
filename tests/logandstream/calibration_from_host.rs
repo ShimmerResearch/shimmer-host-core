@@ -14,17 +14,20 @@
 use crate::common;
 
 use common::*;
+use shimmer_host_core::common::time::{rtc_ms_from_ticks, rtc_ticks_from_ms};
 use shimmer_host_core::logandstream::calibration::{
     CalibrationDump, CalibrationFile, CalibrationFileRecord,
 };
 use shimmer_host_core::logandstream::configure::Configuration;
 use shimmer_host_core::logandstream::model::{
-    DeviceModel, SENSOR_LIS2DW12_ACCEL_WR, SENSOR_LSM303_ACCEL, SENSOR_LSM6DSV_ACCEL_LN,
-    SENSOR_LSM6DSV_GYRO, SENSOR_MPU9X50_GYRO,
+    DeviceModel, Imu, SENSOR_LIS2DW12_ACCEL_WR, SENSOR_LSM303_ACCEL, SENSOR_LSM303_MAG,
+    SENSOR_LSM6DSV_ACCEL_LN, SENSOR_LSM6DSV_GYRO, SENSOR_MPU9X50_GYRO,
 };
 
 const START_MS: u64 = 1790960000000;
 const IDENTITY: [[f64; 3]; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+/// When a person typed a calibration, by the host's clock.
+const TYPED_MS: i64 = 1797000000000;
 
 /// A recorded unit as its handshake read it, and the calibration dump it sent.
 fn unit(session: &str) -> (Traced, Vec<u8>) {
@@ -124,7 +127,6 @@ fn a_dump_that_is_not_the_devices_gives_no_calibration() {
     let (r3, s3) = (r3.model(), s3.model());
 
     let mut config = docked(r3);
-    let before = config.calibration_dump().bytes();
     let blank = [0xFFu8; 200];
     for (what, bytes) in [
         ("empty", &[][..]),
@@ -133,7 +135,8 @@ fn a_dump_that_is_not_the_devices_gives_no_calibration() {
         ("a Shimmer3's", &s3_dump[..]),
     ] {
         assert_eq!(config.apply_calibration_dump(bytes), 0, "{}", what);
-        assert_eq!(config.calibration_dump().bytes(), before, "{}", what);
+        assert!(config.calibration_dump().is_none(), "{}: no dump to write", what);
+        assert_eq!(config.bytes(), &r3.config[..], "{}", what);
     }
 
     // Its own: every record for a sensor and range the device has. A unit's dump can hold more,
@@ -153,14 +156,14 @@ fn a_dump_that_is_not_the_devices_gives_no_calibration() {
 /// configuration now has under the range now in use, a calibration typed for another range under
 /// that range, and the file's records everywhere else.
 #[test]
-fn the_dump_to_write_back_holds_the_files_records_with_the_configurations_blocks_folded_in() {
+fn the_dump_to_write_back_holds_the_files_records_and_the_calibrations_typed_since() {
     for session in [SHIMMER3R_SESSION, SHIMMER3_SESSION] {
         let (p, dump) = unit(session);
         let model = p.model();
         let mut config = docked(model);
         config.apply_calibration_dump(&dump);
         assert_eq!(
-            config.calibration_dump().bytes(),
+            config.calibration_dump().unwrap().bytes(),
             CalibrationDump::of(model).bytes(),
             "{}: nothing edited",
             session
@@ -173,7 +176,14 @@ fn the_dump_to_write_back_holds_the_files_records_with_the_configurations_blocks
         let other = all.iter().copied().find(|&r| r != was && r != now);
         // Typed for the range in use: the block takes it. Then the range changed.
         config
-            .set_calibration_for_range(sensor, was, [11.0, -12.0, 13.0], [1500.0; 3], IDENTITY)
+            .set_calibration_for_range(
+                sensor,
+                was,
+                [11.0, -12.0, 13.0],
+                [1500.0; 3],
+                IDENTITY,
+                TYPED_MS,
+            )
             .unwrap();
         let typed_in_use = config.bytes()[at..at + 21].to_vec();
         assert_ne!(typed_in_use, model.config[at..at + 21], "{}", session);
@@ -182,12 +192,19 @@ fn the_dump_to_write_back_holds_the_files_records_with_the_configurations_blocks
         if let Some(other) = other {
             let bytes = config.bytes().to_vec();
             config
-                .set_calibration_for_range(sensor, other, [-21.0, 22.0, 23.0], [1600.0; 3], IDENTITY)
+                .set_calibration_for_range(
+                    sensor,
+                    other,
+                    [-21.0, 22.0, 23.0],
+                    [1600.0; 3],
+                    IDENTITY,
+                    TYPED_MS,
+                )
                 .unwrap();
             assert_eq!(config.bytes(), &bytes[..], "{}", session);
         }
 
-        let back = config.calibration_dump().bytes();
+        let back = config.calibration_dump().unwrap().bytes();
         assert_eq!(record_of(&back, sensor, was), typed_in_use, "{}: typed, in use", session);
         let block = config.bytes()[at..at + 21].to_vec();
         assert_eq!(record_of(&back, sensor, now), block, "{}: the range in use", session);
@@ -215,9 +232,9 @@ fn the_dump_to_write_back_holds_the_files_records_with_the_configurations_blocks
 
 /// With no file to give, a calibration a person types is held all the same: for a range not in
 /// use it waits for the range change, and one typed for the range in use is there again after a
-/// change away and back. A block the bytes hold that differs from the defaults goes into the dump
-/// under its range in use. A sensor or range the device does not have is refused, and so is a
-/// value that is not a number.
+/// change away and back. There is no dump to write back: the unit writes its file from its own
+/// dump at undock. A sensor or range the device does not have is refused, and so are a value that
+/// is not a number and a time before 1970.
 #[test]
 fn a_typed_calibration_is_held_for_its_range_with_no_dump_given() {
     let (p, _) = unit(SHIMMER3R_SESSION);
@@ -229,7 +246,14 @@ fn a_typed_calibration_is_held_for_its_range_with_no_dump_given() {
 
     let read = config.bytes().to_vec();
     config
-        .set_calibration_for_range(sensor, other, [1.0, 2.0, 3.0], [65.5, 65.5, 65.5], IDENTITY)
+        .set_calibration_for_range(
+            sensor,
+            other,
+            [1.0, 2.0, 3.0],
+            [65.5, 65.5, 65.5],
+            IDENTITY,
+            TYPED_MS,
+        )
         .unwrap();
     assert_eq!(config.bytes(), &read[..]);
     config.set(key, i64::from(other)).unwrap();
@@ -238,20 +262,254 @@ fn a_typed_calibration_is_held_for_its_range_with_no_dump_given() {
     assert_eq!(typed[6..8], 6550u16.to_be_bytes(), "a gyro's sensitivity, in hundredths");
     config.set(key, i64::from(was)).unwrap();
     assert_eq!(config.bytes()[at..at + 21], read[at..at + 21], "the block as it was read");
+    assert!(config.calibration_dump().is_none(), "no file given, no dump to write");
 
-    let back = config.calibration_dump().bytes();
-    assert_eq!(record_of(&back, sensor, other), typed);
-    assert_eq!(record_of(&back, sensor, was), read[at..at + 21]);
-
-    let nan = config.set_calibration_for_range(sensor, was, [f64::NAN; 3], [1.0; 3], IDENTITY);
+    let nan = config.set_calibration_for_range(
+        sensor,
+        was,
+        [f64::NAN; 3],
+        [1.0; 3],
+        IDENTITY,
+        TYPED_MS,
+    );
     assert_eq!(nan.unwrap_err(), "a calibration value is not a number");
-    let none = config.set_calibration_for_range(sensor, 99, [0.0; 3], [1.0; 3], IDENTITY);
+    let none = config.set_calibration_for_range(sensor, 99, [0.0; 3], [1.0; 3], IDENTITY, TYPED_MS);
     assert_eq!(
         none.unwrap_err(),
         format!("the device has no calibration for sensor {} at range 99", sensor)
     );
     assert!(config
-        .set_calibration_for_range(SENSOR_MPU9X50_GYRO, 0, [0.0; 3], [1.0; 3], IDENTITY)
+        .set_calibration_for_range(SENSOR_MPU9X50_GYRO, 0, [0.0; 3], [1.0; 3], IDENTITY, TYPED_MS)
         .is_err());
+    let early = config.set_calibration_for_range(sensor, was, [0.0; 3], [1.0; 3], IDENTITY, -1);
+    assert_eq!(early.unwrap_err(), "a calibration time before 1970");
     assert_eq!(config.bytes(), &read[..]);
+}
+
+/// A block the unit holds that differs from its card's file, such as the range's default an
+/// earlier docked range change wrote while the unit stayed docked, gives way to the file's record
+/// in the dump to write back. At undock the unit sets the block from the file, so the file's
+/// record is the unit's. The block itself is left as the unit holds it, until the host changes it:
+/// a range change away and back writes the file's record.
+#[test]
+fn a_block_the_host_did_not_change_gives_way_to_the_files_record() {
+    for session in [SHIMMER3R_SESSION, SHIMMER3_SESSION] {
+        let (p, dump) = unit(session);
+        let model = p.model();
+        let (key, sensor, at) = ranges(model)[0];
+        let mut bytes = model.config.clone();
+        bytes[at + 1] ^= 0x10; // the offset's X changed by 16 counts
+        let stale = bytes[at..at + 21].to_vec();
+        let mut config = Configuration::for_device(
+            model.hardware_version,
+            model.firmware_version,
+            model.expansion_board,
+            &bytes,
+        )
+        .unwrap();
+        let in_use = config.get(key).unwrap() as u8;
+        let file = record_of(&dump, sensor, in_use);
+        assert_ne!(stale, file, "{}", session);
+
+        config.apply_calibration_dump(&dump);
+        assert_eq!(config.bytes(), &bytes[..], "{}: the block left as read", session);
+        let back = config.calibration_dump().unwrap().bytes();
+        assert_eq!(record_of(&back, sensor, in_use), file, "{}: the file's", session);
+        assert_eq!(back, CalibrationDump::of(model).bytes(), "{}", session);
+
+        let other = options(&config, key).into_iter().find(|&r| r != in_use).unwrap();
+        config.set(key, i64::from(other)).unwrap();
+        config.set(key, i64::from(in_use)).unwrap();
+        assert_eq!(config.bytes()[at..at + 21], file[..], "{}: away and back", session);
+    }
+}
+
+/// A calibration typed before the card's file is given stays as typed: the file is older than it.
+/// The file's records fill every other range, and the dump dates the typed one by the time the
+/// host gave.
+#[test]
+fn a_file_given_after_a_typed_calibration_leaves_the_typed_one() {
+    let (p, dump) = unit(SHIMMER3R_SESSION);
+    let model = p.model();
+    let (key, sensor, at) = ranges(model)[1];
+    let mut config = docked(model);
+    let was = config.get(key).unwrap() as u8;
+    let other = options(&config, key).into_iter().find(|&r| r != was).unwrap();
+    config
+        .set_calibration_for_range(sensor, other, [4.0, 5.0, 6.0], [70.0; 3], IDENTITY, TYPED_MS)
+        .unwrap();
+    config
+        .set_calibration_for_range(sensor, was, [7.0, 8.0, 9.0], [71.0; 3], IDENTITY, TYPED_MS)
+        .unwrap();
+    let typed_in_use = config.bytes()[at..at + 21].to_vec();
+
+    let own = docked(model).apply_calibration_dump(&dump);
+    assert_eq!(config.apply_calibration_dump(&dump), own - 2, "the two typed passed over");
+    assert_eq!(config.bytes()[at..at + 21], typed_in_use[..]);
+    let back = config.calibration_dump().unwrap().bytes();
+    assert_eq!(record_of(&back, sensor, was), typed_in_use);
+    assert_ne!(record_of(&back, sensor, was), record_of(&dump, sensor, was));
+    config.set(key, i64::from(other)).unwrap();
+    let typed_other = config.bytes()[at..at + 21].to_vec();
+    assert_eq!(typed_other[..6], [0, 4, 0, 5, 0, 6]);
+    assert_eq!(record_of(&back, sensor, other), typed_other);
+
+    let time = |range: u8| {
+        let file = CalibrationFile::parse(&back);
+        let r = file.records.into_iter().find(|r| (r.sensor_id, r.range) == (sensor, range));
+        rtc_ms_from_ticks(r.unwrap().time)
+    };
+    for range in [was, other] {
+        let ms = time(range);
+        assert!((0..=1).contains(&(TYPED_MS - ms)), "range {}: {} ms", range, ms);
+    }
+    assert_ne!(rtc_ticks_from_ms(TYPED_MS), [0; 8]);
+}
+
+// --- A Shimmer3's LSM303DLHC mag ----------------------------------------------------------------
+//
+// Its block holds the calibration of the mag range set, which the firmware files in the dump
+// under that range and fills from the dump's record for that range (ShimCalib_configBytesToCalibDump
+// and ShimCalib_calibDumpToConfigBytesAndSdHeaderAll, both by configBytes->magRange). The Java
+// driver's model decodes the mag with range 1's calibration whatever range is set.
+
+const MAG_BLOCK: std::ops::Range<usize> = 76..97;
+
+/// A 21-byte LSM303DLHC record: offsets and sensitivities as big-endian i16, then its alignment.
+fn mag_record(offset: [i16; 3], sensitivity: [i16; 3]) -> Vec<u8> {
+    let mut r = vec![0u8; 21];
+    for i in 0..3 {
+        r[2 * i..2 * i + 2].copy_from_slice(&offset[i].to_be_bytes());
+        r[6 + 2 * i..8 + 2 * i].copy_from_slice(&sensitivity[i].to_be_bytes());
+    }
+    r[12..].copy_from_slice(&[0x9C, 0, 0, 0, 0x64, 0, 0, 0, 0x9C]); // -1 0 0 / 0 1 0 / 0 0 -1
+    r
+}
+
+/// A recorded Shimmer3 with the LSM303DLHC (tests/data/config_write_devices.txt, SR31-4-0), read
+/// as a dock gives it, with the mag on at ±4.0 Ga (range 4) and a block of its own.
+fn dlhc(own: &[u8]) -> Configuration {
+    let text = repo_text("tests/data/config_write_devices.txt");
+    let line = text
+        .lines()
+        .find(|l| l.split_whitespace().next() == Some("shimmer3_older"))
+        .unwrap();
+    let f: Vec<&str> = line.split_whitespace().collect();
+    let n = |i: usize| f[i].parse::<u8>().unwrap();
+    let mut bytes: Vec<u8> = (0..f[8].len() / 2)
+        .map(|i| u8::from_str_radix(&f[8][2 * i..2 * i + 2], 16).unwrap())
+        .collect();
+    bytes[3] |= 0x20;
+    bytes[8] = (bytes[8] & 0x1F) | (4 << 5);
+    bytes[MAG_BLOCK].copy_from_slice(own);
+    let c = Configuration::for_device(n(1), (n(2) as u16, n(3), n(4)), [n(5), n(6), n(7)], &bytes)
+        .unwrap();
+    assert_eq!(c.device().imu, Imu::Shimmer3);
+    assert_eq!(c.get("mag_range"), Some(4));
+    c
+}
+
+/// A card's file for the configuration's device holding these records, dated.
+fn file_of(config: &Configuration, records: &[(u16, u8, Vec<u8>)]) -> Vec<u8> {
+    let d = config.device();
+    let (major, minor, internal) = d.firmware_version;
+    let hardware = u16::from(d.hardware_version);
+    let mut file = CalibrationFile::new(hardware, d.firmware_identifier, major, minor, internal);
+    for (sensor_id, range, bytes) in records {
+        let time = rtc_ticks_from_ms(START_MS as i64);
+        let record = CalibrationFileRecord {
+            sensor_id: *sensor_id,
+            range: *range,
+            time,
+            bytes: bytes.clone(),
+        };
+        file.add(record).unwrap();
+    }
+    file.bytes()
+}
+
+/// The mag block goes into the dump under the mag range set, and only there. Range 1 holds its
+/// default unless the file gives it a record: a blank one is passed over.
+#[test]
+fn a_shimmer3_lsm303dlhc_mag_block_is_filed_under_the_mag_range_set() {
+    let own = mag_record([5, -10, 12], [448, 453, 398]);
+    let mut config = dlhc(&own);
+    let default = |range: u8| {
+        let c = config_default(&dlhc(&own), range);
+        c.to_vec()
+    };
+    let gyro = mag_record([1, 1, 1], [6550, 6550, 6550]);
+    let file = file_of(
+        &config,
+        &[
+            (SENSOR_LSM303_MAG, 1, vec![0xFF; 21]),
+            (SENSOR_MPU9X50_GYRO, 0, gyro.clone()),
+        ],
+    );
+    assert_eq!(config.apply_calibration_dump(&file), 1, "the gyro's record");
+    let back = config.calibration_dump().unwrap().bytes();
+    assert_eq!(record_of(&back, SENSOR_LSM303_MAG, 4), own, "the block, under range 4");
+    assert_eq!(record_of(&back, SENSOR_LSM303_MAG, 1), default(1), "range 1's default");
+    assert_ne!(default(1), own);
+    assert_eq!(record_of(&back, SENSOR_MPU9X50_GYRO, 0), gyro);
+
+    // The file's own record for range 4 is the unit's, over the block.
+    let file4 = mag_record([-3, 4, -5], [460, 460, 410]);
+    let mut config = dlhc(&own);
+    let file = file_of(&config, &[(SENSOR_LSM303_MAG, 4, file4.clone())]);
+    assert_eq!(config.apply_calibration_dump(&file), 1);
+    let back = config.calibration_dump().unwrap().bytes();
+    assert_eq!(record_of(&back, SENSOR_LSM303_MAG, 4), file4);
+    assert_eq!(config.bytes()[MAG_BLOCK], own[..], "the block left as read");
+}
+
+/// The default record of a DLHC mag range, as the configuration's device holds it.
+fn config_default(config: &Configuration, range: u8) -> [u8; 21] {
+    config.device().calibration(SENSOR_LSM303_MAG, range).unwrap().record()
+}
+
+/// A calibration typed for the mag range set goes into the block, and one typed for range 1 does
+/// not, as the firmware files the block. The Java driver writes range 1's there whatever range is
+/// set (SensorLSM303DLHC.setLSM303MagRange updates the wide-range accel's calibration in use, not
+/// the mag's), which the firmware then files and uses as the range set's.
+#[test]
+fn a_calibration_typed_for_a_shimmer3_lsm303dlhc_mag_goes_to_its_own_range() {
+    let own = mag_record([5, -10, 12], [448, 453, 398]);
+    let mut config = dlhc(&own);
+    config
+        .set_calibration_for_range(SENSOR_LSM303_MAG, 1, [1.0; 3], [500.0; 3], IDENTITY, TYPED_MS)
+        .unwrap();
+    assert_eq!(config.bytes()[MAG_BLOCK], own[..], "range 1's: not the block");
+    config
+        .set_calibration_for_range(SENSOR_LSM303_MAG, 4, [2.0; 3], [501.0; 3], IDENTITY, TYPED_MS)
+        .unwrap();
+    assert_eq!(config.bytes()[82..84], 501i16.to_be_bytes(), "range 4's: the block");
+
+    let mut config = dlhc(&own);
+    let java = "the configuration bytes hold sensor 32's calibration at range 4, the range in use; \
+                range 1's is held in the calibration dump only";
+    let range_1 = config.set_calibration(SENSOR_LSM303_MAG, 1, [1.0; 3], [500.0; 3], IDENTITY);
+    assert_eq!(range_1.unwrap_err(), java);
+    config
+        .set_calibration(SENSOR_LSM303_MAG, 4, [1.0; 3], [500.0; 3], IDENTITY)
+        .unwrap();
+    assert_eq!(config.bytes()[82..84], 500i16.to_be_bytes());
+}
+
+/// With no file given, a calibration typed for a mag range not set is written by the change to
+/// that range, as for every other sensor, and the change back writes the block as read.
+#[test]
+fn a_shimmer3_lsm303dlhc_mag_range_change_writes_a_typed_calibration() {
+    let own = mag_record([5, -10, 12], [448, 453, 398]);
+    let mut config = dlhc(&own);
+    config
+        .set_calibration_for_range(SENSOR_LSM303_MAG, 2, [3.0; 3], [700.0; 3], IDENTITY, TYPED_MS)
+        .unwrap();
+    assert_eq!(config.bytes()[MAG_BLOCK], own[..]);
+    config.set("mag_range", 2).unwrap();
+    assert_eq!(config.bytes()[MAG_BLOCK][..8], [0, 3, 0, 3, 0, 3, 0x02, 0xBC]);
+    config.set("mag_range", 4).unwrap();
+    assert_eq!(config.bytes()[MAG_BLOCK], own[..]);
+    config.set("mag_range", 1).unwrap();
+    assert_eq!(config.bytes()[MAG_BLOCK], config_default(&config, 1)[..]);
 }

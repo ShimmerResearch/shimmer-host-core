@@ -31,7 +31,9 @@ use shimmer_host_core::logandstream::dock::{
     EXPANSION_BOARD_MEMORY_SIZE, PROPERTY_BT_FW_VER, PROPERTY_CARD_MEM,
 };
 use shimmer_host_core::logandstream::factory_test::{FactoryTestReport, FACTORY_TEST_LIMIT_MS};
-use shimmer_host_core::logandstream::model::{SHIMMER_3, SHIMMER_3R};
+use shimmer_host_core::logandstream::model::{
+    SENSOR_LSM303_ACCEL, SENSOR_MPU9X50_GYRO, SHIMMER_3, SHIMMER_3R,
+};
 use shimmer_host_core::logandstream::names::{self, NameField, Names};
 
 const START_MS: u64 = 1790960000000;
@@ -2173,6 +2175,69 @@ fn a_shimmer3rs_calibrations_over_its_usb_c_port_are_traced() {
     assert!(!p.calibrations(now).is_empty());
     assert!(p.calibration_warnings(now).is_empty());
     assert_eq!(p.config_rewritten_bytes(now).len(), 2);
+}
+
+/// A docked Shimmer3's range changed, without its card's calibration file and with it (C ABI 48,
+/// DEV-1801): the first range setting and range whose record in the file is not the default. (The
+/// recorded Shimmer3R's file holds the default for every range it is not using.) Without the file
+/// the new range's default goes into the sensor's block, and there is no dump to write back. With
+/// the file, the unit's own record for the new range goes in, a calibration typed for a third
+/// range is held, and the dump to write back holds both. The configuration is then written
+/// through the dock: its changed chunk.
+#[test]
+fn a_docked_range_change_with_the_cards_calibration_file_is_traced() {
+    let mut unit = Traced::untraced();
+    handshake(&mut unit, SHIMMER3_SESSION, START_MS);
+    let file = unit.calibration_dump().expect("the unit's dump").to_vec();
+    let mut dev = Device::shimmer3();
+    let (mut p, mut now) = traced("dock_range_change_with_the_cards_calibration_file", &mut dev);
+    let read = || Configuration::of(p.model()).unwrap();
+    let ranges = [
+        ("gyro_range", SENSOR_MPU9X50_GYRO, 55..76),
+        ("wr_accel_range", SENSOR_LSM303_ACCEL, 97..118),
+    ];
+    let options = |key: &str| {
+        let c = read();
+        let in_use = c.get(key).unwrap();
+        let setting = c.settings().into_iter().find(|s| s.key == key).unwrap();
+        let all: Vec<i64> = setting.options.iter().map(|&(v, _)| v).collect();
+        all.into_iter().filter(move |&v| v != in_use)
+    };
+    let differs = |key: &str, range: i64| {
+        let mut without = read();
+        without.set(key, range).unwrap();
+        let mut with = read();
+        with.apply_calibration_dump(&file);
+        with.set(key, range).unwrap();
+        without.bytes() != with.bytes()
+    };
+    let (key, sensor, block, new) = ranges
+        .iter()
+        .find_map(|(key, sensor, block)| {
+            let new = options(key).find(|&r| differs(key, r))?;
+            Some((*key, *sensor, block.clone(), new))
+        })
+        .expect("a range whose record in the file is not the default");
+    let third = options(key).find(|&r| r != new).unwrap();
+
+    let (taken, without, none) = p.host_calibrations(&[], &format!("{}={}", key, new), now);
+    assert_eq!((taken, none), (0, None));
+
+    // Typed: offsets 1, -2, 3, sensitivity 100 and the identity alignment.
+    let typed = "1;-2;3;100;100;100;1;0;0;0;1;0;0;0;1";
+    let edits = format!(
+        "calibration:{}:{}:{}={},{}={}",
+        sensor, third, 1797000000000i64, typed, key, new
+    );
+    let (taken, with, back) = p.host_calibrations(&file, &edits, now);
+    assert!(taken >= 8, "{} records", taken);
+    assert_ne!(with[block.clone()], without[block.clone()], "the unit's own, not the default");
+    assert!(back.is_some());
+
+    let out = p.write_configuration(&with, now);
+    let events = run(&mut p, &mut dev, out, &mut now);
+    assert!(outcomes(&events).iter().all(|o| *o == DockOutcome::Complete));
+    assert_eq!(dev.config[block.clone()], with[block]);
 }
 
 #[test]

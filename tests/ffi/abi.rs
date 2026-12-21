@@ -1451,7 +1451,7 @@ fn the_handshake_checksum_mode_is_set_and_a_mode_above_2_refused() {
 
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_host_core_abi_version(), 47);
+    assert_eq!(shimmer_host_core_abi_version(), 48);
     assert_eq!(
         text(shimmer_host_core_version()),
         env!("CARGO_PKG_VERSION")
@@ -4706,6 +4706,49 @@ unsafe fn dock_answer(d: *mut ShimmerLogAndStreamDock, call: &[&str]) -> Vec<Str
             assert!(shimmer_host_core_logandstream_dock_calibration_warning(d, n).is_null());
             lines
         }
+        "hostcalibrations" => {
+            let c = shimmer_host_core_logandstream_config_new_from_dock(d);
+            assert!(!c.is_null());
+            let file = if call[4] == "-" { Vec::new() } else { unhex(call[4]) };
+            let taken = shimmer_host_core_logandstream_config_apply_calibration_dump(
+                c,
+                file.as_ptr(),
+                file.len() as u32,
+            );
+            assert!(taken >= 0);
+            for edit in call[5].split(',').filter(|e| *e != "-") {
+                let (name, value) = edit.split_once('=').unwrap();
+                let rc = if let Some(at) = name.strip_prefix("calibration:") {
+                    let f: Vec<&str> = at.split(':').collect();
+                    let v: Vec<f64> = value.split(';').map(|v| v.parse().unwrap()).collect();
+                    shimmer_host_core_logandstream_config_set_calibration_for_range(
+                        c,
+                        f[0].parse().unwrap(),
+                        f[1].parse().unwrap(),
+                        v[0..3].as_ptr(),
+                        v[3..6].as_ptr(),
+                        v[6..15].as_ptr(),
+                        f[2].parse().unwrap(),
+                    )
+                } else {
+                    let key = CString::new(name).unwrap();
+                    shimmer_host_core_logandstream_config_set(c, key.as_ptr(), value.parse().unwrap())
+                };
+                assert_eq!(rc, SHIMMER_OK, "{}", edit);
+            }
+            let mut len = 0;
+            let bytes = shimmer_host_core_logandstream_config_bytes(c, &mut len);
+            let bytes = hex(std::slice::from_raw_parts(bytes, len as usize));
+            let mut dump_len = 0;
+            let dump = shimmer_host_core_logandstream_config_calibration_dump(c, &mut dump_len);
+            let dump = if dump.is_null() {
+                "none".to_string()
+            } else {
+                hex(std::slice::from_raw_parts(dump, dump_len as usize))
+            };
+            shimmer_host_core_logandstream_config_free(c);
+            vec![format!("hostcalibrations\t{}\t{}\t{}", taken, bytes, dump)]
+        }
         "rewrittenbytes" => {
             let n = shimmer_host_core_logandstream_dock_config_rewritten_range_count(d);
             let ranges: Vec<String> = (0..n)
@@ -4842,7 +4885,8 @@ unsafe fn dock_call(d: *mut ShimmerLogAndStreamDock, call: &[&str]) -> i32 {
             )
         }
         "identity" | "namesunsupported" | "readnames" | "buildnames" | "namecheck"
-        | "clocksettime" | "calibrations" | "calibrationwarnings" | "rewrittenbytes" => SHIMMER_OK,
+        | "clocksettime" | "calibrations" | "calibrationwarnings" | "rewrittenbytes"
+        | "hostcalibrations" => SHIMMER_OK,
         other => panic!("unknown dock call {}", other),
     }
 }
@@ -9238,7 +9282,7 @@ fn the_header_gives_the_abi_47_codes_the_library_uses() {
     ] {
         assert_eq!(number(name), i64::from(code), "{}", name);
     }
-    assert_eq!(number("SHIMMER_HOST_CORE_ABI_VERSION"), 47);
+    assert_eq!(number("SHIMMER_HOST_CORE_ABI_VERSION"), 48);
 }
 
 /// A host replaces an ExG register bank in the configuration handle it is editing, which keeps
@@ -9291,6 +9335,122 @@ fn a_host_replaces_an_exg_bank_in_the_handle_it_edits() {
         assert_eq!(&after[30..], &before[30..]);
         assert_eq!(set(0, 10), SHIMMER_OK);
         assert_eq!(&held(c)[10..20], &bank);
+        shimmer_host_core_logandstream_config_free(c);
+        shimmer_host_core_logandstream_dock_free(d);
+    }
+}
+
+/// ABI 48: a host gives a docked unit's configuration the card's calibration file, types a
+/// calibration for a range not in use, and takes the dump to write back. No dump before the file
+/// is given; a refusal says why and changes nothing; null pointers are SHIMMER_ERROR_ARGUMENT.
+#[test]
+fn a_host_gives_a_docked_configuration_the_cards_calibration_file() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("conformance/traces");
+    let trace = fs::read_to_string(dir.join("logandstream/dock_connect_shimmer3.trace")).unwrap();
+    let file = {
+        let trace = fs::read_to_string(
+            dir.join("logandstream/dock_range_change_with_the_cards_calibration_file.trace"),
+        )
+        .unwrap();
+        let line = trace
+            .lines()
+            .find(|l| l.starts_with("call\thostcalibrations") && !l.contains("\t-\t"))
+            .unwrap();
+        unhex(line.split('\t').nth(4).unwrap())
+    };
+    let d = shimmer_host_core_logandstream_dock_new();
+    unsafe {
+        for line in trace.lines().filter(|l| l.starts_with("call\t")) {
+            let call: Vec<&str> = line.split('\t').collect();
+            assert_eq!(dock_call(d, &call), SHIMMER_OK);
+            dock_drain(d);
+        }
+        let c = shimmer_host_core_logandstream_config_new_from_dock(d);
+        assert!(!c.is_null());
+        let held = |c| {
+            let mut len = 0;
+            let bytes = shimmer_host_core_logandstream_config_bytes(c, &mut len);
+            std::slice::from_raw_parts(bytes, len as usize).to_vec()
+        };
+        let dump = |c| {
+            let mut len = 7;
+            let bytes = shimmer_host_core_logandstream_config_calibration_dump(c, &mut len);
+            (!bytes.is_null()).then(|| std::slice::from_raw_parts(bytes, len as usize).to_vec())
+        };
+        let before = held(c);
+        assert_eq!(dump(c), None, "no file given");
+        let (offset, sensitivity) = ([1.0, -2.0, 3.0], [14.5; 3]);
+        let alignment = [0.0, -1.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, -1.0];
+        let set = |range, time| {
+            shimmer_host_core_logandstream_config_set_calibration_for_range(
+                c,
+                30, // the MPU9X50 gyro
+                range,
+                offset.as_ptr(),
+                sensitivity.as_ptr(),
+                alignment.as_ptr(),
+                time,
+            )
+        };
+        assert_eq!(set(99, 0), SHIMMER_ERROR_REFUSED);
+        assert!(text(shimmer_host_core_logandstream_config_message(c)).contains("at range 99"));
+        assert_eq!(set(0, -1), SHIMMER_ERROR_REFUSED);
+        assert!(text(shimmer_host_core_logandstream_config_message(c)).contains("before 1970"));
+        assert_eq!(held(c), before, "a refusal changes nothing");
+        assert_eq!(
+            shimmer_host_core_logandstream_config_set_calibration_for_range(
+                c,
+                30, // the MPU9X50 gyro
+                0,
+                std::ptr::null(),
+                sensitivity.as_ptr(),
+                alignment.as_ptr(),
+                0
+            ),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_host_core_logandstream_config_apply_calibration_dump(c, std::ptr::null(), 4),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_host_core_logandstream_config_apply_calibration_dump(c, std::ptr::null(), 0),
+            0
+        );
+        assert_eq!(dump(c), None, "nothing taken");
+
+        let key = CString::new("gyro_range").unwrap();
+        let mut in_use = 0i64;
+        assert_eq!(shimmer_host_core_logandstream_config_get(c, key.as_ptr(), &mut in_use), SHIMMER_OK);
+        let other = if in_use == 0 { 1 } else { 0 };
+        assert_eq!(set(other as u32, 1797000000000), SHIMMER_OK);
+        assert_eq!(held(c), before, "a range not in use: no byte changes");
+        let taken = shimmer_host_core_logandstream_config_apply_calibration_dump(
+            c,
+            file.as_ptr(),
+            file.len() as u32,
+        );
+        assert!(taken >= 8, "{} records", taken);
+        assert_eq!(held(c), before, "the file changes no byte");
+        let written = dump(c).expect("a dump once the file is given");
+        assert_eq!(&written[2..4], &[3, 0], "a Shimmer3's");
+        assert_eq!(shimmer_host_core_logandstream_config_set(c, key.as_ptr(), other), SHIMMER_OK);
+        assert_eq!(&held(c)[55..61], &[0, 1, 0xFF, 0xFE, 0, 3], "the typed offsets");
+        assert_eq!(
+            shimmer_host_core_logandstream_config_apply_calibration_dump(
+                std::ptr::null_mut(),
+                file.as_ptr(),
+                file.len() as u32
+            ),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        let mut len = 0;
+        assert!(shimmer_host_core_logandstream_config_calibration_dump(c, std::ptr::null_mut())
+            .is_null());
+        assert!(
+            shimmer_host_core_logandstream_config_calibration_dump(std::ptr::null_mut(), &mut len)
+                .is_null()
+        );
         shimmer_host_core_logandstream_config_free(c);
         shimmer_host_core_logandstream_dock_free(d);
     }
