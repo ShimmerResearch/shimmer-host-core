@@ -54,7 +54,14 @@ export {
   type CalibrationDumpVersion,
   type DefaultCalibration,
 } from "./logandstream/calibrationCodecs.ts";
-export { DockProtocol, EXPANSION_BOARD_MEMORY_SIZE, NAME_RECORD_OFFSET, NAME_RECORD_SIZE } from "./logandstream/dock.ts";
+export {
+  CALIBRATION_RAM_NEWER,
+  CALIBRATION_RAM_SIZE,
+  DockProtocol,
+  EXPANSION_BOARD_MEMORY_SIZE,
+  NAME_RECORD_OFFSET,
+  NAME_RECORD_SIZE,
+} from "./logandstream/dock.ts";
 export { DockSession, type DockSessionHandlers } from "./logandstream/dockSession.ts";
 export { srBoards } from "./logandstream/expansionBoard.ts";
 export {
@@ -96,6 +103,7 @@ export {
   CalibrationSource,
   DataRate,
   DeviceStatus,
+  DockCalibrationDump,
   DockOutcome,
   DockRequest,
   DockResult,

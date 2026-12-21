@@ -424,6 +424,11 @@ extension Event {
         type == .dockResult ? DockResult(values: values, message: message ?? "") : nil
     }
 
+    /// CALIBRATION_DUMP's (C ABI 48): the docked unit's calibration flags, change count and image.
+    public var calibrationDump: DockCalibrationDump? {
+        type == .calibrationDump ? DockCalibrationDump(values: values, image: packet) : nil
+    }
+
     /// SD_DATA's: where its bytes go in the file.
     public var sdOffset: UInt64? {
         type == .sdData ? values.first.flatMap { UInt64(exactly: $0.rounded(.towardZero)) } : nil

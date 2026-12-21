@@ -19,6 +19,12 @@ namespace ShimmerResearch.HostCore.LogAndStream
         ReadClockSetTime = Abi.DockRequestReadClockSetTime,
         WriteExpansionBoardId = Abi.DockRequestWriteExpansionBoardId,
         EnterBootloader = Abi.DockRequestEnterBootloader,
+        /// <summary><see cref="DockProtocol.ReadCalibrationFlags"/> (C ABI 48).</summary>
+        ReadCalibrationFlags = Abi.DockRequestReadCalibrationFlags,
+        /// <summary><see cref="DockProtocol.ReadCalibrationDump"/> (C ABI 48).</summary>
+        ReadCalibrationDump = Abi.DockRequestReadCalibrationDump,
+        /// <summary><see cref="DockProtocol.ClearCalibrationFlag"/> (C ABI 48).</summary>
+        ClearCalibrationFlag = Abi.DockRequestClearCalibrationFlag,
     }
 
     /// <summary>How a <see cref="DockProtocol"/> request ended, as the C ABI numbers them (SHIMMER_DOCK_).</summary>
@@ -39,6 +45,8 @@ namespace ShimmerResearch.HostCore.LogAndStream
         MalformedReply = Abi.DockMalformedReply,
         /// <summary>The link was lost, or the protocol failed, first.</summary>
         Unfinished = Abi.DockUnfinished,
+        /// <summary>The calibration image changed during each of three reads (C ABI 48).</summary>
+        ChangedDuringRead = Abi.DockChangedDuringRead,
     }
 
     /// <summary>
@@ -61,11 +69,32 @@ namespace ShimmerResearch.HostCore.LogAndStream
     }
 
     /// <summary>
+    /// The docked unit's calibration flags and its calibration image in RAM (C ABI 48), as a
+    /// <see cref="EventType.CalibrationDump"/> event gives them: <see cref="DockProtocol.ReadCalibrationFlags"/>'s
+    /// without the image, <see cref="DockProtocol.ReadCalibrationDump"/>'s with it.
+    /// </summary>
+    /// <param name="Flags">The calibration flags; bit 0 is <see cref="DockProtocol.CalibrationRamNewer"/>.</param>
+    /// <param name="Count">How many times the image has changed since the unit booted, 8 bits and wrapping.</param>
+    /// <param name="Image">The image: its two length bytes and as many as they say, a calibration dump as the card's file holds one; empty for the flags alone.</param>
+    public sealed record DockCalibrationDump(int Flags, int Count, byte[] Image)
+    {
+        /// <summary>The docked calibration a <see cref="EventType.CalibrationDump"/> event carries; null for any other event.</summary>
+        public static DockCalibrationDump? Of(Event e) => e.Carried<DockCalibrationDump>();
+
+        /// <summary>Whether undocking will write the image in RAM over the card's calibration file: the flags' bit 0.</summary>
+        public bool RamNewer => (Flags & DockProtocol.CalibrationRamNewer) != 0;
+
+        internal static DockCalibrationDump FromValues(double[] v, byte[] image) =>
+            new DockCalibrationDump((int)v[0], (int)v[1], image);
+    }
+
+    /// <summary>
     /// The dock protocol (C ABI 17): what a Shimmer3R speaks over its USB-C port, and a docked Shimmer3
     /// over its dock's UART, as the Java driver's CommsProtocolWiredShimmerViaDock speaks it. A
     /// different protocol from the Bluetooth one, with no streaming: the device's identity, its
     /// configuration, battery and clock, its expansion board's memory (where its names are), the
-    /// Bluetooth module's version and the factory self-test.
+    /// Bluetooth module's version, the calibration it holds in RAM while docked (C ABI 48) and the
+    /// factory self-test.
     /// </summary>
     /// <remarks>
     /// <para>Driven as <see cref="LogAndStreamProtocol"/> is: the host opens the serial port
@@ -85,6 +114,15 @@ namespace ShimmerResearch.HostCore.LogAndStream
         public const int NameRecordOffset = Abi.NameRecordOffset;
 
         public const int NameRecordSize = Abi.NameRecordSize;
+
+        /// <summary>
+        /// The calibration flags' bit 0 (C ABI 48): set, undocking writes the calibration image in RAM
+        /// over the card's calibration file.
+        /// </summary>
+        public const int CalibrationRamNewer = Abi.DockCalibrationRamNewer;
+
+        /// <summary>The most calibration image the unit holds in RAM, in bytes (C ABI 48).</summary>
+        public const int CalibrationRamSize = Abi.DockCalibrationRamSize;
 
         private readonly DockHandle _d;
 
@@ -232,6 +270,35 @@ namespace ShimmerResearch.HostCore.LogAndStream
         /// <exception cref="ShimmerLibraryException">A value past 255.</exception>
         public Output WriteExpansionBoard(uint boardId, uint revision, uint specialRevision, long? monotonicMs = null, long? wallMs = null) =>
             Call((d, m, w) => Native.shimmer_host_core_logandstream_dock_write_expansion_board(d, boardId, revision, specialRevision, m, w), monotonicMs, wallMs);
+
+        /// <summary>
+        /// READ CALIB_DUMP with length 0 (C ABI 48): the docked unit's calibration flags and change
+        /// count, a CalibrationDump without the image (<see cref="DockCalibrationDump.Of(Event)"/>), then
+        /// its result, whose message says what the flag means. While docked, a calibration written over
+        /// Bluetooth stays in RAM and sets the flag (<see cref="CalibrationRamNewer"/>), and undocking
+        /// writes the image over the card's calibration file. Firmware without the property ends
+        /// BadCommand, saying it is not supported, and the dock stays READY.
+        /// </summary>
+        public Output ReadCalibrationFlags(long? monotonicMs = null, long? wallMs = null) =>
+            Call(Native.shimmer_host_core_logandstream_dock_read_calibration_flags, monotonicMs, wallMs);
+
+        /// <summary>
+        /// Reads the docked unit's calibration image in RAM, whole (C ABI 48): READ CALIB_DUMP in pages
+        /// of 128 from offset 0, then a CalibrationDump with the image, a calibration dump as the card's
+        /// file holds one, then its result. If the change count moves between pages the image is read
+        /// again from offset 0, a Discarded saying so; after three reads that each changed it ends
+        /// ChangedDuringRead. A length past <see cref="CalibrationRamSize"/> ends MalformedReply.
+        /// </summary>
+        public Output ReadCalibrationDump(long? monotonicMs = null, long? wallMs = null) =>
+            Call(Native.shimmer_host_core_logandstream_dock_read_calibration_dump, monotonicMs, wallMs);
+
+        /// <summary>
+        /// WRITE CALIB_DUMP 0 (C ABI 48): clears the docked unit's calibration flag, so that at undock it
+        /// loads the card's calibration file. Clear it only once the file the unit should take is
+        /// written: otherwise a calibration written over Bluetooth while docked is lost.
+        /// </summary>
+        public Output ClearCalibrationFlag(long? monotonicMs = null, long? wallMs = null) =>
+            Call(Native.shimmer_host_core_logandstream_dock_clear_calibration_flag, monotonicMs, wallMs);
 
         // --- Queries ---------------------------------------------------------------------------
 
@@ -496,7 +563,7 @@ namespace ShimmerResearch.HostCore.LogAndStream
             return new Output((IReadOnlyList<byte[]>?)writes ?? Array.Empty<byte[]>(), (IReadOnlyList<Event>?)events ?? Array.Empty<Event>());
         }
 
-        /// <summary>One of the dock's events: the protocol's that it shares, and its own two.</summary>
+        /// <summary>One of the dock's events: the protocol's that it shares, and its own three.</summary>
         private static unsafe Event ReadEvent(DockHandle d, int kind)
         {
             double[] Values() { var v = Native.shimmer_host_core_logandstream_dock_event_values(d, out var n); return Utf8.Doubles(v, n); }
@@ -527,6 +594,14 @@ namespace ShimmerResearch.HostCore.LogAndStream
                     var v = Values();
                     var b = Native.shimmer_host_core_logandstream_dock_event_bytes(d, out var n);
                     return new Event(EventType.ExpansionBoardMemory) { Values = v, Packet = Utf8.Bytes(b, n), MemoryOffset = (long)v[0] };
+                }
+                case Abi.EventCalibrationDump:
+                {
+                    // The flags alone have no bytes: a pointer with length 0, read as empty.
+                    var v = Values();
+                    var b = Native.shimmer_host_core_logandstream_dock_event_bytes(d, out var n);
+                    var image = Utf8.Bytes(b, n);
+                    return new Event(EventType.CalibrationDump) { Values = v, Packet = image }.With(DockCalibrationDump.FromValues(v, image));
                 }
                 case Abi.EventDockResult:
                 {

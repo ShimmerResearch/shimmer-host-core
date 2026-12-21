@@ -121,6 +121,14 @@ input's edges, each with its own time) and a Shimmer3R's audio recording:
   module image is checked against; `getIf820UnsupportedReason()` gives why a module may not be
   updated as an `If820Unsupported`; and `getNamesPlatform()`, on the protocol and the dock, gives
   the `NamePlatform` that wrote the name record read.
+- **C ABI 48,** shared with the Java binding, the docked calibration: `DockProtocol`'s
+  `readCalibrationFlags`, `readCalibrationDump` and `clearCalibrationFlag`, with `DockResult.Request`
+  11 to 13 and the outcome `CHANGED_DURING_READ`. A read gives a `CALIBRATION_DUMP` event first:
+  `DockCalibrationDump.of(event)` has the `flags`, the change `count`, the `image` in RAM (a
+  calibration dump, empty for the flags alone) and `ramNewer`, set when undocking will write that
+  image over the card's calibration file (`DockProtocol.CALIBRATION_RAM_NEWER`; the image is at most
+  `CALIBRATION_RAM_SIZE` bytes). Firmware without the property answers `BAD_COMMAND`. The
+  instrumented tests replay their traces with the rest.
 - **The files written beside a data file:** `FileRecords.parseEventFile`, `parseAudioWavHeader`
   (with the whole file's length, where it is known) and `parseAudioFingerprintFile` give a file's
   records with their fields by key, or `getRefusal()` for a file that does not read.

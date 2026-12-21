@@ -41,9 +41,9 @@ namespace ShimmerResearch.HostCore.Tests
             Replay(trace, until, (m, w) => p.Connect(m, w), (d, m, w) => p.Receive(d, m, w), (m, w) => p.Tick(m, w));
 
         [Fact]
-        public void TheBindingIsAtAbi47AndItsCodesAreTheHeaders()
+        public void TheBindingIsAtAbi48AndAbi47sCodesAreTheHeaders()
         {
-            Assert.Equal(47u, Abi.Version);
+            Assert.Equal(48u, Abi.Version);
             Assert.Equal(Abi.Version, Library.AbiVersion);
             var header = File.ReadAllText(Path.Combine(TraceReplayTests.Root, "include", "shimmer_host_core.h"));
             int Defined(string name) => int.Parse(Regex.Match(header, $@"^#define {name} (\d+)", RegexOptions.Multiline).Groups[1].Value);

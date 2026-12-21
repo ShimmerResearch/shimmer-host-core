@@ -1,0 +1,49 @@
+shimmer-host-core-dock-trace	1
+call	connect	1000	1790960000000
+write	2403020102fbef
+event	state	CONNECTING
+deadline	1500
+call	receive	1000	1790960000000	2402080102e747aa7d2f3186f9
+write	2403020103cadc
+deadline	1500
+call	receive	1000	1790960000000	240209010303030001000103089a
+write	24030403021000f9d4
+deadline	1500
+call	receive	1000	1790960000000	2402120302300402ffffffffffffffffffffffffffbb5b
+write	24030501068000001267
+deadline	1500
+call	receive	1000	1790960000000	2402820106800201e02000019b0d0800801000000000000201008010000000000002010900000008cd08cd08cd005c005c005c009c009c000000009c000000000000199619961996009c009c000000009c000000000000029b029b029b009c0064000000009c000000000000068706870687009c0064000000009c200000000000000000002b36
+write	24030501068080008a7c
+deadline	1500
+call	receive	1000	1790960000000	240282010600000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000005368696d6d65725f3345333644656661756c74547269616c6aacfc19000131000000010000e8eb1b713e360100000000000000000000000000000000000000000000000000bdf2
+write	24030501068000013377
+deadline	1500
+call	receive	1000	1790960000000	2402820106ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000c0d0
+event	state	READY
+event	initialised	Shimmer3 GSR+ (SR48-4-2), LogAndStream v1.01.003, MAC E747AA7D2F31
+deadline	none
+call	readcalibrationflags	1000	1790960000000
+write	240305010d0000005742
+deadline	1500
+call	receive	1000	1790960000000	24fcba82
+event	dockresult	4026000000000000 3ff0000000000000	calibration flags read: not supported; this firmware answers BAD_CMD, so it cannot say whether undocking will write its calibration over the card's file
+deadline	none
+call	readcalibrationdump	1000	1790960000000
+write	240305010d8000000d79
+deadline	1500
+call	receive	1000	1790960000000	24fcba82
+event	dockresult	4028000000000000 3ff0000000000000	calibration dump read: not supported; this firmware answers BAD_CMD, so it cannot say whether undocking will write its calibration over the card's file
+deadline	none
+call	clearcalibrationflag	1000	1790960000000
+write	240103010d00f2cd
+deadline	1500
+call	receive	1000	1790960000000	24fcba82
+event	dockresult	402a000000000000 3ff0000000000000	calibration flag clear: not supported; this firmware answers BAD_CMD, so it cannot say whether undocking will write its calibration over the card's file
+deadline	none
+call	readbattery	1000	1790960000000
+write	2403020202abb6
+deadline	1500
+call	receive	1000	1790960000000	2402050202000a400567
+event	battery	400dd3c8c1aad2ff 40405721fe480000 4050000000000000	3.73 V, 32.7 %, fully charged
+event	dockresult	0000000000000000 0000000000000000	3.73 V, 32.7 %, fully charged
+deadline	none

@@ -101,6 +101,11 @@ enum EventType {
   /// How a dock request ended (C ABI 17); see `Event.dock`.
   dockResult(20),
 
+  /// The docked unit's calibration flags and change count, and the image in its RAM that
+  /// `DockProtocol.readCalibrationDump` read (C ABI 48); see `Event.calibrationDump` and
+  /// [Event.packet].
+  calibrationDump(61),
+
   /// Which slots of a multi-slot base hold a Shimmer (C ABI 18), asked or sent unasked; see
   /// `Event.occupancy`.
   occupancy(21),
@@ -194,7 +199,8 @@ enum EventType {
   static final Map<int, EventType> _byCode = {for (final t in values) t.code: t};
 
   /// The event type with this code: by its code, not its place in the declaration, which is not the
-  /// code order (the factory test's report text is declared before the codes it follows).
+  /// code order (the factory test's report text and the dock's calibration dump are declared before
+  /// the codes they follow).
   static EventType? fromCode(int code) => _byCode[code];
 }
 
@@ -285,7 +291,8 @@ final class Event {
   final List<double> values;
 
   /// A SAMPLE's data packet as received, without its header and checksum, or its record as the
-  /// SD data file holds it; an SD_DATA's bytes.
+  /// SD data file holds it; an SD_DATA's bytes; a CALIBRATION_DUMP's image (C ABI 48), empty for
+  /// the flags alone.
   final Uint8List? packet;
 
   /// An SD_RESULT's entries.

@@ -577,6 +577,10 @@ func dockCall(_ d: DockProtocol, _ op: String, _ m: UInt64, _ w: UInt64, _ args:
         return try d.writeExpansionBoard(
             boardId: UInt32(args[0])!, revision: UInt32(args[1])!, specialRevision: UInt32(args[2])!,
             monotonicMs: m, wallMs: w)
+    // The docked calibration (C ABI 48).
+    case "readcalibrationflags": return try d.readCalibrationFlags(monotonicMs: m, wallMs: w)
+    case "readcalibrationdump": return try d.readCalibrationDump(monotonicMs: m, wallMs: w)
+    case "clearcalibrationflag": return try d.clearCalibrationFlag(monotonicMs: m, wallMs: w)
     default: return nil
     }
 }
@@ -819,6 +823,12 @@ func eventLines(_ events: [Event], _ channels: [Channel]) -> [String] {
             // From the typed result, so that its reading of the codes is checked too.
             let r = e.dock!
             lines.append("event\tdockresult\t\(r.values.map(bits).joined(separator: " "))\t\(r.message)")
+        case .calibrationDump:
+            // From the typed view (C ABI 48), so that its reading of the values is checked too.
+            let c = e.calibrationDump!
+            #expect(c.ramNewer == (c.flags & 1 == 1))
+            let values = [Double(c.flags), Double(c.count)].map(bits).joined(separator: " ")
+            lines.append("event\tcalibrationdump\t\(values)\t\(hex(c.image))")
         case .occupancy:
             // From the typed fields, so that their reading of the values is checked too.
             lines.append("event\toccupancy\t\(e.occupancy!.map { bits($0 ? 1 : 0) }.joined(separator: " "))")

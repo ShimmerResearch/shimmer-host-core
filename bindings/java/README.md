@@ -42,8 +42,8 @@ import com.shimmerresearch.hostcore.logandstream.LogAndStreamProtocol;
   `message`, `values`, `packet`, `battery` and the rest). A family's value comes from that family's
   class, which reads it from the event:
   - `logandstream`: `DataRate.of(event)`, `DeviceStatus.of`, `SdResult.of`, `NamesResult.of`,
-    `DockResult.of`, `EventStreamResult.of`, `EventRecord.of`, `EventChannelStatus.of` and
-    `AudioStatus.of`;
+    `DockResult.of`, `DockCalibrationDump.of` (C ABI 48), `EventStreamResult.of`, `EventRecord.of`,
+    `EventChannelStatus.of` and `AudioStatus.of`;
   - `smartdock`: `ActiveSlot.of` and `SmartDockResult.of`;
   - `neurolynq`: `SpanSettings.of`, `RadioFrame.of`, `NodeData.of`, `NodeStatus.of` and
     `SpanResult.of`.

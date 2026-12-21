@@ -866,6 +866,13 @@ external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_dock_calibration_w
   int i,
 );
 
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamDock>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_dock_clear_calibration_flag(
+  ffi.Pointer<ShimmerLogAndStreamDock> dock,
+  int monotonic_ms,
+  int wall_ms,
+);
+
 @ffi.Native<ffi.Double Function(ffi.Pointer<ShimmerLogAndStreamDock>)>()
 external double shimmer_host_core_logandstream_dock_clock_set_time(ffi.Pointer<ShimmerLogAndStreamDock> dock);
 
@@ -1015,6 +1022,20 @@ external int shimmer_host_core_logandstream_dock_read_battery(
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamDock>, ffi.Uint64, ffi.Uint64)>()
 external int shimmer_host_core_logandstream_dock_read_bluetooth_module_version(
+  ffi.Pointer<ShimmerLogAndStreamDock> dock,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamDock>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_dock_read_calibration_dump(
+  ffi.Pointer<ShimmerLogAndStreamDock> dock,
+  int monotonic_ms,
+  int wall_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamDock>, ffi.Uint64, ffi.Uint64)>()
+external int shimmer_host_core_logandstream_dock_read_calibration_flags(
   ffi.Pointer<ShimmerLogAndStreamDock> dock,
   int monotonic_ms,
   int wall_ms,
@@ -4250,7 +4271,7 @@ final class ShimmerVerisenseSession extends ffi.Opaque {}
 final class ShimmerVerisenseStream extends ffi.Opaque {}
 
 // The header's constants.
-const int SHIMMER_HOST_CORE_ABI_VERSION = 47;
+const int SHIMMER_HOST_CORE_ABI_VERSION = 48;
 const int SHIMMER_OK = 0;
 const int SHIMMER_ERROR_ARGUMENT = -1;
 const int SHIMMER_ERROR_INTERNAL = -2;
@@ -4400,6 +4421,9 @@ const int SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_BLUETOOTH_MODULE_VERSION = 7;
 const int SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_CLOCK_SET_TIME = 8;
 const int SHIMMER_LOGANDSTREAM_DOCK_REQUEST_WRITE_EXPANSION_BOARD_ID = 9;
 const int SHIMMER_LOGANDSTREAM_DOCK_REQUEST_ENTER_BOOTLOADER = 10;
+const int SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_CALIBRATION_FLAGS = 11;
+const int SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_CALIBRATION_DUMP = 12;
+const int SHIMMER_LOGANDSTREAM_DOCK_REQUEST_CLEAR_CALIBRATION_FLAG = 13;
 const int SHIMMER_LOGANDSTREAM_DOCK_COMPLETE = 0;
 const int SHIMMER_LOGANDSTREAM_DOCK_BAD_COMMAND = 1;
 const int SHIMMER_LOGANDSTREAM_DOCK_BAD_ARGUMENT = 2;
@@ -4408,6 +4432,10 @@ const int SHIMMER_LOGANDSTREAM_DOCK_UNANSWERED = 4;
 const int SHIMMER_LOGANDSTREAM_DOCK_DAMAGED_REPLY = 5;
 const int SHIMMER_LOGANDSTREAM_DOCK_MALFORMED_REPLY = 6;
 const int SHIMMER_LOGANDSTREAM_DOCK_UNFINISHED = 7;
+const int SHIMMER_LOGANDSTREAM_DOCK_CHANGED_DURING_READ = 8;
+const int SHIMMER_EVENT_LOGANDSTREAM_CALIBRATION_DUMP = 61;
+const int SHIMMER_LOGANDSTREAM_DOCK_CALIBRATION_RAM_NEWER = 1;
+const int SHIMMER_LOGANDSTREAM_DOCK_CALIBRATION_RAM_SIZE = 1024;
 const int SHIMMER_LOGANDSTREAM_DOCK_EXPANSION_BOARD_MEMORY_SIZE = 2032;
 const int SHIMMER_LOGANDSTREAM_NAME_RECORD_OFFSET = 1936;
 const int SHIMMER_LOGANDSTREAM_NAME_RECORD_SIZE = 80;

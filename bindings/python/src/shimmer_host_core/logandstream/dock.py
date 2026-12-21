@@ -14,6 +14,7 @@ from .configuration import Configuration
 from .protocol import (
     CalibrationWarning,
     DeviceIdentity,
+    DockCalibrationDump,
     DockResult,
     FactoryTestResult,
     NameField,
@@ -32,6 +33,11 @@ EXPANSION_BOARD_MEMORY_SIZE = 2032
 NAME_RECORD_OFFSET = 1936
 """Where the name record is in that memory."""
 NAME_RECORD_SIZE = 80
+CALIBRATION_RAM_NEWER = _native.DOCK_CALIBRATION_RAM_NEWER
+"""A CALIBRATION_DUMP's flags' bit 0 (C ABI 48): set, undocking will write the calibration image in
+RAM over the card's calibration file (``DockCalibrationDump.ram_newer``)."""
+CALIBRATION_RAM_SIZE = _native.DOCK_CALIBRATION_RAM_SIZE
+"""The most calibration image the unit holds in RAM, in bytes (C ABI 48)."""
 
 
 def _text(b: Optional[bytes]) -> Optional[str]:
@@ -41,7 +47,8 @@ def _text(b: Optional[bytes]) -> Optional[str]:
 class DockProtocol:
     """The dock protocol: a different protocol from the Bluetooth one, with no streaming. The
     device's identity, its configuration, battery and clock, its expansion board's memory (where
-    its names are), the Bluetooth module's version and the factory self-test.
+    its names are), the Bluetooth module's version, the factory self-test and (C ABI 48) the
+    calibration image in RAM.
 
     Driven as ``LogAndStreamProtocol`` is: the host opens the serial port (bindings/HOST.md), calls
     ``connect()``, passes every chunk it reads to ``receive()``, calls ``tick()`` when
@@ -238,6 +245,33 @@ class DockProtocol:
             monotonic_ms,
             wall_ms,
         )
+
+    def read_calibration_flags(
+        self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """READ CALIB_DUMP with length 0 (C ABI 48): a CALIBRATION_DUMP with the flags and the
+        change count and no image (``DockCalibrationDump.of``), then the result, whose message says
+        what the flag means. Firmware without the docked calibration answers BAD_COMMAND, saying it
+        is not supported, and the dock stays READY."""
+        return self._call(self._lib.shimmer_host_core_logandstream_dock_read_calibration_flags, monotonic_ms, wall_ms)
+
+    def read_calibration_dump(
+        self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """Reads the whole calibration image in RAM, in pages of 128 from offset 0 (C ABI 48): one
+        CALIBRATION_DUMP with the flags, the change count and the image, then the result. If the
+        count moves between pages, a DISCARDED says so and the image is read again; after three
+        reads that each changed it ends CHANGED_DURING_READ, and a length past
+        ``CALIBRATION_RAM_SIZE`` ends MALFORMED_REPLY."""
+        return self._call(self._lib.shimmer_host_core_logandstream_dock_read_calibration_dump, monotonic_ms, wall_ms)
+
+    def clear_calibration_flag(
+        self, monotonic_ms: Optional[int] = None, wall_ms: Optional[int] = None
+    ) -> Output:
+        """WRITE CALIB_DUMP 0 (C ABI 48), so that at undock the unit loads the card's calibration
+        file: its result, complete on the ACK. Clear it only once the file the unit is to take has
+        been written (bindings/HOST.md)."""
+        return self._call(self._lib.shimmer_host_core_logandstream_dock_clear_calibration_flag, monotonic_ms, wall_ms)
 
     @property
     def clock_with_configuration(self) -> bool:
@@ -481,6 +515,16 @@ class DockProtocol:
         if kind == _native.EVENT_DOCK_RESULT:
             result = DockResult.from_values(values, message)
             return Event(EventType.DOCK_RESULT, message=message, values=values, _details=(result,))
+        if kind == _native.EVENT_CALIBRATION_DUMP:
+            # The flags alone give a pointer with no bytes behind it: read none, an empty image.
+            data = lib.shimmer_host_core_logandstream_dock_event_bytes(d, ctypes.byref(n))
+            image = ctypes.string_at(data, n.value) if data and n.value else b""
+            return Event(
+                EventType.CALIBRATION_DUMP,
+                values=values,
+                packet=image,
+                _details=(DockCalibrationDump.from_values(values, image),),
+            )
         if kind in (_native.EVENT_INITIALISED, _native.EVENT_ERROR, _native.EVENT_DISCARDED, _native.EVENT_LINK_LOST):
             return Event(EventType(kind), message=message)
         raise RuntimeError(f"unknown dock event kind {kind} from the shimmer-host-core library")

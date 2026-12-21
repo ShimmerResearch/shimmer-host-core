@@ -15,6 +15,9 @@ use crate::ffi::*;
 pub const SHIMMER_EVENT_LOGANDSTREAM_EXPANSION_BOARD_MEMORY: i32 = 19;
 /// How a dock request ended: values `[request, outcome]`, and the text.
 pub const SHIMMER_EVENT_LOGANDSTREAM_DOCK_RESULT: i32 = 20;
+/// What `dock_read_calibration_flags` or `dock_read_calibration_dump` read (ABI 48): values
+/// `[flags, change count]`, and the calibration image in RAM (no bytes for the flags).
+pub const SHIMMER_EVENT_LOGANDSTREAM_CALIBRATION_DUMP: i32 = 61;
 
 pub const SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_BATTERY: i32 = DockRequest::ReadBattery as i32;
 pub const SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_REAL_TIME_CLOCK: i32 =
@@ -38,6 +41,13 @@ pub const SHIMMER_LOGANDSTREAM_DOCK_REQUEST_WRITE_EXPANSION_BOARD_ID: i32 =
     DockRequest::WriteExpansionBoardId as i32;
 pub const SHIMMER_LOGANDSTREAM_DOCK_REQUEST_ENTER_BOOTLOADER: i32 =
     DockRequest::EnterBootloader as i32;
+/// ABI 48.
+pub const SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_CALIBRATION_FLAGS: i32 =
+    DockRequest::ReadCalibrationFlags as i32;
+pub const SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_CALIBRATION_DUMP: i32 =
+    DockRequest::ReadCalibrationDump as i32;
+pub const SHIMMER_LOGANDSTREAM_DOCK_REQUEST_CLEAR_CALIBRATION_FLAG: i32 =
+    DockRequest::ClearCalibrationFlag as i32;
 
 pub const SHIMMER_LOGANDSTREAM_DOCK_COMPLETE: i32 = DockOutcome::Complete as i32;
 pub const SHIMMER_LOGANDSTREAM_DOCK_BAD_COMMAND: i32 = DockOutcome::BadCommand as i32;
@@ -47,6 +57,12 @@ pub const SHIMMER_LOGANDSTREAM_DOCK_UNANSWERED: i32 = DockOutcome::Unanswered as
 pub const SHIMMER_LOGANDSTREAM_DOCK_DAMAGED_REPLY: i32 = DockOutcome::DamagedReply as i32;
 pub const SHIMMER_LOGANDSTREAM_DOCK_MALFORMED_REPLY: i32 = DockOutcome::MalformedReply as i32;
 pub const SHIMMER_LOGANDSTREAM_DOCK_UNFINISHED: i32 = DockOutcome::Unfinished as i32;
+/// ABI 48.
+pub const SHIMMER_LOGANDSTREAM_DOCK_CHANGED_DURING_READ: i32 =
+    DockOutcome::ChangedDuringRead as i32;
+/// The calibration flags' bit 0 (ABI 48): undocking writes the image in RAM over the card's file.
+pub const SHIMMER_LOGANDSTREAM_DOCK_CALIBRATION_RAM_NEWER: i32 =
+    crate::logandstream::dock::CALIBRATION_RAM_NEWER as i32;
 
 /// One port's dock protocol, what it has produced but the host has not yet drained, and the
 /// name record last read through it.
@@ -117,6 +133,9 @@ impl ShimmerLogAndStreamDock {
             Some(DockEvent::Battery(b)) => b.values().to_vec(),
             Some(DockEvent::RealTimeClock(ms)) => vec![*ms as f64],
             Some(DockEvent::ExpansionBoardMemory { offset, .. }) => vec![f64::from(*offset)],
+            Some(DockEvent::CalibrationDump { flags, count, .. }) => {
+                vec![f64::from(*flags), f64::from(*count)]
+            }
             Some(DockEvent::RequestResult {
                 request, outcome, ..
             }) => vec![*request as i32 as f64, *outcome as i32 as f64],
@@ -135,6 +154,7 @@ impl ShimmerLogAndStreamDock {
             Some(DockEvent::ExpansionBoardMemory { .. }) => {
                 SHIMMER_EVENT_LOGANDSTREAM_EXPANSION_BOARD_MEMORY
             }
+            Some(DockEvent::CalibrationDump { .. }) => SHIMMER_EVENT_LOGANDSTREAM_CALIBRATION_DUMP,
             Some(DockEvent::RequestResult { .. }) => SHIMMER_EVENT_LOGANDSTREAM_DOCK_RESULT,
             Some(DockEvent::FactoryTestResult(_)) => SHIMMER_EVENT_LOGANDSTREAM_FACTORY_TEST_RESULT,
         }
@@ -507,6 +527,47 @@ pub extern "C" fn shimmer_host_core_logandstream_dock_write_expansion_board(
     })
 }
 
+/// READ CALIB_DUMP with length 0 (ABI 48): a CALIBRATION_DUMP with the flags and the change
+/// count, then a DOCK_RESULT saying what the flag means. Firmware without the property: a
+/// DOCK_RESULT with SHIMMER_LOGANDSTREAM_DOCK_BAD_COMMAND, not supported.
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_logandstream_dock_read_calibration_flags(
+    d: *mut ShimmerLogAndStreamDock,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    dock_input(d, |d| {
+        d.read_calibration_flags(Time::new(monotonic_ms, wall_ms))
+    })
+}
+
+/// The calibration image in RAM, whole, in pages of 128, read again from the start if its change
+/// count moves (ABI 48): a CALIBRATION_DUMP with the flags, the count and the image, then a
+/// DOCK_RESULT; SHIMMER_LOGANDSTREAM_DOCK_CHANGED_DURING_READ after three reads that each changed.
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_logandstream_dock_read_calibration_dump(
+    d: *mut ShimmerLogAndStreamDock,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    dock_input(d, |d| {
+        d.read_calibration_dump(Time::new(monotonic_ms, wall_ms))
+    })
+}
+
+/// WRITE CALIB_DUMP 0 (ABI 48): clears the calibration flag, so that at undock the unit loads the
+/// card's calibration file. A DOCK_RESULT.
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_logandstream_dock_clear_calibration_flag(
+    d: *mut ShimmerLogAndStreamDock,
+    monotonic_ms: u64,
+    wall_ms: u64,
+) -> i32 {
+    dock_input(d, |d| {
+        d.clear_calibration_flag(Time::new(monotonic_ms, wall_ms))
+    })
+}
+
 /// The state, as `shimmer_host_core_logandstream_state` gives a protocol's; or an error code.
 #[no_mangle]
 pub extern "C" fn shimmer_host_core_logandstream_dock_state(
@@ -854,7 +915,8 @@ pub extern "C" fn shimmer_host_core_logandstream_dock_event_text(
 
 /// The current event's values, `count` of them: BATTERY's three, REAL_TIME_CLOCK's one and
 /// FACTORY_TEST_RESULT's five, as a protocol's; EXPANSION_BOARD_MEMORY's offset; DOCK_RESULT's
-/// request and outcome. Null for events without.
+/// request and outcome; CALIBRATION_DUMP's flags and change count (ABI 48). Null for events
+/// without.
 ///
 /// # Safety
 /// `count` must be a valid pointer.
@@ -876,7 +938,8 @@ pub unsafe extern "C" fn shimmer_host_core_logandstream_dock_event_values(
     })
 }
 
-/// The current EXPANSION_BOARD_MEMORY's bytes, `len` of them; null for other events.
+/// The current EXPANSION_BOARD_MEMORY's bytes, or CALIBRATION_DUMP's image (ABI 48; none for the
+/// flags alone), `len` of them; null for other events.
 ///
 /// # Safety
 /// `len` must be a valid pointer.
@@ -890,7 +953,10 @@ pub unsafe extern "C" fn shimmer_host_core_logandstream_dock_event_bytes(
     };
     *len = 0;
     with(d, ptr::null(), |d| match &d.current {
-        Some(DockEvent::ExpansionBoardMemory { bytes, .. }) => {
+        Some(
+            DockEvent::ExpansionBoardMemory { bytes, .. }
+            | DockEvent::CalibrationDump { bytes, .. },
+        ) => {
             *len = bytes.len() as u32;
             bytes.as_ptr()
         }

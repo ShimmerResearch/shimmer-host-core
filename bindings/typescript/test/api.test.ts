@@ -209,6 +209,7 @@ const traces = Object.fromEntries(
       "if820_shimmer3r_v1_01_022.trace",
       "if820_refused_on_shimmer3.trace",
       "if820_refused_before_v1_01_022.trace",
+      "dock_calibration_dump_shimmer3r.trace",
     ].map(async (name) => [
       name,
       await readFile(traceUrl(name), "utf8"),

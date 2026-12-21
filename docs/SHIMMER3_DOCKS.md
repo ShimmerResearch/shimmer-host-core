@@ -15,7 +15,7 @@ and how a host tells a base's ports apart. The code is `src/logandstream/dock.rs
 
 Over the dock protocol a host identifies a docked device, reads its battery and clock, reads and
 writes its configuration and expansion board memory, runs the factory test, and can reboot a
-Shimmer3R into its bootloader. The Java driver speaks it too, in
+Shimmer3R into its bootloader. It also reads the calibration a Bluetooth write left in RAM. The Java driver speaks it too, in
 `com.shimmerresearch.comms.wiredProtocol`, which Consensys uses.
 
 Each frame is `$`, a command, a length, a component and a property, a payload and a CRC-16. Requests
@@ -30,8 +30,9 @@ configuration as it edits a Bluetooth device's.
 
 The dock reaches the same configuration bytes, the same expansion board memory and the same clock as
 Bluetooth does. So the configuration editor, the device model, the name record and the clock work
-over the cable with no new device logic. The dock has no streaming, no calibration dump and no LED.
-Its test command runs the factory test, with the same report.
+over the cable with no new device logic. The dock has no streaming and no LED, and no Bluetooth
+calibration dump: what it reads instead is the calibration image in RAM (below). Its test command
+runs the factory test, with the same report.
 
 ### The requests
 
@@ -54,6 +55,8 @@ Each request ends with one result: complete, refused with the device's error, un
 - **`enter_bootloader`** reboots a Shimmer3R into its bootloader in a number of seconds, or cancels
   that (WRITE ENTER_BOOTLOADER). Only a Shimmer3R from LogAndStream v1.00.027 has it. On others it
   is not sent, and ends BAD_CMD, which they would answer.
+- **`read_calibration_flags`**, **`read_calibration_dump`** and **`clear_calibration_flag`**: the
+  calibration image in RAM (below).
 
 `read_clock_set_time`, `write_expansion_board_id` and `enter_bootloader` frame their requests as the
 Java driver's `readRealWorldClockConfigTime`, `writeDaughterCardId` and `writeJumpToBootloaderMode`
@@ -68,6 +71,48 @@ Where the Java driver and the firmware differ, the library follows the firmware:
 - A memory reply of another length than asked is refused. The driver takes it.
 - Each factory test suite has its own time. The driver gives every suite 60 s.
 
+### The docked calibration
+
+While a unit is docked its SD card is the host's, so the firmware cannot write its calibration file
+then. A calibration written over Bluetooth while docked goes into RAM, the configuration bytes and
+InfoMem at once, and the firmware sets a flag. At undock, a set flag writes the image in RAM over
+the card's calibration file (`/Calibration/calib_<XXXX>`, the MAC's last four hex digits); a clear
+one loads the file into RAM. So a host holding the card reads a file that undocking may be about to
+overwrite. log-and-stream-common's `UART_PROP_CALIB_DUMP` (component 0x01, property 0x0D;
+[dock protocol](https://github.com/ShimmerResearch/log-and-stream-common/blob/main/docs/SHIMMER3_DOCK_PROTOCOL.md)
+§4.5) lets the host see and settle that. Three requests use it:
+
+- **`read_calibration_flags`** reads its flags and change count (READ with a length of 0): a
+  `CalibrationDump` event with no bytes, then the result, whose text says what the flag means.
+  Bit 0 of the flags, `CALIBRATION_RAM_NEWER`, is the flag. The count is the number of changes to
+  the image since boot, 8 bits and wrapping.
+- **`read_calibration_dump`** reads the image in pages of 128 from offset 0, for as long as its own
+  two length bytes say: its length plus two, at most 1024. One `CalibrationDump` event follows, with
+  the flags, the count and the image, a calibration dump as the card's file holds one. Each page
+  carries the count. A count that moves between pages means a Bluetooth write landed between them,
+  so the image is read again from offset 0, with a DISCARDED event saying so. After three reads
+  that each changed, it ends `ChangedDuringRead`, as the firmware's own test helper does. A length
+  past the unit's 1024 bytes ends it MALFORMED_REPLY.
+- **`clear_calibration_flag`** (WRITE 0) clears the flag, so that at undock the unit loads the card's
+  file. A host clears it only once it has written the file it wants the unit to take.
+
+The whole docked flow, what to do with the image and the order of the writes, is in
+[bindings/HOST.md](../bindings/HOST.md#the-calibration-a-docked-unit-holds-in-ram).
+
+Firmware without the property answers each of the three BAD_CMD. That is how a host tells firmware
+that cannot say whether undocking will overwrite the file, so the result is BAD_COMMAND with "not
+supported" in its text, and the dock stays READY. It is not an error.
+
+The Java driver has no request for this property.
+
+*Added in C ABI 48 (DEV-1827), in every binding. Tests: `tests/logandstream/dock.rs` holds the
+requests and replies to the frames the firmware's dock protocol documents. It runs the reads
+against a device scripted after the firmware's handler: a Shimmer3R's and a Shimmer3's recorded
+calibration read whole, a Bluetooth write between two pages, and one between the pages of every
+read. A length past 1024 and firmware without the property are there too. Four dock traces
+(`dock_calibration_dump_*`) carry it to every binding. The firmware's side is log-and-stream-common
+DEV-1826, not yet released. Not yet run on a device.*
+
 ### The dock protocol in the C ABI
 
 Through C ABI 17 the dock protocol is a handle of its own (`shimmer_host_core_dock_*`), fed and
@@ -75,8 +120,9 @@ drained as a protocol is. Every binding wraps it as `DockProtocol`, beside its
 `LogAndStreamProtocol`.
 
 - **Events**: the protocol's kinds where they are the same thing (the battery, the clock, the
-  factory test's result), and two of its own: the expansion board memory a read gave, and each
-  request's DOCK_RESULT, by `DockRequest`'s and `DockOutcome`'s fixed codes.
+  factory test's result), and three of its own. They are the expansion board memory a read gave,
+  the calibration flags and image in RAM (C ABI 48), and each request's DOCK_RESULT, by
+  `DockRequest`'s and `DockOutcome`'s fixed codes.
 - **The configuration** it read is edited with the configuration handle (`config_new_from_dock`).
 - **The names** are read and written through the memory calls and the library's name record
   (`dock_read_names`, `dock_build_names`). `dock_names_platform` gives the platform that wrote the
@@ -86,6 +132,10 @@ drained as a protocol is. Every binding wraps it as `DockProtocol`, beside its
 - **From C ABI 36**: the docked device's calibrations, their warnings and the bytes its firmware
   rewrites, as a connection gives them (`dock_calibration_*`, `dock_config_rewritten_range_*`), from
   the configuration it read.
+- **From C ABI 48**, in every binding: `read_calibration_flags`, `read_calibration_dump` and
+  `clear_calibration_flag` (`SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_CALIBRATION_FLAGS` to
+  `_CLEAR_CALIBRATION_FLAG`, 11 to 13), the CALIBRATION_DUMP event (61) and the outcome
+  `SHIMMER_LOGANDSTREAM_DOCK_CHANGED_DURING_READ` (8).
 
 `bindings/HOST.md` gives the USB link it runs over: 115200 8N1, no flow control, as Consensys opens a
 dock's port. The TypeScript, Python and Java Capture apps connect over USB, greying out what the
@@ -94,7 +144,7 @@ dock cannot do.
 *Added in C ABI 17 (DEV-1134), in every binding. Tests: `tests/logandstream/dock.rs` holds every
 frame to the bytes the Java driver writes and every reply to how it reads it, the C ABI 21 requests
 included. It runs them against a device scripted after the firmware's handlers
-(`Comms/shimmer_dock_usart.c`), with the recorded units' identity and configuration. 31 dock traces
+(`Comms/shimmer_dock_usart.c`), with the recorded units' identity and configuration. 35 dock traces
 carry it to every binding. Run on units through the TypeScript binding over USB, a Shimmer3R and a
 Shimmer3 docked and a Shimmer3R over its USB-C port ([bindings/TESTED.md](../bindings/TESTED.md) has
 the runs).*

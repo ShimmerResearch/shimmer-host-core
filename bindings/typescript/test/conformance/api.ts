@@ -9,12 +9,15 @@
  * warnings of a connection and of an SD file, before, after and once closed; the button mode's
  * calls given what they cannot take; and a Verisense's session (its operations given numbers out
  * of range), connection retries, firmware update, attempts, calibration blob, factory test report
- * and a host's utilities where the traces and vectors do not reach; and a reconnect on the library's
- * default policy, which the reconnect traces do not use. Shared: test/api.test.ts runs these on the
- * WebAssembly core, and the React Native example app on the native one.
+ * and a host's utilities where the traces and vectors do not reach; a reconnect on the library's
+ * default policy, which the reconnect traces do not use; and the docked calibration's codes and
+ * calls (C ABI 48), out of place, once closed, and on the frames the dock protocol documents.
+ * Shared: test/api.test.ts runs these on the WebAssembly core, and the React Native example app on
+ * the native one.
  */
 
 import {
+  ABI_VERSION,
   DEFAULT_RECONNECT_POLICY,
   EventType,
   FactoryTestReport,
@@ -22,6 +25,7 @@ import {
   Reconnector,
   State,
   type HostCore,
+  type Output,
 } from "../../src/index.ts";
 import { If820Unsupported, if820Crc32, if820UpdateAvailable } from "../../src/if820.ts";
 import {
@@ -53,8 +57,14 @@ import {
 import {
   ButtonLogging,
   ButtonMode,
+  CALIBRATION_RAM_NEWER,
+  CALIBRATION_RAM_SIZE,
   Configuration,
+  DockCalibrationDump,
+  DockOutcome,
   DockProtocol,
+  DockRequest,
+  DockResult,
   Format,
   LogAndStreamProtocol,
   NamePlatform,
@@ -79,7 +89,7 @@ import {
   parseCalibrationDump,
   parseCalibrationRecord,
 } from "../../src/logandstream.ts";
-import { handshakeUntilWrite, unhex, utf8, type Assert, type SharedTest, type Traces } from "./common.ts";
+import { handshakeUntilWrite, hex, unhex, utf8, type Assert, type SharedTest, type Traces } from "./common.ts";
 
 type Protocol = LogAndStreamProtocol;
 
@@ -98,6 +108,20 @@ function afterProbes(lib: HostCore, trace: string): Protocol {
     else if (op === "probeaudio") p.probeAudio(mono, wall);
   }
   return p;
+}
+
+/** A dock that has made a dock trace's handshake: its connect and the replies received, up to the
+ * trace's first other call. */
+function dockAfterHandshake(lib: HostCore, trace: string): DockProtocol {
+  const d = new DockProtocol(lib);
+  for (const line of trace.split("\n")) {
+    const [kind, op, m, w, arg = ""] = line.split("\t");
+    if (kind !== "call") continue;
+    if (op === "connect") d.connect(Number(m), Number(w));
+    else if (op === "receive") d.receive(unhex(arg), Number(m), Number(w));
+    else break;
+  }
+  return d;
 }
 
 /** Configuration byte 232's settings, then byte 233's. */
@@ -1068,6 +1092,107 @@ export function apiTests(lib: HostCore, traces: Traces, assert: Assert): SharedT
         assert.equal(d.namesPlatform, NamePlatform.SHIMMER3);
         d.close();
         assert.deepEqual(Object.values(NamePlatform), [0, 1, 2, 3]);
+      },
+    ],
+    [
+      "C ABI 48's codes: the docked calibration's event, its three requests, the outcome of an image that kept changing, and the flag",
+      () => {
+        assert.equal(lib.abiVersion, 48);
+        assert.equal(ABI_VERSION, 48);
+        assert.equal(EventType.CALIBRATION_DUMP, 61);
+        assert.deepEqual(
+          [DockRequest.READ_CALIBRATION_FLAGS, DockRequest.READ_CALIBRATION_DUMP, DockRequest.CLEAR_CALIBRATION_FLAG],
+          [11, 12, 13],
+        );
+        assert.deepEqual(Object.values(DockRequest), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+        assert.equal(DockOutcome.CHANGED_DURING_READ, 8);
+        assert.deepEqual(Object.values(DockOutcome), [0, 1, 2, 3, 4, 5, 6, 7, 8]);
+        assert.deepEqual([CALIBRATION_RAM_NEWER, CALIBRATION_RAM_SIZE], [1, 1024]);
+      },
+    ],
+    [
+      "the docked calibration's calls fail a dock not yet connected, as its other requests do, and a closed dock refuses them",
+      () => {
+        // C ABI 48.
+        const calls: [string, (d: DockProtocol) => Output][] = [
+          ["enter_bootloader", (d) => d.enterBootloader(5, 1000, 2000)],
+          ["read_calibration_flags", (d) => d.readCalibrationFlags(1000, 2000)],
+          ["read_calibration_dump", (d) => d.readCalibrationDump(1000, 2000)],
+          ["clear_calibration_flag", (d) => d.clearCalibrationFlag(1000, 2000)],
+        ];
+        for (const [name, call] of calls) {
+          const d = new DockProtocol(lib);
+          const out = call(d);
+          assert.deepEqual(out.writes, [], name);
+          assert.ok(
+            out.events.some((e) => e.type === EventType.ERROR && e.message === `${name}() called in state Disconnected`),
+            name,
+          );
+          assert.equal(d.state, State.FAILED, name);
+          d.close();
+          assert.throws(() => call(d), /closed/, name);
+        }
+      },
+    ],
+    [
+      "a docked Shimmer3R's calibration flag is read, then cleared on its ACK",
+      () => {
+        // C ABI 48, with the frames log-and-stream-common's dock protocol documents.
+        const d = dockAfterHandshake(lib, traces["dock_calibration_dump_shimmer3r.trace"]!);
+        assert.equal(d.state, State.READY);
+        const asked = d.readCalibrationFlags(1000, 2000);
+        assert.deepEqual(asked.writes.map(hex), ["240305010d0000005742"]);
+        assert.deepEqual(asked.events, []);
+        const read = d.receive(unhex("240204010d00070126"), 1010, 2010);
+        assert.deepEqual(
+          read.events.map((e) => e.type),
+          [EventType.CALIBRATION_DUMP, EventType.DOCK_RESULT],
+        );
+        assert.deepEqual(DockCalibrationDump.of(read.events[0]!), { flags: 0, count: 7, image: new Uint8Array(0), ramNewer: false });
+        assert.equal(DockCalibrationDump.of(read.events[1]!), null, "not a CALIBRATION_DUMP");
+        const result = DockResult.of(read.events[1]!)!;
+        assert.deepEqual(
+          [result.request, result.outcome, result.complete],
+          [DockRequest.READ_CALIBRATION_FLAGS, DockOutcome.COMPLETE, true],
+        );
+        assert.match(result.message, /the flag is clear/);
+        // The flag set, at change count 9: bit 0 is ramNewer.
+        d.readCalibrationFlags(1020, 2020);
+        const set = d.receive(unhex("240204010d01093e32"), 1030, 2030);
+        assert.deepEqual(DockCalibrationDump.of(set.events[0]!), { flags: 1, count: 9, image: new Uint8Array(0), ramNewer: true });
+        const clear = d.clearCalibrationFlag(1040, 2040);
+        assert.deepEqual(clear.writes.map(hex), ["240103010d00f2cd"]);
+        assert.deepEqual(clear.events, []);
+        const acked = d.receive(unhex("24ffd9b2"), 1050, 2050);
+        assert.equal(acked.events.length, 1);
+        const cleared = DockResult.of(acked.events[0]!)!;
+        assert.deepEqual(
+          [cleared.request, cleared.outcome, cleared.complete],
+          [DockRequest.CLEAR_CALIBRATION_FLAG, DockOutcome.COMPLETE, true],
+        );
+        assert.equal(d.state, State.READY);
+        d.close();
+      },
+    ],
+    [
+      "firmware without the docked calibration answers BAD_CMD: not supported, and the dock stays READY",
+      () => {
+        // C ABI 48.
+        const d = dockAfterHandshake(lib, traces["dock_calibration_dump_shimmer3r.trace"]!);
+        assert.deepEqual(d.readCalibrationFlags(1000, 2000).writes.map(hex), ["240305010d0000005742"]);
+        const refused = d.receive(unhex("24fcba82"), 1010, 2010);
+        assert.deepEqual(
+          refused.events.map((e) => e.type),
+          [EventType.DOCK_RESULT],
+        );
+        const r = DockResult.of(refused.events[0]!)!;
+        assert.deepEqual(
+          [r.request, r.outcome, r.complete],
+          [DockRequest.READ_CALIBRATION_FLAGS, DockOutcome.BAD_COMMAND, false],
+        );
+        assert.match(r.message, /not supported/);
+        assert.equal(d.state, State.READY);
+        d.close();
       },
     ],
     [

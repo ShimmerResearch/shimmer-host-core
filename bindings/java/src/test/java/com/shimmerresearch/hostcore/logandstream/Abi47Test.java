@@ -109,8 +109,8 @@ public class Abi47Test {
 	}
 
 	@Test
-	public void theBindingIsAtAbi47AndItsCodesAreTheHeaders() throws IOException {
-		assertEquals(47, NativeLibrary.ABI_VERSION);
+	public void theBindingIsAtAbi48AndAbi47sCodesAreTheHeaders() throws IOException {
+		assertEquals(48, NativeLibrary.ABI_VERSION);
 		String header = new String(Files.readAllBytes(new File("../../include/shimmer_host_core.h").toPath()), StandardCharsets.UTF_8);
 		for (NamePlatform platform : NamePlatform.values()) {
 			assertEquals(platform.name(), platform.ordinal(), defined(header, "SHIMMER_LOGANDSTREAM_NAME_PLATFORM_" + platform.name()));

@@ -16,6 +16,10 @@ export const DockRequest = {
   READ_CLOCK_SET_TIME: 8,
   WRITE_EXPANSION_BOARD_ID: 9,
   ENTER_BOOTLOADER: 10,
+  /** C ABI 48: the docked calibration's flag, its image in RAM, and the flag cleared. */
+  READ_CALIBRATION_FLAGS: 11,
+  READ_CALIBRATION_DUMP: 12,
+  CLEAR_CALIBRATION_FLAG: 13,
 } as const;
 
 export type DockRequest = (typeof DockRequest)[keyof typeof DockRequest];
@@ -37,6 +41,8 @@ export const DockOutcome = {
   MALFORMED_REPLY: 6,
   /** The link was lost, or the protocol failed, first. */
   UNFINISHED: 7,
+  /** C ABI 48: the calibration image changed while it was read, each of 3 times. */
+  CHANGED_DURING_READ: 8,
 } as const;
 
 export type DockOutcome = (typeof DockOutcome)[keyof typeof DockOutcome];
@@ -61,6 +67,32 @@ export const DockResult = {
 export function dockResultFrom(v: ArrayLike<number>, message: string): DockResult {
   const outcome = v[1] as DockOutcome;
   return { request: v[0] as DockRequest, outcome, complete: outcome === DockOutcome.COMPLETE, message };
+}
+
+/** The docked calibration (C ABI 48), as a CALIBRATION_DUMP gives it: while a unit is docked the
+ * card is the host's, so a calibration written over Bluetooth stays in RAM, and undocking writes it
+ * over the card's calibration file while the flag is set. */
+export interface DockCalibrationDump {
+  /** The flags: bit 0 (`CALIBRATION_RAM_NEWER`) is `ramNewer`. */
+  readonly flags: number;
+  /** How many times the image has changed since boot, 8 bits and wrapping. */
+  readonly count: number;
+  /** The image in RAM: its two length bytes and as many as they say, a calibration dump as the
+   * card's file holds one; empty for the flags alone (`DockProtocol.readCalibrationFlags`). */
+  readonly image: Uint8Array<ArrayBuffer>;
+  /** The flag is set: undocking writes the image in RAM over the card's calibration file. */
+  readonly ramNewer: boolean;
+}
+
+export const DockCalibrationDump = {
+  /** A CALIBRATION_DUMP's flags, change count and image; null for any other event. */
+  of: eventValue([EventType.CALIBRATION_DUMP], (e) => dockCalibrationDumpFrom(e.values, e.bytes)),
+};
+
+/** From CALIBRATION_DUMP's two values, in the C ABI's order, and its bytes. */
+export function dockCalibrationDumpFrom(v: ArrayLike<number>, image: Uint8Array<ArrayBuffer>): DockCalibrationDump {
+  const flags = v[0]!;
+  return { flags, count: v[1]!, image, ramNewer: (flags & 1) !== 0 };
 }
 
 /** The device's four names, as the C ABI numbers them (SHIMMER_NAME_). */

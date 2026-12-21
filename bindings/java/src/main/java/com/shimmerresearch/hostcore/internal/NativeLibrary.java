@@ -746,6 +746,14 @@ public interface NativeLibrary extends Library {
 
 	int shimmer_host_core_logandstream_dock_enter_bootloader(Pointer dock, int seconds, long monotonicMs, long wallMs);
 
+	// The docked calibration flag and image in RAM (ABI 48)
+
+	int shimmer_host_core_logandstream_dock_read_calibration_flags(Pointer dock, long monotonicMs, long wallMs);
+
+	int shimmer_host_core_logandstream_dock_read_calibration_dump(Pointer dock, long monotonicMs, long wallMs);
+
+	int shimmer_host_core_logandstream_dock_clear_calibration_flag(Pointer dock, long monotonicMs, long wallMs);
+
 	int shimmer_host_core_logandstream_dock_state(Pointer dock);
 
 	long shimmer_host_core_logandstream_dock_next_deadline(Pointer dock);
@@ -1396,7 +1404,11 @@ public interface NativeLibrary extends Library {
 	// What a configuration's device does with bytes 232 and 233, its default names and whether its
 	// bytes were written (ABI 45).
 	// A Shimmer3's and Shimmer3R's calibrations apart from a device (ABI 46).
-	int ABI_VERSION = 47;
+	// An ExG register bank set in the edit, a module image's CRC, why a module may not be updated as
+	// a code, and the platform that wrote a name record (ABI 47).
+	// The docked calibration: the flag and the image in RAM read over the dock, and the flag cleared
+	// (ABI 48).
+	int ABI_VERSION = 48;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;
@@ -1461,6 +1473,8 @@ public interface NativeLibrary extends Library {
 	int EVENT_NEUROLYNQ_RADIO_FRAME = 47;
 	int EVENT_NEUROLYNQ_POWER_ON_RESET = 48;
 	int EVENT_NEUROLYNQ_SPAN_RESULT = 49;
+	/** The docked calibration (ABI 48): values [flags, count], dock_event_bytes the image. */
+	int EVENT_CALIBRATION_DUMP = 61;
 
 	/** neurolynq_span_settings's items (ABI 41). */
 	int NEUROLYNQ_SPAN_SETTING_CHANNEL = 0;

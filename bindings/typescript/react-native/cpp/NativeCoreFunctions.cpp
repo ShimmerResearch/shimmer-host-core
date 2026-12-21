@@ -2393,6 +2393,27 @@ jsi::Value logandstreamDockWriteExpansionBoard(jsi::Runtime& rt, Handles& h, con
   return number(shimmer_host_core_logandstream_dock_write_expansion_board(dock_, args.u32(1), args.u32(2), args.u32(3), args.u64(4), args.u64(5)));
 }
 
+// int32_t shimmer_host_core_logandstream_dock_read_calibration_flags(ShimmerLogAndStreamDock *dock, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value logandstreamDockReadCalibrationFlags(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "logandstreamDockReadCalibrationFlags", a, n, 3);
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_host_core_logandstream_dock_read_calibration_flags(dock_, args.u64(1), args.u64(2)));
+}
+
+// int32_t shimmer_host_core_logandstream_dock_read_calibration_dump(ShimmerLogAndStreamDock *dock, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value logandstreamDockReadCalibrationDump(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "logandstreamDockReadCalibrationDump", a, n, 3);
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_host_core_logandstream_dock_read_calibration_dump(dock_, args.u64(1), args.u64(2)));
+}
+
+// int32_t shimmer_host_core_logandstream_dock_clear_calibration_flag(ShimmerLogAndStreamDock *dock, uint64_t monotonic_ms, uint64_t wall_ms)
+jsi::Value logandstreamDockClearCalibrationFlag(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "logandstreamDockClearCalibrationFlag", a, n, 3);
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
+  return number(shimmer_host_core_logandstream_dock_clear_calibration_flag(dock_, args.u64(1), args.u64(2)));
+}
+
 // int32_t shimmer_host_core_logandstream_dock_state(ShimmerLogAndStreamDock *dock)
 jsi::Value logandstreamDockState(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "logandstreamDockState", a, n, 1);
@@ -5560,6 +5581,9 @@ const CoreFunction kCoreFunctions[] = {
     {"logandstreamDockWriteExpansionBoardId", 5, logandstreamDockWriteExpansionBoardId},
     {"logandstreamDockEnterBootloader", 4, logandstreamDockEnterBootloader},
     {"logandstreamDockWriteExpansionBoard", 6, logandstreamDockWriteExpansionBoard},
+    {"logandstreamDockReadCalibrationFlags", 3, logandstreamDockReadCalibrationFlags},
+    {"logandstreamDockReadCalibrationDump", 3, logandstreamDockReadCalibrationDump},
+    {"logandstreamDockClearCalibrationFlag", 3, logandstreamDockClearCalibrationFlag},
     {"logandstreamDockState", 1, logandstreamDockState},
     {"logandstreamDockNextDeadline", 1, logandstreamDockNextDeadline},
     {"logandstreamDockMacAddress", 1, logandstreamDockMacAddress},
@@ -5944,7 +5968,7 @@ const CoreFunction kCoreFunctions[] = {
     {"neurolynqPortProbeStepText", 3, neurolynqPortProbeStepText},
 };
 
-const size_t kCoreFunctionCount = 703;
+const size_t kCoreFunctionCount = 706;
 
 void freeOwned(Kind kind, void* ptr) {
   switch (kind) {

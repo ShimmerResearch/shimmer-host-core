@@ -40,6 +40,7 @@ from shimmer_host_core.logandstream import (
     ButtonMode,
     Configuration,
     DeviceStatus,
+    DockCalibrationDump,
     DockProtocol,
     DockResult,
     EventChannelStatus,
@@ -1088,6 +1089,10 @@ DOCK_CALLS = {
     "enterbootloader": lambda d, m, w, args: d.enter_bootloader(int(args[0]), m, w),
     "writeboard": lambda d, m, w, args: d.write_expansion_board(int(args[0]), int(args[1]), int(args[2]), m, w),
     "clockwithconfig": lambda d, m, w, args: clock_with_configuration(d, args[0]),
+    # C ABI 48: the docked calibration flag and image in RAM.
+    "readcalibrationflags": lambda d, m, w, args: d.read_calibration_flags(m, w),
+    "readcalibrationdump": lambda d, m, w, args: d.read_calibration_dump(m, w),
+    "clearcalibrationflag": lambda d, m, w, args: d.clear_calibration_flag(m, w),
 }
 
 
@@ -1133,7 +1138,7 @@ def dock_answer(d: DockProtocol, op: str, args: list) -> list:
 
 
 def dock_event_lines(events) -> list:
-    """A dock's events in the trace's form: the protocol's, and its own two from their typed
+    """A dock's events in the trace's form: the protocol's, and its own three from their typed
     results."""
     lines = []
     for e in events:
@@ -1142,6 +1147,9 @@ def dock_event_lines(events) -> list:
         elif e.type is EventType.DOCK_RESULT:
             r = DockResult.of(e)
             lines.append(f"event\tdockresult\t{' '.join(bits(v) for v in r.values)}\t{r.message}")
+        elif e.type is EventType.CALIBRATION_DUMP:
+            c = DockCalibrationDump.of(e)
+            lines.append(f"event\tcalibrationdump\t{' '.join(bits(v) for v in c.values)}\t{c.image.hex()}")
         else:
             lines += event_lines([e], ())
     return lines

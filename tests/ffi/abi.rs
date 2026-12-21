@@ -1451,7 +1451,7 @@ fn the_handshake_checksum_mode_is_set_and_a_mode_above_2_refused() {
 
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_host_core_abi_version(), 47);
+    assert_eq!(shimmer_host_core_abi_version(), 48);
     assert_eq!(
         text(shimmer_host_core_version()),
         env!("CARGO_PKG_VERSION")
@@ -4522,6 +4522,16 @@ fn dock_drain(d: *mut ShimmerLogAndStreamDock) -> Vec<String> {
                         event_text()
                     )
                 }
+                SHIMMER_EVENT_LOGANDSTREAM_CALIBRATION_DUMP => {
+                    let mut len = 0;
+                    let bytes = shimmer_host_core_logandstream_dock_event_bytes(d, &mut len);
+                    let bytes = std::slice::from_raw_parts(bytes, len as usize);
+                    format!(
+                        "event\tcalibrationdump\t{}\t{}",
+                        bits(&dock_values(d)),
+                        hex(bytes)
+                    )
+                }
                 SHIMMER_EVENT_LOGANDSTREAM_FACTORY_TEST_RESULT => format!(
                     "event\tfactorytest\t{}\t{}",
                     bits(&dock_values(d)),
@@ -4840,6 +4850,15 @@ unsafe fn dock_call(d: *mut ShimmerLogAndStreamDock, call: &[&str]) -> i32 {
             shimmer_host_core_logandstream_dock_write_expansion_board(
                 d, board[0], board[1], board[2], mono, wall,
             )
+        }
+        "readcalibrationflags" => {
+            shimmer_host_core_logandstream_dock_read_calibration_flags(d, mono, wall)
+        }
+        "readcalibrationdump" => {
+            shimmer_host_core_logandstream_dock_read_calibration_dump(d, mono, wall)
+        }
+        "clearcalibrationflag" => {
+            shimmer_host_core_logandstream_dock_clear_calibration_flag(d, mono, wall)
         }
         "identity" | "namesunsupported" | "readnames" | "buildnames" | "namecheck"
         | "clocksettime" | "calibrations" | "calibrationwarnings" | "rewrittenbytes" => SHIMMER_OK,
@@ -9238,7 +9257,74 @@ fn the_header_gives_the_abi_47_codes_the_library_uses() {
     ] {
         assert_eq!(number(name), i64::from(code), "{}", name);
     }
-    assert_eq!(number("SHIMMER_HOST_CORE_ABI_VERSION"), 47);
+}
+
+/// ABI 48's codes a binding takes from the header are the library's: the docked calibration
+/// image's event, its three requests, the outcome of an image that kept changing, and the flag.
+#[test]
+fn the_header_gives_the_abi_48_codes_the_library_uses() {
+    let header = fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("include/shimmer_host_core.h"),
+    )
+    .unwrap();
+    let number = |name: &str| -> i64 {
+        let line = header
+            .lines()
+            .find(|l| l.starts_with("#define") && l.split_whitespace().nth(1) == Some(name))
+            .unwrap_or_else(|| panic!("the header does not define {}", name));
+        line.split_whitespace().nth(2).unwrap().parse().unwrap()
+    };
+    for (name, code) in [
+        (
+            "SHIMMER_EVENT_LOGANDSTREAM_CALIBRATION_DUMP",
+            SHIMMER_EVENT_LOGANDSTREAM_CALIBRATION_DUMP,
+        ),
+        (
+            "SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_CALIBRATION_FLAGS",
+            SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_CALIBRATION_FLAGS,
+        ),
+        (
+            "SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_CALIBRATION_DUMP",
+            SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_CALIBRATION_DUMP,
+        ),
+        (
+            "SHIMMER_LOGANDSTREAM_DOCK_REQUEST_CLEAR_CALIBRATION_FLAG",
+            SHIMMER_LOGANDSTREAM_DOCK_REQUEST_CLEAR_CALIBRATION_FLAG,
+        ),
+        (
+            "SHIMMER_LOGANDSTREAM_DOCK_CHANGED_DURING_READ",
+            SHIMMER_LOGANDSTREAM_DOCK_CHANGED_DURING_READ,
+        ),
+        (
+            "SHIMMER_LOGANDSTREAM_DOCK_CALIBRATION_RAM_NEWER",
+            SHIMMER_LOGANDSTREAM_DOCK_CALIBRATION_RAM_NEWER,
+        ),
+        (
+            "SHIMMER_LOGANDSTREAM_DOCK_CALIBRATION_RAM_SIZE",
+            dock::CALIBRATION_RAM_SIZE as i32,
+        ),
+    ] {
+        assert_eq!(number(name), i64::from(code), "{}", name);
+    }
+    assert_eq!(number("SHIMMER_HOST_CORE_ABI_VERSION"), 48);
+}
+
+/// ABI 48's dock calls refuse a null handle and send nothing.
+#[test]
+fn the_calibration_calls_refuse_a_null_dock() {
+    let null = std::ptr::null_mut();
+    assert_eq!(
+        shimmer_host_core_logandstream_dock_read_calibration_flags(null, 1000, 2000),
+        SHIMMER_ERROR_ARGUMENT
+    );
+    assert_eq!(
+        shimmer_host_core_logandstream_dock_read_calibration_dump(null, 1000, 2000),
+        SHIMMER_ERROR_ARGUMENT
+    );
+    assert_eq!(
+        shimmer_host_core_logandstream_dock_clear_calibration_flag(null, 1000, 2000),
+        SHIMMER_ERROR_ARGUMENT
+    );
 }
 
 /// A host replaces an ExG register bank in the configuration handle it is editing, which keeps

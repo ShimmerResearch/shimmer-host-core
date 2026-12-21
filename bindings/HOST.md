@@ -214,7 +214,8 @@ of `LogAndStreamProtocol`'s. The dock protocol has no streaming: the device's id
 clock and configuration, its expansion board's memory (its names are there), the Bluetooth module's
 version and the factory self-test. From C ABI 36 the dock also gives the calibrations the
 configuration holds, what to tell a person about them and the bytes the firmware rewrites, as a
-connection gives them (`dock_calibration_*`, `dock_config_rewritten_range_*`).
+connection gives them (`dock_calibration_*`, `dock_config_rewritten_range_*`). From C ABI 48 it
+reads the calibration a docked unit holds in RAM (below).
 
 **The port's settings:**
 
@@ -239,6 +240,48 @@ Shimmer3R's USB-C port it answers only the first frame of a USB transfer: the pr
 a time); call `tick` when `next_deadline` is due (each request waits 500 ms, the Java driver's
 `SERIAL_PORT_TIMEOUT`); and call `link_lost` when the port goes away (unplugged, undocked, a read or
 write that fails). The device answers nothing while it boots, and a docked device does not log.
+
+#### The calibration a docked unit holds in RAM
+
+While a unit is docked its SD card is the host's, so a calibration written over Bluetooth then
+stays in RAM, and the unit sets a flag. At undock a set flag writes the image in RAM over the card's
+calibration file, `/Calibration/calib_<XXXX>`. A host that reads that file while the unit is docked
+may read one that is about to be replaced, and a file it writes there may be overwritten. From C
+ABI 48 `DockProtocol` reads the flag and the image, and clears the flag
+(`read_calibration_flags`, `read_calibration_dump`, `clear_calibration_flag`;
+[docs/SHIMMER3_DOCKS.md](../docs/SHIMMER3_DOCKS.md#the-docked-calibration) has the requests). A host
+that writes the card's calibration file while a unit is docked does this, in this order:
+
+1. **Read the flag:** `read_calibration_flags`. Its CALIBRATION_DUMP event gives the flags and the
+   change count, and its result's text says what the flag means.
+2. **If the flag is set** (`CALIBRATION_RAM_NEWER`), read the image: `read_calibration_dump`. It
+   reads the image in pages, and from the start again if the count moves between two pages, which
+   means a Bluetooth write landed between them. After three reads that each changed it ends
+   `CHANGED_DURING_READ`, and the host tries again later. If the flag is clear, the card's file is
+   the unit's calibration, and the host goes on to step 4.
+3. **Give the image to the configuration after the card's file,** so that where both hold a
+   calibration, the one in RAM is in force: the card's file first, then the image, each through the
+   configuration's call that applies a calibration dump (`config_apply_calibration_dump`, which
+   DEV-1801 adds to the C ABI and is not merged yet).
+4. **Write the configuration and the calibration file to the card.**
+5. **Clear the flag:** `clear_calibration_flag`, last. At undock the unit then loads the card's
+   file into RAM and rebuilds InfoMem from it, its normal path.
+
+**A Bluetooth write during the flow.** Clearing the flag does not check the count, so a calibration
+written over Bluetooth after step 2's read and before step 5 is lost at undock: the unit loads the
+card's file, which does not have it. Just before step 5, read the flag again, and if the count is
+not the one the image was read with, start again from step 2. That leaves a window one request
+long. A host that also holds the unit's Bluetooth link closes it by writing no calibration over
+Bluetooth until the flow is done.
+
+**Firmware without the property** answers each request BAD_CMD: the result is BAD_COMMAND, its text
+says "not supported", and the dock stays READY. This is not an error: the firmware cannot say
+whether undocking will write over the file. A host that writes the file then tells the person so,
+and that undocking and docking again first makes the card's file the unit's.
+
+*Added in C ABI 48 (DEV-1827), in every binding. Tests: `tests/logandstream/dock.rs` and the four
+`dock_calibration_dump_*` traces. No Capture app runs this flow yet, and none of it has run on a
+device.*
 
 ### The base's link (Base6, Base15)
 

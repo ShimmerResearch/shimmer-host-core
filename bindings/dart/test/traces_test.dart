@@ -450,6 +450,10 @@ Output? dockCall(DockProtocol d, String op, int m, int w, List<String> args) => 
     monotonicMs: m,
     wallMs: w,
   ),
+  // The docked calibration (C ABI 48).
+  'readcalibrationflags' => d.readCalibrationFlags(monotonicMs: m, wallMs: w),
+  'readcalibrationdump' => d.readCalibrationDump(monotonicMs: m, wallMs: w),
+  'clearcalibrationflag' => d.clearCalibrationFlag(monotonicMs: m, wallMs: w),
   _ => null,
 };
 
@@ -868,6 +872,11 @@ List<String> eventLines(List<Event> events, List<Channel> channels) {
         // From the typed result, so that its reading of the codes is checked too.
         final r = e.dock!;
         lines.add('event\tdockresult\t${r.values.map(bits).join(' ')}\t${r.message}');
+      case EventType.calibrationDump:
+        // From the typed view (C ABI 48), so that its reading of the values is checked too.
+        final c = e.calibrationDump!;
+        expect(c.ramNewer, c.flags & 1 == 1);
+        lines.add('event\tcalibrationdump\t${typed([c.flags, c.count])}\t${hex(c.image)}');
       case EventType.occupancy:
         // From the typed fields, so that their reading of the values is checked too.
         lines.add('event\toccupancy\t${e.occupancy!.map((o) => bits(o ? 1 : 0)).join(' ')}');

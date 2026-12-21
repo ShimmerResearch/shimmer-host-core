@@ -17,6 +17,10 @@ public enum DockRequest: Int32, CaseIterable, Sendable {
     case readClockSetTime = 8
     case writeExpansionBoardId = 9
     case enterBootloader = 10
+    /// The docked calibration (C ABI 48).
+    case readCalibrationFlags = 11
+    case readCalibrationDump = 12
+    case clearCalibrationFlag = 13
 }
 
 /// How it ended, by the C ABI's fixed codes (SHIMMER_DOCK_).
@@ -36,6 +40,9 @@ public enum DockOutcome: Int32, CaseIterable, Sendable {
     case malformedReply = 6
     /// The link was lost, or the protocol failed, first.
     case unfinished = 7
+    /// The calibration image changed during each of three reads (C ABI 48): a Bluetooth write
+    /// landed between its pages every time.
+    case changedDuringRead = 8
 }
 
 /// How a `DockProtocol` request ended (`Event.dock`): every call but `connect` and
@@ -63,11 +70,40 @@ public struct DockResult: Equatable, Sendable {
     }
 }
 
+/// The docked unit's calibration in RAM, as a CALIBRATION_DUMP gives it (`Event.calibrationDump`,
+/// C ABI 48): its flags and change count, and the image `DockProtocol.readCalibrationDump` read.
+public struct DockCalibrationDump: Equatable, Sendable {
+    /// The flags; bit 0 is `DockProtocol.calibrationRamNewer` (`ramNewer`).
+    public var flags: Int
+    /// The count of changes to the image since the unit booted, 8 bits and wrapping.
+    public var count: Int
+    /// The image: its two length bytes and as many as they say, a calibration dump as the card's
+    /// calibration file holds one (`CalibrationCodecs.parseDump(_:)` reads it). Empty for
+    /// `DockProtocol.readCalibrationFlags`, which reads the flags alone.
+    public var image: Data
+
+    /// The flags' bit 0: undocking will write the image in RAM over the card's calibration file.
+    /// Clear, the card's file is the unit's calibration.
+    public var ramNewer: Bool { flags & DockProtocol.calibrationRamNewer != 0 }
+
+    public init(flags: Int, count: Int, image: Data) {
+        self.flags = flags
+        self.count = count
+        self.image = image
+    }
+
+    /// From CALIBRATION_DUMP's values and bytes; nil without its two values.
+    public init?(values v: [Double], image: Data?) {
+        guard v.count >= 2, let flags = Int(exactly: v[0]), let count = Int(exactly: v[1]) else { return nil }
+        self.init(flags: flags, count: count, image: image ?? Data())
+    }
+}
+
 /// The dock protocol: what a Shimmer3R speaks over its USB-C port, and a docked Shimmer3 over its
 /// dock's UART, as the Java driver's CommsProtocolWiredShimmerViaDock speaks it. A different
 /// protocol from the Bluetooth one, with no streaming: the device's identity, its configuration,
 /// battery and clock, its expansion board's memory (where its names are), the Bluetooth module's
-/// version and the factory self-test.
+/// version, the factory self-test and (C ABI 48) the calibration in its RAM.
 ///
 /// Driven as `LogAndStreamProtocol` is: the host opens the serial port (bindings/HOST.md), calls
 /// `connect()`, passes every chunk it reads to `receive(_:)`, calls `tick()` when `nextDeadline` is
@@ -80,6 +116,11 @@ public struct DockResult: Equatable, Sendable {
 public final class DockProtocol {
     /// The expansion board memory the dock reaches: host offsets 0 to 2031.
     public static let expansionBoardMemorySize = Int(SHIMMER_LOGANDSTREAM_DOCK_EXPANSION_BOARD_MEMORY_SIZE)
+    /// The calibration flags' bit 0 (C ABI 48): undocking will write the image in RAM over the
+    /// card's calibration file (`DockCalibrationDump.ramNewer`).
+    public static let calibrationRamNewer = Int(SHIMMER_LOGANDSTREAM_DOCK_CALIBRATION_RAM_NEWER)
+    /// The most calibration image the unit holds in RAM, in bytes (C ABI 48).
+    public static let calibrationRamSize = Int(SHIMMER_LOGANDSTREAM_DOCK_CALIBRATION_RAM_SIZE)
     /// Where the name record is in that memory, and its size.
     public static let nameRecordOffset = UInt32(SHIMMER_LOGANDSTREAM_NAME_RECORD_OFFSET)
     public static let nameRecordSize = UInt32(SHIMMER_LOGANDSTREAM_NAME_RECORD_SIZE)
@@ -236,6 +277,37 @@ public final class DockProtocol {
         try call(monotonicMs, wallMs) {
             shimmer_host_core_logandstream_dock_write_expansion_board($0, boardId, revision, specialRevision, $1, $2)
         }
+    }
+
+    // MARK: The docked calibration (C ABI 48)
+
+    // While a unit is docked the card is the host's, so a calibration written over Bluetooth stays
+    // in RAM and the unit sets a flag; undocking then writes the image in RAM over the card's
+    // calibration file. Firmware without it answers each BAD_CMD: `.badCommand`, its message saying
+    // it is not supported, and the dock stays READY.
+
+    /// READ CALIB_DUMP with length 0 (C ABI 48): a CALIBRATION_DUMP with the flags and the change
+    /// count and no image (`Event.calibrationDump`), then its result, whose message says what the
+    /// flag means.
+    public func readCalibrationFlags(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs, wallMs) { shimmer_host_core_logandstream_dock_read_calibration_flags($0, $1, $2) }
+    }
+
+    /// Reads the calibration image in the unit's RAM, whole (C ABI 48): READ CALIB_DUMP in pages of
+    /// 128 from offset 0, for as long as its first two bytes say; one CALIBRATION_DUMP with the
+    /// image, then its result. If the change count moves between pages, a Bluetooth write landed
+    /// between them: a DISCARDED, and the image is read again from offset 0; after three reads that
+    /// each changed, `.changedDuringRead`. A length past `calibrationRamSize` ends `.malformedReply`.
+    public func readCalibrationDump(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs, wallMs) { shimmer_host_core_logandstream_dock_read_calibration_dump($0, $1, $2) }
+    }
+
+    /// WRITE CALIB_DUMP 0 (C ABI 48): clears the flag, so that at undock the unit loads the card's
+    /// calibration file rather than writing its image in RAM over it. Clear it only once the file
+    /// the unit should take is written: cleared before, a calibration written over Bluetooth while
+    /// docked is given up.
+    public func clearCalibrationFlag(monotonicMs: UInt64? = nil, wallMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs, wallMs) { shimmer_host_core_logandstream_dock_clear_calibration_flag($0, $1, $2) }
     }
 
     // MARK: Queries

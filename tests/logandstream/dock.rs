@@ -19,15 +19,16 @@ use shimmer_host_core::common::factory_test::{FactoryTestOutcome, FactoryTestVer
 use shimmer_host_core::common::frame::{
     request_frame, DockOutcome, ACK_RESPONSE, BAD_ARG_RESPONSE, BAD_CMD_RESPONSE, BAD_CRC_RESPONSE,
     COMPONENT_BAT, COMPONENT_DAUGHTER_CARD, COMPONENT_MAIN_PROCESSOR, DATA_RESPONSE,
-    PROPERTY_BAT_VALUE, PROPERTY_CARD_ID, PROPERTY_CURR_LOCAL_TIME, PROPERTY_ENTER_BOOTLOADER,
-    PROPERTY_INFOMEM, PROPERTY_MAC, PROPERTY_RTC_CFG_TIME, PROPERTY_VER, READ, REPLY_TIMEOUT_MS,
-    WRITE,
+    PROPERTY_BAT_VALUE, PROPERTY_CALIB_DUMP, PROPERTY_CARD_ID, PROPERTY_CURR_LOCAL_TIME,
+    PROPERTY_ENTER_BOOTLOADER, PROPERTY_INFOMEM, PROPERTY_MAC, PROPERTY_RTC_CFG_TIME, PROPERTY_VER,
+    READ, REPLY_TIMEOUT_MS, WRITE,
 };
 use shimmer_host_core::common::state::State;
 use shimmer_host_core::common::time::Time;
 use shimmer_host_core::logandstream::configure::Configuration;
 use shimmer_host_core::logandstream::dock::{
-    DockEvent, DockOutput, DockProtocol, DockRequest, COMPONENT_RADIO_BLUETOOTH, COMPONENT_TEST,
+    DockEvent, DockOutput, DockProtocol, DockRequest, CALIBRATION_DUMP_READS,
+    CALIBRATION_RAM_NEWER, CALIBRATION_RAM_SIZE, COMPONENT_RADIO_BLUETOOTH, COMPONENT_TEST,
     EXPANSION_BOARD_MEMORY_SIZE, PROPERTY_BT_FW_VER, PROPERTY_CARD_MEM,
 };
 use shimmer_host_core::logandstream::factory_test::{FactoryTestReport, FACTORY_TEST_LIMIT_MS};
@@ -65,12 +66,14 @@ fn short_reply(code: u8) -> Vec<u8> {
     frame
 }
 
-/// A recorded unit's identity and configuration, as its Bluetooth handshake read them.
+/// A recorded unit's identity, configuration and calibration dump, as its Bluetooth handshake read
+/// them.
 struct Unit {
     hardware: u8,
     firmware: (u16, u8, u8),
     board: [u8; 3],
     config: Vec<u8>,
+    calibration_dump: Vec<u8>,
 }
 
 fn recorded(session: &str) -> Unit {
@@ -82,6 +85,44 @@ fn recorded(session: &str) -> Unit {
         firmware: m.firmware_version,
         board: m.expansion_board,
         config: m.config.clone(),
+        calibration_dump: p
+            .calibration_dump()
+            .expect("the handshake read it")
+            .to_vec(),
+    }
+}
+
+/// The calibration image in RAM as the firmware's CALIB_DUMP gives it (log-and-stream-common
+/// DEV-1826, `docs/SHIMMER3_DOCK_PROTOCOL.md` §4.5): SHIMMER_CALIB_RAM_MAX bytes, the flag that
+/// says undocking writes them over the card's file, and the count of changes since boot.
+struct CalibrationRam {
+    image: Vec<u8>,
+    flags: u8,
+    count: u8,
+    /// The offsets of page reads before which a calibration written over Bluetooth lands, each
+    /// once: the image changes, the count moves and the flag is set (ShimBt_updateCalibDumpFile
+    /// while docked).
+    written_before: Vec<usize>,
+}
+
+impl CalibrationRam {
+    fn of(dump: &[u8]) -> Self {
+        let mut image = dump.to_vec();
+        image.resize(CALIBRATION_RAM_SIZE, 0);
+        CalibrationRam {
+            image,
+            flags: 0,
+            count: 7,
+            written_before: Vec::new(),
+        }
+    }
+
+    /// A calibration written over Bluetooth while docked: the first record's first byte of
+    /// payload changes, as a sensor's offset would.
+    fn written_over_bluetooth(&mut self) {
+        self.image[22] = self.image[22].wrapping_add(1);
+        self.count = self.count.wrapping_add(1);
+        self.flags |= CALIBRATION_RAM_NEWER;
     }
 }
 
@@ -114,6 +155,9 @@ struct Device {
     cut: usize,
     /// Identity page writes acknowledged but not made, as when the EEPROM write fails.
     card_id_kept: bool,
+    /// The calibration image in RAM; None for firmware before DEV-1826, which answers CALIB_DUMP
+    /// with BAD_CMD as it does any property it lacks.
+    calibration: Option<CalibrationRam>,
     /// Every frame received.
     requests: Vec<Vec<u8>>,
 }
@@ -154,6 +198,7 @@ impl Device {
             corrects: Vec::new(),
             cut: 0,
             card_id_kept: false,
+            calibration: Some(CalibrationRam::of(&unit.calibration_dump)),
             requests: Vec::new(),
         }
     }
@@ -283,6 +328,36 @@ impl Device {
                 if self.version[0] == SHIMMER_3R =>
             {
                 self.bootloader = Some(data[0]);
+                short_reply(ACK_RESPONSE)
+            }
+            // DEV-1826: LEN 5, the bounds of ShimCalib_ramRead; the flags and the count lead.
+            (READ, COMPONENT_MAIN_PROCESSOR, PROPERTY_CALIB_DUMP) if self.calibration.is_some() => {
+                if length != 5 {
+                    return short_reply(BAD_ARG_RESPONSE);
+                }
+                let (n, at) = (data[0] as usize, offset16(data));
+                if n > 128 || at > CALIBRATION_RAM_SIZE - 1 || n + at > CALIBRATION_RAM_SIZE {
+                    return short_reply(BAD_ARG_RESPONSE);
+                }
+                let ram = self.calibration.as_mut().unwrap();
+                if n > 0 {
+                    if let Some(i) = ram.written_before.iter().position(|&o| o == at) {
+                        ram.written_before.remove(i);
+                        ram.written_over_bluetooth();
+                    }
+                }
+                let mut payload = vec![ram.flags, ram.count];
+                payload.extend_from_slice(&ram.image[at..at + n]);
+                reply(&payload)
+            }
+            // DEV-1826: LEN 3, and only 0, which clears the flag.
+            (WRITE, COMPONENT_MAIN_PROCESSOR, PROPERTY_CALIB_DUMP)
+                if self.calibration.is_some() =>
+            {
+                if length != 3 || data[0] != 0 {
+                    return short_reply(BAD_ARG_RESPONSE);
+                }
+                self.calibration.as_mut().unwrap().flags = 0;
                 short_reply(ACK_RESPONSE)
             }
             (WRITE, COMPONENT_TEST, suite) if suite < 4 => {
@@ -3106,4 +3181,418 @@ fn the_bootloader_entry_refused_on_a_shimmer3_is_traced() {
     assert!(out.writes.is_empty());
     assert_eq!(one_result(&out.events).1, DockOutcome::BadCommand);
     assert_eq!(p.state(), State::Ready);
+}
+
+// --- The calibration image in RAM (C ABI 48, DEV-1827) ----------------------------------------
+//
+// log-and-stream-common's UART_PROP_CALIB_DUMP (DEV-1826): the flag that says undocking writes the
+// image in RAM over the card's calibration file, the count of changes to the image, the image in
+// pages, and the clear. The Java driver has no such property, so the reference is the firmware:
+// `Comms/shimmer_dock_usart.c` and `docs/SHIMMER3_DOCK_PROTOCOL.md` §4.5, whose frames, CRCs
+// included, are the ones below. No unit has run it yet: the device is scripted after the handler.
+
+/// Every CALIBRATION_DUMP: the flags, the count and the bytes.
+fn calibration_dumps(events: &[DockEvent]) -> Vec<(u8, u8, Vec<u8>)> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            DockEvent::CalibrationDump {
+                flags,
+                count,
+                bytes,
+            } => Some((*flags, *count, bytes.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The offset and length of every CALIB_DUMP read the device received, in order.
+fn calibration_reads(dev: &Device) -> Vec<(usize, usize)> {
+    dev.requests
+        .iter()
+        .filter(|f| f[1] == READ && f[3] == COMPONENT_MAIN_PROCESSOR && f[4] == PROPERTY_CALIB_DUMP)
+        .map(|f| (u16::from_le_bytes([f[6], f[7]]) as usize, f[5] as usize))
+        .collect()
+}
+
+/// The pages of an image of `length` bytes, as the library asks for them: 128 from offset 0, then
+/// the rest.
+fn pages(length: usize) -> Vec<(usize, usize)> {
+    let mut pages = vec![(0, 128)];
+    pages.extend(
+        (128..length)
+            .step_by(128)
+            .map(|at| (at, 128.min(length - at))),
+    );
+    pages
+}
+
+fn discarded(events: &[DockEvent]) -> Vec<String> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            DockEvent::Discarded(why) => Some(why.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+const FLAG_CLEAR_7: &str =
+    "the flag is clear: the card's calibration file is the unit's calibration (change count 7)";
+
+/// The frames §4.5 gives: the library writes the documented requests, and reads the documented
+/// replies, the flag clear with count 7 and set with count 9, the clear's ACK, and older
+/// firmware's BAD_CMD.
+#[test]
+fn the_calibration_requests_and_replies_are_the_documented_frames() {
+    let mut dev = Device::shimmer3r();
+    let (mut p, now, _) = connected(&mut dev);
+
+    let out = p.read_calibration_flags(time(now));
+    assert_eq!(out.writes, vec![unhex("24 03 05 01 0D 00 00 00 57 42")]);
+    let out = p.receive(&unhex("24 02 04 01 0D 00 07 01 26"), time(now + 5));
+    assert_eq!(calibration_dumps(&out.events), vec![(0, 7, Vec::new())]);
+    assert_eq!(
+        one_result(&out.events),
+        (
+            DockRequest::ReadCalibrationFlags,
+            DockOutcome::Complete,
+            FLAG_CLEAR_7.to_string()
+        )
+    );
+
+    p.read_calibration_flags(time(now + 10));
+    let out = p.receive(&unhex("24 02 04 01 0D 01 09 3E 32"), time(now + 15));
+    assert_eq!(calibration_dumps(&out.events), vec![(1, 9, Vec::new())]);
+    assert_eq!(
+        one_result(&out.events).2,
+        "the flag is set: undocking writes the calibration image in RAM over the card's \
+         calibration file (change count 9)"
+    );
+
+    let out = p.read_calibration_dump(time(now + 20));
+    assert_eq!(out.writes, vec![unhex("24 03 05 01 0D 80 00 00 0D 79")]);
+    // A fresh image (ShimCalib_init): its length, 8, is the version header alone.
+    let mut page = unhex("00 07  08 00  0A 00 03 00 01 00 01 20");
+    page.resize(2 + 128, 0);
+    let out = p.receive(
+        &data_response(COMPONENT_MAIN_PROCESSOR, PROPERTY_CALIB_DUMP, &page),
+        time(now + 25),
+    );
+    assert!(out.writes.is_empty(), "one page holds it: {:?}", out.writes);
+    assert_eq!(
+        calibration_dumps(&out.events),
+        vec![(0, 7, page[2..12].to_vec())]
+    );
+    assert_eq!(
+        one_result(&out.events).2,
+        format!(
+            "10 byte(s) of the calibration image in RAM read; {}",
+            FLAG_CLEAR_7
+        )
+    );
+
+    let out = p.clear_calibration_flag(time(now + 30));
+    assert_eq!(out.writes, vec![unhex("24 01 03 01 0D 00 F2 CD")]);
+    let out = p.receive(&unhex("24 FF D9 B2"), time(now + 35));
+    assert_eq!(
+        one_result(&out.events),
+        (
+            DockRequest::ClearCalibrationFlag,
+            DockOutcome::Complete,
+            "cleared: at undock the unit loads the card's calibration file".to_string()
+        )
+    );
+
+    p.read_calibration_flags(time(now + 40));
+    let out = p.receive(&unhex("24 FC BA 82"), time(now + 45));
+    let (request, outcome, text) = one_result(&out.events);
+    assert_eq!(
+        (request, outcome),
+        (DockRequest::ReadCalibrationFlags, DockOutcome::BadCommand)
+    );
+    assert!(text.contains("not supported"), "{}", text);
+    assert!(errors(&out.events).is_empty());
+    assert_eq!(p.state(), State::Ready);
+}
+
+/// The image is read in pages of 128 from offset 0 for as long as its first two bytes say, and
+/// given whole, as the card's file holds it: each recorded unit's own dump, and an image that
+/// fills the unit's 1024 bytes, whose last page ends at the firmware's bound.
+#[test]
+fn the_calibration_image_is_read_in_pages_for_as_long_as_its_length_says() {
+    let mut full = vec![0x5A; CALIBRATION_RAM_SIZE];
+    full[..2].copy_from_slice(&(CALIBRATION_RAM_SIZE as u16 - 2).to_le_bytes());
+    for (unit, image) in [
+        (recorded(SHIMMER3R_SESSION), None),
+        (recorded(SHIMMER3_SESSION), None),
+        (recorded(SHIMMER3R_SESSION), Some(full)),
+    ] {
+        let mut dev = Device::of(&unit);
+        if let Some(image) = &image {
+            dev.calibration = Some(CalibrationRam::of(image));
+        }
+        let dump = image.unwrap_or_else(|| unit.calibration_dump.clone());
+        assert!(dump.len() > 128, "more than one page: {}", dump.len());
+        let (mut p, mut now, _) = connected(&mut dev);
+        let out = p.read_calibration_dump(time(now));
+        let events = run(&mut p, &mut dev, out, &mut now);
+        assert_eq!(calibration_reads(&dev), pages(dump.len()));
+        assert_eq!(calibration_dumps(&events), vec![(0, 7, dump.clone())]);
+        assert_eq!(
+            one_result(&events),
+            (
+                DockRequest::ReadCalibrationDump,
+                DockOutcome::Complete,
+                format!(
+                    "{} byte(s) of the calibration image in RAM read; {}",
+                    dump.len(),
+                    FLAG_CLEAR_7
+                )
+            )
+        );
+    }
+}
+
+/// A calibration written over Bluetooth between two pages moves the count: the image is read
+/// again from offset 0, and the result is the image after the write, the flag set.
+#[test]
+fn an_image_written_over_bluetooth_between_its_pages_is_read_again() {
+    let mut dev = Device::shimmer3r();
+    let length = recorded(SHIMMER3R_SESSION).calibration_dump.len();
+    dev.calibration.as_mut().unwrap().written_before = vec![256];
+    let (mut p, mut now, _) = connected(&mut dev);
+    let out = p.read_calibration_dump(time(now));
+    let events = run(&mut p, &mut dev, out, &mut now);
+    let mut asked = pages(length)[..3].to_vec();
+    asked.extend(pages(length));
+    assert_eq!(calibration_reads(&dev), asked);
+    assert_eq!(
+        discarded(&events),
+        vec![
+            "the calibration image changed while it was read (its change count went from 7 to 8 \
+             at offset 256); reading it again"
+                .to_string()
+        ]
+    );
+    let ram = dev.calibration.as_ref().unwrap();
+    assert_eq!(
+        calibration_dumps(&events),
+        vec![(CALIBRATION_RAM_NEWER, 8, ram.image[..length].to_vec())]
+    );
+    let (request, outcome, text) = one_result(&events);
+    assert_eq!(
+        (request, outcome),
+        (DockRequest::ReadCalibrationDump, DockOutcome::Complete)
+    );
+    assert!(text.contains("the flag is set"), "{}", text);
+}
+
+/// An image that changes during every read is given up after `CALIBRATION_DUMP_READS` reads:
+/// CHANGED_DURING_READ, and no image.
+#[test]
+fn an_image_that_changes_during_every_read_ends_changed_during_read() {
+    let mut dev = Device::shimmer3r();
+    dev.calibration.as_mut().unwrap().written_before = vec![128; CALIBRATION_DUMP_READS as usize];
+    let (mut p, mut now, _) = connected(&mut dev);
+    let out = p.read_calibration_dump(time(now));
+    let events = run(&mut p, &mut dev, out, &mut now);
+    assert_eq!(
+        calibration_reads(&dev),
+        [(0, 128), (128, 128)].repeat(CALIBRATION_DUMP_READS as usize)
+    );
+    assert_eq!(
+        discarded(&events).len(),
+        CALIBRATION_DUMP_READS as usize - 1
+    );
+    assert!(calibration_dumps(&events).is_empty());
+    assert_eq!(
+        one_result(&events),
+        (
+            DockRequest::ReadCalibrationDump,
+            DockOutcome::ChangedDuringRead,
+            "calibration dump read: the image changed while it was read, each of 3 times (its \
+             change count moved between its pages)"
+                .to_string()
+        )
+    );
+    assert_eq!(p.state(), State::Ready);
+}
+
+/// A length past the unit's 1024 bytes, as an erased image's 0xFFFF reads, cannot be read: the
+/// read ends MALFORMED_REPLY after its first page. A reply of another length than asked is
+/// malformed too.
+#[test]
+fn a_calibration_reply_that_cannot_hold_the_image_is_malformed() {
+    let mut dev = Device::shimmer3r();
+    dev.calibration.as_mut().unwrap().image[..2].copy_from_slice(&[0xFF, 0xFF]);
+    let (mut p, mut now, _) = connected(&mut dev);
+    let out = p.read_calibration_dump(time(now));
+    let events = run(&mut p, &mut dev, out, &mut now);
+    assert_eq!(calibration_reads(&dev), vec![(0, 128)]);
+    assert!(calibration_dumps(&events).is_empty());
+    assert_eq!(
+        one_result(&events),
+        (
+            DockRequest::ReadCalibrationDump,
+            DockOutcome::MalformedReply,
+            "calibration dump read: the reply to READ MAIN_PROCESSOR CALIB_DUMP 128@0: the \
+             image's length reads 65537 byte(s), more than the 1024 the unit holds"
+                .to_string()
+        )
+    );
+
+    p.read_calibration_flags(time(now));
+    let out = p.receive(
+        &data_response(COMPONENT_MAIN_PROCESSOR, PROPERTY_CALIB_DUMP, &[0x01]),
+        time(now + 5),
+    );
+    let (_, outcome, text) = one_result(&out.events);
+    assert_eq!(outcome, DockOutcome::MalformedReply);
+    assert!(
+        text.ends_with("1 byte(s); the flags, the change count and 0 byte(s) were asked for"),
+        "{}",
+        text
+    );
+    assert!(calibration_dumps(&out.events).is_empty());
+}
+
+/// Firmware before DEV-1826 answers each with BAD_CMD: not supported, said so, and nothing else
+/// changes. The protocol stays READY and the next call goes.
+#[test]
+fn firmware_without_the_property_is_not_supported_rather_than_failed() {
+    for dev in [Device::shimmer3r(), Device::shimmer3()] {
+        let mut dev = dev;
+        dev.calibration = None;
+        let (mut p, mut now, _) = connected(&mut dev);
+        let mut out = p.read_calibration_flags(time(now));
+        let more = p.read_calibration_dump(time(now));
+        out.events.extend(more.events);
+        let more = p.clear_calibration_flag(time(now));
+        out.events.extend(more.events);
+        let more = p.read_battery(time(now));
+        out.events.extend(more.events);
+        let events = run(&mut p, &mut dev, out, &mut now);
+        let all = results(&events);
+        let what = [
+            (DockRequest::ReadCalibrationFlags, "calibration flags read"),
+            (DockRequest::ReadCalibrationDump, "calibration dump read"),
+            (DockRequest::ClearCalibrationFlag, "calibration flag clear"),
+        ];
+        for (i, (request, what)) in what.into_iter().enumerate() {
+            assert_eq!(
+                all[i],
+                (
+                    request,
+                    DockOutcome::BadCommand,
+                    format!(
+                        "{}: not supported; this firmware answers BAD_CMD, so it cannot say \
+                         whether undocking will write its calibration over the card's file",
+                        what
+                    )
+                )
+            );
+        }
+        assert_eq!(all[3].1, DockOutcome::Complete, "the battery after them");
+        assert!(errors(&events).is_empty());
+        assert!(calibration_dumps(&events).is_empty());
+        assert_eq!(p.state(), State::Ready);
+    }
+}
+
+/// The flag set by a calibration written over Bluetooth, read, then cleared: the flags read
+/// again say clear, the count where it was. The SET is the one byte 0, LEN 3.
+#[test]
+fn the_flag_cleared_reads_clear_with_the_count_unchanged() {
+    let mut dev = Device::shimmer3();
+    dev.calibration.as_mut().unwrap().written_over_bluetooth();
+    let (mut p, mut now, _) = connected(&mut dev);
+    let out = p.read_calibration_flags(time(now));
+    let events = run(&mut p, &mut dev, out, &mut now);
+    assert_eq!(
+        calibration_dumps(&events),
+        vec![(CALIBRATION_RAM_NEWER, 8, Vec::new())]
+    );
+    let out = p.clear_calibration_flag(time(now));
+    let events = run(&mut p, &mut dev, out, &mut now);
+    assert_eq!(one_result(&events).1, DockOutcome::Complete);
+    assert_eq!(dev.calibration.as_ref().unwrap().flags, 0);
+    let out = p.read_calibration_flags(time(now));
+    let events = run(&mut p, &mut dev, out, &mut now);
+    assert_eq!(calibration_dumps(&events), vec![(0, 8, Vec::new())]);
+}
+
+/// A docked Shimmer3R's flow, as `bindings/HOST.md` gives it: the flags (clear), the image read
+/// with a calibration written over Bluetooth landing between its pages, the flags (set), the
+/// clear, and the flags again.
+#[test]
+fn a_shimmer3rs_calibration_image_read_and_its_flag_cleared_are_traced() {
+    let mut dev = Device::shimmer3r();
+    let (mut p, mut now) = traced("dock_calibration_dump_shimmer3r", &mut dev);
+    let out = p.read_calibration_flags(now);
+    run(&mut p, &mut dev, out, &mut now);
+    dev.calibration.as_mut().unwrap().written_before = vec![256];
+    let out = p.read_calibration_dump(now);
+    let events = run(&mut p, &mut dev, out, &mut now);
+    assert_eq!(discarded(&events).len(), 1);
+    assert_eq!(outcomes(&events), vec![DockOutcome::Complete]);
+    let out = p.read_calibration_flags(now);
+    run(&mut p, &mut dev, out, &mut now);
+    let out = p.clear_calibration_flag(now);
+    run(&mut p, &mut dev, out, &mut now);
+    let out = p.read_calibration_flags(now);
+    let events = run(&mut p, &mut dev, out, &mut now);
+    assert_eq!(calibration_dumps(&events), vec![(0, 8, Vec::new())]);
+}
+
+/// A docked Shimmer3's: the flags, the image and the clear.
+#[test]
+fn a_docked_shimmer3s_calibration_image_is_traced() {
+    let mut dev = Device::shimmer3();
+    let (mut p, mut now) = traced("dock_calibration_dump_shimmer3", &mut dev);
+    for call in [
+        TracedDock::read_calibration_flags,
+        TracedDock::read_calibration_dump,
+        TracedDock::clear_calibration_flag,
+    ] {
+        let out = call(&mut p, now);
+        let events = run(&mut p, &mut dev, out, &mut now);
+        assert_eq!(outcomes(&events), vec![DockOutcome::Complete]);
+    }
+}
+
+/// Firmware before DEV-1826: each answered BAD_CMD, not supported, and a battery read after them.
+#[test]
+fn the_calibration_requests_not_supported_are_traced() {
+    let mut dev = Device::shimmer3();
+    dev.calibration = None;
+    let (mut p, mut now) = traced("dock_calibration_dump_not_supported", &mut dev);
+    for call in [
+        TracedDock::read_calibration_flags,
+        TracedDock::read_calibration_dump,
+        TracedDock::clear_calibration_flag,
+    ] {
+        let out = call(&mut p, now);
+        let events = run(&mut p, &mut dev, out, &mut now);
+        assert_eq!(outcomes(&events), vec![DockOutcome::BadCommand]);
+    }
+    let out = p.read_battery(now);
+    let events = run(&mut p, &mut dev, out, &mut now);
+    assert_eq!(outcomes(&events), vec![DockOutcome::Complete]);
+}
+
+/// An image that changes during each of its three reads, then one whose length reads past the
+/// unit's RAM.
+#[test]
+fn a_calibration_image_changing_or_too_long_is_traced() {
+    let mut dev = Device::shimmer3r();
+    let (mut p, mut now) = traced("dock_calibration_dump_changed_or_too_long", &mut dev);
+    dev.calibration.as_mut().unwrap().written_before = vec![128; CALIBRATION_DUMP_READS as usize];
+    let out = p.read_calibration_dump(now);
+    let events = run(&mut p, &mut dev, out, &mut now);
+    assert_eq!(outcomes(&events), vec![DockOutcome::ChangedDuringRead]);
+    dev.calibration.as_mut().unwrap().image[..2].copy_from_slice(&[0xFF, 0xFF]);
+    let out = p.read_calibration_dump(now);
+    let events = run(&mut p, &mut dev, out, &mut now);
+    assert_eq!(outcomes(&events), vec![DockOutcome::MalformedReply]);
 }

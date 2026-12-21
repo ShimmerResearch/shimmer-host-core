@@ -504,6 +504,9 @@ export interface Exports {
     mono: Time,
     wall: Time,
   ): number;
+  shimmer_host_core_logandstream_dock_read_calibration_flags(d: Handle, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_dock_read_calibration_dump(d: Handle, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_dock_clear_calibration_flag(d: Handle, mono: Time, wall: Time): number;
   shimmer_host_core_logandstream_dock_state(d: Handle): number;
   shimmer_host_core_logandstream_dock_next_deadline(d: Handle): bigint;
   shimmer_host_core_logandstream_dock_mac_address(d: Handle): Ptr;
@@ -2687,6 +2690,18 @@ export class WasmCore implements Core {
       BigInt(monotonicMs),
       BigInt(wallMs),
     );
+  }
+
+  logandstreamDockReadCalibrationFlags(d: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_logandstream_dock_read_calibration_flags(d, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  logandstreamDockReadCalibrationDump(d: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_logandstream_dock_read_calibration_dump(d, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  logandstreamDockClearCalibrationFlag(d: Handle, monotonicMs: number, wallMs: number): number {
+    return this.x.shimmer_host_core_logandstream_dock_clear_calibration_flag(d, BigInt(monotonicMs), BigInt(wallMs));
   }
 
   logandstreamDockState(d: Handle): number {

@@ -24,6 +24,7 @@ import com.shimmerresearch.hostcore.logandstream.Calibration;
 import com.shimmerresearch.hostcore.logandstream.CalibrationWarning;
 import com.shimmerresearch.hostcore.logandstream.Configuration;
 import com.shimmerresearch.hostcore.logandstream.DeviceIdentity;
+import com.shimmerresearch.hostcore.logandstream.DockCalibrationDump;
 import com.shimmerresearch.hostcore.logandstream.DockProtocol;
 import com.shimmerresearch.hostcore.logandstream.DockResult;
 import com.shimmerresearch.hostcore.logandstream.EventChannelStatus;
@@ -864,6 +865,16 @@ public class TraceReplayTest {
 		case "writeboard":
 			out = d.writeExpansionBoard(Integer.parseInt(call[4]), Integer.parseInt(call[5]),
 					Integer.parseInt(call[6]), mono, wall);
+			break;
+		// C ABI 48: the docked calibration.
+		case "readcalibrationflags":
+			out = d.readCalibrationFlags(mono, wall);
+			break;
+		case "readcalibrationdump":
+			out = d.readCalibrationDump(mono, wall);
+			break;
+		case "clearcalibrationflag":
+			out = d.clearCalibrationFlag(mono, wall);
 			break;
 		case "clocksettime": {
 			Long ms = d.getClockSetTime();
@@ -1787,6 +1798,12 @@ public class TraceReplayTest {
 				// From the typed result, so that its reading of the codes is checked too.
 				lines.add("event\tdockresult\t" + bits(DockResult.of(e).values()) + "\t" + DockResult.of(e).message);
 				break;
+			case CALIBRATION_DUMP: {
+				// From the typed view (C ABI 48), so that its reading of the values is checked too.
+				DockCalibrationDump dump = DockCalibrationDump.of(e);
+				lines.add("event\tcalibrationdump\t" + bits(dump.values()) + "\t" + hex(dump.image));
+				break;
+			}
 			case OCCUPANCY: {
 				// From the typed slots, active slot and result, so that their reading of the values is
 				// checked too.

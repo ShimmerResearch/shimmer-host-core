@@ -63,7 +63,7 @@ it uses `.LogAndStream`.
 | Class | The C ABI's |
 |---|---|
 | `LogAndStreamProtocol` | The protocol: every input call, the queries (state, deadline, channels, configuration bytes, identity, MAC, calibrations and what to warn of them, names, the module's update support, whether the firmware has the event channel and records audio, how a stream's RealTime values were placed), each call's writes and events as an `Output` |
-| `DockProtocol` | The dock protocol, over a Shimmer3R's USB-C port or a Shimmer3's dock: identity, configuration (to edit with `Configuration`, written after the clock is set unless turned off), battery, clock, the expansion board's memory and the names in it, the Bluetooth module's version, the factory self-test; each request's `DockResult` as an event |
+| `DockProtocol` | The dock protocol, over a Shimmer3R's USB-C port or a Shimmer3's dock: identity, configuration (to edit with `Configuration`, written after the clock is set unless turned off), battery, clock, the expansion board's memory and the names in it, the Bluetooth module's version, the calibration it holds in RAM while docked, the factory self-test; each request's `DockResult` as an event |
 | `SmartDockProtocol` | A multi-slot dock's own protocol, over a Base6's or a Base15's command port: the base's version and slots, which slots hold a Shimmer, the slot routed to the Shimmer's UART, a slot selected with or without its SD card, and every slot released; each request's `SmartDockResult` as an event |
 | `Configuration` | A configuration under edit: settings by name with their options, sensors with the driver's rules, problems, the connected device's firmware's own checks, the button mode in its two parts; a refusal is a `ShimmerRefusedException` with the core's reason |
 | `SdDataFile` | A file logged to the SD card, read as Consensys imports it; a file it does not read is an `SdDataFileException` |
@@ -164,6 +164,16 @@ C ABI 22 adds the event channel and audio recording:
   CRC a module image is checked against; `If820UnsupportedReason` gives why a module may not be
   updated as an `If820.Unsupported`; and `NamesPlatform`, on the protocol and the dock, gives the
   `NamePlatform` that wrote the name record read.
+- **C ABI 48:** the docked calibration. While a unit is docked, a calibration written over
+  Bluetooth stays in RAM and sets a flag, and undocking writes that image over the card's
+  calibration file. `DockProtocol.ReadCalibrationFlags` reads the flag and the image's change count,
+  `ReadCalibrationDump` the image itself (a calibration dump as the card's file holds one), each as a
+  `CalibrationDump` event (`DockCalibrationDump.Of(e)`: `Flags`, `Count`, `Image`, empty for the
+  flags alone, and `RamNewer`, the flag), and `ClearCalibrationFlag` clears the flag, so that at
+  undock the unit loads the card's file. `DockRequest` gains the three, and `DockOutcome`
+  `ChangedDuringRead`, for an image that changed during each of three reads;
+  `DockProtocol.CalibrationRamNewer` and `CalibrationRamSize` are the flag's bit and the most image
+  the unit holds. Firmware without it answers `BadCommand`, saying it is not supported.
 - **The files beside a data file:** `FileRecords` reads an event file, an audio WAV's header (with
   the file's length, where the host knows it) and an audio fingerprint file. `SdCompanionKind.All`
   lists the kinds; the protocol's `SdCompanionPath` and `SdDataPathForCompanion` give a data path's
@@ -402,7 +412,7 @@ name. It looks:
 
 If none has it, the library is not found: .NET is not let go on to the system's search. This needs
 .NET (Core) 3.0 or later; on .NET Framework, put the library beside the application, where the
-system looks, with its own safe folders and never the working folder or PATH. On first use it checks that the library has ABI version 32.
+system looks, with its own safe folders and never the working folder or PATH. On first use it checks that the library has ABI version 48.
 
 ## Build and test
 

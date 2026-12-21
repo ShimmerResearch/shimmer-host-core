@@ -32,7 +32,12 @@ enum DockRequest {
   /// C ABI 21.
   readClockSetTime(SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_CLOCK_SET_TIME),
   writeExpansionBoardId(SHIMMER_LOGANDSTREAM_DOCK_REQUEST_WRITE_EXPANSION_BOARD_ID),
-  enterBootloader(SHIMMER_LOGANDSTREAM_DOCK_REQUEST_ENTER_BOOTLOADER);
+  enterBootloader(SHIMMER_LOGANDSTREAM_DOCK_REQUEST_ENTER_BOOTLOADER),
+
+  /// C ABI 48.
+  readCalibrationFlags(SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_CALIBRATION_FLAGS),
+  readCalibrationDump(SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_CALIBRATION_DUMP),
+  clearCalibrationFlag(SHIMMER_LOGANDSTREAM_DOCK_REQUEST_CLEAR_CALIBRATION_FLAG);
 
   const DockRequest(this.code);
   final int code;
@@ -63,7 +68,11 @@ enum DockOutcome {
   malformedReply(SHIMMER_LOGANDSTREAM_DOCK_MALFORMED_REPLY),
 
   /// The link was lost, or the protocol failed, first.
-  unfinished(SHIMMER_LOGANDSTREAM_DOCK_UNFINISHED);
+  unfinished(SHIMMER_LOGANDSTREAM_DOCK_UNFINISHED),
+
+  /// The calibration image changed during each of three reads (C ABI 48): a Bluetooth write landed
+  /// between its pages every time.
+  changedDuringRead(SHIMMER_LOGANDSTREAM_DOCK_CHANGED_DURING_READ);
 
   const DockOutcome(this.code);
   final int code;
@@ -97,11 +106,38 @@ final class DockResult {
   }
 }
 
+/// The docked unit's calibration in RAM, as a CALIBRATION_DUMP gives it ([Event.calibrationDump],
+/// C ABI 48): its flags and change count, and the image [DockProtocol.readCalibrationDump] read.
+final class DockCalibrationDump {
+  const DockCalibrationDump(this.flags, this.count, this.image);
+
+  /// The flags; bit 0 is [DockProtocol.calibrationRamNewer] ([ramNewer]).
+  final int flags;
+
+  /// The count of changes to the image since the unit booted, 8 bits and wrapping.
+  final int count;
+
+  /// The image: its two length bytes and as many as they say, a calibration dump as the card's
+  /// calibration file holds one (`CalibrationCodecs.parseDump` reads it). Empty for
+  /// [DockProtocol.readCalibrationFlags], which reads the flags alone.
+  final Uint8List image;
+
+  /// The flags' bit 0: undocking will write the image in RAM over the card's calibration file.
+  /// Clear, the card's file is the unit's calibration.
+  bool get ramNewer => flags & DockProtocol.calibrationRamNewer != 0;
+
+  /// From CALIBRATION_DUMP's values and bytes; null without its two values.
+  static DockCalibrationDump? fromValues(List<double> v, Uint8List? image) {
+    if (v.length < 2) return null;
+    return DockCalibrationDump(v[0].toInt(), v[1].toInt(), image ?? Uint8List(0));
+  }
+}
+
 /// The dock protocol: what a Shimmer3R speaks over its USB-C port, and a docked Shimmer3 over its
 /// dock's UART, as the Java driver's CommsProtocolWiredShimmerViaDock speaks it. A different
 /// protocol from the Bluetooth one, with no streaming: the device's identity, its configuration,
 /// battery and clock, its expansion board's memory (where its names are), the Bluetooth module's
-/// version and the factory self-test.
+/// version, the factory self-test and (C ABI 48) the calibration in its RAM.
 ///
 /// Driven as [LogAndStreamProtocol] is: the host opens the serial port (bindings/HOST.md), calls
 /// [connect], passes every chunk it reads to [receive], calls [tick] when [nextDeadline] is due,
@@ -125,6 +161,13 @@ final class DockProtocol implements Finalizable {
 
   /// The expansion board memory the dock reaches: host offsets 0 to 2031.
   static const expansionBoardMemorySize = SHIMMER_LOGANDSTREAM_DOCK_EXPANSION_BOARD_MEMORY_SIZE;
+
+  /// The calibration flags' bit 0 (C ABI 48): undocking will write the image in RAM over the card's
+  /// calibration file ([DockCalibrationDump.ramNewer]).
+  static const calibrationRamNewer = SHIMMER_LOGANDSTREAM_DOCK_CALIBRATION_RAM_NEWER;
+
+  /// The most calibration image the unit holds in RAM, in bytes (C ABI 48).
+  static const calibrationRamSize = SHIMMER_LOGANDSTREAM_DOCK_CALIBRATION_RAM_SIZE;
 
   /// Where the name record is in that memory, and its size.
   static const nameRecordOffset = SHIMMER_LOGANDSTREAM_NAME_RECORD_OFFSET;
@@ -272,6 +315,33 @@ final class DockProtocol implements Finalizable {
       (d, m, w) => shimmer_host_core_logandstream_dock_write_expansion_board(d, boardId, revision, specialRevision, m, w),
     );
   }
+
+  // The docked calibration (C ABI 48). While a unit is docked the card is the host's, so a
+  // calibration written over Bluetooth stays in RAM and the unit sets a flag; undocking then writes
+  // the image in RAM over the card's calibration file. Firmware without it answers each BAD_CMD:
+  // [DockOutcome.badCommand], its message saying it is not supported, and the dock stays READY.
+
+  /// READ CALIB_DUMP with length 0 (C ABI 48): a CALIBRATION_DUMP with the flags and the change
+  /// count and no image ([Event.calibrationDump]), then its result, whose message says what the
+  /// flag means.
+  Output readCalibrationFlags({int? monotonicMs, int? wallMs}) =>
+      _call(monotonicMs, wallMs, (d, m, w) => shimmer_host_core_logandstream_dock_read_calibration_flags(d, m, w));
+
+  /// Reads the calibration image in the unit's RAM, whole (C ABI 48): READ CALIB_DUMP in pages of
+  /// 128 from offset 0, for as long as its first two bytes say; one CALIBRATION_DUMP with the image,
+  /// then its result. If the change count moves between pages, a Bluetooth write landed between
+  /// them: a DISCARDED, and the image is read again from offset 0; after three reads that each
+  /// changed, [DockOutcome.changedDuringRead]. A length past [calibrationRamSize] ends
+  /// [DockOutcome.malformedReply].
+  Output readCalibrationDump({int? monotonicMs, int? wallMs}) =>
+      _call(monotonicMs, wallMs, (d, m, w) => shimmer_host_core_logandstream_dock_read_calibration_dump(d, m, w));
+
+  /// WRITE CALIB_DUMP 0 (C ABI 48): clears the flag, so that at undock the unit loads the card's
+  /// calibration file rather than writing its image in RAM over it. Clear it only once the file the
+  /// unit should take is written: cleared before, a calibration written over Bluetooth while docked
+  /// is given up.
+  Output clearCalibrationFlag({int? monotonicMs, int? wallMs}) =>
+      _call(monotonicMs, wallMs, (d, m, w) => shimmer_host_core_logandstream_dock_clear_calibration_flag(d, m, w));
 
   // Queries
 

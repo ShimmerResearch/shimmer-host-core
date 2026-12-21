@@ -31,6 +31,11 @@ export const EXPANSION_BOARD_MEMORY_SIZE = 2032;
 /** Where the name record is in that memory, and its size. */
 export const NAME_RECORD_OFFSET = 1936;
 export const NAME_RECORD_SIZE = 80;
+/** The docked calibration's flags' bit 0 (C ABI 48): undocking writes the image in RAM over the
+ * card's calibration file (`DockCalibrationDump.ramNewer`). */
+export const CALIBRATION_RAM_NEWER = 1;
+/** The most calibration image a unit holds in RAM, in bytes (C ABI 48). */
+export const CALIBRATION_RAM_SIZE = 1024;
 
 /**
  * The dock protocol: what a Shimmer3R speaks over its USB-C port, and a docked Shimmer3 over its
@@ -184,6 +189,34 @@ export class DockProtocol {
       (d, m, w) => this.core.logandstreamDockWriteExpansionBoard(d, ...boardValues(boardId, revision, specialRevision), m, w),
       t,
     );
+  }
+
+  // --- The docked calibration, in RAM (C ABI 48) ---------------------------------------------
+  // While a unit is docked the card is the host's, so a calibration written over Bluetooth stays in
+  // RAM, the unit sets a flag, and undocking writes the image in RAM over the card's calibration
+  // file. Firmware without it answers BAD_CMD: BAD_COMMAND, the message saying it is not supported,
+  // and the dock stays READY.
+
+  /** READ CALIB_DUMP with length 0: a CALIBRATION_DUMP with the flags and the change count and no
+   * image (`DockCalibrationDump.of(e)`), then its result, whose message says what the flag means
+   * (C ABI 48). */
+  readCalibrationFlags(...t: Times): Output {
+    return this.call((d, m, w) => this.core.logandstreamDockReadCalibrationFlags(d, m, w), t);
+  }
+
+  /** Reads the whole calibration image in RAM, in pages of 128 from offset 0: one CALIBRATION_DUMP
+   * with the image, then its result (C ABI 48). If the change count moves between pages, a DISCARDED
+   * and it reads again; after 3 reads that each changed, CHANGED_DURING_READ. An image longer than
+   * `CALIBRATION_RAM_SIZE` ends MALFORMED_REPLY. */
+  readCalibrationDump(...t: Times): Output {
+    return this.call((d, m, w) => this.core.logandstreamDockReadCalibrationDump(d, m, w), t);
+  }
+
+  /** WRITE CALIB_DUMP 0: clears the flag, so that at undock the unit loads the card's calibration
+   * file; complete on the ACK (C ABI 48). Clear it only once the file the unit should take is
+   * written. */
+  clearCalibrationFlag(...t: Times): Output {
+    return this.call((d, m, w) => this.core.logandstreamDockClearCalibrationFlag(d, m, w), t);
   }
 
   // --- Queries -------------------------------------------------------------------------------
@@ -415,6 +448,8 @@ export class DockProtocol {
         return { type: kind, values, message };
       case EventType.EXPANSION_BOARD_MEMORY:
         return { type: kind, values, offset: values[0]!, bytes: this.core.logandstreamDockEventBytes(d) ?? new Uint8Array(0) };
+      case EventType.CALIBRATION_DUMP:
+        return { type: kind, values, bytes: this.core.logandstreamDockEventBytes(d) ?? new Uint8Array(0) };
       case EventType.DOCK_RESULT:
         return { type: kind, values, message };
       case EventType.INITIALISED:
