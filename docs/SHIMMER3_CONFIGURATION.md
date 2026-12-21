@@ -90,15 +90,19 @@ Four more depart from the driver where it is wrong against the firmware (DEV-179
   sampling rate. Firmware from LogAndStream v1.01.014 raises that rate itself; earlier firmware
   streams each reading many times over. This holds when the mode is set, and when the sampling
   rate is set in it.
-- **A Shimmer3's LSM303AH** refuses a rate code of the other power mode. The code alone picks the
-  part's mode, so the driver's correction, the current mode's fastest, is a rate nobody asked for.
-  The older LSM303DLHC and the Shimmer3R's LIS2DW12 keep the driver's corrections, as each part
-  runs them.
+- **A Shimmer3's LSM303AH** takes a rate code of the other power mode, and that mode with it. The
+  firmware runs codes 1-7 as high-resolution rates and 11-15 as low-power rates, whatever the
+  low-power bit holds (`LSM303AHTR_accelInit`). The driver's correction, the current mode's
+  fastest, is a rate nobody asked for. Codes 8-10 are in both modes and keep the mode: out of
+  low-power mode they are 1600, 3200 and 6400 Hz. So a host may set the rate and the mode in
+  either order. The older LSM303DLHC and the Shimmer3R's LIS2DW12 keep the driver's corrections,
+  as each part runs them.
 - **Leaving "As before" for another button mode** keeps what undock did. In "As before", undock
   starts logging when Start Logging On Button Press is off. Out of it, only the log triggers start
   it, and the firmware has cleared them. So, unless the host has set them, the triggers become
   "Host command or undock" where undock started logging, and "Host command only" where it did not.
-  The driver leaves them at "Host command only", so undock stops starting logging.
+  The driver leaves them at "Host command only", so undock stops starting logging. Only a device
+  read in "As before" carries this: one set to "As before" and back keeps its triggers.
 - **A Shimmer3's LSM303DLHC mag range change** writes the device's calibration for the new range
   into the mag's block, as the other range changes do. That is its calibration dump's record; else,
   at the range the bytes were read with, the block they hold; else the range's default. Turning the
@@ -110,8 +114,9 @@ Four more depart from the driver where it is wrong against the firmware (DEV-179
   ([SHIMMER3_DEVICE_MODEL.md](SHIMMER3_DEVICE_MODEL.md#java-driver-quirks-kept)).
 
 `config_setting_gate` holds `log_triggers` while the button mode is "As before", as the firmware
-does not read them then. It holds them without refusing them, so a host may set the triggers
-before the mode.
+does not read them then, and `config_setting_count` does not count them, so a host shows them held with
+why. It holds them without refusing them: `config_get` and `config_set` take them by name, so a
+host may set the triggers before the mode.
 
 ### Sensors on and off
 
@@ -129,6 +134,8 @@ departs from the driver (DEV-1798):
   LogAndStream v1.01.014 streams as is.
 - **The low-noise accel turned on while the gyro is off** takes that rate. The driver leaves the
   rate as it stands, power-down included.
+- **The low-noise accel turned off while the gyro is off** powers the part down, as the gyro
+  turned off last does. The driver leaves the rate as it stands.
 
 Setting the sampling rate keeps the low-power rate only while the gyro is on.
 

@@ -2,6 +2,7 @@ package com.shimmerresearch.hostcore.logandstream;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
@@ -429,7 +430,10 @@ public class LogAndStreamSessionTest {
 		assertTrue(!probe.enabled);
 		assertEquals(Boolean.TRUE, mHost.getEventChannel());
 		try (Configuration c = mHost.query(LogAndStreamProtocol::editConfiguration)) {
-			assertTrue(settingKeys(c).containsAll(Arrays.asList("button_mode", "log_triggers", "ttl_input")));
+			assertTrue(settingKeys(c).containsAll(Arrays.asList("button_mode", "ttl_input")));
+			// Its button mode is "As before": the log triggers are held, not offered.
+			assertTrue(c.settingGate("log_triggers").contains("As before"));
+			assertFalse(settingKeys(c).contains("log_triggers"));
 			// The firmware's checks, made on the protocol's thread: once made, nothing more to correct.
 			mHost.query(p -> c.applyFirmwareRules(p));
 			assertEquals(0, mHost.query(p -> c.applyFirmwareRules(p)).intValue());

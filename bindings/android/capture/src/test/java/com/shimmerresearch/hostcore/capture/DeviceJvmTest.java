@@ -106,13 +106,18 @@ public class DeviceJvmTest {
 		assertEquals(0, Collections.frequency(sent, "bc"));
 		// The configuration taken after the two has both bytes' settings, listed like every other.
 		List<String> keys = new ArrayList<String>();
+		String held;
 		try (Configuration c = mDevice.editConfiguration()) {
 			for (Setting s : c.getSettings()) {
 				keys.add(s.key);
 			}
+			held = c.settingGate("log_triggers");
 		}
 		assertTrue(keys.toString(),
-				keys.containsAll(java.util.Arrays.asList("button_mode", "log_triggers", "ttl_input", "audio_mode", "sound_level")));
+				keys.containsAll(java.util.Arrays.asList("button_mode", "ttl_input", "audio_mode", "sound_level")));
+		// Its button mode is "As before": the log triggers are held, not offered.
+		assertTrue(keys.toString(), !keys.contains("log_triggers"));
+		assertTrue(held, held != null && held.contains("As before"));
 		String chosen = FiguresText.chosen(f);
 		assertTrue(chosen, chosen.contains("Event markers       yes"));
 		assertTrue(chosen, chosen.contains("Audio recording     yes"));

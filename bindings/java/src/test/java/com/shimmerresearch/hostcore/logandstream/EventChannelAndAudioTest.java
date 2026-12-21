@@ -104,6 +104,16 @@ public class EventChannelAndAudioTest {
 	}
 
 	private static final List<String> BYTE_232 = Arrays.asList("button_mode", "log_triggers", "ttl_input");
+
+	/** Byte 232's settings the configuration offers: all three, but the log triggers held while the button mode is "As before" (settingGate). */
+	private static List<String> offered232(Configuration c) {
+		String why = c.settingGate("log_triggers");
+		List<String> offered = new ArrayList<String>(BYTE_232);
+		if (why != null && why.contains("As before")) {
+			offered.remove("log_triggers");
+		}
+		return offered;
+	}
 	private static final List<String> BYTE_233 = Arrays.asList("audio_mode", "sound_level");
 
 	@Test
@@ -277,7 +287,7 @@ public class EventChannelAndAudioTest {
 			assertEquals(Boolean.TRUE, p.getEventChannel());
 			assertNull(p.getAudio());
 			try (Configuration c = p.editConfiguration()) {
-				assertTrue(keys(c).containsAll(BYTE_232));
+				assertTrue(keys(c).containsAll(offered232(c)));
 				assertFalse(keys(c).contains("audio_mode"));
 				assertFalse(keys(c).contains("sound_level"));
 			}
@@ -312,13 +322,16 @@ public class EventChannelAndAudioTest {
 			assertFalse(plain.contains("button_mode"));
 			assertFalse(plain.contains("audio_mode"));
 			c.setEventChannel(true);
-			assertTrue(keys(c).containsAll(BYTE_232));
+			// The handshake's button mode is "As before": the log triggers are held, not offered.
+			assertEquals(Arrays.asList("button_mode", "ttl_input"), offered232(c));
+			assertTrue(keys(c).containsAll(offered232(c)));
+			assertFalse(keys(c).contains("log_triggers"));
 			assertFalse(keys(c).contains("audio_mode"));
 			c.setAudio(true);
 			List<String> all = keys(c);
-			assertTrue(all.containsAll(BYTE_232));
+			assertTrue(all.containsAll(offered232(c)));
 			assertTrue(all.containsAll(BYTE_233));
-			assertEquals("and nothing else changed", plain.size() + 5, all.size());
+			assertEquals("and nothing else changed", plain.size() + 4, all.size());
 			c.setEventChannel(false);
 			c.setAudio(false);
 			assertEquals(plain, keys(c));

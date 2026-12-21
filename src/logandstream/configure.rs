@@ -111,6 +111,11 @@ pub struct Configuration {
     /// button mode set away from "As before" then keeps them as set, rather than carrying the
     /// undock start into them.
     pub(crate) log_triggers_set: bool,
+    /// Whether byte 232's button mode was "As before" as the bytes were read (true where they
+    /// have no byte 232). Only then did undock start logging by Start Logging On Button Press,
+    /// so only then does a button mode set away from it carry that into the log triggers: a mode
+    /// set to "As before" and back before a write leaves the triggers the device holds.
+    pub(crate) read_as_before: bool,
     /// A Shimmer3 LSM303DLHC's mag range and calibration block as the bytes were read. The block
     /// holds the device's calibration for that range, which the model files under range 1, the
     /// range the driver decodes with (`DeviceModel::calibration_blocks`). A mag range change
@@ -197,6 +202,9 @@ impl Configuration {
             event_channel: false,
             audio: false,
             log_triggers_set: false,
+            read_as_before: bytes
+                .get(event_channel::BUTTON_LOG_MODE_BYTE)
+                .is_none_or(|&b| event_channel::button_mode(b) == 0),
             mag_as_read,
         })
     }
@@ -348,8 +356,8 @@ impl Configuration {
     /// - `button_mode`, `log_triggers`, `ttl_input`: the event channel, until the device has said
     ///   its firmware has byte 232 (`event_channel`).
     /// - `log_triggers`, while `button_mode` is "As before": the firmware does not read them then,
-    ///   and clears them (`event_channel::correct`). Held, not refused: a host may set them before
-    ///   the mode, and leaving "As before" keeps what the host set.
+    ///   and clears them (`event_channel::correct`). Not offered by `settings` then, but not
+    ///   refused: a host may set them before the mode, and leaving "As before" keeps what it set.
     /// - `audio_mode`, `sound_level`: audio, which a Shimmer3 never has (no microphone), and a
     ///   Shimmer3R's firmware has from LogAndStream v1.01.026 (`audio::records_audio`), until the
     ///   device has said its firmware has byte 233 (`audio`).
@@ -377,7 +385,7 @@ impl Configuration {
     }
 
     /// Whether byte 232's button mode, as the firmware reads it, is "As before" (0).
-    fn button_mode_as_before(&self) -> bool {
+    pub(crate) fn button_mode_as_before(&self) -> bool {
         event_channel::button_mode(self.bytes[event_channel::BUTTON_LOG_MODE_BYTE]) == 0
     }
 

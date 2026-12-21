@@ -584,7 +584,14 @@ impl Configuration {
             ]);
         }
         if self.event_channel {
-            settings.extend([&BUTTON_MODE, &LOG_TRIGGERS, &TTL_INPUT]);
+            // The log triggers are not offered while the button mode is "As before", as the
+            // firmware does not read them then (`setting_gate` says why). They can still be set,
+            // so that a host may set them and the mode in either order (`setting`).
+            settings.push(&BUTTON_MODE);
+            if !self.button_mode_as_before() {
+                settings.push(&LOG_TRIGGERS);
+            }
+            settings.push(&TTL_INPUT);
         }
         if self.audio {
             settings.extend([&AUDIO_MODE, &SOUND_LEVEL]);
@@ -593,8 +600,13 @@ impl Configuration {
         settings
     }
 
+    /// The setting `key` names, where this configuration has it: one `settings` offers, or the log
+    /// triggers while they are held for "As before" (`setting_gate`), which are still set and read.
     pub(crate) fn setting(&self, key: &str) -> Option<&'static Setting> {
-        self.settings().into_iter().find(|s| s.key == key)
+        self.settings()
+            .into_iter()
+            .find(|s| s.key == key)
+            .or_else(|| (self.event_channel && key == LOG_TRIGGERS.key).then_some(&LOG_TRIGGERS))
     }
 
     /// A number setting's value as the bytes hold it: an option's code, or the number itself.
@@ -800,10 +812,10 @@ impl Configuration {
     /// (SensorLSM303DLHC.setLSM303DigitalAccelRate, SensorLIS2DW12.setLIS2DW12DigitalAccelRate):
     /// on the LSM303DLHC code 8 becomes code 9 in low-power mode (and stays 8 out of it, though
     /// normal mode has no code 8); on the LIS2DW12 one the current mode does not have becomes the
-    /// mode's fastest, as the part runs it. On the LSM303AH a code the current mode does not have
-    /// is refused, where SensorLSM303AH.setLSM303DigitalAccelRate makes it the mode's fastest: the
-    /// code alone picks the part's mode (the firmware's LSM303AHTR_accelInit writes it to the
-    /// part's ODR bits), so a code of the other mode is a rate the user did not ask for.
+    /// mode's fastest, as the part runs it. On the LSM303AH a code only the other mode has puts the
+    /// part in that mode (`lsm303ah_mode_for_rate`), where SensorLSM303AH.setLSM303DigitalAccelRate
+    /// makes it the current mode's fastest, a rate the user did not ask for. So a host may set the
+    /// rate and the mode in either order.
     fn option(&self, setting: &Setting, value: i64) -> Result<u8, String> {
         let modes: Vec<&Setting> = match (setting.key, self.device.imu) {
             ("wr_accel_rate", Imu::Shimmer3R) => {
@@ -828,14 +840,8 @@ impl Configuration {
             Imu::Shimmer3 => value as u8,
             _ if takes(setting) => value as u8,
             Imu::Shimmer3R => setting.options[setting.options.len() - 1].0 as u8,
-            _ => {
-                return Err(format!(
-                    "{} {} is a rate of the other power mode: set wr_accel_low_power to {} first",
-                    setting.key,
-                    value,
-                    if low_power { 0 } else { 1 }
-                ))
-            }
+            // The LSM303AH: the code as asked, and its mode with it (`lsm303ah_mode_for_rate`).
+            _ => value as u8,
         })
     }
 
@@ -843,7 +849,15 @@ impl Configuration {
         match key {
             "accel_ln_range" => self.set_accel_ln_range(v),
             "wr_accel_range" => self.set_wr_accel_range(v),
-            "wr_accel_rate" => self.set_field(SETUP_0, 4, 0x0F, v),
+            "wr_accel_rate" => {
+                if self.device.imu == Imu::Shimmer3NewImu {
+                    if let Some(low_power) = lsm303ah_mode_for_rate(v) {
+                        self.set_field(SETUP_0, 1, 0x01, low_power as u8);
+                        self.set_field(SETUP_0, 0, 0x01, !low_power as u8);
+                    }
+                }
+                self.set_field(SETUP_0, 4, 0x0F, v)
+            }
             "wr_accel_low_power" => {
                 // The accel on or off as the driver read the bytes.
                 let on = self.bytes[4] & 0x10 != 0;
@@ -879,11 +893,11 @@ impl Configuration {
                 // unless the host has set the triggers itself, they carry that on: "Host command
                 // or undock" where undock started logging, "Host command only" where it did not.
                 // The Java driver leaves them at 0, so a device it sets out of "As before" no
-                // longer starts logging at undock.
-                let was_legacy = event_channel::button_mode(self.bytes[BUTTON_LOG_MODE_BYTE]) == 0;
+                // longer starts logging at undock. Only a device read in "As before" carries it:
+                // one set to "As before" and back before a write keeps the triggers it holds.
                 let undock_started = self.bits(EXPERIMENT_0, 5, 0x01) == 0;
                 self.set_button_log_mode_field(0, event_channel::BUTTON_MASK, v);
-                if v != 0 && was_legacy && !self.log_triggers_set {
+                if v != 0 && self.read_as_before && !self.log_triggers_set {
                     let triggers = if undock_started { 1 } else { 0 };
                     self.set_button_log_mode_field(TRIGGER_SHIFT, 0x03, triggers);
                 }
@@ -1085,6 +1099,23 @@ fn ladder(steps: &[(f64, u8)], top: u8, pass: impl Fn(f64) -> bool) -> u8 {
         .iter()
         .find(|&&(limit, _)| pass(limit))
         .map_or(top, |&(_, code)| code)
+}
+
+/// The power mode an LSM303AH rate code runs in, where only one mode has it: Some(true) for the
+/// low-power codes 11-15, Some(false) for the high-resolution codes 1-7. The firmware's
+/// LSM303AHTR_accelInit writes those to the part's ODR bits whatever the low-power bit holds,
+/// so the code alone picks the mode. None for 0 (power-down) and 8-10, which both modes have:
+/// 1600, 3200 and 6400 Hz out of low-power mode, a low-power rate in it.
+pub(crate) fn lsm303ah_mode_for_rate(code: u8) -> Option<bool> {
+    let in_mode = |s: &Setting| s.options.iter().any(|&(v, _)| v == code as i64);
+    match (
+        in_mode(&WR_ACCEL_RATE_LSM303AH),
+        in_mode(&WR_ACCEL_RATE_LSM303AH_LOW_POWER),
+    ) {
+        (true, false) => Some(false),
+        (false, true) => Some(true),
+        _ => None,
+    }
 }
 
 /// The LIS2DW12's code for the sampling rate in a low-power mode: the slowest that keeps up, as

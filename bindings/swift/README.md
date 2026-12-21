@@ -179,6 +179,7 @@ likewise), and `readAudioStatus()` reads the recorder's status. Their events are
 `editConfiguration()` offers configuration byte 232's settings (`button_mode`, `log_triggers`,
 `ttl_input`) where the device had said it has the event channel, and byte 233's (`audio_mode`,
 `sound_level`) where it had said it records audio: probe first, then take the configuration again.
+`log_triggers` is held, not offered, while `button_mode` is "As before".
 Bytes read some other way get them with `Configuration.setEventChannel(_:)` and `setAudio(_:)`.
 `applyFirmwareRules(of:)` makes on a configuration the checks the connected device's firmware will
 make, so that what is written is what reads back: call it before `writeConfiguration(_:)`.

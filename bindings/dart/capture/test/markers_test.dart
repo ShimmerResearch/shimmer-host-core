@@ -282,9 +282,13 @@ void main() {
       final Configuration edit = d.editConfiguration()!;
       expect(
         edit.settings.map((Setting s) => s.key),
-        containsAll(['button_mode', 'log_triggers', 'ttl_input', 'audio_mode', 'sound_level']),
+        containsAll(['button_mode', 'ttl_input', 'audio_mode', 'sound_level']),
       );
+      // Its button mode is "As before": the log triggers are held, not offered, until the mode leaves it.
+      expect(edit.settings.map((Setting s) => s.key), isNot(contains('log_triggers')));
+      expect(edit.settingGate('log_triggers'), contains('As before'));
       edit.set('button_mode', 5);
+      expect(edit.settings.map((Setting s) => s.key), contains('log_triggers'));
       edit.set('ttl_input', 1);
       edit.set('audio_mode', 1);
       var questions = 0;

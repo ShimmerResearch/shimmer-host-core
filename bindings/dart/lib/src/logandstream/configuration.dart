@@ -34,7 +34,9 @@ final _finalizer = NativeFinalizer(
 /// `ttl_input`) and byte 233 a Shimmer3R's `audio_mode` and `sound_level` (C ABI 22). They are
 /// offered only where the firmware has the byte: a connected device's where the device had said so
 /// when the configuration was taken (probe first), and bytes read some other way once the host
-/// says so with [setEventChannel] and [setAudio]. [applyFirmwareRules] makes the firmware's own
+/// says so with [setEventChannel] and [setAudio]. `log_triggers` is held, not offered, while
+/// `button_mode` is "As before" ([settingGate] says why), and is still read and set by name.
+/// [applyFirmwareRules] makes the firmware's own
 /// checks before a write.
 ///
 /// ```dart

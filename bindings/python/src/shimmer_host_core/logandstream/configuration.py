@@ -224,7 +224,8 @@ class Configuration:
     firmware has the byte: a connected device's where the device had said so when the
     configuration was taken (``LogAndStreamProtocol.probe_event_channel`` and ``probe_audio``
     first), and bytes read some other way once the host says so (``set_event_channel``,
-    ``set_audio``).
+    ``set_audio``). "log_triggers" is held, not offered, while "button_mode" is "As before"
+    (``setting_gate`` says why), and is still read and set by name.
     Sensors are turned on and off by name ("gyro", "gsr", ...) with the driver's rules:
     ``set_sensor_enabled`` turns off the sensors a change conflicts with, applies each sensor's
     defaults and the expansion power, and returns what else it changed. ``problems`` says what the

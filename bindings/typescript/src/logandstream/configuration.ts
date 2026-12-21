@@ -38,7 +38,8 @@ import type { HostCore } from "../library.ts";
  * "ttl_input") and audio recording's (byte 233, a Shimmer3R's: "audio_mode", "sound_level") are
  * offered only where the firmware has the byte (C ABI 22): a connected device's where it had said
  * so when the configuration was taken (probe first), and bytes read some other way once the host
- * says so (`setEventChannel`, `setAudio`). Raw audio records speech: ask the user before writing an
+ * says so (`setEventChannel`, `setAudio`). "log_triggers" is held, not offered, while "button_mode"
+ * is "As before" (`settingGate` says why), and is still read and set by name. Raw audio records speech: ask the user before writing an
  * "audio_mode" that keeps it (`audioModeRecordsSpeech`). `applyFirmwareRules` makes
  * the checks the connected device's firmware will make on the bytes, before they are written.
  *

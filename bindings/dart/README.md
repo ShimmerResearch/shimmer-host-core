@@ -243,7 +243,8 @@ class that makes a handle in the core checks it first. Beside `LogAndStreamProto
   as futures, and the two answers;
 - configuration bytes 232 and 233 (C ABI 22). A device's `Configuration` offers their settings
   (`button_mode`, `log_triggers`, `ttl_input`; `audio_mode`, `sound_level`) once the device has
-  said it has them, so probe first and then take the configuration. For bytes read some other way
+  said it has them, so probe first and then take the configuration (`log_triggers` is held, not
+  offered, while `button_mode` is "As before"). For bytes read some other way
   the host says so with `setEventChannel` and `setAudio`. `applyFirmwareRules(protocol)` makes the
   firmware's own checks on a configuration before it is written, and returns how many bytes it
   changed. `Configuration.audioModeRecordsSpeech` says whether an audio mode keeps raw audio,

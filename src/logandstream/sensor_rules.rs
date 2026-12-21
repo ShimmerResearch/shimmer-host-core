@@ -529,12 +529,16 @@ impl Rules {
             // off also takes the rate the sampling rate needs, where the driver sets the range
             // alone and leaves the rate as it stands: power-down, or 1.875 Hz, which firmware
             // before LogAndStream v1.01.014 runs as is and later firmware raises
-            // (ShimConfig_checkAndCorrectConfig).
+            // (ShimConfig_checkAndCorrectConfig). Turned off while the gyro is off, it is
+            // power-down, as the gyro turned off last leaves it; the driver leaves the rate.
             ACCEL_LN if on && r3 => {
                 config.set_accel_ln_range(0);
                 if !self.on(GYRO) {
                     config.bytes[SETUP_1] = lsm6dsv_rate(true, rate, false);
                 }
+            }
+            ACCEL_LN if r3 && !self.on(GYRO) => {
+                config.bytes[SETUP_1] = lsm6dsv_rate(false, rate, false);
             }
             GYRO if r3 => {
                 // setDefaultLSM6DSVGyroSensorConfig: range 1, and the rate for the sampling rate.

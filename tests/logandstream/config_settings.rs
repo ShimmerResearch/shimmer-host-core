@@ -178,14 +178,13 @@ fn each_setting_writes_what_the_java_driver_writes() {
                 .iter()
                 .any(|&(v, _)| v.to_string() == value);
             if !mode_has {
-                // Not the driver's: on the LSM303AH, a rate code of the other power mode is
-                // refused, as the code alone picks the part's mode, where the driver writes the
-                // current mode's fastest.
-                assert!(config.set(key, value.parse().unwrap()).is_err(), "{}", what);
-                assert_same(&what, config.bytes(), &d.bytes);
+                // Not the driver's: on the LSM303AH, a rate code only the other power mode has
+                // puts the part in that mode, as the code alone picks it (the firmware's
+                // LSM303AHTR_accelInit), where the driver writes the current mode's fastest.
                 assert_ne!(f[4], "-", "{}: the driver writes the mode's fastest", what);
-                checked += 1;
-                continue;
+                let code: u8 = value.parse().unwrap();
+                let other = if d.bytes[WR_ACCEL_SETUP] & 0x02 == 0 { 0x02 } else { 0x01 };
+                java[WR_ACCEL_SETUP] = (java[WR_ACCEL_SETUP] & 0x0C) | (code << 4) | other;
             }
         }
         if key == "mag_range" && config.device().imu == Imu::Shimmer3 {
@@ -347,6 +346,12 @@ fn each_sensor_turned_on_and_off_writes_what_the_java_driver_writes() {
                 // rate the sampling rate needs, where the driver leaves the rate as it stands.
                 java[IMU_RATE] = lsm6dsv_code(rate);
             }
+            if r3 && key == "accel_ln" && !on && d.bytes[3] & GYRO_ON == 0 {
+                // Not the driver's: the low-noise accel turned off while the gyro is off leaves
+                // the LSM6DSV powered down, where the driver leaves the rate as it stands.
+                assert_eq!(java[IMU_RATE], d.bytes[IMU_RATE], "{}: the driver's rate", what);
+                java[IMU_RATE] = 0;
+            }
             config
                 .set_sensor_enabled(key, on)
                 .unwrap_or_else(|e| panic!("{}: {}", what, e));
@@ -432,7 +437,8 @@ fn owned_by_setting(key: &str) -> Vec<(usize, u8)> {
     match key {
         "accel_ln_range" => [(9, 0xC0)].into_iter().chain(block(34)).collect(),
         "wr_accel_range" => [(6, 0x0C)].into_iter().chain(block(97)).collect(),
-        "wr_accel_rate" => vec![(6, 0xF0)],
+        // The rate, and on a Shimmer3's LSM303AH the power mode a code of the other mode takes.
+        "wr_accel_rate" => vec![(6, 0xF3)],
         "wr_accel_low_power" => vec![(6, 0xF3)],
         "gyro_range" => [(8, 0x03), (130, 0x04)]
             .into_iter()

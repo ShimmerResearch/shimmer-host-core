@@ -474,7 +474,12 @@ fn byte_232s_settings_exist_only_where_the_firmware_has_the_byte() {
     }
     let with = configuration(true);
     let all = keys(&with);
-    assert!(all.contains(&"button_mode") && all.contains(&"log_triggers") && all.contains(&"ttl_input"));
+    assert!(all.contains(&"button_mode") && all.contains(&"ttl_input"));
+    // The log triggers are held, not offered, while the button mode is "As before", which this
+    // device's byte 232 holds; they are still read and set.
+    assert_eq!(with.get("button_mode"), Some(BUTTON_MODE_LEGACY as i64));
+    assert!(!all.contains(&"log_triggers"));
+    assert!(with.get("log_triggers").is_some());
     // Every other setting is offered either way.
     let others: Vec<_> = all
         .iter()
@@ -607,6 +612,25 @@ fn leaving_as_before_keeps_what_undock_did_unless_the_host_sets_the_triggers() {
     out.set_event_channel(true);
     out.set("button_mode", BUTTON_MODE_SINGLE_PRESS as i64).unwrap();
     assert_eq!(out.get("log_triggers"), Some(LOG_TRIGGERS_HOST as i64));
+}
+
+/// A device read out of "As before" keeps the log triggers it was read with when its button mode
+/// is set to "As before" and back before a write: the device never held "As before", so there is
+/// no undock start to carry.
+#[test]
+fn a_button_mode_set_to_as_before_and_back_leaves_the_triggers_read() {
+    let mut c = configuration(true);
+    c.set("button_start", 0).unwrap();
+    c.set("button_mode", BUTTON_MODE_SINGLE_PRESS as i64).unwrap();
+    c.set("log_triggers", LOG_TRIGGERS_HOST as i64).unwrap();
+    let board = c.device().expansion_board;
+    let mut read = Configuration::for_device(SHIMMER_3R, (1, 1, 25), board, c.bytes()).unwrap();
+    read.set_event_channel(true);
+    let held = read.bytes()[232];
+    read.set("button_mode", BUTTON_MODE_LEGACY as i64).unwrap();
+    read.set("button_mode", BUTTON_MODE_SINGLE_PRESS as i64).unwrap();
+    assert_eq!(read.get("log_triggers"), Some(LOG_TRIGGERS_HOST as i64));
+    assert_eq!(read.bytes()[232], held);
 }
 
 /// While the button mode is "As before" the firmware does not read the log triggers, so they are

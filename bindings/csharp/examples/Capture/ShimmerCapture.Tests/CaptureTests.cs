@@ -214,8 +214,11 @@ namespace ShimmerCapture.Tests
             // the firmware to correct) and written: the one write the trace recorded, byte for byte.
             using (var c = device.EditConfiguration()!)
             {
-                foreach (var key in new[] { "button_mode", "log_triggers", "ttl_input", "audio_mode", "sound_level" })
+                foreach (var key in new[] { "button_mode", "ttl_input", "audio_mode", "sound_level" })
                     Assert.Contains(c.Settings, s => s.Key == key);
+                // Its button mode is "As before": the log triggers are held, with why, until the mode leaves it.
+                Assert.DoesNotContain(c.Settings, s => s.Key == "log_triggers");
+                Assert.Contains(Configure.HeldSettings(c), h => h.Key == "log_triggers" && h.Why.Contains("As before"));
                 MakeTheRecordedEdit(c);
                 Assert.Equal(2, Configure.ChangedBytes(c.Bytes, device.DeviceConfiguration()));
                 Assert.True(await device.WriteConfigurationAsync(c, NotAsked));

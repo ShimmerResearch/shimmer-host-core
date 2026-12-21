@@ -742,36 +742,65 @@ fn a_low_power_lis2dw12_takes_the_slowest_rate_that_keeps_up() {
     assert_eq!(off.get("wr_accel_rate"), Some(0));
 }
 
-/// A Shimmer3's LSM303AH takes only the current power mode's rate codes. Its code alone picks the
-/// part's mode (the firmware's LSM303AHTR_accelInit writes it to the part's ODR bits), so a code
-/// of the other mode is refused, where the driver writes the current mode's fastest
-/// (SensorLSM303AH.setLSM303DigitalAccelRate).
+/// A saved Shimmer3 LSM303AH configuration applies in any order: a rate code that only the other
+/// power mode has is not refused.
 #[test]
-fn an_lsm303ah_rate_of_the_other_power_mode_is_refused() {
+fn an_lsm303ah_rate_and_power_mode_apply_in_either_order() {
+    let mut c = shimmer3();
+    assert_eq!(c.get("wr_accel_low_power"), Some(0));
+    c.set("wr_accel_rate", 12).unwrap();
+    c.set("wr_accel_low_power", 1).unwrap();
+    let mut d = shimmer3();
+    d.set("wr_accel_low_power", 1).unwrap();
+    d.set("wr_accel_rate", 12).unwrap();
+    assert_eq!(d.get("wr_accel_rate"), Some(12));
+}
+
+/// A Shimmer3's LSM303AH rate code that only the other power mode has puts the part in that mode:
+/// the firmware's LSM303AHTR_accelInit runs codes 1-7 as high-resolution rates and 11-15 as
+/// low-power ones whatever the low-power bit holds. The driver writes the current mode's fastest
+/// instead (SensorLSM303AH.setLSM303DigitalAccelRate). Codes 8-10, which both modes have, keep the
+/// mode: out of low-power mode they are 1600, 3200 and 6400 Hz.
+#[test]
+fn an_lsm303ah_rate_of_the_other_power_mode_takes_that_mode() {
     let mut c = shimmer3();
     assert_eq!(c.device().imu, Imu::Shimmer3NewImu);
     assert_eq!(c.get("wr_accel_low_power"), Some(0));
-    let held = c.bytes().to_vec();
-    let refused = c.set("wr_accel_rate", 11).unwrap_err();
-    assert!(refused.contains("wr_accel_low_power"), "{}", refused);
-    assert_eq!(c.bytes(), &held[..]);
-    c.set("wr_accel_rate", 10).unwrap();
-    assert_eq!(c.get("wr_accel_rate"), Some(10));
-
-    c.set("wr_accel_low_power", 1).unwrap();
-    let held = c.bytes().to_vec();
-    assert!(c.set("wr_accel_rate", 3).is_err());
-    assert_eq!(c.bytes(), &held[..]);
+    c.set("wr_accel_rate", 11).unwrap();
+    assert_eq!(c.get("wr_accel_low_power"), Some(1));
+    assert_eq!(c.get("wr_accel_rate"), Some(11));
+    assert_eq!(c.bytes()[6] & 0x03, 0x02, "low power on, high resolution off");
     c.set("wr_accel_rate", 9).unwrap();
-    assert_eq!(c.get("wr_accel_rate"), Some(9));
+    assert_eq!(c.get("wr_accel_low_power"), Some(1), "9 is in both: the mode stays");
+    c.set("wr_accel_rate", 3).unwrap();
+    assert_eq!(c.get("wr_accel_low_power"), Some(0));
+    assert_eq!(c.get("wr_accel_rate"), Some(3));
+    assert_eq!(c.bytes()[6] & 0x03, 0x01, "high resolution on, low power off");
+    c.set("wr_accel_rate", 10).unwrap();
+    assert_eq!(c.get("wr_accel_low_power"), Some(0), "10 is in both: the mode stays");
 
-    // Neither the older LSM303DLHC nor the Shimmer3R's LIS2DW12 refuses: each part runs a code of
-    // the other mode as the driver corrects it.
+    // Neither the older LSM303DLHC nor the Shimmer3R's LIS2DW12 changes mode: each part runs a
+    // code of the other mode as the driver corrects it.
     let mut older = recorded("shimmer3_older", None);
     older.set("wr_accel_rate", 8).unwrap();
+    assert_eq!(older.get("wr_accel_low_power"), Some(0));
     let mut r3 = shimmer3r();
     r3.set("wr_accel_low_power", 1).unwrap();
     r3.set("wr_accel_rate", 9).unwrap();
+    assert_eq!(r3.get("wr_accel_low_power"), Some(1));
+}
+
+/// The low-noise accel turned off while the gyro is off leaves the LSM6DSV powered down, as the
+/// gyro turned off last does: the rate its turning on set does not stay behind.
+#[test]
+fn the_ln_accel_turned_off_with_the_gyro_off_powers_the_lsm6dsv_down() {
+    let none = recorded("shimmer3r_2f31_none", None);
+    let mut config = with_bytes(&none, &[(7, 0)]);
+    assert_eq!(config.get("imu_rate"), Some(0));
+    config.set_sensor_enabled("accel_ln", true).unwrap();
+    assert_eq!(config.get("imu_rate"), Some(5));
+    config.set_sensor_enabled("accel_ln", false).unwrap();
+    assert_eq!(config.get("imu_rate"), Some(0), "power-down: neither is on");
 }
 
 /// SensorLSM6DSV.getGyroRateFromFreq's ladder skips code 3 (12 Hz): whatever the sampling rate, a
