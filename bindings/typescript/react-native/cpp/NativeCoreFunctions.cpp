@@ -3413,6 +3413,161 @@ jsi::Value logandstreamConfigBlank(jsi::Runtime& rt, Handles& h, const jsi::Valu
   return number(shimmer_host_core_logandstream_config_blank(config_));
 }
 
+// ShimmerLogAndStreamCalibrationCodec *shimmer_host_core_logandstream_calibration_codec_new(void)
+jsi::Value logandstreamCalibrationCodecNew(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "logandstreamCalibrationCodecNew", a, n, 0);
+  return h.own(Kind::CalibrationCodec, shimmer_host_core_logandstream_calibration_codec_new());
+}
+
+// void shimmer_host_core_logandstream_calibration_codec_free(ShimmerLogAndStreamCalibrationCodec *codec)
+jsi::Value logandstreamCalibrationCodecFree(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "logandstreamCalibrationCodecFree", a, n, 1);
+  auto* codec_ = static_cast<ShimmerLogAndStreamCalibrationCodec*>(h.get(args, 0, Kind::CalibrationCodec));
+  shimmer_host_core_logandstream_calibration_codec_free(codec_);
+  h.remove(args.handle(0));
+  return jsi::Value::undefined();
+}
+
+// int32_t shimmer_host_core_logandstream_calibration_codec_parse_dump(ShimmerLogAndStreamCalibrationCodec *codec, const uint8_t *data, uint32_t len)
+jsi::Value logandstreamCalibrationCodecParseDump(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "logandstreamCalibrationCodecParseDump", a, n, 2);
+  auto* codec_ = static_cast<ShimmerLogAndStreamCalibrationCodec*>(h.get(args, 0, Kind::CalibrationCodec));
+  Bytes data_(args, 1);
+  return number(shimmer_host_core_logandstream_calibration_codec_parse_dump(codec_, data_.data(), data_.size()));
+}
+
+// int32_t shimmer_host_core_logandstream_calibration_codec_start_dump(ShimmerLogAndStreamCalibrationCodec *codec, uint32_t hardware_version, uint32_t firmware_identifier, uint32_t firmware_major, uint32_t firmware_minor, uint32_t firmware_internal)
+jsi::Value logandstreamCalibrationCodecStartDump(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "logandstreamCalibrationCodecStartDump", a, n, 6);
+  auto* codec_ = static_cast<ShimmerLogAndStreamCalibrationCodec*>(h.get(args, 0, Kind::CalibrationCodec));
+  return number(shimmer_host_core_logandstream_calibration_codec_start_dump(codec_, args.u32(1), args.u32(2), args.u32(3), args.u32(4), args.u32(5)));
+}
+
+// const double *shimmer_host_core_logandstream_calibration_codec_dump_header(ShimmerLogAndStreamCalibrationCodec *codec, uint32_t *count)
+jsi::Value logandstreamCalibrationCodecDumpHeader(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "logandstreamCalibrationCodecDumpHeader", a, n, 1);
+  auto* codec_ = static_cast<ShimmerLogAndStreamCalibrationCodec*>(h.get(args, 0, Kind::CalibrationCodec));
+  uint32_t outLen = 0;
+  const double* out = shimmer_host_core_logandstream_calibration_codec_dump_header(codec_, &outLen);
+  return doubles(rt, out, outLen);
+}
+
+// uint32_t shimmer_host_core_logandstream_calibration_codec_record_count(ShimmerLogAndStreamCalibrationCodec *codec)
+jsi::Value logandstreamCalibrationCodecRecordCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "logandstreamCalibrationCodecRecordCount", a, n, 1);
+  auto* codec_ = static_cast<ShimmerLogAndStreamCalibrationCodec*>(h.get(args, 0, Kind::CalibrationCodec));
+  return number(shimmer_host_core_logandstream_calibration_codec_record_count(codec_));
+}
+
+// int32_t shimmer_host_core_logandstream_calibration_codec_record_sensor_id(ShimmerLogAndStreamCalibrationCodec *codec, uint32_t i)
+jsi::Value logandstreamCalibrationCodecRecordSensorId(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "logandstreamCalibrationCodecRecordSensorId", a, n, 2);
+  auto* codec_ = static_cast<ShimmerLogAndStreamCalibrationCodec*>(h.get(args, 0, Kind::CalibrationCodec));
+  return number(shimmer_host_core_logandstream_calibration_codec_record_sensor_id(codec_, args.u32(1)));
+}
+
+// int32_t shimmer_host_core_logandstream_calibration_codec_record_range(ShimmerLogAndStreamCalibrationCodec *codec, uint32_t i)
+jsi::Value logandstreamCalibrationCodecRecordRange(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "logandstreamCalibrationCodecRecordRange", a, n, 2);
+  auto* codec_ = static_cast<ShimmerLogAndStreamCalibrationCodec*>(h.get(args, 0, Kind::CalibrationCodec));
+  return number(shimmer_host_core_logandstream_calibration_codec_record_range(codec_, args.u32(1)));
+}
+
+// const uint8_t *shimmer_host_core_logandstream_calibration_codec_record_time(ShimmerLogAndStreamCalibrationCodec *codec, uint32_t i, uint32_t *len)
+jsi::Value logandstreamCalibrationCodecRecordTime(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "logandstreamCalibrationCodecRecordTime", a, n, 2);
+  auto* codec_ = static_cast<ShimmerLogAndStreamCalibrationCodec*>(h.get(args, 0, Kind::CalibrationCodec));
+  uint32_t outLen = 0;
+  const uint8_t* out = shimmer_host_core_logandstream_calibration_codec_record_time(codec_, args.u32(1), &outLen);
+  return bytes(rt, out, outLen);
+}
+
+// const uint8_t *shimmer_host_core_logandstream_calibration_codec_record_bytes(ShimmerLogAndStreamCalibrationCodec *codec, uint32_t i, uint32_t *len)
+jsi::Value logandstreamCalibrationCodecRecordBytes(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "logandstreamCalibrationCodecRecordBytes", a, n, 2);
+  auto* codec_ = static_cast<ShimmerLogAndStreamCalibrationCodec*>(h.get(args, 0, Kind::CalibrationCodec));
+  uint32_t outLen = 0;
+  const uint8_t* out = shimmer_host_core_logandstream_calibration_codec_record_bytes(codec_, args.u32(1), &outLen);
+  return bytes(rt, out, outLen);
+}
+
+// int32_t shimmer_host_core_logandstream_calibration_codec_add_record(ShimmerLogAndStreamCalibrationCodec *codec, uint32_t sensor_id, uint32_t range, const uint8_t *time, uint32_t time_len, const uint8_t *data, uint32_t len)
+jsi::Value logandstreamCalibrationCodecAddRecord(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "logandstreamCalibrationCodecAddRecord", a, n, 5);
+  auto* codec_ = static_cast<ShimmerLogAndStreamCalibrationCodec*>(h.get(args, 0, Kind::CalibrationCodec));
+  Bytes time_(args, 3);
+  Bytes data_(args, 4);
+  return number(shimmer_host_core_logandstream_calibration_codec_add_record(codec_, args.u32(1), args.u32(2), time_.data(), time_.size(), data_.data(), data_.size()));
+}
+
+// const uint8_t *shimmer_host_core_logandstream_calibration_codec_dump(ShimmerLogAndStreamCalibrationCodec *codec, uint32_t *len)
+jsi::Value logandstreamCalibrationCodecDump(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "logandstreamCalibrationCodecDump", a, n, 1);
+  auto* codec_ = static_cast<ShimmerLogAndStreamCalibrationCodec*>(h.get(args, 0, Kind::CalibrationCodec));
+  uint32_t outLen = 0;
+  const uint8_t* out = shimmer_host_core_logandstream_calibration_codec_dump(codec_, &outLen);
+  return bytes(rt, out, outLen);
+}
+
+// const double *shimmer_host_core_logandstream_calibration_codec_parse_record(ShimmerLogAndStreamCalibrationCodec *codec, const uint8_t *data, uint32_t len, double sensitivity_scale, uint32_t *count)
+jsi::Value logandstreamCalibrationCodecParseRecord(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "logandstreamCalibrationCodecParseRecord", a, n, 3);
+  auto* codec_ = static_cast<ShimmerLogAndStreamCalibrationCodec*>(h.get(args, 0, Kind::CalibrationCodec));
+  Bytes data_(args, 1);
+  uint32_t outLen = 0;
+  const double* out = shimmer_host_core_logandstream_calibration_codec_parse_record(codec_, data_.data(), data_.size(), args.f64(2), &outLen);
+  return doubles(rt, out, outLen);
+}
+
+// const uint8_t *shimmer_host_core_logandstream_calibration_codec_record(ShimmerLogAndStreamCalibrationCodec *codec, const double *offset, const double *sensitivity, const double *alignment, double sensitivity_scale, uint32_t *len)
+jsi::Value logandstreamCalibrationCodecRecord(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "logandstreamCalibrationCodecRecord", a, n, 5);
+  auto* codec_ = static_cast<ShimmerLogAndStreamCalibrationCodec*>(h.get(args, 0, Kind::CalibrationCodec));
+  Doubles offset_(args, 1, 3);
+  Doubles sensitivity_(args, 2, 3);
+  Doubles alignment_(args, 3, 9);
+  uint32_t outLen = 0;
+  const uint8_t* out = shimmer_host_core_logandstream_calibration_codec_record(codec_, offset_.data(), sensitivity_.data(), alignment_.data(), args.f64(4), &outLen);
+  return bytes(rt, out, outLen);
+}
+
+// const double *shimmer_host_core_logandstream_calibration_codec_default(ShimmerLogAndStreamCalibrationCodec *codec, int32_t imu, uint32_t sensor_id, uint32_t range, uint32_t *count)
+jsi::Value logandstreamCalibrationCodecDefault(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "logandstreamCalibrationCodecDefault", a, n, 4);
+  auto* codec_ = static_cast<ShimmerLogAndStreamCalibrationCodec*>(h.get(args, 0, Kind::CalibrationCodec));
+  uint32_t outLen = 0;
+  const double* out = shimmer_host_core_logandstream_calibration_codec_default(codec_, args.i32(1), args.u32(2), args.u32(3), &outLen);
+  return doubles(rt, out, outLen);
+}
+
+// uint32_t shimmer_host_core_logandstream_default_calibration_ranges(int32_t imu, uint32_t sensor_id)
+jsi::Value logandstreamDefaultCalibrationRanges(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "logandstreamDefaultCalibrationRanges", a, n, 2);
+  (void)h;
+  return number(shimmer_host_core_logandstream_default_calibration_ranges(args.i32(0), args.u32(1)));
+}
+
+// int32_t shimmer_host_core_logandstream_default_calibration_range(int32_t imu, uint32_t sensor_id, uint32_t range)
+jsi::Value logandstreamDefaultCalibrationRange(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "logandstreamDefaultCalibrationRange", a, n, 3);
+  (void)h;
+  return number(shimmer_host_core_logandstream_default_calibration_range(args.i32(0), args.u32(1), args.u32(2)));
+}
+
+// int32_t shimmer_host_core_logandstream_calibration_sensitivity_scale(uint32_t sensor_id)
+jsi::Value logandstreamCalibrationSensitivityScale(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "logandstreamCalibrationSensitivityScale", a, n, 1);
+  (void)h;
+  return number(shimmer_host_core_logandstream_calibration_sensitivity_scale(args.u32(0)));
+}
+
+// const char *shimmer_host_core_logandstream_calibration_unit(uint32_t sensor_id)
+jsi::Value logandstreamCalibrationUnit(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "logandstreamCalibrationUnit", a, n, 1);
+  (void)h;
+  return text(rt, shimmer_host_core_logandstream_calibration_unit(args.u32(0)));
+}
+
 // ShimmerFileRecords *shimmer_host_core_logandstream_event_file_parse(const uint8_t *data, uint32_t len)
 jsi::Value logandstreamEventFileParse(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "logandstreamEventFileParse", a, n, 1);
@@ -5505,6 +5660,25 @@ const CoreFunction kCoreFunctions[] = {
     {"logandstreamSoundLevelSupportedByReadback", 2, logandstreamSoundLevelSupportedByReadback},
     {"logandstreamConfigDefaultText", 2, logandstreamConfigDefaultText},
     {"logandstreamConfigBlank", 1, logandstreamConfigBlank},
+    {"logandstreamCalibrationCodecNew", 0, logandstreamCalibrationCodecNew},
+    {"logandstreamCalibrationCodecFree", 1, logandstreamCalibrationCodecFree},
+    {"logandstreamCalibrationCodecParseDump", 2, logandstreamCalibrationCodecParseDump},
+    {"logandstreamCalibrationCodecStartDump", 6, logandstreamCalibrationCodecStartDump},
+    {"logandstreamCalibrationCodecDumpHeader", 1, logandstreamCalibrationCodecDumpHeader},
+    {"logandstreamCalibrationCodecRecordCount", 1, logandstreamCalibrationCodecRecordCount},
+    {"logandstreamCalibrationCodecRecordSensorId", 2, logandstreamCalibrationCodecRecordSensorId},
+    {"logandstreamCalibrationCodecRecordRange", 2, logandstreamCalibrationCodecRecordRange},
+    {"logandstreamCalibrationCodecRecordTime", 2, logandstreamCalibrationCodecRecordTime},
+    {"logandstreamCalibrationCodecRecordBytes", 2, logandstreamCalibrationCodecRecordBytes},
+    {"logandstreamCalibrationCodecAddRecord", 5, logandstreamCalibrationCodecAddRecord},
+    {"logandstreamCalibrationCodecDump", 1, logandstreamCalibrationCodecDump},
+    {"logandstreamCalibrationCodecParseRecord", 3, logandstreamCalibrationCodecParseRecord},
+    {"logandstreamCalibrationCodecRecord", 5, logandstreamCalibrationCodecRecord},
+    {"logandstreamCalibrationCodecDefault", 4, logandstreamCalibrationCodecDefault},
+    {"logandstreamDefaultCalibrationRanges", 2, logandstreamDefaultCalibrationRanges},
+    {"logandstreamDefaultCalibrationRange", 3, logandstreamDefaultCalibrationRange},
+    {"logandstreamCalibrationSensitivityScale", 1, logandstreamCalibrationSensitivityScale},
+    {"logandstreamCalibrationUnit", 1, logandstreamCalibrationUnit},
     {"logandstreamEventFileParse", 1, logandstreamEventFileParse},
     {"logandstreamAudioWavHeaderParse", 2, logandstreamAudioWavHeaderParse},
     {"logandstreamAudioFingerprintFileParse", 1, logandstreamAudioFingerprintFileParse},
@@ -5728,7 +5902,7 @@ const CoreFunction kCoreFunctions[] = {
     {"neurolynqPortProbeStepText", 3, neurolynqPortProbeStepText},
 };
 
-const size_t kCoreFunctionCount = 679;
+const size_t kCoreFunctionCount = 698;
 
 void freeOwned(Kind kind, void* ptr) {
   switch (kind) {
@@ -5817,6 +5991,9 @@ void freeOwned(Kind kind, void* ptr) {
       return;
     case Kind::PortProbe:
       shimmer_host_core_neurolynq_port_probe_free(static_cast<ShimmerNeuroLynqPortProbe*>(ptr));
+      return;
+    case Kind::CalibrationCodec:
+      shimmer_host_core_logandstream_calibration_codec_free(static_cast<ShimmerLogAndStreamCalibrationCodec*>(ptr));
       return;
   }
 }

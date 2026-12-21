@@ -5,6 +5,7 @@
 library;
 
 export 'src/logandstream/ble.dart';
+export 'src/logandstream/calibration_codecs.dart';
 export 'src/logandstream/configuration.dart';
 export 'src/logandstream/dock.dart';
 export 'src/logandstream/protocol.dart' hide protocolHandle;

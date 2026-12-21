@@ -45,6 +45,7 @@ export const KINDS = {
   ShimmerNeuroLynqSpectrumSurvey: "SpectrumSurvey",
   ShimmerNeuroLynqTrialPlan: "TrialPlan",
   ShimmerNeuroLynqPortProbe: "PortProbe",
+  ShimmerLogAndStreamCalibrationCodec: "CalibrationCodec",
 };
 /** Handles another lends rather than the app owning: a stream's one block (a new one ends the last),
  * and the files' blocks. */
