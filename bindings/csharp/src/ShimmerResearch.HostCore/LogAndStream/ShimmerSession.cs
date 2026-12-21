@@ -13,6 +13,30 @@ namespace ShimmerResearch.HostCore.LogAndStream
         public ShimmerSessionException(string message, Exception? inner = null) : base(message, inner) { }
     }
 
+    /// <summary>
+    /// A listing that did not complete (<see cref="ShimmerSession.SdListAllAsync"/>), with its result: the
+    /// message, and the firmware's FatFs status, by which a folder the card does not have (FR_NO_FILE 4,
+    /// FR_NO_PATH 5) is told from a listing that failed.
+    /// </summary>
+    public sealed class SdListingException : ShimmerSessionException
+    {
+        public SdListingException(string path, SdResult result, int listed) : base(result.Message)
+        {
+            Path = path;
+            Result = result;
+            Listed = listed;
+        }
+
+        /// <summary>The path that was listed.</summary>
+        public string Path { get; }
+        /// <summary>The listing's result: not complete, with its status and message.</summary>
+        public SdResult Result { get; }
+        /// <summary>How many entries were listed before it failed: 0 when the first page did.</summary>
+        public int Listed { get; }
+        /// <summary>The firmware's FatFs status, null where the result has none.</summary>
+        public int? Status => Result.Status;
+    }
+
     /// <summary>What a configuration write did.</summary>
     /// <param name="Complete">Every change was written.</param>
     /// <param name="SamplingRate">The sampling rate afterwards, in Hz.</param>
@@ -384,14 +408,14 @@ namespace ShimmerResearch.HostCore.LogAndStream
             SdCall(() => _protocol.SdListDirectory(path, start), StepMs, $"the SD listing of {path}");
 
         /// <summary>Every entry of a directory, asked for 16 at a time until none follow.</summary>
-        /// <exception cref="ShimmerSessionException">A listing that is not complete, with its message.</exception>
+        /// <exception cref="SdListingException">A listing that is not complete, with its result and the firmware's status.</exception>
         public async Task<IReadOnlyList<SdEntry>> SdListAllAsync(string path)
         {
             var entries = new List<SdEntry>();
             while (true)
             {
                 var r = await SdListDirectoryAsync(path, (uint)entries.Count).ConfigureAwait(false);
-                if (!r.Complete) throw new ShimmerSessionException(r.Message);
+                if (!r.Complete) throw new SdListingException(path, r, entries.Count);
                 entries.AddRange(r.Entries);
                 if (r.Figures.Count < 2 || r.Figures[1] != 1 || r.Entries.Count == 0) return entries;
             }

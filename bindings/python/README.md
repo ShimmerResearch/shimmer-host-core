@@ -133,7 +133,9 @@ Bluetooth MAC, from its configuration; and `calibrations` its calibrations, each
 with the calibration in force and the defaults.
 
 A Shimmer3R's SD card (LogAndStream v1.01.011 or later) is read over Bluetooth: `sd_free_space`,
-`sd_list_directory` (16 entries at a time; the session's `sd_list_all` asks until none follow),
+`sd_list_directory` (16 entries at a time; the session's `sd_list_all` asks until none follow, and
+raises an `SdListingError` for a listing that is not complete, which keeps its `SdResult`, the
+firmware's FatFs status and how many entries it had listed),
 `sd_file_info`, `sd_delete` (inside `data/`, or `events/` and `audio/` where the firmware writes
 them) and `sd_download` from an offset (TRANSFERRING, each verified run of bytes an SD_DATA event,
 its `sd_offset` and `packet`, then the SD_RESULT; `sd_abort` stops it), each ending with one
