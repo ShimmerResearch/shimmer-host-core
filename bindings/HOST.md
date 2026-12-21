@@ -534,7 +534,7 @@ go one at a time, but for battery and status reads, which may be asked while str
 **The Bluetooth module's update** runs the library's update over the link's update channel.
 - **Before it starts.** It is refused before anything is sent, unless:
   - the session is READY with nothing under way;
-  - the device is a Shimmer3R on LogAndStream v1.01.022 or later (`shimmer_host_core_if820_unsupported` says why not);
+  - the device is a Shimmer3R on LogAndStream v1.01.022 or later (`shimmer_host_core_if820_unsupported` says why not, and `_if820_unsupported_reason` gives the reason as a code);
   - the link has an update channel.
 - **While it runs:**
   - every other command fails, saying the update is running, a stream's start among them;
@@ -583,8 +583,24 @@ are never on together, held to `tests/data/java_config_sensors.txt`); `config_ra
 whether it takes a sample at least as often as the stream's; `config_problem` says the same where a slower
 one is a fault); and `config_setting_gate` (why `button_mode`, `log_triggers` and `ttl_input`, or
 `audio_mode` and `sound_level`, are held until the device has said it has them, why audio is out on a
-Shimmer3, and `tcxo`, which the firmware clears on every write, always). Every binding has them:
+Shimmer3, why `log_triggers` is held, and not listed, while `button_mode` is "As before", and `tcxo`, which the
+firmware clears on every write, always). Every binding has them:
 `sensorUnavailable`, `exgModes`, `exgMode`, `setExgMode`, `rateRows`, `settingGate`.
+
+### C ABI 47: an ExG bank set in the edit, and three things a host reads
+
+- **`logandstream_config_set_exg_registers`** replaces one ExG chip's ten register bytes in the
+  configuration under edit (`setExgRegisters`). A host that sets a bank its user typed calls this.
+  It does not make a new configuration from the edit's bytes: that loses the calibrations the
+  device's dump gave for the ranges not in use, and the button mode the device was read in
+  (`docs/SHIMMER3_CONFIGURATION.md`, "An ExG register bank set by hand").
+- **`if820_crc32`** is the CRC-32 the module update's VERIFY carries, to check a downloaded image
+  against the CRC its source gives (`if820Crc32`).
+- **`if820_unsupported_reason`** is why a module may not be updated, as a code
+  (`SHIMMER_IF820_REASON_*`; `if820UnsupportedReason`). A host offers a firmware update where the
+  reason is NOT_LOGANDSTREAM or FIRMWARE_TOO_OLD.
+- **`logandstream_names_platform` and `logandstream_dock_names_platform`** give the platform that
+  wrote the name record last read (`SHIMMER_LOGANDSTREAM_NAME_PLATFORM_*`; `namesPlatform`).
 
 ### Reconnecting after a lost link (C ABI 33)
 

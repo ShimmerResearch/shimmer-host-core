@@ -329,6 +329,13 @@ export class DockProtocol {
     return this.core.logandstreamDockNamesProblem(this.handle());
   }
 
+  /** The platform that wrote the record `readNames` last read (`NamePlatform`, C ABI 47), whether
+   * the record is valid or not; null before one is read. */
+  get namesPlatform(): number | null {
+    const platform = this.core.logandstreamDockNamesPlatform(this.handle());
+    return platform < 0 ? null : platform;
+  }
+
   /** The 80-byte record of these names for this device, to write at `NAME_RECORD_OFFSET` with
    * `writeExpansionBoardMemory`; null before the device is identified, or for a name it would not
    * take (`nameProblem` says why). */

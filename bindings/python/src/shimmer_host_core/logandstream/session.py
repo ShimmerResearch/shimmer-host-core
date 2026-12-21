@@ -77,6 +77,26 @@ class SessionError(Exception):
     """A step did not finish: the link, the device or the protocol did not do what it needed."""
 
 
+class SdListingError(SessionError):
+    """A listing that did not complete (``Session.sd_list_all``), with its result: the message, and
+    the firmware's FatFs status, by which a folder the card does not have (FR_NO_FILE 4,
+    FR_NO_PATH 5) is told from a listing that failed."""
+
+    def __init__(self, path: str, result: SdResult, listed: int) -> None:
+        super().__init__(result.message)
+        self.path = path
+        """The path that was listed."""
+        self.result = result
+        """The listing's result: not complete, with its status and message."""
+        self.listed = listed
+        """How many entries were listed before it failed: 0 when the first page did."""
+
+    @property
+    def status(self) -> Optional[int]:
+        """The firmware's FatFs status, None where the result has none."""
+        return self.result.status
+
+
 def _refusal(out: Output) -> Optional[str]:
     """Why the library did not send a call, where it refused it: the call wrote nothing, and its
     DISCARDED says why (the session's state cannot take it, or the device lacks what it needs). No
@@ -398,12 +418,13 @@ class Session:
 
     def sd_list_all(self, path: str) -> list:
         """Every entry of a directory (``SdEntry``s), asked for 16 at a time until none follow;
-        raises ``SessionError`` with the message of a listing that is not complete."""
+        raises an ``SdListingError`` (a ``SessionError``) for a listing that is not complete, which
+        carries its result and the firmware's status."""
         entries: list = []
         while True:
             r = self.sd_list_directory(path, len(entries))
             if not r.complete:
-                raise SessionError(r.message)
+                raise SdListingError(path, r, len(entries))
             entries += r.entries
             if r.figures[1] != 1 or not r.entries:
                 return entries

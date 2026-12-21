@@ -159,7 +159,16 @@ functions; C ABI 40 a Shimmer3R's first command held for the link's quiet spell
 NeuroLynQ Span (`neurolynq_span_*`, Kind::Span): 562 functions; C ABI 42 a NeuroLynQ node, its files, a
 trial's plan and the port probe (the rest of `neurolynq_*`): 674 functions; C ABI 44 the same
 functions, each named for its product family (`logandstream_new`, `smartdock_new`; `Core`'s
-`logandstreamNew`, `smartdockNew`), regenerated with `node scripts/generate-core.mjs`
+`logandstreamNew`, `smartdockNew`); C ABI 45 what a configuration's device does with bytes 232 and
+233, its default names and whether its bytes were written (`logandstream_config_board_support`,
+`_button_log_mode_behaviour`, `_default_text`, `_blank`, `logandstream_sound_level_supported_by_readback`):
+679 functions; C ABI 46 calibrations apart from a device, a dump's bytes, a 21-byte record and each
+sensor's defaults (`logandstream_calibration_codec_*`, Kind::CalibrationCodec, and
+`logandstream_default_calibration_ranges`, `_range`, `logandstream_calibration_sensitivity_scale`,
+`_unit`): 698 functions; C ABI 47 an ExG bank set in the edit, a module image's CRC, why a module
+may not be updated as a code, and the platform that wrote a name record
+(`logandstream_config_set_exg_registers`, `if820_crc32`, `if820_unsupported_reason`,
+`logandstream_names_platform`, `logandstream_dock_names_platform`): 703 functions; each regenerated with `node scripts/generate-core.mjs`
 and checked by `npm test` against the header and `Core`; likewise called on the WebAssembly core only, not yet on a device. On
 React Native a `ReconnectingSession` takes a factory of `BlePlxLink`s to the same device, each made
 once `whenModuleUpdateIdle(device)` has resolved.

@@ -205,6 +205,22 @@ namespace ShimmerResearch.HostCore.LogAndStream
             new[] { Complete ? 1.0 : 0.0, Command, Status ?? -1.0 }.Concat(Figures).ToArray();
     }
 
+    /// <summary>
+    /// The platform that wrote a name record, as its flags give it (C ABI 47,
+    /// SHIMMER_LOGANDSTREAM_NAME_PLATFORM_): recorded by the firmware that wrote the names, never enforced.
+    /// </summary>
+    public enum NamePlatform
+    {
+        /// <summary>Not recorded.</summary>
+        Unknown = 0,
+        /// <summary>A Shimmer3.</summary>
+        Shimmer3 = 1,
+        /// <summary>A Shimmer3R.</summary>
+        Shimmer3R = 2,
+        /// <summary>A Shimmer4 SDK board.</summary>
+        Shimmer4Sdk = 3,
+    }
+
     /// <summary>The device's four names, as the C ABI numbers them (SHIMMER_NAME_).</summary>
     public enum NameField
     {

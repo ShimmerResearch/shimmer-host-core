@@ -781,7 +781,7 @@ SR47 = (47, 8, 1)  # a Shimmer3R's ECG/EMG/Resp board, SR47-8-1
 
 def test_the_exg_card_of_an_sr47_offers_off_and_its_modes_and_puts_the_test_signal_in_the_banks() -> None:
     from configure import (EXG_FRONT, exg_bank_hex, exg_card_shown, exg_choices, exg_holds, held_sensors,
-                           parse_exg_bank, with_exg_bank)
+                           parse_exg_bank, set_exg_bank)
 
     c, identity, s = recorded_edit_as(SR47)
     with c:
@@ -812,17 +812,18 @@ def test_the_exg_card_of_an_sr47_offers_off_and_its_modes_and_puts_the_test_sign
         # Chip 1's channels edited to 0x05: gain 6, the rest of the bytes as they were.
         bank = bytearray(parse_exg_bank(exg_bank_hex(c.bytes, 0)))
         bank[3] = bank[4] = 0x05
-        with with_exg_bank(c, 0, " ".join(f"0x{b:02X}" for b in bank), identity, s.event_channel, s.audio) as edited:
-            assert edited.bytes[13:15] == b"\x05\x05"
-            assert edited.bytes[:13] == c.bytes[:13] and edited.bytes[15:] == c.bytes[15:]
-            assert gain_label(edited) == "6"
-            # The event channel's and audio's settings kept, as the device said it has them.
-            assert {"button_mode", "audio_mode"} <= {st.key for st in edited.settings}
+        held = c.bytes
+        set_exg_bank(c, 0, " ".join(f"0x{b:02X}" for b in bank))
+        assert c.bytes[13:15] == b"\x05\x05"
+        assert c.bytes[:13] == held[:13] and c.bytes[15:] == held[15:]
+        assert gain_label(c) == "6", "the same edit reads what its bank now holds"
+        # The event channel's and audio's settings kept, as the device said it has them.
+        assert {"button_mode", "audio_mode"} <= {st.key for st in c.settings}
         # Hex that is not 10 bytes is refused, saying what it takes, and changes nothing.
         before = c.bytes
         for bad in ("00 11 22", "zz " * 10, "000 11 22 33 44 55 66 77 88 99", ""):
             with pytest.raises(ValueError, match="10 bytes of hex"):
-                with_exg_bank(c, 1, bad, identity)
+                set_exg_bank(c, 1, bad)
         assert c.bytes == before
         # Off turns the ExG sensors off.
         c.set_exg_mode(-1)
@@ -841,8 +842,10 @@ def test_a_board_without_exg_has_no_card_and_shows_what_is_held_and_each_rate() 
         assert held["ecg"] == ("ecg needs one of these boards: ECG/EMG/Resp (SR47) from revision 3; "
                                "this one is GSR+ (SR48)")
         assert "exg_test" in held and "gsr" not in held
-        # The event channel and audio are the device's: only the TCXO is held, with why.
-        assert [(key, name) for key, name, _ in held_settings(c)] == [("tcxo", "TCXO")]
+        # The event channel and audio are the device's: the log triggers are held, as its button mode
+        # is "As before", and the TCXO, each with why.
+        assert [(key, name) for key, name, _ in held_settings(c)] == [
+            ("log_triggers", "What else starts logging"), ("tcxo", "TCXO")]
         assert rate_lines(c) == ["Gyroscope: 60 Hz, keeps up with the 51.2 Hz stream",
                                  "Magnetometer: 100 Hz, keeps up with the 51.2 Hz stream"]
     # The recorded Shimmer3R's calibrations call for no warning; a stale one is picked out by its key.
@@ -892,7 +895,7 @@ def test_the_window_s_exg_card_on_the_recorded_sensor_taken_as_an_sr47(monkeypat
         assert window.cfg_exg_card is None
         assert not window.cfg_held_sensors["ecg"].isEnabled()
         assert "ECG/EMG/Resp (SR47)" in window.cfg_held_sensors["ecg"].toolTip()
-        assert list(window.cfg_held_settings) == ["tcxo"]
+        assert list(window.cfg_held_settings) == ["log_triggers", "tcxo"]
         assert "Gyroscope: 60 Hz, keeps up with the 51.2 Hz stream" in window.lbl_cfg_rates.text()
 
         assert window.use_exg_board_for_test()
@@ -959,3 +962,17 @@ def test_the_window_s_exg_card_on_the_recorded_sensor_taken_as_an_sr47(monkeypat
     finally:
         window.close()
         app.processEvents()
+
+
+def test_the_log_triggers_show_held_while_the_button_mode_is_as_before() -> None:
+    """The log triggers are held while the button mode is "As before", as the firmware does not read
+    them then: not offered, and shown held with the library's reason."""
+    from configure import held_settings
+
+    c, _, _ = recorded_edit_as(None)
+    with c:
+        assert c.get("button_mode") == 0
+        assert "log_triggers" not in {st.key for st in c.settings}
+        why = c.setting_gate("log_triggers")
+        assert why is not None and "As before" in why
+        assert ("log_triggers", "What else starts logging", why) in held_settings(c)

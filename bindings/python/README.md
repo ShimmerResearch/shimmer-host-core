@@ -137,7 +137,9 @@ Bluetooth MAC, from its configuration; and `calibrations` its calibrations, each
 with the calibration in force and the defaults.
 
 A Shimmer3R's SD card (LogAndStream v1.01.011 or later) is read over Bluetooth: `sd_free_space`,
-`sd_list_directory` (16 entries at a time; the session's `sd_list_all` asks until none follow),
+`sd_list_directory` (16 entries at a time; the session's `sd_list_all` asks until none follow, and
+raises an `SdListingError` for a listing that is not complete, which keeps its `SdResult`, the
+firmware's FatFs status and how many entries it had listed),
 `sd_file_info`, `sd_delete` (inside `data/`, or `events/` and `audio/` where the firmware writes
 them) and `sd_download` from an offset (TRANSFERRING, each verified run of bytes an SD_DATA event,
 its `sd_offset` and `packet`, then the SD_RESULT; `sd_abort` stops it), each ending with one
@@ -300,13 +302,32 @@ with p.edit_configuration() as c:              # taken afresh after both: they d
     c.set("audio_mode", 1)                     # byte 233: audio_mode, sound_level
     if audio_mode_records_speech(c.get("audio_mode")):
         ...                                    # raw audio records speech: ask first
+    c.button_log_mode_behaviour                # what byte 232 does, as the firmware reads it
     changed = c.apply_firmware_rules(p)        # the firmware's own checks, before the write
     out = p.write_configuration(c.bytes)
 ```
 
 A configuration offers byte 232's and byte 233's settings only where the device had said it has
 them when it was taken; bytes read some other way offer them after
-`Configuration.set_event_channel(True)` and `set_audio(True)`. `FileRecords.parse_event_file(data)`,
+`Configuration.set_event_channel(True)` and `set_audio(True)`. What the device does with them (C ABI 45):
+`board_support` says whether its board records presses and has the TTL input (a Shimmer3R's
+SR48-6-0 has neither, and its firmware drops both from byte 232); `button_log_mode_behaviour` says
+what byte 232 does as the firmware reads it with Start Logging On Button Press and the board, None
+without the event channel; `sound_level_supported_by_readback(written, read_back)` says from byte
+233 as written and as read back whether the firmware has the sound-level channel, None where the
+write asked nothing. `default_text(key)` is what an empty `device_name` or `trial_name` becomes,
+for the field's placeholder, and `blank` says the bytes were never written (the first six 0xFF).
+Calibrations apart from a device (C ABI 46), in `shimmer_host_core.logandstream`:
+`parse_calibration_dump` and `calibration_dump_bytes` read and build a calibration dump,
+`parse_calibration_record` and `calibration_record` an inertial sensor's 21-byte record, and
+`calibration_defaults(imu, sensor_id)` and `default_calibration(imu, sensor_id, range)` give each
+sensor's defaults by `Imu`.
+C ABI 47: `Configuration.set_exg_registers(chip, registers)` replaces one ExG chip's ten register
+bytes in the edit, which keeps the unit's calibrations and the button mode it was read in, where a
+`Configuration` made again from the bytes loses them; `shimmer_host_core.if820.crc32(data)` is the
+CRC a module image is checked against; `if820_unsupported_reason` gives why a module may not be
+updated as an `if820.Unsupported`; and `names_platform`, on the protocol and the dock, gives the
+`NamePlatform` that wrote the name record read. `FileRecords.parse_event_file(data)`,
 `parse_audio_wav_header(data, file_length)` and `parse_audio_fingerprint_file(data)` read the
 files the firmware writes beside a data file into a `header` and `records`, each a dict of numbers
 and text by key, or raise `ValueError` saying why a file does not read. `sd_companion_kinds()` lists
@@ -714,9 +735,8 @@ On a board with ExG (`exg_modes` not empty) the ExG sensors are the **ExG card**
 "The ExG card"): Off and each of the board's modes as one choice (`set_exg_mode`), custom only
 while the chips hold it; what the chips hold; the gain and resolution; and,
 under **Advanced**, the rest of the library's ExG settings and the two chips' register banks
-(configuration bytes 10-19 and 20-29) as editable hex. A bank edited is taken into a new
-`Configuration` of the edit's bytes, read as the device is; anything but 10 bytes of hex is refused,
-saying so, and changes nothing. The settings list leaves the ExG settings to the card. The card was
+(configuration bytes 10-19 and 20-29) as editable hex. A bank edited is set in the edit itself
+(`set_exg_registers`); anything but 10 bytes of hex is refused, saying so, and changes nothing. The settings list leaves the ExG settings to the card. The card was
 tested on the recorded sensor read as an ECG/EMG/Resp (SR47) board, never on a real ExG board.
 
 The **Calibration** tab shows the chosen device's calibrations as the library reads them

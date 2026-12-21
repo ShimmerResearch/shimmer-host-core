@@ -14,7 +14,7 @@ namespace ShimmerResearch.HostCore.Interop
     public static class Abi
     {
         /// <summary>The ABI version this binding declares (SHIMMER_HOST_CORE_ABI_VERSION).</summary>
-        public const uint Version = 44;
+        public const uint Version = 47;
 
         public const int Ok = 0;
         public const int ErrorArgument = -1;
@@ -214,6 +214,20 @@ namespace ShimmerResearch.HostCore.Interop
         public const int ButtonLoggingSinglePress = 2;
         public const int ButtonLoggingDoublePress = 3;
 
+        public const int BoardRecordsPresses = 1;
+        public const int BoardTtlInput = 2;
+
+        public const int ButtonPressTogglesLogging = 1;
+        public const int ButtonDoublePress = 2;
+        public const int ButtonRecordsPresses = 4;
+        public const int ButtonUndockStartsLogging = 8;
+        public const int ButtonLoggingDisabled = 16;
+        public const int ButtonDisabled = 32;
+
+        public const int ImuShimmer3 = 1;
+        public const int ImuShimmer3NewImu = 2;
+        public const int ImuShimmer3R = 3;
+
         public const string VerisenseBinaryFilesFolder = "BinaryFiles";
         public const string VerisenseCalibrationParametersFolder = "CalibrationParameters";
         public const string VerisenseSensorCalibrationFolder = "SensorCalibration";
@@ -397,6 +411,14 @@ namespace ShimmerResearch.HostCore.Interop
         public VerisenseCalibrationHandle() : base(IntPtr.Zero, true) { }
         public override bool IsInvalid => handle == IntPtr.Zero;
         protected override bool ReleaseHandle() { Native.shimmer_host_core_verisense_calibration_free(handle); return true; }
+    }
+
+    /// <summary>A calibration dump apart from a device (ShimmerLogAndStreamCalibrationCodec *).</summary>
+    public sealed class CalibrationCodecHandle : SafeHandle
+    {
+        public CalibrationCodecHandle() : base(IntPtr.Zero, true) { }
+        public override bool IsInvalid => handle == IntPtr.Zero;
+        protected override bool ReleaseHandle() { Native.shimmer_host_core_logandstream_calibration_codec_free(handle); return true; }
     }
 
     /// <summary>A configuration under edit (ShimmerLogAndStreamConfiguration *).</summary>
@@ -617,6 +639,7 @@ namespace ShimmerResearch.HostCore.Interop
         [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_sd_backup_path(ProtocolHandle p, byte[] cardPath, byte[] importStamp);
         [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_names(ProtocolHandle p, uint field);
         [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_names_valid(ProtocolHandle p);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_names_platform(ProtocolHandle p);
         [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_name_limit(ProtocolHandle p, uint field);
         [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_name_problem(ProtocolHandle p, uint field, byte[] text);
         [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_name_preview(ProtocolHandle p, uint field, byte[] text);
@@ -665,6 +688,7 @@ namespace ShimmerResearch.HostCore.Interop
         [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_config_exg_mode_sensor(ConfigurationHandle c, uint i);
         [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_config_exg_mode(ConfigurationHandle c);
         [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_config_set_exg_mode(ConfigurationHandle c, int i);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_config_set_exg_registers(ConfigurationHandle c, uint chip, byte[] data, uint len);
         [DllImport(Lib)] public static extern uint shimmer_host_core_logandstream_config_rate_row_count(ConfigurationHandle c);
         [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_config_rate_row(ConfigurationHandle c, uint i, out IntPtr sensor, out double hz, out int covers);
         [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_config_setting_gate(ConfigurationHandle c, byte[] key);
@@ -900,6 +924,8 @@ namespace ShimmerResearch.HostCore.Interop
         [DllImport(Lib)] public static extern byte* shimmer_host_core_if820_update_step_bytes(If820UpdateHandle u, out uint len);
         [DllImport(Lib)] public static extern IntPtr shimmer_host_core_if820_update_step_text(If820UpdateHandle u);
         [DllImport(Lib)] public static extern IntPtr shimmer_host_core_if820_unsupported(ProtocolHandle p);
+        [DllImport(Lib)] public static extern int shimmer_host_core_if820_unsupported_reason(ProtocolHandle p);
+        [DllImport(Lib)] public static extern uint shimmer_host_core_if820_crc32(byte[] data, uint len);
         [DllImport(Lib)] public static extern IntPtr shimmer_host_core_if820_module_version(ProtocolHandle p, byte[] banner);
         [DllImport(Lib)] public static extern int shimmer_host_core_if820_update_available(byte[] banner, byte[] latest);
 
@@ -944,6 +970,7 @@ namespace ShimmerResearch.HostCore.Interop
         [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_dock_read_names(DockHandle d, byte[] data, uint len);
         [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_dock_names(DockHandle d, uint field);
         [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_dock_names_problem(DockHandle d);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_dock_names_platform(DockHandle d);
         [DllImport(Lib)] public static extern byte* shimmer_host_core_logandstream_dock_build_names(DockHandle d, byte[] btClassic, byte[] ble, byte[] usbProduct, byte[] usbManufacturer, out uint len);
         [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_dock_name_limit(DockHandle d, uint field);
         [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_dock_name_problem(DockHandle d, uint field, byte[] text);
@@ -1000,6 +1027,35 @@ namespace ShimmerResearch.HostCore.Interop
         [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_config_set_audio(ConfigurationHandle c, uint on);
         [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_config_apply_firmware_rules(ProtocolHandle p, ConfigurationHandle c);
         [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_audio_mode_records_speech(uint value);
+
+        // What a configuration's device does with bytes 232 and 233, its default names, and whether
+        // its bytes were ever written (ABI 45)
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_config_board_support(ConfigurationHandle c);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_config_button_log_mode_behaviour(ConfigurationHandle c);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_sound_level_supported_by_readback(uint written, uint readBack);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_config_default_text(ConfigurationHandle c, byte[] key);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_config_blank(ConfigurationHandle c);
+
+        // Calibrations apart from a device (ABI 46)
+        [DllImport(Lib)] public static extern CalibrationCodecHandle shimmer_host_core_logandstream_calibration_codec_new();
+        [DllImport(Lib)] public static extern void shimmer_host_core_logandstream_calibration_codec_free(IntPtr codec);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_calibration_codec_parse_dump(CalibrationCodecHandle c, byte[] data, uint len);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_calibration_codec_start_dump(CalibrationCodecHandle c, uint hardwareVersion, uint firmwareIdentifier, uint firmwareMajor, uint firmwareMinor, uint firmwareInternal);
+        [DllImport(Lib)] public static extern double* shimmer_host_core_logandstream_calibration_codec_dump_header(CalibrationCodecHandle c, out uint count);
+        [DllImport(Lib)] public static extern uint shimmer_host_core_logandstream_calibration_codec_record_count(CalibrationCodecHandle c);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_calibration_codec_record_sensor_id(CalibrationCodecHandle c, uint i);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_calibration_codec_record_range(CalibrationCodecHandle c, uint i);
+        [DllImport(Lib)] public static extern byte* shimmer_host_core_logandstream_calibration_codec_record_time(CalibrationCodecHandle c, uint i, out uint len);
+        [DllImport(Lib)] public static extern byte* shimmer_host_core_logandstream_calibration_codec_record_bytes(CalibrationCodecHandle c, uint i, out uint len);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_calibration_codec_add_record(CalibrationCodecHandle c, uint sensorId, uint range, byte[] time, uint timeLen, byte[] data, uint len);
+        [DllImport(Lib)] public static extern byte* shimmer_host_core_logandstream_calibration_codec_dump(CalibrationCodecHandle c, out uint len);
+        [DllImport(Lib)] public static extern double* shimmer_host_core_logandstream_calibration_codec_parse_record(CalibrationCodecHandle c, byte[] data, uint len, double sensitivityScale, out uint count);
+        [DllImport(Lib)] public static extern byte* shimmer_host_core_logandstream_calibration_codec_record(CalibrationCodecHandle c, double[] offset, double[] sensitivity, double[] alignment, double sensitivityScale, out uint len);
+        [DllImport(Lib)] public static extern double* shimmer_host_core_logandstream_calibration_codec_default(CalibrationCodecHandle c, int imu, uint sensorId, uint range, out uint count);
+        [DllImport(Lib)] public static extern uint shimmer_host_core_logandstream_default_calibration_ranges(int imu, uint sensorId);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_default_calibration_range(int imu, uint sensorId, uint range);
+        [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_calibration_sensitivity_scale(uint sensorId);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_calibration_unit(uint sensorId);
 
         // The files written beside a data file (ABI 22)
         [DllImport(Lib)] public static extern FileRecordsHandle shimmer_host_core_logandstream_event_file_parse(byte[] data, uint len);

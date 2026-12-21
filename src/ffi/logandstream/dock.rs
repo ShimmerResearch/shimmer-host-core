@@ -987,6 +987,15 @@ pub extern "C" fn shimmer_host_core_logandstream_dock_names_problem(
     })
 }
 
+/// ABI 47. The platform that wrote the record `dock_read_names` last read
+/// (`SHIMMER_LOGANDSTREAM_NAME_PLATFORM_*`), as `names_platform` gives it over Bluetooth; -1 before one is read.
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_logandstream_dock_names_platform(
+    d: *mut ShimmerLogAndStreamDock,
+) -> i32 {
+    with(d, -1, |d| d.names.as_ref().map_or(-1, |r| i32::from(r.platform)))
+}
+
 /// The 80-byte record of these four names, stamped with this device's platform, to write at host
 /// offset 1936 (`dock_write_expansion_board_memory`); null with `*len` 0 before the device is
 /// identified, for a null string, or for a name this device would not take (`dock_name_problem`

@@ -1301,6 +1301,25 @@ pub extern "C" fn shimmer_host_core_logandstream_names_valid(p: *mut ShimmerLogA
     })
 }
 
+/// `names_platform`'s and `dock_names_platform`'s codes (ABI 47): `names::PLATFORM_*`.
+pub const SHIMMER_LOGANDSTREAM_NAME_PLATFORM_UNKNOWN: i32 = names::PLATFORM_UNKNOWN as i32;
+pub const SHIMMER_LOGANDSTREAM_NAME_PLATFORM_SHIMMER3: i32 = names::PLATFORM_SHIMMER3 as i32;
+pub const SHIMMER_LOGANDSTREAM_NAME_PLATFORM_SHIMMER3R: i32 = names::PLATFORM_SHIMMER3R as i32;
+pub const SHIMMER_LOGANDSTREAM_NAME_PLATFORM_SHIMMER4_SDK: i32 = names::PLATFORM_SHIMMER4_SDK as i32;
+
+/// ABI 47. The platform that wrote the record last read (`SHIMMER_LOGANDSTREAM_NAME_PLATFORM_*`: 0 unknown, 1
+/// Shimmer3, 2 Shimmer3R, 3 the Shimmer4 SDK), as the record's flags give it, whether the record is
+/// valid or not: recorded by the firmware that wrote the names, never enforced. -1 before a record
+/// has been read.
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_logandstream_names_platform(
+    p: *mut ShimmerLogAndStream,
+) -> i32 {
+    with(p, -1, |p| {
+        p.protocol.names().map_or(-1, |r| i32::from(r.platform))
+    })
+}
+
 /// The most characters of a name this device carries; -1 for another field.
 #[no_mangle]
 pub extern "C" fn shimmer_host_core_logandstream_name_limit(

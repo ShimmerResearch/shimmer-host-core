@@ -327,6 +327,89 @@ final class ButtonModeParts {
   String toString() => 'ButtonModeParts(recordsPresses: $recordsPresses, logging: ${logging.name})';
 }
 
+/// What a configuration's device's board supports of the event channel's inputs (C ABI 45):
+/// `Configuration.boardSupport`. A Shimmer3R with an SR48-6-0 board has neither; every other board
+/// has both.
+final class BoardSupport {
+  const BoardSupport({required this.recordsPresses, required this.ttlInput});
+
+  /// The board passes the button's presses to the firmware, which can record them.
+  final bool recordsPresses;
+
+  /// The board has the TTL input.
+  final bool ttlInput;
+
+  @override
+  bool operator ==(Object other) =>
+      other is BoardSupport && other.recordsPresses == recordsPresses && other.ttlInput == ttlInput;
+
+  @override
+  int get hashCode => Object.hash(recordsPresses, ttlInput);
+
+  @override
+  String toString() => 'BoardSupport(recordsPresses: $recordsPresses, ttlInput: $ttlInput)';
+}
+
+/// What configuration byte 232 does on a device as the bytes stand, as the firmware works it out
+/// with byte 217 and the board (C ABI 45): `Configuration.buttonLogModeBehaviour`.
+final class ButtonLogModeBehaviour {
+  const ButtonLogModeBehaviour({
+    this.pressTogglesLogging = false,
+    this.doublePress = false,
+    this.recordsPresses = false,
+    this.undockStartsLogging = false,
+    this.loggingDisabled = false,
+    this.buttonDisabled = false,
+  });
+
+  /// From the C ABI's SHIMMER_LOGANDSTREAM_BUTTON_* flags.
+  ButtonLogModeBehaviour.fromFlags(int flags)
+    : pressTogglesLogging = flags & 1 != 0,
+      doublePress = flags & 2 != 0,
+      recordsPresses = flags & 4 != 0,
+      undockStartsLogging = flags & 8 != 0,
+      loggingDisabled = flags & 16 != 0,
+      buttonDisabled = flags & 32 != 0;
+
+  /// A press starts and stops logging.
+  final bool pressTogglesLogging;
+
+  /// It takes a double press.
+  final bool doublePress;
+
+  /// Every press is recorded in the event file.
+  final bool recordsPresses;
+
+  /// Undocking starts logging.
+  final bool undockStartsLogging;
+
+  /// Nothing can start SD logging.
+  final bool loggingDisabled;
+
+  /// The button does nothing, its LED included.
+  final bool buttonDisabled;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ButtonLogModeBehaviour &&
+      other.pressTogglesLogging == pressTogglesLogging &&
+      other.doublePress == doublePress &&
+      other.recordsPresses == recordsPresses &&
+      other.undockStartsLogging == undockStartsLogging &&
+      other.loggingDisabled == loggingDisabled &&
+      other.buttonDisabled == buttonDisabled;
+
+  @override
+  int get hashCode =>
+      Object.hash(pressTogglesLogging, doublePress, recordsPresses, undockStartsLogging, loggingDisabled, buttonDisabled);
+
+  @override
+  String toString() =>
+      'ButtonLogModeBehaviour(pressTogglesLogging: $pressTogglesLogging, doublePress: $doublePress, '
+      'recordsPresses: $recordsPresses, undockStartsLogging: $undockStartsLogging, '
+      'loggingDisabled: $loggingDisabled, buttonDisabled: $buttonDisabled)';
+}
+
 /// A choice of what a press does to logging, as a setting offers it
 /// (`Configuration.buttonLoggingOptions`).
 final class ButtonLoggingOption {
@@ -451,6 +534,11 @@ final class SdResult {
   /// The values, in the C ABI's order.
   List<double> get values => [complete ? 1 : 0, commandCode.toDouble(), (status ?? -1).toDouble(), ...figures];
 }
+
+/// The platform that wrote a name record, as its flags give it (C ABI 47,
+/// SHIMMER_LOGANDSTREAM_NAME_PLATFORM_*, in their order): recorded by the firmware that wrote the
+/// names, never enforced.
+enum NamePlatform { unknown, shimmer3, shimmer3R, shimmer4Sdk }
 
 /// The device's four names (SHIMMER_NAME_*).
 enum NameField { btClassic, ble, usbProduct, usbManufacturer }

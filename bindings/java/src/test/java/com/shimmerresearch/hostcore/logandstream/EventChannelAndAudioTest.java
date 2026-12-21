@@ -104,6 +104,16 @@ public class EventChannelAndAudioTest {
 	}
 
 	private static final List<String> BYTE_232 = Arrays.asList("button_mode", "log_triggers", "ttl_input");
+
+	/** Byte 232's settings the configuration offers: all three, but the log triggers held while the button mode is "As before" (settingGate). */
+	private static List<String> offered232(Configuration c) {
+		String why = c.settingGate("log_triggers");
+		List<String> offered = new ArrayList<String>(BYTE_232);
+		if (why != null && why.contains("As before")) {
+			offered.remove("log_triggers");
+		}
+		return offered;
+	}
 	private static final List<String> BYTE_233 = Arrays.asList("audio_mode", "sound_level");
 
 	@Test
@@ -277,7 +287,7 @@ public class EventChannelAndAudioTest {
 			assertEquals(Boolean.TRUE, p.getEventChannel());
 			assertNull(p.getAudio());
 			try (Configuration c = p.editConfiguration()) {
-				assertTrue(keys(c).containsAll(BYTE_232));
+				assertTrue(keys(c).containsAll(offered232(c)));
 				assertFalse(keys(c).contains("audio_mode"));
 				assertFalse(keys(c).contains("sound_level"));
 			}
@@ -312,13 +322,16 @@ public class EventChannelAndAudioTest {
 			assertFalse(plain.contains("button_mode"));
 			assertFalse(plain.contains("audio_mode"));
 			c.setEventChannel(true);
-			assertTrue(keys(c).containsAll(BYTE_232));
+			// The handshake's button mode is "As before": the log triggers are held, not offered.
+			assertEquals(Arrays.asList("button_mode", "ttl_input"), offered232(c));
+			assertTrue(keys(c).containsAll(offered232(c)));
+			assertFalse(keys(c).contains("log_triggers"));
 			assertFalse(keys(c).contains("audio_mode"));
 			c.setAudio(true);
 			List<String> all = keys(c);
-			assertTrue(all.containsAll(BYTE_232));
+			assertTrue(all.containsAll(offered232(c)));
 			assertTrue(all.containsAll(BYTE_233));
-			assertEquals("and nothing else changed", plain.size() + 5, all.size());
+			assertEquals("and nothing else changed", plain.size() + 4, all.size());
 			c.setEventChannel(false);
 			c.setAudio(false);
 			assertEquals(plain, keys(c));
@@ -373,6 +386,76 @@ public class EventChannelAndAudioTest {
 					fail("a closed protocol was used");
 				} catch (IllegalStateException expected) {
 					assertTrue(expected.getMessage().contains("closed"));
+				}
+			}
+		}
+	}
+
+	/**
+	 * C ABI 45, after the event_channel_probe_answered trace: the board's inputs, on this device's board
+	 * and on a Shimmer3R's SR48-6-0; byte 232's behaviour as the firmware reads it, with Start Logging
+	 * On Button Press; the sound level read back; the default names a host shows as placeholders; and
+	 * blank bytes.
+	 */
+	@Test
+	public void aHostAsksWhatAConfigurationsDeviceDoesWithBytes232And233() throws IOException {
+		try (LogAndStreamProtocol p = new LogAndStreamProtocol()) {
+			replay(p, "event_channel_probe_answered");
+			try (Configuration c = p.editConfiguration()) {
+				assertEquals(new Configuration.BoardSupport(true, true), c.boardSupport());
+				try (Configuration sr48 = new Configuration(c.getBytes(), 10, 1, 1, 25, 48, 6, 0)) {
+					assertEquals(new Configuration.BoardSupport(false, false), sr48.boardSupport());
+				}
+
+				// Byte 232, Start Logging On Button Press, and the flags the firmware's reading gives.
+				int[][] cases = {
+						{ 0x00, 0, 8 }, // legacy: byte 217 decides
+						{ 0x00, 1, 1 },
+						{ 0x01, 0, 32 },
+						{ 0x02, 0, 1 },
+						{ 0x0B, 0, 1 | 2 | 8 },
+						{ 0x05, 0, 4 },
+						{ 0x12, 0, 1 | 16 },
+				};
+				for (int[] k : cases) {
+					byte[] bytes = c.getBytes();
+					bytes[232] = (byte) k[0];
+					bytes[217] = (byte) (k[1] == 1 ? bytes[217] | 0x20 : bytes[217] & ~0x20);
+					try (Configuration e = new Configuration(bytes, 10, 1, 1, 25, 48, 8, 1)) {
+						assertNull("without the event channel", e.buttonLogModeBehaviour());
+						e.setEventChannel(true);
+						assertEquals("0x" + Integer.toHexString(k[0]) + ", button start " + k[1],
+								new Configuration.ButtonLogModeBehaviour(k[2]), e.buttonLogModeBehaviour());
+					}
+				}
+
+				assertEquals(Boolean.TRUE, Configuration.soundLevelSupportedByReadback(0x11, 0x11));
+				assertEquals(Boolean.FALSE, Configuration.soundLevelSupportedByReadback(0x11, 0x01));
+				assertNull(Configuration.soundLevelSupportedByReadback(0x01, 0x11));
+				try {
+					Configuration.soundLevelSupportedByReadback(256, 0);
+					fail("a value that is not a byte");
+				} catch (IllegalArgumentException expected) {
+					assertEquals("byte 233 is a byte, not 256", expected.getMessage());
+				}
+
+				byte[] bytes = c.getBytes();
+				String deviceName = String.format("Shimmer_%02X%02X", bytes[228] & 0xFF, bytes[229] & 0xFF);
+				assertEquals(deviceName, c.defaultText("device_name"));
+				assertEquals("DefaultTrial", c.defaultText("trial_name"));
+				try {
+					c.defaultText("gsr_range");
+					fail("a number setting has no default text");
+				} catch (IllegalArgumentException expected) {
+					assertEquals("no text setting gsr_range", expected.getMessage());
+				}
+				c.setText("device_name", "");
+				assertEquals(deviceName, c.getText("device_name"));
+
+				assertFalse(c.isBlank());
+				Arrays.fill(bytes, 0, 6, (byte) 0xFF);
+				try (Configuration blank = new Configuration(bytes, 10, 1, 1, 25, 48, 8, 1)) {
+					assertTrue(blank.isBlank());
 				}
 			}
 		}

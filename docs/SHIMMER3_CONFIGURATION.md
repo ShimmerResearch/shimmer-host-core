@@ -72,7 +72,8 @@ for the device:
 - the ExG chips' gains, rate, reference, lead-off and respiration settings.
 
 A range change writes the device's own calibration for the new range into its block, as the driver
-does: the firmware copies the blocks into its calibration dump. SD sync's settings are not offered.
+does, and for a Shimmer3's mag as it does not (below): the firmware copies the blocks into its
+calibration dump. SD sync's settings are not offered.
 
 Two settings depart from the driver, which sets both, because the firmware clears both on every
 configuration it takes (`ShimConfig_checkAndCorrectConfig`):
@@ -81,6 +82,47 @@ configuration it takes (`ShimConfig_checkAndCorrectConfig`):
   before a write.
 - **Single Touch Start** is read and not set, as deprecated: no release is built with it.
 
+Four more depart from the driver where it is wrong against the firmware (DEV-1798):
+
+- **The Shimmer3R's LIS2DW12 in a low-power mode** takes the slowest rate that keeps up with the
+  sampling rate, up to 200 Hz, the most those modes give: the firmware's own ladder
+  (`ShimConfig_lis2dw12OdrForFreq`). The driver sets code 1, which is 1.6 Hz in those modes, at any
+  sampling rate. Firmware from LogAndStream v1.01.014 raises that rate itself; earlier firmware
+  streams each reading many times over. This holds when the mode is set, and when the sampling
+  rate is set in it.
+- **A Shimmer3's LSM303AH** takes a rate code of the other power mode, and that mode with it. The
+  firmware runs codes 1-7 as high-resolution rates and 11-15 as low-power rates, whatever the
+  low-power bit holds (`LSM303AHTR_accelInit`). The driver's correction, the current mode's
+  fastest, is a rate nobody asked for. Codes 8-10 are in both modes and keep the mode: out of
+  low-power mode they are 1600, 3200 and 6400 Hz. A host still sets the mode before the rate:
+  setting the mode re-derives the rate from the sampling rate, as the driver does for every part,
+  so a rate set first does not stay. The older LSM303DLHC and the Shimmer3R's LIS2DW12 keep the driver's corrections,
+  as each part runs them.
+- **Leaving "As before" for another button mode** keeps what undock did. In "As before", undock
+  starts logging when Start Logging On Button Press is off. Out of it, only the log triggers start
+  it, and the firmware has cleared them. So, unless the host has set them, the triggers become
+  "Host command or undock" where undock started logging, and "Host command only" where it did not.
+  The driver leaves them at "Host command only", so undock stops starting logging. Only the change
+  that leaves "As before" carries this, and only on a device read in it: one set to "As before"
+  and back keeps its triggers, and a later change of mode leaves them. Triggers the byte holds in
+  "As before" are kept too: a device in it reads with them cleared, so they are a device's from
+  another mode or a host's, in bytes a configuration was made from again. Back in "As before", the
+  triggers this carried are cleared, as the firmware clears them.
+- **A Shimmer3's LSM303DLHC mag range change** writes the device's calibration for the new range
+  into the mag's block, as the other range changes do. That is its calibration dump's record; else,
+  at the range the bytes were read with, the block they hold; else the range's default. Turning the
+  mag off sets range 1, and its block with it. The driver leaves the block as it was:
+  `SensorLSM303DLHC.setLSM303MagRange` updates the wide-range accel's calibration in use, not the
+  mag's. The firmware stores the block under the range written with it
+  (`ShimCalib_configBytesWriteToCalibDump`), so the old range's calibration would replace the new
+  range's in the dump. Decoding keeps the driver's range-1 calibration whatever the range
+  ([SHIMMER3_DEVICE_MODEL.md](SHIMMER3_DEVICE_MODEL.md#java-driver-quirks-kept)).
+
+`config_setting_gate` holds `log_triggers` while the button mode is "As before", as the firmware
+does not read them then, and `config_setting_count` does not count them, so a host shows them held with
+why. It holds them without refusing them: `config_get` and `config_set` take them by name, so a
+host may set the triggers before the mode.
+
 ### Sensors on and off
 
 `src/logandstream/sensor_rules.rs` turns sensors on and off with the driver's rules (`setSensorEnabledState`). A
@@ -88,6 +130,44 @@ change turns off the sensors it conflicts with, and sets each sensor's defaults 
 registers, the ECG, EMG, test-signal, respiration and other presets), the expansion power and the
 derived channels that need the sensor. It notes what else changed, and the problems the bytes as
 they stand have: conflicts, a sensor the board lacks, an IMU slower than the sampling rate.
+
+On a Shimmer3R the LSM6DSV runs the low-noise accel and the gyro at one rate, and here the library
+departs from the driver (DEV-1798):
+
+- **The gyro turned off while the low-noise accel stays on** leaves the rate the sampling rate
+  needs. The driver puts the part in its low-power mode, 1.875 Hz, which firmware before
+  LogAndStream v1.01.014 streams as is.
+- **The low-noise accel turned on while the gyro is off** takes that rate. The driver leaves the
+  rate as it stands, power-down included.
+- **The low-noise accel turned off while the gyro is off** powers the part down, as the gyro
+  turned off last does. The driver leaves the rate as it stands.
+
+Setting the sampling rate keeps the low-power rate only while the gyro is on.
+
+### An ExG register bank set by hand
+
+`config_set_exg_registers` replaces one ExG chip's ten register bytes (chip 0's are configuration
+bytes 10-19, chip 1's 20-29) in the configuration under edit, as a host does for a bank its user
+types as hex. Only those bytes change. The ExG mode, the sensors and the ExG settings then read
+what the bank holds. It is refused, changing nothing, for another chip or for anything but ten
+bytes.
+
+A host could instead make a new configuration from the edit's bytes with the bank in. That
+configuration knows only what its bytes say, so it has lost what the edit held of the device it was
+read from:
+
+- **The calibrations for the ranges not in use.** The configuration bytes hold one calibration
+  block per sensor, for the range in use. The others came from the device's calibration dump. A
+  range change after the bank was replaced then writes the default calibration for the new range,
+  not the unit's own.
+- **The button mode the device was read in.** Bytes that hold "As before" are taken for a device
+  read in it. The next change out of it then carries the undock start into the log triggers. The
+  edit would have kept the triggers it held.
+
+*Added in C ABI 47, in every binding (`set_exg_registers`), and used by each Capture app's ExG card.
+Tests: `tests/logandstream/exg_registers.rs` sets a bank on the recorded Shimmer3, then changes the
+wide-range accelerometer's range to each of its three other ranges. In place, the calibration
+written is the unit's own each time. Made again from the bytes, it is the default each time.*
 
 ### Written by their own commands
 
@@ -165,6 +245,34 @@ dock never inquires, so they wait on the configuration, not on the channels: non
 *Added in C ABI 36, in every binding. Tests: `tests/logandstream/dock.rs`; traces
 `dock_calibrations_shimmer3r` and `dock_calibration_warning_stale_ln_accel_default`.*
 
+### Calibrations apart from a device
+
+A host that shows, edits and saves calibrations with no device connected, from a file or to one,
+has the same rules without a protocol handle (`calibration_codec_*` and four free calls):
+
+- **A calibration dump read and built.** `calibration_codec_parse_dump` reads one as the Java
+  driver's calibByteDumpParse does: any bytes are read, an all-zero dump holds no records, and a
+  record cut short ends them. Each record keeps its sensor ID, range, 8-byte time (32768 Hz ticks,
+  LSB first; all zero for the firmware's defaults) and calibration bytes as they stand.
+  `calibration_codec_start_dump` and `calibration_codec_add_record` build one from a device's
+  version and records in order, and `calibration_codec_dump` gives its bytes, as
+  `write_calibration_dump` takes them. The device's own dump is read and written by the same code.
+- **A 21-byte record read and written.** `calibration_codec_parse_record` reads an inertial
+  sensor's record into `write_calibration`'s 15 values, and `calibration_codec_record` writes one,
+  as the Java driver's parseCalParamByteArray and generateCalParamByteArray do: big-endian, offsets
+  truncated toward zero, sensitivities and the alignment (in hundredths) rounded half up. A gyro's
+  sensitivities are kept in hundredths: `calibration_sensitivity_scale` gives 100 for it, 1 for the
+  others.
+- **Each sensor's defaults** by IMU (`SHIMMER_LOGANDSTREAM_IMU_*`: a Shimmer3, a Shimmer3 with the
+  newer IMU, a Shimmer3R), sensor ID and range: `default_calibration_ranges` says which ranges have
+  them, `default_calibration_range` which range's apply (the sensor's default range where the range
+  asked has none: a Shimmer3's LSM303DLHC mag has no range 0), `calibration_codec_default` gives
+  them, and `calibration_unit` names the calibrated units. They are the defaults a connected
+  device's calibrations start from.
+
+*Added in C ABI 46, in every binding. Tests: `tests/logandstream/calibration_codecs.rs` and
+`tests/ffi/abi.rs`.*
+
 ### How it is checked
 
 Checked against the Java driver to the last bit, every byte of the 384 (`tools/java-reference`,
@@ -188,12 +296,22 @@ configuration written back and read back the same
 - **`config_sensor_unavailable`** says why a sensor cannot be turned on: the board does not carry
   it. The boards that do are named.
 - **`config_exg_mode*` and `config_set_exg_mode`** are the ExG modes as a picker's choices.
+- **`config_set_exg_registers`** replaces one ExG chip's ten register bytes in the edit
+  ([above](#an-exg-register-bank-set-by-hand)).
 - **`config_rate_row*`** give each enabled sensor's rate against the sampling rate.
 - **`config_setting_gate`** says why the event-channel, audio and TCXO settings are held.
 - **`read_configuration`** reads the whole configuration again from the unit, and holds it in place
   of the handshake's copy ([above](#the-configuration-read-again)).
+- **`config_default_text`** is what a text setting becomes when it is set empty, for the field's
+  placeholder: `device_name` "Shimmer_" and the last four hex digits of the MAC address the bytes
+  hold, `trial_name` "DefaultTrial", as the Java driver names them (`Configuration::default_text`).
+- **`config_blank`** says the bytes were never written: the first six are 0xFF, as an erased
+  configuration memory reads (`Configuration::blank`).
+- **`config_board_support`** and **`config_button_log_mode_behaviour`** say what the device does with
+  byte 232 ([SHIMMER3_EVENTS_AND_AUDIO.md](SHIMMER3_EVENTS_AND_AUDIO.md#the-event-channel-in-the-c-abi)).
 
-*In the C ABI from 34, in every binding (`bindings/HOST.md`).*
+*In the C ABI from 34, in every binding (`bindings/HOST.md`); the default names, blank bytes and
+byte 232's behaviour from 45.*
 
 ## The bytes the protocol last read
 
@@ -313,6 +431,12 @@ digits of the MAC (`XXXX` if it is not known), the names a prefix makes are:
 
 The library does not derive the BLE and USB names from the Classic one: the record holds each of
 them.
+
+`names_platform` gives the platform that wrote the record last read: unknown, a Shimmer3, a
+Shimmer3R or the Shimmer4 SDK, from bits 1-2 of the record's flags byte (`EEPROM_BRAND_PLATFORM`).
+The firmware that writes the names records it and never enforces it, and it is read whether the
+record is valid or not, so a host can tell a record a Shimmer3 wrote from one a Shimmer3R wrote. A
+dock gives the same for the record it read (`dock_names_platform`). *Added in C ABI 47.*
 
 Only a Shimmer3R on LogAndStream v1.01.009 or later, or a Shimmer3 on v1.01.004 or later, has the
 record (DEV-949). The library refuses the calls unsent on others.

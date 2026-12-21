@@ -26,6 +26,7 @@ import {
   recordingHeader,
   recordingLayout,
   recordingLayoutCaptureWeb,
+  StreamFigures,
   recordingRow,
   calibrationSummary,
   clockSetHeldReason,
@@ -556,6 +557,17 @@ test("capture-web layout: the recorded Shimmer3R's and Shimmer3's header and uni
       // The SDK's names and order: raw in the sensor's channel order, then single-value channels, then the inertial groups; none of the library-only columns.
       assert.equal(recordingHeader(layout), SESSION_WEB_HEADER, name);
       assert.deepEqual(layout.unmapped, [], name);
+      // In the packet's order, from the session's own inquiry: a Shimmer3's matches the IDs' order,
+      // a Shimmer3R's leads with its magnetometer and ends with the battery.
+      const inPacket = recordingHeader(recordingLayoutCaptureWeb(s.channels, platform, true, s.protocol.inquiryChannelIds)).split("\r\n")[0];
+      assert.equal(
+        inPacket,
+        platform === "Shimmer3"
+          ? SESSION_WEB_HEADER.split("\r\n")[0]
+          : "HostTime_ms,TIMESTAMP,TIMESTAMP_CAL,Timestamp_Unix_CAL,MAG_X_RAW,MAG_Y_RAW,MAG_Z_RAW,GYRO_X_RAW,GYRO_Y_RAW,GYRO_Z_RAW,LN_ACCEL_X_RAW,LN_ACCEL_Y_RAW,LN_ACCEL_Z_RAW,BATTERY_RAW," +
+              "BATTERY_CAL,LN_ACCEL_X_CAL,LN_ACCEL_Y_CAL,LN_ACCEL_Z_CAL,GYRO_X_CAL,GYRO_Y_CAL,GYRO_Z_CAL,MAG_X_CAL,MAG_Y_CAL,MAG_Z_CAL",
+        name,
+      );
       // The library's layout is as it was.
       const library = recordingHeader(recordingLayout("library", s.channels, platform, true));
       assert.equal(library, recordingHeader(recordingColumns(s.channels)), name);
@@ -600,16 +612,142 @@ test("capture-web layout: the platform's ADC names, the GSR trio, pressure and t
   const layout = recordingLayoutCaptureWeb(channels, "Shimmer3R", false);
   assert.equal(
     recordingHeader(layout).split("\r\n")[0],
-    "HostTime_ms,TIMESTAMP,TIMESTAMP_CAL,GYRO_X_RAW,EXT_ADC_0_RAW,INT_ADC_3_RAW,PPG_RAW,TEMPERATURE_RAW,PRESSURE_RAW,Exg1_Status_RAW,Exg1_CH1_24Bit_RAW,Exg1_CH2_24Bit_RAW,Something_New_RAW," +
+    "HostTime_ms,TIMESTAMP,TIMESTAMP_CAL,GYRO_X_RAW,EXT_ADC_0_RAW,INT_ADC_3_RAW,PPG_RAW,TEMPERATURE_RAW,PRESSURE_RAW,GSR_RAW,Exg1_Status_RAW,Exg1_CH1_24Bit_RAW,Exg1_CH2_24Bit_RAW,Something_New_RAW," +
       "EXT_ADC_0_CAL,INT_ADC_3_CAL,PPG_CAL,Exg1_Status_CAL,Exg1_CH1_24Bit_CAL,Exg1_CH2_24Bit_CAL,GSR_CAL,GSR_RESISTANCE_CAL,GSR_RANGE_CAL,PRESSURE_CAL,TEMPERATURE_CAL,GYRO_X_CAL,Something_New_CAL",
   );
   assert.deepEqual(layout.unmapped, ["Something_New"]);
+  // GSR_RAW is the counts: the raw resistance, not the raw conductance.
+  const gsrAt = recordingHeader(layout).split("\r\n")[0]!.split(",").indexOf("GSR_RAW") - 2;
+  assert.equal(layout.columns[gsrAt]!.i, channels.findIndex((c) => c.name === "GSR_Skin_Resistance" && c.format === Format.RAW));
+  assert.equal(layout.columns[gsrAt]!.units, "no_units");
   // On a Shimmer3 the same library name is another line: Int_Exp_A1 is ADC 0x10, and the first ADC is A7's.
   const three = [channel("Timestamp", Format.CALIBRATED, "ms"), channel("Timestamp", Format.RAW, "Ticks"), ...both("Ext_Exp_A7", "mV"), ...both("Int_Exp_A1", "mV")];
   assert.equal(
     recordingHeader(recordingLayoutCaptureWeb(three, "Shimmer3", false)).split("\r\n")[0],
     "HostTime_ms,TIMESTAMP,TIMESTAMP_CAL,EXT_EXP_ADC_A7_RAW,INT_EXP_ADC_A1_RAW,EXT_EXP_ADC_A7_CAL,INT_EXP_ADC_A1_CAL",
   );
+});
+
+test("capture-web layout: an ADC line with a derived sensor on it is the column of its ID", () => {
+  const both = (n: string, units: string) => [channel(n, Format.CALIBRATED, units), channel(n, Format.RAW, "no_units")];
+  const head = [channel("Timestamp", Format.CALIBRATED, "ms"), channel("Timestamp", Format.RAW, "Ticks")];
+  const names = (layout: ReturnType<typeof recordingLayoutCaptureWeb>) => recordingHeader(layout).split("\r\n")[0]!.split(",").slice(3).join(",");
+  // A Shimmer3R GSR+ with its PPG on: the library names line 0x12 for the PPG, the page for the ID.
+  // In the packet's order the column keeps its place, among the ADCs, not after every other.
+  const gsrPlus = [...head, ...both("Accel_LN_X", "m/(s^2)"), ...both("Battery", "mV"), ...both("PPG_A1", "mV"), ...both("GSR_Skin_Resistance", "kOhms")];
+  const layout = recordingLayoutCaptureWeb(gsrPlus, "Shimmer3R", false, [0x00, 0x12, 0x1c, 0x03]);
+  assert.equal(names(layout), "LN_ACCEL_X_RAW,PPG_RAW,GSR_RAW,BATTERY_RAW,PPG_CAL,BATTERY_CAL,GSR_RESISTANCE_CAL,LN_ACCEL_X_CAL");
+  assert.deepEqual(layout.unmapped, []);
+  // Each derived name, on each platform, is its line's column: a PPG on either of its two lines,
+  // the second PPG pair, and the resistance amplifier on ID 0x10's line.
+  const columns = (platform: "Shimmer3" | "Shimmer3R", lib: string[]) => {
+    const l = recordingLayoutCaptureWeb([...head, ...lib.flatMap((n) => both(n, "mV"))], platform, false);
+    assert.deepEqual(l.unmapped, [], `${platform} ${lib.join(" ")}`);
+    return names(l);
+  };
+  assert.equal(columns("Shimmer3R", ["PPG_A0", "PPG_A1"]), "INT_ADC_0_RAW,PPG_RAW,INT_ADC_0_CAL,PPG_CAL");
+  assert.equal(columns("Shimmer3R", ["PPG1_A0", "PPG1_A1", "PPG2_A3", "PPG2_A2"]), "INT_ADC_3_RAW,INT_ADC_0_RAW,PPG_RAW,INT_ADC_2_RAW,INT_ADC_3_CAL,INT_ADC_0_CAL,PPG_CAL,INT_ADC_2_CAL");
+  assert.equal(columns("Shimmer3R", ["Resistance_Amp"]), "INT_ADC_3_RAW,INT_ADC_3_CAL");
+  assert.equal(columns("Shimmer3", ["PPG_A12", "PPG_A13"]), "INT_EXP_ADC_A12_RAW,PPG_RAW,INT_EXP_ADC_A12_CAL,PPG_CAL");
+  assert.equal(
+    columns("Shimmer3", ["PPG1_A12", "PPG1_A13", "PPG2_A1", "PPG2_A14"]),
+    "INT_EXP_ADC_A1_RAW,INT_EXP_ADC_A12_RAW,PPG_RAW,INT_EXP_ADC_A14_RAW,INT_EXP_ADC_A1_CAL,INT_EXP_ADC_A12_CAL,PPG_CAL,INT_EXP_ADC_A14_CAL",
+  );
+  assert.equal(columns("Shimmer3", ["Resistance_Amp"]), "INT_EXP_ADC_A1_RAW,INT_EXP_ADC_A1_CAL");
+  // The skin temperature probe's value is degrees Celsius, not the line's millivolts: the library's name, said as unmapped.
+  const skin = recordingLayoutCaptureWeb([...head, ...both("Skin_Temperature", "Degrees Celsius")], "Shimmer3R", false);
+  assert.equal(names(skin), "Skin_Temperature_RAW,Skin_Temperature_CAL");
+  assert.deepEqual(skin.unmapped, ["Skin_Temperature"]);
+});
+
+test("capture-web layout in the packet's order, as the inquiry lists the channels", () => {
+  const both = (n: string, units: string, raw = "no_units") => [channel(n, Format.CALIBRATED, units), channel(n, Format.RAW, raw)];
+  const head = [channel("Timestamp", Format.CALIBRATED, "ms"), channel("Timestamp", Format.RAW, "Ticks")];
+  const xyz = (n: string, units: string) => ["X", "Y", "Z"].flatMap((a) => both(`${n}_${a}`, units));
+  // A Shimmer3R's firmware fills the packet I2C first (the magnetometer), then SPI (gyro, low-noise
+  // accel, pressure ahead of temperature, ...), then its ADC (internal 0, GSR, external 0).
+  const threeR = [
+    ...head,
+    ...xyz("Accel_LN", "m/(s^2)"),
+    ...both("Ext_Exp_A0", "mV"),
+    ...xyz("Gyro", "deg/s"),
+    ...both("Int_Exp_A0", "mV"),
+    ...xyz("Mag", "local_flux"),
+    ...both("Pressure_BMP390", "kPa"),
+    ...both("Temperature_BMP390", "Degrees Celsius"),
+    ...both("GSR_Range", "no_units"),
+    ...both("GSR_Skin_Resistance", "kOhms"),
+    ...both("GSR_Skin_Conductance", "uS", "uS"),
+  ];
+  const inquiry = [0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x00, 0x01, 0x02, 0x1b, 0x1a, 0x11, 0x1c, 0x0d];
+  assert.equal(
+    recordingHeader(recordingLayoutCaptureWeb(threeR, "Shimmer3R", false, inquiry)).split("\r\n")[0],
+    "HostTime_ms,TIMESTAMP,TIMESTAMP_CAL," +
+      "MAG_X_RAW,MAG_Y_RAW,MAG_Z_RAW,GYRO_X_RAW,GYRO_Y_RAW,GYRO_Z_RAW,LN_ACCEL_X_RAW,LN_ACCEL_Y_RAW,LN_ACCEL_Z_RAW," +
+      "PRESSURE_RAW,TEMPERATURE_RAW,INT_ADC_0_RAW,GSR_RAW,EXT_ADC_0_RAW," +
+      // The single-value channels in the packet's order too; GSR, pressure and the inertial groups keep their places.
+      "INT_ADC_0_CAL,EXT_ADC_0_CAL,GSR_CAL,GSR_RESISTANCE_CAL,GSR_RANGE_CAL,PRESSURE_CAL,TEMPERATURE_CAL," +
+      "LN_ACCEL_X_CAL,LN_ACCEL_Y_CAL,LN_ACCEL_Z_CAL,GYRO_X_CAL,GYRO_Y_CAL,GYRO_Z_CAL,MAG_X_CAL,MAG_Y_CAL,MAG_Z_CAL",
+  );
+  // Without the inquiry, the channel IDs' order, as before.
+  assert.equal(
+    recordingHeader(recordingLayoutCaptureWeb(threeR, "Shimmer3R", false)).split("\r\n")[0]!.split(",").slice(3, 9).join(","),
+    "LN_ACCEL_X_RAW,LN_ACCEL_Y_RAW,LN_ACCEL_Z_RAW,GYRO_X_RAW,GYRO_Y_RAW,GYRO_Z_RAW",
+  );
+  // A Shimmer3: its MCU's ADC first (low-noise accel, battery, an external ADC), then the gyro, the
+  // wide-range accel and an LSM303DLHC's magnetometer, which the firmware sends X, Z, Y.
+  const three = [
+    ...head,
+    ...xyz("Accel_LN", "m/(s^2)"),
+    ...xyz("Accel_WR", "m/(s^2)"),
+    ...both("Battery", "mV"),
+    ...xyz("Gyro", "deg/s"),
+    ...xyz("Mag", "local_flux"),
+    ...both("Ext_Exp_A7", "mV"),
+  ];
+  const inquiry3 = [0x00, 0x01, 0x02, 0x03, 0x0d, 0x0a, 0x0b, 0x0c, 0x04, 0x05, 0x06, 0x07, 0x09, 0x08];
+  assert.equal(
+    recordingHeader(recordingLayoutCaptureWeb(three, "Shimmer3", false, inquiry3)).split("\r\n")[0]!.split(",").slice(3, 20).join(","),
+    "LN_ACCEL_X_RAW,LN_ACCEL_Y_RAW,LN_ACCEL_Z_RAW,BATTERY_RAW,EXT_EXP_ADC_A7_RAW,GYRO_X_RAW,GYRO_Y_RAW,GYRO_Z_RAW," +
+      "WR_ACCEL_X_RAW,WR_ACCEL_Y_RAW,WR_ACCEL_Z_RAW,MAG_X_RAW,MAG_Z_RAW,MAG_Y_RAW,BATTERY_CAL,EXT_EXP_ADC_A7_CAL,LN_ACCEL_X_CAL",
+  );
+  // recordingLayout passes the order on; the library's own layout has none.
+  assert.equal(
+    recordingHeader(recordingLayout("capture-web", three, "Shimmer3", false, inquiry3)),
+    recordingHeader(recordingLayoutCaptureWeb(three, "Shimmer3", false, inquiry3)),
+  );
+});
+
+test("stream figures over a window: the rate on the device's clock, whatever the bursts, and the throughput", () => {
+  const channels = [channel("Timestamp", Format.CALIBRATED, "ms")];
+  // 100 Hz on the device's clock, delivered ten at a time every 100 ms, each burst arriving at once.
+  const f = new StreamFigures(channels, 100, 0, { packetBytes: 10 });
+  let n = 0;
+  for (let host = 0; host <= 5000; host += 100) for (let k = 0; k < 10; k++) f.sample([n++ * 10], host);
+  assert.equal(f.deviceRateHz(5000), 100);
+  // The window's 21 bursts, 210 packets, arrive over 2 s: the 209 after the first, of 10 bytes each.
+  assert.equal(f.throughputBps(5000), (209 * 10 * 1000) / 2000);
+  // A stream that stops: nothing for longer than the window reads 0, as a gap shorter does not.
+  assert.equal(f.deviceRateHz(6900), 100);
+  assert.equal(f.throughputBps(7001), 0);
+  assert.equal(f.deviceRateHz(7001), 0);
+  // The rate follows a change within the window: 50 Hz for the last 3 s.
+  const g = new StreamFigures(channels, 100, 0);
+  let dev = 0;
+  for (let host = 0; host < 5000; host += 10) g.sample([(dev += 10)], host);
+  for (let host = 5000; host <= 8000; host += 20) g.sample([(dev += 20)], host);
+  assert.equal(g.deviceRateHz(8000), 50);
+  // No packet size, no throughput; no device clock, no rate.
+  assert.equal(g.throughputBps(8000), 0);
+  const h = new StreamFigures([channel("Battery", Format.CALIBRATED, "mV")], 100, 0, { packetBytes: 4 });
+  for (let host = 0; host <= 1000; host += 10) h.sample([3000], host);
+  assert.equal(h.deviceRateHz(1000), 0);
+  assert.equal(h.throughputBps(1000), 400);
+  // A long stream keeps only its window.
+  const long = new StreamFigures(channels, 1000, 0, { packetBytes: 1 });
+  for (let i = 0; i <= 600000; i++) long.sample([i], i);
+  assert.equal(long.deviceRateHz(600000), 1000);
+  assert.ok((long as unknown as { arrivals: unknown[] }).arrivals.length < 6000);
 });
 
 test("the CSV layout setting: capture-web unless it says library", () => {

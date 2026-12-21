@@ -414,6 +414,19 @@ namespace ShimmerResearch.HostCore.LogAndStream
         public string? NamesProblem => Utf8.Read(Native.shimmer_host_core_logandstream_dock_names_problem(Handle));
 
         /// <summary>
+        /// The platform that wrote the record <see cref="ReadNames"/> last read (C ABI 47), whether the
+        /// record is valid or not; null before one is read.
+        /// </summary>
+        public NamePlatform? NamesPlatform
+        {
+            get
+            {
+                var platform = Native.shimmer_host_core_logandstream_dock_names_platform(Handle);
+                return platform < 0 ? (NamePlatform?)null : (NamePlatform)platform;
+            }
+        }
+
+        /// <summary>
         /// The 80-byte record of these names for this device, to write at <see cref="NameRecordOffset"/>
         /// with <see cref="WriteExpansionBoardMemory"/>; null before the device is identified, or for
         /// a name it would not take (<see cref="NameProblem"/> says why).

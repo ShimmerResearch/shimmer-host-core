@@ -247,7 +247,7 @@ use crate::verisense::{FirmwareVersion, HardwareVersion};
 /// 44: no new call. Every name says its product family (DEV-1737): `shimmer_host_core_logandstream_*`
 /// and `shimmer_host_core_smartdock_*` for what had no prefix or `smart_dock_`, with their types and
 /// constants. docs/C_ABI_RENAMES.md lists each old name beside its new one; nothing else changed.
-pub const ABI_VERSION: u32 = 44;
+pub const ABI_VERSION: u32 = 47;
 
 pub const SHIMMER_OK: i32 = 0;
 /// A null handle or pointer.
@@ -676,7 +676,8 @@ impl Handle for ShimmerLogAndStreamSdDataFile {
 
 /// A configuration under edit, and the strings it has returned: the settings' and sensors' fixed
 /// names and labels, each kept while the handle lives; why the last change was refused; the notes
-/// the last sensor change made; the problems last asked for; the last text read.
+/// the last sensor change made; the problems last asked for; the last text read, and the last
+/// default text.
 pub struct ShimmerLogAndStreamConfiguration {
     config: Configuration,
     names: HashMap<&'static str, CString>,
@@ -684,6 +685,8 @@ pub struct ShimmerLogAndStreamConfiguration {
     notes: Vec<CString>,
     problems: Vec<CString>,
     text: CString,
+    /// The text last given by `config_default_text` (ABI 45).
+    default_text: CString,
     /// The reason last given by `config_sensor_unavailable`.
     reason: CString,
     poisoned: bool,
@@ -704,6 +707,7 @@ impl ShimmerLogAndStreamConfiguration {
             notes: Vec::new(),
             problems: Vec::new(),
             text: CString::default(),
+            default_text: CString::default(),
             reason: CString::default(),
             poisoned: false,
         }))

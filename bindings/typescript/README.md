@@ -108,6 +108,12 @@ Before C ABI 44 the package's root held every family's classes, and the library,
 `Core`'s functions take C ABI 44's names (`logandstreamNew`, `smartdockConnect`), as the C header's
 do: each is named for its family.
 
+The package is on npm, from its first release after `web-v0.1.0` (`docs/RELEASING.md`):
+`npm install @shimmerresearch/host-core`. It carries the core as `dist/shimmer_host_core.wasm`,
+exported as `@shimmerresearch/host-core/shimmer_host_core.wasm`: a bundler resolves it, Node reads
+it from `import.meta.resolve(...)`'s path, and a page with no build step can fetch it from a CDN
+that mirrors npm, at the same version as the modules it imports.
+
 ```ts
 import { EventType, State } from "@shimmerresearch/host-core";
 import { LogAndStreamProtocol } from "@shimmerresearch/host-core/logandstream";
@@ -182,7 +188,9 @@ says whether it is on) and has the device rewrite the configuration file on its 
 Bluetooth MAC, from its configuration; and `calibrations` its calibrations, each sensor and range
 with the calibration in force and the defaults.
 A Shimmer3R's SD card (LogAndStream v1.01.011 or later) is read over Bluetooth: `sdFreeSpace`,
-`sdListDirectory` (16 entries at a time; the session's `sdListAll` asks until none follow),
+`sdListDirectory` (16 entries at a time; the session's `sdListAll` asks until none follow, and
+rejects a listing that is not complete with an `SdListingError`, which keeps its `SdResult`, the
+firmware's FatFs status and how many entries it had listed; `sdWalk` lists a folder's whole tree),
 `sdFileInfo`, `sdDelete` (inside `data/`, or `events/` and `audio/` where the firmware writes them)
 and `sdDownload` from an offset (TRANSFERRING, each verified run of bytes an SD_DATA, then the
 SD_RESULT; `sdAbort` stops it), each ending with one SD_RESULT (`SdResult.of(e)`: complete, the status, the
@@ -271,7 +279,9 @@ await session.close();
 ```
 
 The session also has a promise for each of these protocol calls. `writeCalibrationDump(bytes)`
-resolves with its `ConfigurationResult`, as `writeCalibration` does. `setCrcMode(mode)`,
+resolves with its `ConfigurationResult`, as `writeCalibration` does, and so does
+`writeConfigurationMemory(address, data)`, which puts the bytes into the configuration at that
+address and writes it whole, as `writeConfiguration` does. `setCrcMode(mode)`,
 `writeExpansionBoardMemory(offset, data)` and `writeExpansionBoard(boardId, revision,
 specialRevision)` resolve with their `CommandResult`, complete or not. `readConfigurationMemory(address,
 length)` and `readExpansionBoardMemory(offset, length)` resolve with the bytes read, a copy of
@@ -413,7 +423,26 @@ afresh after the probes (`editConfiguration()`), or say so for bytes read some o
 (`c.setEventChannel(on)`, `c.setAudio(on)`). `c.applyFirmwareRules(p)` makes the checks the
 connected device's firmware will make, and returns how many bytes it changed: call it before
 `writeConfiguration`. `audioModeRecordsSpeech(lib, value)` says whether an audio mode keeps raw audio,
-which records speech: ask before writing one.
+which records speech: ask before writing one. What the device does with them (C ABI 45):
+`c.boardSupport` says whether its board records presses and has the TTL input (a Shimmer3R's
+SR48-6-0 has neither, and its firmware drops both from byte 232); `c.buttonLogModeBehaviour` says what
+byte 232 does as the firmware reads it with Start Logging On Button Press and the board, null without
+the event channel; `soundLevelSupportedByReadback(lib, written, readBack)` says from byte 233 as
+written and as read back whether the firmware has the sound-level channel, null where the write asked
+nothing. `c.defaultText(key)` is what an empty `device_name` or `trial_name` becomes, for the field's
+placeholder, and `c.blank` says the bytes were never written (the first six 0xFF).
+Calibrations apart from a device (C ABI 46): `parseCalibrationDump(lib, bytes)` and
+`calibrationDumpBytes(lib, version, records)` read and build a calibration dump,
+`parseCalibrationRecord(lib, bytes, scale)` and `calibrationRecord(lib, values, scale)` an inertial
+sensor's 21-byte record, and `calibrationDefaults(lib, imu, sensorId)` and
+`defaultCalibration(lib, imu, sensorId, range)` give each sensor's defaults by `Imu`.
+C ABI 47: `c.setExgRegisters(chip, registers)` replaces one ExG chip's ten register bytes in the
+edit, which keeps the unit's calibrations and the button mode it was read in, where a
+`Configuration` made again from the bytes loses them (the Capture kit's `setExgBank(edit, chip, text)`
+does it from hex, in place of `editExgBank`); `if820Crc32(lib, data)` is the CRC a module image is
+checked against; `p.if820UnsupportedReason()` gives why a module may not be updated as an
+`If820Unsupported`; and `namesPlatform`, on the protocol and the dock, gives the `NamePlatform` that
+wrote the name record read.
 
 ```ts
 await session.probeAudio();
@@ -458,7 +487,10 @@ never on a guess. `ReconnectingSession` (above) runs both over a session. The re
 A host whose try is its own connect (an app's connect sequence, with its screens) runs the
 `Reconnector` over timers with `startAutoReconnect(lib, { attempt, abandon, onAttemptFailed })`
 (`src/autoReconnect.ts`): it calls `attempt` for each try, `abandon` for one that overran, was
-cancelled or connected too late, and its `done` resolves with the outcome. Shimmer Capture's page
+cancelled or connected too late, and its `done` resolves with the outcome. A try that connects too
+late is handed back with the reason it was given up on (`timeout` or `cancelled`), so a host can tell
+a try that overran from one the user cancelled. A throw from `abandon` or `onAttemptFailed`, or a
+promise from either that rejects, is ignored, and the reconnect goes on. Shimmer Capture's page
 uses it; `test/autoReconnect.test.ts` runs it on a test's clock.
 
 ```ts
@@ -864,6 +896,7 @@ npm ci
 npm run typecheck
 npm test          # every conformance trace through this API, and the API itself
 npm run build     # dist/: the package, JavaScript with its type declarations
+npm pack          # the npm package: tools/prepack.mjs adds the module and the licence first
 ```
 
 The tests run the TypeScript directly (Node 22.18 or later), against

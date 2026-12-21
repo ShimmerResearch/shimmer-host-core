@@ -197,6 +197,33 @@ void main() {
     }
   });
 
+  test("a listing the card refuses fails with its result and the firmware's status", () async {
+    const session = 'DefaultTrial_1790927000/Shimmer_2F31-000';
+    final s = ShimmerSession(TraceSensor([trace('sd_card_companions')]));
+    try {
+      await s.start();
+      expect((await s.sdListAll('events/$session')).length, 2);
+      // The card has no audio folder for this session: FatFs FR_NO_PATH, not a listing that failed.
+      Object? thrown;
+      try {
+        await s.sdListAll('audio/$session');
+      } catch (e) {
+        thrown = e;
+      }
+      expect(thrown, isA<SdListingException>());
+      final e = thrown! as SdListingException;
+      expect(e, isA<SessionException>(), reason: "still a SessionException, with the listing's message");
+      expect(e.message, e.result.message);
+      expect(e.message, startsWith('SD listing of audio/$session: refused'));
+      expect(e.status, 5);
+      expect(e.result.complete, isFalse);
+      expect(e.path, 'audio/$session');
+      expect(e.listed, 0);
+    } finally {
+      await s.close();
+    }
+  });
+
   test("reads the SD card's free space, lists a directory whole, and downloads a file in order", () async {
     final link = TraceSensor([
       trace('sd_free_space'),
@@ -288,8 +315,11 @@ void main() {
       final c = s.editConfiguration()!;
       expect(
         c.settings.map((setting) => setting.key),
-        containsAll(['button_mode', 'log_triggers', 'ttl_input', 'audio_mode', 'sound_level']),
+        containsAll(['button_mode', 'ttl_input', 'audio_mode', 'sound_level']),
       );
+      // Its button mode is "As before": the log triggers are held, not offered.
+      expect(c.settings.map((setting) => setting.key), isNot(contains('log_triggers')));
+      expect(c.settingGate('log_triggers'), contains('As before'));
       c.dispose();
 
       final on = await s.setEventStream(true);

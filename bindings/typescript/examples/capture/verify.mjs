@@ -275,10 +275,14 @@ const checks = [
       // The settings the probes brought into the configuration, set as the recording set them.
       const setting = (key) => `document.querySelector('#cfgSettings [data-setting="${key}"]')`;
       const set = (key, value) => evaluate(`(() => { const s = ${setting(key)}; s.value = "${value}"; s.dispatchEvent(new Event("change")); })()`);
-      for (const key of ["button_mode", "log_triggers", "ttl_input", "audio_mode", "sound_level"]) {
+      for (const key of ["button_mode", "ttl_input", "audio_mode", "sound_level"]) {
         check(await evaluate(`${setting(key)} !== null`), `${key} is not among the settings`);
       }
+      // The recorded sensor's button mode is "As before": the log triggers show held, with why, until it leaves it.
+      check(await evaluate(`${setting("log_triggers")} === null`), "log_triggers is offered in \"As before\"");
+      check(await evaluate(`document.querySelector('#cfgHeld [data-held="log_triggers"]') !== null`), "log_triggers is not shown held");
       await set("button_mode", 5);
+      check(await evaluate(`${setting("log_triggers")} !== null`), "log_triggers is not offered out of \"As before\"");
       await set("ttl_input", 1);
       await set("audio_mode", 1);
       check((await evaluate(`capture.configuration.changed`)) === 2, `the edit: ${await text("cfgChanges")}`);
@@ -1193,9 +1197,13 @@ const checks = [
       await waitFor(`capture.samples > 30`, 10000, "samples again");
       await click("btnRecStop");
       await waitFor(`savedBlobs.length === ${blobs + 2}`, 5000, "the new recording saved");
-      // The new file is held under the layout chosen, here shimmer-capture-web's, with the clock read again for the new link.
+      // The new file is held under the layout chosen, here shimmer-capture-web's, with the clock read again for the new link:
+      // its raw columns in the packet's order, which on a Shimmer3R leads with the magnetometer, then the gyro (DEV-1805).
       const again = await evaluate(`savedBlobs[${blobs + 1}].text()`);
-      check(again.startsWith("HostTime_ms,TIMESTAMP,TIMESTAMP_CAL,Timestamp_Unix_CAL,LN_ACCEL_X_RAW,"), `the held new file's header: ${again.slice(0, 90)}`);
+      check(
+        again.startsWith("HostTime_ms,TIMESTAMP,TIMESTAMP_CAL,Timestamp_Unix_CAL,MAG_X_RAW,MAG_Y_RAW,MAG_Z_RAW,GYRO_X_RAW,"),
+        `the held new file's header: ${again.slice(0, 110)}`,
+      );
       await click("btnStreamStop");
       await waitFor(idle("READY"), 10000, "READY");
     },

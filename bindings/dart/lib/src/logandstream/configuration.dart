@@ -34,7 +34,9 @@ final _finalizer = NativeFinalizer(
 /// `ttl_input`) and byte 233 a Shimmer3R's `audio_mode` and `sound_level` (C ABI 22). They are
 /// offered only where the firmware has the byte: a connected device's where the device had said so
 /// when the configuration was taken (probe first), and bytes read some other way once the host
-/// says so with [setEventChannel] and [setAudio]. [applyFirmwareRules] makes the firmware's own
+/// says so with [setEventChannel] and [setAudio]. `log_triggers` is held, not offered, while
+/// `button_mode` is "As before" ([settingGate] says why), and is still read and set by name.
+/// [applyFirmwareRules] makes the firmware's own
 /// checks before a write.
 ///
 /// ```dart
@@ -142,6 +144,21 @@ final class Configuration implements Finalizable {
       using((a) => string(shimmer_host_core_logandstream_config_get_text(_handle, stringIn(a, key)))) ??
       (throw Refused('no text setting $key'));
 
+  /// What a text setting becomes when it is set empty (C ABI 45), for a host to show as the field's
+  /// placeholder: "device_name" "Shimmer_" and the last four hex digits of the MAC address the bytes
+  /// hold, "trial_name" "DefaultTrial", as the Java driver names them. Throws as [getText] does.
+  String defaultText(String key) =>
+      using((a) => string(shimmer_host_core_logandstream_config_default_text(_handle, stringIn(a, key)))) ??
+      (throw Refused('no text setting $key'));
+
+  /// Whether the bytes were never written (C ABI 45): the first six are 0xFF, as an erased
+  /// configuration memory reads, until a host writes the device a configuration.
+  bool get isBlank {
+    final blank = shimmer_host_core_logandstream_config_blank(_handle);
+    _check(blank);
+    return blank == 1;
+  }
+
   /// Sets a text setting as the Java driver sets it. Throws with why, as [set].
   void setText(String key, String text) =>
       using((a) => _check(shimmer_host_core_logandstream_config_set_text(_handle, stringIn(a, key), stringIn(a, text))));
@@ -202,6 +219,28 @@ final class Configuration implements Finalizable {
     );
   }
 
+  /// Replaces ExG chip [chip]'s (0 or 1) ten register bytes, configuration bytes 10-19 and then
+  /// 20-29, as a host sets a bank it edits by hand (C ABI 47). Only those bytes change: [exgMode],
+  /// the sensors and the ExG settings then read what the bank holds, and this configuration keeps
+  /// all it knows of the device it was read from (the calibrations its dump gave for the ranges not
+  /// in use, the button mode it was read in), which one made again from these bytes loses. Throws
+  /// [Refused] for another chip, or for anything but ten bytes, changing nothing.
+  void setExgRegisters(int chip, List<int> registers) {
+    if (chip < 0 || chip > 0xffffffff) {
+      throw Refused('no ExG chip $chip: the chips are 0 and 1');
+    }
+    _check(
+      using(
+        (a) => shimmer_host_core_logandstream_config_set_exg_registers(
+          _handle,
+          chip,
+          bytesIn(a, registers),
+          registers.length,
+        ),
+      ),
+    );
+  }
+
   /// Each enabled sensor's own rate against the sampling rate (C ABI 34): the gyroscope, the
   /// wide-range accelerometer and the magnetometer, in that order; one that is off or powered down
   /// has no row.
@@ -225,6 +264,26 @@ final class Configuration implements Finalizable {
     shimmer_host_core_logandstream_config_problem_count(_handle),
     (i) => string(shimmer_host_core_logandstream_config_problem(_handle, i)) ?? '',
   );
+
+  /// What the device's board supports of the event channel's inputs, as the firmware decides it
+  /// (C ABI 45): a Shimmer3R with an SR48-6-0 board neither records presses nor has the TTL input,
+  /// and the firmware drops both from byte 232; every other board has both.
+  BoardSupport get boardSupport {
+    final flags = shimmer_host_core_logandstream_config_board_support(_handle);
+    _check(flags);
+    return BoardSupport(
+      recordsPresses: flags & SHIMMER_LOGANDSTREAM_BOARD_RECORDS_PRESSES != 0,
+      ttlInput: flags & SHIMMER_LOGANDSTREAM_BOARD_TTL_INPUT != 0,
+    );
+  }
+
+  /// What configuration byte 232 does on the device as the bytes stand, as the firmware works it
+  /// out with Start Logging On Button Press (byte 217) and the board (C ABI 45); null without the
+  /// event channel, whose firmware does not read the byte.
+  ButtonLogModeBehaviour? get buttonLogModeBehaviour {
+    final flags = shimmer_host_core_logandstream_config_button_log_mode_behaviour(_handle);
+    return flags < 0 ? null : ButtonLogModeBehaviour.fromFlags(flags);
+  }
 
   /// Says whether the firmware the bytes are for has the event channel (C ABI 22), which brings
   /// configuration byte 232's settings in or takes them out: list [settings] again after. For
@@ -257,6 +316,21 @@ final class Configuration implements Finalizable {
     final answer = shimmer_host_core_logandstream_audio_mode_records_speech(value);
     core.check(answer);
     return answer == 1;
+  }
+
+  /// Whether the firmware has the sound-level channel, from configuration byte 233 as a host wrote
+  /// it and as the device read it back (C ABI 45): true when bit 4 came back, false when the
+  /// firmware cleared it, which it does where it has no such channel; null when the byte written
+  /// did not set bit 4, which asks nothing. Ask only where the configuration has audio: firmware
+  /// from before audio recording stores the byte as written. Throws [InvalidArgument] for a value
+  /// that is not a byte.
+  static bool? soundLevelSupportedByReadback(int written, int readBack) {
+    core.checkAbi();
+    for (final value in [written, readBack]) {
+      if (value < 0 || value > 255) throw InvalidArgument('byte 233 is a byte, not $value');
+    }
+    final has = shimmer_host_core_logandstream_sound_level_supported_by_readback(written, readBack);
+    return has < 0 ? null : has == 1;
   }
 
   // The button mode in two parts (C ABI 23): configuration byte 232's `button_mode` (bits 0-2) holds

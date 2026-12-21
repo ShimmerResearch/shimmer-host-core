@@ -3,7 +3,9 @@
 import { ERROR_INTERNAL, ERROR_REFUSED, type Core, type Handle } from "../core.ts";
 import type { LogAndStreamProtocol } from "./protocol.ts";
 import {
+  type BoardSupport,
   ButtonLogging,
+  type ButtonLogModeBehaviour,
   type ButtonLoggingOption,
   ButtonMode,
   type ButtonModeParts,
@@ -36,7 +38,8 @@ import type { HostCore } from "../library.ts";
  * "ttl_input") and audio recording's (byte 233, a Shimmer3R's: "audio_mode", "sound_level") are
  * offered only where the firmware has the byte (C ABI 22): a connected device's where it had said
  * so when the configuration was taken (probe first), and bytes read some other way once the host
- * says so (`setEventChannel`, `setAudio`). Raw audio records speech: ask the user before writing an
+ * says so (`setEventChannel`, `setAudio`). "log_triggers" is held, not offered, while "button_mode"
+ * is "As before" (`settingGate` says why), and is still read and set by name. Raw audio records speech: ask the user before writing an
  * "audio_mode" that keeps it (`audioModeRecordsSpeech`). `applyFirmwareRules` makes
  * the checks the connected device's firmware will make on the bytes, before they are written.
  *
@@ -146,6 +149,24 @@ export class Configuration {
     return text;
   }
 
+  /** What a text setting becomes when it is set empty (C ABI 45), for a host to show as the
+   * field's placeholder: "device_name" "Shimmer_" and the last four hex digits of the MAC address
+   * the bytes hold, "trial_name" "DefaultTrial", as the Java driver names them. Throws as
+   * `getText` does. */
+  defaultText(key: string): string {
+    const text = this.core.logandstreamConfigDefaultText(this.handle(), key);
+    if (text === null) throw new RangeError(`no text setting ${key}`);
+    return text;
+  }
+
+  /** Whether the bytes were never written (C ABI 45): the first six are 0xFF, as an erased
+   * configuration memory reads, until a host writes the device a configuration. */
+  get blank(): boolean {
+    const blank = this.core.logandstreamConfigBlank(this.handle());
+    this.check(blank);
+    return blank === 1;
+  }
+
   /** Sets a text setting as the Java driver sets it. Throws a RangeError with why, as `set`. */
   setText(key: string, text: string): void {
     this.check(this.core.logandstreamConfigSetText(this.handle(), key, text));
@@ -217,6 +238,20 @@ export class Configuration {
     return notes;
   }
 
+  /** Replaces ExG chip `chip`'s (0 or 1) ten register bytes, configuration bytes 10-19 and then
+   * 20-29, as a host sets a bank it edits by hand (C ABI 47). Only those bytes change: `exgMode`,
+   * the sensors and the ExG settings then read what the bank holds, and this configuration keeps
+   * all it knows of the device it was read from (its calibrations, the button mode it was read
+   * in), which one made again from these bytes loses. Throws a RangeError with why for another
+   * chip, or for anything but ten bytes, changing nothing. */
+  setExgRegisters(chip: number, registers: Uint8Array | readonly number[]): void {
+    if (!Number.isInteger(chip) || chip < 0 || chip > 0xffffffff) {
+      throw new RangeError(`no ExG chip ${chip}: the chips are 0 and 1`);
+    }
+    const bytes = registers instanceof Uint8Array ? registers : Uint8Array.from(registers);
+    this.check(this.core.logandstreamConfigSetExgRegisters(this.handle(), chip, bytes));
+  }
+
   /** Each enabled sensor's own rate against the sampling rate (C ABI 34): the gyroscope, the
    * wide-range accelerometer and the magnetometer, in that order; a sensor that is off or powered
    * down has no row. Whether a slower sensor is a fault is `problems`'s. */
@@ -246,6 +281,31 @@ export class Configuration {
     const problems: string[] = [];
     for (let i = 0, n = this.core.logandstreamConfigProblemCount(c); i < n; i++) problems.push(this.core.logandstreamConfigProblem(c, i) ?? "");
     return problems;
+  }
+
+  /** What the device's board supports of the event channel's inputs, as the firmware decides it
+   * (C ABI 45): a Shimmer3R with an SR48-6-0 board neither records presses nor has the TTL input,
+   * and the firmware drops both from byte 232; every other board has both. */
+  get boardSupport(): BoardSupport {
+    const flags = this.core.logandstreamConfigBoardSupport(this.handle());
+    this.check(flags);
+    return { recordsPresses: (flags & 1) !== 0, ttlInput: (flags & 2) !== 0 };
+  }
+
+  /** What configuration byte 232 does on the device as the bytes stand, as the firmware works it
+   * out with Start Logging On Button Press (byte 217) and the board (C ABI 45); null without the
+   * event channel, whose firmware does not read the byte. */
+  get buttonLogModeBehaviour(): ButtonLogModeBehaviour | null {
+    const flags = this.core.logandstreamConfigButtonLogModeBehaviour(this.handle());
+    if (flags < 0) return null;
+    return {
+      pressTogglesLogging: (flags & 1) !== 0,
+      doublePress: (flags & 2) !== 0,
+      recordsPresses: (flags & 4) !== 0,
+      undockStartsLogging: (flags & 8) !== 0,
+      loggingDisabled: (flags & 16) !== 0,
+      buttonDisabled: (flags & 32) !== 0,
+    };
   }
 
   /** Says whether the firmware the bytes are for has the event channel, which brings configuration
@@ -312,6 +372,19 @@ export function audioModeRecordsSpeech(lib: HostCore, value: number): boolean {
   const records = lib.core.logandstreamAudioModeRecordsSpeech(value);
   if (records < 0) throw new RangeError(`an audio mode is a byte, not ${value}`);
   return records === 1;
+}
+
+/** Whether the firmware has the sound-level channel, from configuration byte 233 as a host wrote it
+ * and as the device read it back (C ABI 45): true when bit 4 came back, false when the firmware
+ * cleared it, which it does where it has no such channel; null when the byte written did not set
+ * bit 4, which asks nothing. Ask only where the configuration has audio: firmware from before audio
+ * recording stores the byte as written. Throws a RangeError for a value that is not a byte. */
+export function soundLevelSupportedByReadback(lib: HostCore, written: number, readBack: number): boolean | null {
+  for (const v of [written, readBack]) {
+    if (!Number.isInteger(v) || v < 0 || v > 255) throw new RangeError(`byte 233 is a byte, not ${v}`);
+  }
+  const has = lib.core.logandstreamSoundLevelSupportedByReadback(written, readBack);
+  return has < 0 ? null : has === 1;
 }
 
 /** A value of configuration byte 232, or of its "button_mode" setting, in the two parts a host

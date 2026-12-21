@@ -104,9 +104,7 @@ namespace ShimmerCapture.Tests
                 var edited = banks[0].Split(' ');
                 edited[3] = "05";
                 edited[4] = "05";
-                var next = ExgCard.EditBank(c, sr47, 0, string.Join(" ", edited));
-                c.Dispose();
-                c = next;
+                ExgCard.SetBank(c, 0, string.Join(" ", edited));
                 Assert.Equal("6", Gain(c));
                 Assert.Equal(string.Join(" ", edited), ExgCard.BankHex(c.Bytes, 0));
                 Assert.Equal(banks[1], ExgCard.BankHex(c.Bytes, 1));
@@ -114,7 +112,7 @@ namespace ShimmerCapture.Tests
                 // Not 10 bytes of hex: refused, saying what it takes, and nothing changes.
                 var before = c.Bytes;
                 foreach (var bad in new[] { "zz", "", "00 a0 10", "00 a0 10 40 40 2d 00 00 02 03 04", "000 a0 10 40 40 2d 00 00 02 03" })
-                    Assert.Equal(ExgCard.BankFormat, Assert.Throws<ArgumentException>(() => ExgCard.EditBank(c, sr47, 1, bad)).Message.Split(" (Parameter")[0]);
+                    Assert.Equal(ExgCard.BankFormat, Assert.Throws<ArgumentException>(() => ExgCard.SetBank(c, 1, bad)).Message.Split(" (Parameter")[0]);
                 Assert.Equal(before, c.Bytes);
 
                 // Off turns the ExG sensors off.

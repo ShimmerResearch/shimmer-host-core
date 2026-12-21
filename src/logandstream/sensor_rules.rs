@@ -524,12 +524,31 @@ impl Rules {
             // ShimmerObject.setDefault*Configuration: the mode's channels (the ExG enable bits)
             // and registers; or clearExgConfig once none is on. The ExG area's.
             id if is_exg(id) => exg::apply_sensor_defaults(config, s.key, on),
-            // SensorLSM6DSV.setDefaultLSM6DSVAccelSensorConfig.
-            ACCEL_LN if on && r3 => config.set_accel_ln_range(0),
+            // SensorLSM6DSV.setDefaultLSM6DSVAccelSensorConfig: range 0. The LSM6DSV runs the
+            // low-noise accel and the gyro at one rate, so the accel turned on while the gyro is
+            // off also takes the rate the sampling rate needs, where the driver sets the range
+            // alone and leaves the rate as it stands: power-down, or 1.875 Hz, which firmware
+            // before LogAndStream v1.01.014 runs as is and later firmware raises
+            // (ShimConfig_checkAndCorrectConfig). Turned off while the gyro is off, it is
+            // power-down, as the gyro turned off last leaves it; the driver leaves the rate.
+            ACCEL_LN if on && r3 => {
+                config.set_accel_ln_range(0);
+                if !self.on(GYRO) {
+                    config.bytes[SETUP_1] = lsm6dsv_rate(true, rate, false);
+                }
+            }
+            ACCEL_LN if r3 && !self.on(GYRO) => {
+                config.bytes[SETUP_1] = lsm6dsv_rate(false, rate, false);
+            }
             GYRO if r3 => {
-                // setDefaultLSM6DSVGyroSensorConfig: low-power mode off while on, and range 1.
+                // setDefaultLSM6DSVGyroSensorConfig: range 1, and the rate for the sampling rate.
+                // Not its low-power mode when the gyro goes off: that is the rate the low-noise
+                // accel runs at too, and 1.875 Hz while it stays on repeats each reading about
+                // 27 times at 51.2 Hz on firmware before LogAndStream v1.01.014, which raises it
+                // to cover the sampling rate (ShimConfig_checkAndCorrectConfig). With both off it
+                // is power-down, as the driver has it.
                 let imu_on = self.on(GYRO) || self.on(ACCEL_LN);
-                config.bytes[SETUP_1] = lsm6dsv_rate(imu_on, rate, !on);
+                config.bytes[SETUP_1] = lsm6dsv_rate(imu_on, rate, false);
                 config.set_gyro_range(1);
             }
             GYRO => {
@@ -541,7 +560,7 @@ impl Rules {
             MAG if !r3 => {
                 // SensorLSM303.setDefaultLsm303MagSensorConfig; the LSM303AH has one range.
                 if !on && config.device.imu == Imu::Shimmer3 {
-                    config.set_field(SETUP_2, 5, 0x07, 1);
+                    config.set_mag_range(1);
                 }
                 let code = lsm303_mag_rate(config.device.imu, self.on(MAG), rate, !on);
                 config.set_field(SETUP_2, 2, 0x07, code);
@@ -1154,6 +1173,30 @@ impl Configuration {
                 None => Ok(Vec::new()),
             },
         }
+    }
+
+    /// Replaces ExG chip `chip`'s (0 or 1) ten register bytes, configuration bytes 10-19 and then
+    /// 20-29, with `registers`, as a host sets a bank it edits by hand. Only those bytes change,
+    /// so the mode the chips are in, the sensors and the ExG settings then read what the bank
+    /// holds, and all the configuration knows of the device it was read from stays: the
+    /// calibrations its dump gave for the ranges not in use, which a later range change writes,
+    /// and the button mode it was read in. A host that made a new configuration from the edit's
+    /// bytes instead lost both. Refused for another chip, or for anything but ten bytes.
+    pub fn set_exg_registers(&mut self, chip: usize, registers: &[u8]) -> Result<(), String> {
+        const REGISTERS: usize = 10;
+        if chip > 1 {
+            return Err(format!("no ExG chip {}: the chips are 0 and 1", chip));
+        }
+        if registers.len() != REGISTERS {
+            return Err(format!(
+                "an ExG chip's registers are {} bytes, not {}",
+                REGISTERS,
+                registers.len()
+            ));
+        }
+        let at = 10 + chip * REGISTERS;
+        self.bytes[at..at + REGISTERS].copy_from_slice(registers);
+        Ok(())
     }
 
     /// Each enabled sensor's own rate against the sampling rate: the gyroscope's (`imu_rate`), the

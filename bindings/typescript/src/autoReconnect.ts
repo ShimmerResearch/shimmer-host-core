@@ -30,7 +30,9 @@ export interface AutoReconnectOptions {
   attempt: (info: { readonly attempt: number }) => Promise<void>;
   /** Release try `attempt`: it overran its time or the reconnect was cancelled (`late` false: stop
    * it, which should make its `attempt` reject), or it connected after it was given up on or after
-   * the reconnect ended (`late` true: close what it opened). */
+   * the reconnect ended (`late` true: close what it opened). `reason` is why it was given up on,
+   * in both calls; a try under way when the reconnect is cancelled is given up on as `cancelled`.
+   * A throw from it is ignored, as from `onAttemptFailed`: the reconnect goes on. */
   abandon?: (info: { readonly attempt: number; readonly reason: ReconnectAbandonReason; readonly late: boolean }) => void;
   /** A try failed: `error` is what `attempt` rejected with (null for one that overran); the next
    * comes `nextDelayMs` later, or never (null). */
@@ -80,6 +82,20 @@ export function startAutoReconnect(lib: HostCore, options: AutoReconnectOptions)
   const startedMs = clock.now();
   const reconnector = new Reconnector(lib, startedMs, options.policy ?? {});
   const errors = new Map<number, unknown>();
+  /** Why each try given up on was, for the call that hands it back if it connects late. */
+  const abandonedFor = new Map<number, ReconnectAbandonReason>();
+  /** The host's handlers run inside a step of the reconnect: one that throws, or returns a promise
+   * that rejects, must not end the step part-way, which would leave the reconnect neither trying
+   * again nor ended. */
+  const quietly = <T>(handler: ((info: T) => unknown) | undefined, info: T): void => {
+    if (!handler) return;
+    try {
+      const r = handler(info);
+      if (r && typeof (r as Promise<unknown>).catch === "function") (r as Promise<unknown>).catch(() => undefined);
+    } catch {
+      /* the host's; the reconnect goes on */
+    }
+  };
   let attempts = 0;
   let lastError: unknown;
   let timer: unknown = null;
@@ -116,7 +132,7 @@ export function startAutoReconnect(lib: HostCore, options: AutoReconnectOptions)
         started.then(
           () => {
             if (!ended) act(reconnector.attemptSucceeded(attempt, clock.now()));
-            else options.abandon?.({ attempt, reason: "cancelled", late: true });
+            else quietly(options.abandon, { attempt, reason: abandonedFor.get(attempt) ?? "cancelled", late: true });
           },
           (error: unknown) => {
             errors.set(attempt, error);
@@ -124,13 +140,14 @@ export function startAutoReconnect(lib: HostCore, options: AutoReconnectOptions)
           },
         );
       } else if (a.kind === "abandon") {
-        options.abandon?.({ attempt: a.attempt, reason: a.reason, late: false });
+        abandonedFor.set(a.attempt, a.reason);
+        quietly(options.abandon, { attempt: a.attempt, reason: a.reason, late: false });
       } else if (a.kind === "failed") {
         const error = a.timedOut ? null : (errors.get(a.attempt) ?? null);
         if (!a.timedOut) lastError = error;
-        options.onAttemptFailed?.({ attempt: a.attempt, error, timedOut: a.timedOut, nextDelayMs: a.nextDelayMs });
+        quietly(options.onAttemptFailed, { attempt: a.attempt, error, timedOut: a.timedOut, nextDelayMs: a.nextDelayMs });
       } else if (a.kind === "closeLate") {
-        options.abandon?.({ attempt: a.attempt, reason: "timeout", late: true });
+        quietly(options.abandon, { attempt: a.attempt, reason: abandonedFor.get(a.attempt) ?? "timeout", late: true });
       } else {
         ended = true;
         if (timer !== null) clock.clearTimeout(timer);

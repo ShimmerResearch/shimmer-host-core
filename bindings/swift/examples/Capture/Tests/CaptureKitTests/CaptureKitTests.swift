@@ -159,9 +159,12 @@ func sdPaths(_ writes: [Data], opcode: UInt8) -> [String] {
         // are the recorded write: checked (nothing to correct), not asked about, and written.
         let c = try #require(session.editConfiguration())
         let keys: [String] = c.settings.map(\.key)
-        for key in ["button_mode", "log_triggers", "ttl_input", "audio_mode", "sound_level"] {
+        for key in ["button_mode", "ttl_input", "audio_mode", "sound_level"] {
             #expect(keys.contains(key), "\(key)")
         }
+        // Its button mode is "As before": the log triggers are held, with why, until the mode leaves it.
+        #expect(!keys.contains("log_triggers"))
+        #expect(heldSettings(c).contains { $0.key == "log_triggers" && $0.why.contains("As before") })
         try c.set("button_mode", to: 5)
         try c.set("ttl_input", to: 1)
         try c.set("audio_mode", to: 1)
@@ -529,28 +532,26 @@ func sdPaths(_ writes: [Data], opcode: UInt8) -> [String] {
         }
         #expect(try gain(c) == "1")
 
-        // A bank edited by hand: CH1SET and CH2SET at 0x05 is gain 6, and the card follows. The
-        // edit is a new configuration; the one it was made from is left as it was.
+        // A bank edited by hand, in the edit itself: CH1SET and CH2SET at 0x05 is gain 6, and the
+        // card follows.
         var typed = test[0].split(separator: " ").map(String.init)
         typed[3] = "05"
         typed[4] = "05"
-        let edited = try editExgBank(
-            c, chip: 0, hex: typed.joined(separator: " "), device: id, eventChannel: f.eventChannel, audio: f.audio)
-        #expect(try gain(edited) == "6")
-        #expect(exgBankHex(edited.bytes, chip: 0).split(separator: " ")[3] == "05")
-        #expect(exgBankHex(edited.bytes, chip: 1) == test[1])
-        #expect(exgBankHex(c.bytes, chip: 0) == test[0])
+        try setExgBank(c, chip: 0, hex: typed.joined(separator: " "))
+        #expect(try gain(c) == "6")
+        #expect(exgBankHex(c.bytes, chip: 0).split(separator: " ")[3] == "05")
+        #expect(exgBankHex(c.bytes, chip: 1) == test[1])
 
         // Text that is not 10 bytes of hex is refused and changes nothing.
         #expect(throws: ExgBankRefused.self) {
-            _ = try editExgBank(edited, chip: 1, hex: "zz", device: id, eventChannel: f.eventChannel, audio: f.audio)
+            try setExgBank(c, chip: 1, hex: "zz")
         }
-        #expect(exgBankHex(edited.bytes, chip: 1) == test[1])
+        #expect(exgBankHex(c.bytes, chip: 1) == test[1])
 
         // Off turns the ExG sensors off.
-        try edited.setExgMode(-1)
-        #expect(edited.exgMode == -1)
-        #expect(edited.sensors.filter(isExgSensor).allSatisfy { (try? edited.sensorEnabled($0)) == false })
+        try c.setExgMode(-1)
+        #expect(c.exgMode == -1)
+        #expect(c.sensors.filter(isExgSensor).allSatisfy { (try? c.sensorEnabled($0)) == false })
         await session.disconnect()
     }
 }

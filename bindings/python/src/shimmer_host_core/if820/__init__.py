@@ -6,14 +6,17 @@
 ``shimmer_host_core.BleLink.module_update()``), it returns the steps the link is to take.
 ``shimmer_host_core.logandstream.Session.update_module`` runs one on a connected Shimmer3R.
 ``update_available`` says whether an image of a version is an update for the module whose banner a
-device reported.
+device reported, ``crc32`` is the CRC an image is checked against before it is sent, and
+``Unsupported`` names why a device's module may not be updated.
 """
 
-from .update import If820Update, ModuleUpdateResult, UpdateStep, update_available
+from .update import If820Update, ModuleUpdateResult, Unsupported, UpdateStep, crc32, update_available
 
 __all__ = [
     "If820Update",
     "ModuleUpdateResult",
+    "Unsupported",
     "UpdateStep",
+    "crc32",
     "update_available",
 ]

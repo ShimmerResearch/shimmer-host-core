@@ -179,11 +179,17 @@ likewise), and `readAudioStatus()` reads the recorder's status. Their events are
 `editConfiguration()` offers configuration byte 232's settings (`button_mode`, `log_triggers`,
 `ttl_input`) where the device had said it has the event channel, and byte 233's (`audio_mode`,
 `sound_level`) where it had said it records audio: probe first, then take the configuration again.
+`log_triggers` is held, not offered, while `button_mode` is "As before".
 Bytes read some other way get them with `Configuration.setEventChannel(_:)` and `setAudio(_:)`.
 `applyFirmwareRules(of:)` makes on a configuration the checks the connected device's firmware will
 make, so that what is written is what reads back: call it before `writeConfiguration(_:)`.
 `Configuration.audioModeRecordsSpeech(_:)` says whether an `audio_mode` keeps raw audio, which
-records speech: ask the user before writing one.
+records speech: ask the user before writing one. What the device does with them (C ABI 45):
+`boardSupport` (a Shimmer3R's SR48-6-0 board neither records presses nor has the TTL input),
+`buttonLogModeBehaviour` (what byte 232 does as the firmware reads it, nil without the event
+channel) and `Configuration.soundLevelSupportedByReadback(written:readBack:)`; and
+`defaultText(_:)`, the name an empty `device_name` or `trial_name` becomes, and `isBlank`, bytes
+never written.
 
 The files the firmware writes beside a data file: `SdCompanionKind.all` lists their kinds (`events`,
 and `audio` with `.WAV` and `.AFP`), and `sdCompanionPath(_:kind:fileExtension:)` and
@@ -408,3 +414,9 @@ C ABI 42 added a NeuroLynQ node over its own link (`shimmer_host_core_neurolynq_
 C ABI 43 added no call. The core's recorded sensor answers writes in the order they were made, and hands a held answer over when the last reply before it is reported sent; `RecordedSensor` already carried out what that report returns.
 
 C ABI 44 added no call either: every C name says its product family (`docs/C_ABI_RENAMES.md`), and the binding's calls use the new names. With it, the package split by product family (Modules, above), with `ShimmerHostCore` for what every device shares and `ShimmerLogAndStream`, `ShimmerSmartDock`, `ShimmerVerisense`, `ShimmerNeuroLynq` and `ShimmerIf820` for the families; the tests, Shimmer Capture and the Swift HILs import the families they use. Written on Windows, not compiled. Its test expects a library at C ABI 44.
+
+C ABI 45: on `Configuration`, `boardSupport`, `buttonLogModeBehaviour`, `defaultText(_:)` and `isBlank`, and `Configuration.soundLevelSupportedByReadback(written:readBack:)`, what the configuration's device does with bytes 232 and 233, its default names, and whether its bytes were ever written. Written on Windows, not compiled.
+
+C ABI 46: `CalibrationCodecs` (`import ShimmerLogAndStream`), calibrations apart from a device: `parseDump(_:)` and `dumpBytes(version:records:)` read and build a calibration dump, `parseRecord(_:sensitivityScale:)` and `record(_:sensitivityScale:)` an inertial sensor's 21-byte record, and `defaults(imu:sensorId:)` and `defaultCalibration(imu:sensorId:range:)` each sensor's defaults by `Imu`. `CalibrationCodecTests` checks them. Written on Windows, not compiled. Its test expects a library at C ABI 46.
+
+C ABI 47: `Configuration.setExgRegisters(_:_:)` replaces one ExG chip's ten register bytes in the edit, which keeps the unit's calibrations and the button mode it was read in, where a `Configuration` made again from the bytes loses them; `if820Crc32(_:)` (`import ShimmerIf820`) is the CRC a module image is checked against; `if820UnsupportedReason` gives why a module may not be updated as an `If820Unsupported`; and `namesPlatform`, on the protocol and the dock, gives the `NamePlatform` that wrote the name record read.

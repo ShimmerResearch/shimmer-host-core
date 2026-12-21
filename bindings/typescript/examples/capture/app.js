@@ -89,6 +89,7 @@ import {
   sdDownloadPlan,
   sdListCompanions,
   sdLogBlockedReason,
+  sdWalk,
   calibrationDumpName,
   calibrationDumpProblem,
   calibrationFileKind,
@@ -104,7 +105,7 @@ import {
   readBackVerdict,
   sdParent,
   GATED_SETTINGS,
-  editExgBank,
+  setExgBank,
   exgBankHex,
   exgChoices,
   exgHeldModes,
@@ -308,7 +309,7 @@ let drift = null;
 /** The device's configuration under edit (`Configuration`), and what the last change noted. */
 let edit = null;
 /** The identity the edit was taken as, where it is not the device's own (a test's board): null for
- * the device's. The ExG register banks' editor builds the edit again from bytes, as this one. */
+ * the device's. */
 let editIdentity = null;
 let editNotes = [];
 /** How many bytes of the edit the firmware's checks changed, at the last Write; null before one. */
@@ -1613,7 +1614,8 @@ async function startRecording({ held = false } = {}) {
   if (layout === "capture-web" && !withUnix) {
     log.warn("the recording has no Timestamp_Unix_CAL: the sensor's clock was not read before this stream, so there is no real wall-clock time to write");
   }
-  const { ticks, columns } = recordingLayout(layout, s.channels, platformOf(s.identity), withUnix);
+  // The inquiry's channel IDs give the packet's order, which shimmer-capture-web's columns follow.
+  const { ticks, columns } = recordingLayout(layout, s.channels, platformOf(s.identity), withUnix, s.protocol.inquiryChannelIds);
   recorder = { name, ticks, columns, rows: 0, writable, lines: [], written: Promise.resolve(), failed: null, timer: null };
   recorder.lines.push(recordingHeader(recorder));
   if (writable) recorder.timer = setInterval(() => flushRecording(recorder), 250);
@@ -2285,22 +2287,21 @@ $("btnSdOpen").addEventListener("click", () =>
   }),
 );
 
-/** The files under the ticked entries, folders walked (listing what has not been listed). */
+/** The files under the ticked entries, folders walked by the package's sdWalk (listing what has
+ * not been listed, and keeping what it lists for the view). */
 async function sdFilesSelected(s) {
   const files = [];
-  const walk = async (dir) => {
-    for (const e of sdCard.folders.get(dir) ?? (await sdList(s, dir))) {
-      const path = sdChild(dir, e.name);
-      if (e.nameTruncated) log.warn(`${path} is skipped: its name is longer than the card gives`);
-      else if (e.directory) await walk(path);
-      else files.push({ path, size: e.size });
-    }
-  };
   for (const e of sdCard.folders.get(sdCard.at) ?? []) {
     const path = sdChild(sdCard.at, e.name);
     if (!sdCard.selected.has(path)) continue;
-    if (e.directory) await walk(path);
-    else files.push({ path, size: e.size });
+    if (!e.directory) {
+      files.push({ path, size: e.size });
+      continue;
+    }
+    const tree = await sdWalk(s, path, { held: sdCard.folders, onListed: (dir, entries) => sdCard.folders.set(dir, entries) });
+    for (const p of tree.skipped) log.warn(`${p} is skipped: its name is longer than the card gives`);
+    for (const p of tree.tooDeep) log.warn(`${p} is skipped: it is deeper than a download walks`);
+    files.push(...tree.files.map((f) => ({ path: f.path, size: f.size })));
   }
   return files;
 }
@@ -3069,15 +3070,11 @@ function exgCard(c) {
   return card;
 }
 
-/** Chip `chip`'s 10 register bytes set from hex, into the edit (`editExgBank`): the edit is taken
- * again from its own bytes with those replaced, so the card and the sensors show what the banks now
- * hold. */
+/** Chip `chip`'s 10 register bytes set from hex, in the edit itself (`setExgBank`), so the card
+ * and the sensors show what the banks now hold. */
 function editExgBankHere(chip, text) {
-  const id = editIdentity ?? identityOf(session);
-  if (!edit || !id) throw new Error("no configuration to edit");
-  const next = editExgBank(lib, edit, id, chip, text, { eventChannel: session?.eventChannel, audio: session?.audio });
-  edit.close();
-  edit = next;
+  if (!edit) throw new Error("no configuration to edit");
+  setExgBank(edit, chip, text);
   return [];
 }
 

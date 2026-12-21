@@ -34,6 +34,14 @@ The library reads all 256 values by the firmware's rules (`Configuration/shimmer
 - **The settings** `button_mode`, `log_triggers` and `ttl_input` are on a `Configuration` whose
   firmware has the byte (`Configuration::event_channel`). The byte stays as stored, 0xFF included,
   until one of them is set.
+- **Out of "as before",** `button_mode` keeps what undock did, as `with_press_recording` does.
+  Unless the host has set `log_triggers`, they become "host command or undock" where Start Logging
+  On Button Press was off, and "host command only" where it was on. This holds for a device read
+  in "as before", and for the change that leaves it: a mode set to "as before" and back before a
+  write keeps the triggers the device holds, a later change of mode leaves them, and triggers the
+  byte already holds in "as before" are kept. `log_triggers` is held
+  (`setting_gate`), and not listed among the settings, while the mode is "as before", since the
+  firmware does not read them then; it is still read and set by name.
 - **`apply_button_log_mode_rules`** makes the firmware's own checks on the byte before a write, so
   that what is written is what the device holds. It corrects the byte, clears single touch, and
   holds Start Logging On Button Press at the mode's nearest equivalent. On SR48-6-0 it allows no
@@ -112,12 +120,21 @@ C ABI 22 gives every binding:
   for the connected device, and returns how many bytes it changed. It is
   `Configuration::apply_firmware_rules`: the TCXO rule always, byte 232's where the device has the
   event channel, byte 233's where it records audio.
+- **What the device does with it** (C ABI 45), so that a host need not work it out:
+  `config_board_support` gives the board's inputs as `SHIMMER_LOGANDSTREAM_BOARD_*` flags (records
+  presses, the TTL input; a Shimmer3R's SR48-6-0 has neither, `Configuration::board_support`).
+  `config_button_log_mode_behaviour` gives what byte 232 does as the firmware reads it with byte
+  217 and the board, as `SHIMMER_LOGANDSTREAM_BUTTON_*` flags (a press toggles logging, a double
+  press, presses recorded, an undock start, logging disabled, the button disabled), or -1 where the
+  configuration has no event channel (`Configuration::button_log_mode_behaviour`, over
+  `event_channel::describe`).
 - **Files**: `event_file_parse` reads an event file into records of named fields
   (`file_records_*`): its header, then each record with what it says. `sd_companion_*` and
   `sd_data_path_for_companion` list the kinds of companion file and pair their paths.
   `sd_data_file_button_log_mode` and `sd_session_button_log_mode` give an SD header's byte 225.
 
-*Added in C ABI 22 (DEV-971), in every binding, and the button mode in two parts in C ABI 23.
+*Added in C ABI 22 (DEV-971), in every binding, the button mode in two parts in C ABI 23, and the
+board's inputs and byte 232's behaviour in C ABI 45.
 Tests: `tests/logandstream/event_channel.rs` (70 tests) holds byte 232 to the firmware's rules for
 every value. It decodes the documents' worked event file and frame byte for byte, CRC included, and
 drives the protocol against a device scripted after the recorded Shimmer3R. Traces: 14 conformance
@@ -262,7 +279,9 @@ the SD card.
 Firmware without the channel clears the bit when it corrects the byte. So a host learns whether a
 unit has it by writing the bit and reading the configuration back
 (`sound_level_supported_by_readback`). That works only on firmware that has byte 233, as older
-firmware stores the byte as written.
+firmware stores the byte as written. C ABI 45 gives every binding the rule as
+`logandstream_sound_level_supported_by_readback(written, read_back)`: 1 or 0, and -1 where the byte
+written did not set bit 4, which asks nothing.
 
 *Added with DEV-1413. Tests: `tests/logandstream/sound_level.rs` (6 tests) decodes the channel from
 an inquiry's channel list and from an SD data file, no level included, and

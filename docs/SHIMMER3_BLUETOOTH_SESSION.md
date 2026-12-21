@@ -595,12 +595,19 @@ never answered, and the link stalls. So:
 - **`module_version`** reads the IF820's banner, as GET_BT_VERSION_STR returns it
   (`CYW20820 app=v01.04.18.18, …`).
 - **`update_available`** offers an image only to an older IF820, never to another module.
+- **`if820_crc32`** is the CRC-32 the update's VERIFY carries, for a host that checks a downloaded
+  image against the CRC its source gives before it sends it (C ABI 47).
+- **`if820_unsupported_reason`** gives why a device's module may not be updated as a code (C ABI
+  47): the versions are not known yet, the device is not a Shimmer3R, its firmware is not
+  LogAndStream, or its LogAndStream is before v1.01.022. A firmware update mends the last two, so
+  a host can offer one for those and not for the others. `if820_unsupported` is the same reason in
+  words.
 
 ### The update in the C ABI
 
 Through the C ABI it is a handle of its own (`shimmer_host_core_if820_update_*`), fed what a link's
-update channel reports and drained of its steps, with `if820_unsupported`, `if820_module_version`
-and `if820_update_available`. The BLE links of TypeScript (Web Bluetooth), Swift (CoreBluetooth) and
+update channel reports and drained of its steps, with `if820_unsupported`,
+`if820_unsupported_reason`, `if820_module_version`, `if820_update_available` and `if820_crc32`. The BLE links of TypeScript (Web Bluetooth), Swift (CoreBluetooth) and
 Python (bleak) reach the service, and their sessions run the update (`bindings/HOST.md`). The
 TypeScript and Swift Capture apps have an update view.
 

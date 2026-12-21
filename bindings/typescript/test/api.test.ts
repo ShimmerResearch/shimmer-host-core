@@ -39,7 +39,9 @@ test("the package's entry points: what every family shares, a module per family,
     typesVersions: Record<string, Record<string, string[]>>;
   };
   const subpaths = [...FAMILIES, ...PLATFORMS];
-  assert.deepEqual(Object.keys(pkg.exports), [".", ...subpaths.map((s) => `./${s}`)]);
+  assert.deepEqual(Object.keys(pkg.exports), [".", ...subpaths.map((s) => `./${s}`), "./shimmer_host_core.wasm"]);
+  // The core itself, which the published package carries (tools/prepack.mjs).
+  assert.equal(pkg.exports["./shimmer_host_core.wasm"], "./dist/shimmer_host_core.wasm");
   for (const [entry, file] of [[".", "index"], ...subpaths.map((s) => [`./${s}`, s])] as const) {
     assert.deepEqual(pkg.exports[entry], { types: `./dist/${file}.d.ts`, default: `./dist/${file}.js` });
   }
@@ -204,6 +206,9 @@ const traces = Object.fromEntries(
       "calibration_warning_stale_ln_accel_default.trace",
       "calibration_warning_none.trace",
       "sd_calibration_warning_stale_ln_accel_default.trace",
+      "if820_shimmer3r_v1_01_022.trace",
+      "if820_refused_on_shimmer3.trace",
+      "if820_refused_before_v1_01_022.trace",
     ].map(async (name) => [
       name,
       await readFile(traceUrl(name), "utf8"),

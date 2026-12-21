@@ -370,6 +370,14 @@ public final class DockProtocol implements AutoCloseable {
 	}
 
 	/**
+	 * The platform that wrote the record {@link #readNames} last read (C ABI 47), whether the record
+	 * is valid or not; null before one is read.
+	 */
+	public NamePlatform getNamesPlatform() {
+		return NamePlatform.of(mLib.shimmer_host_core_logandstream_dock_names_platform(dock()));
+	}
+
+	/**
 	 * The 80-byte record of these names for this device, to write at {@link #NAME_RECORD_OFFSET} with
 	 * {@link #writeExpansionBoardMemory}; null before the device is identified, or for a name it would
 	 * not take ({@link #nameProblem} says why).

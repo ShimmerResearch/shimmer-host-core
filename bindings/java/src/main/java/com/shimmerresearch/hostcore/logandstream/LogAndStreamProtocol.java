@@ -972,11 +972,30 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	}
 
 	/**
+	 * The platform that wrote the name record last read (C ABI 47), whether the record is valid or
+	 * not; null before a record is read.
+	 */
+	public NamePlatform getNamesPlatform() {
+		return NamePlatform.of(mLib.shimmer_host_core_logandstream_names_platform(protocol()));
+	}
+
+	/**
 	 * Why this device's Bluetooth module may not be updated; null if it may (a Shimmer3R on LogAndStream
 	 * v1.01.022 or later). Not known before the handshake.
 	 */
 	public String getIf820Unsupported() {
 		return text(mLib.shimmer_host_core_if820_unsupported(protocol()));
+	}
+
+	/**
+	 * {@link #getIf820Unsupported()}'s reason as a code a host acts on (C ABI 47):
+	 * {@link If820Unsupported#NONE} if the module may be updated, {@link If820Unsupported#UNKNOWN}
+	 * before the handshake.
+	 */
+	public If820Unsupported getIf820UnsupportedReason() {
+		int reason = mLib.shimmer_host_core_if820_unsupported_reason(protocol());
+		check(reason);
+		return If820Unsupported.of(reason);
 	}
 
 	/** An IF820's version from its banner ({@code readBluetoothModuleVersion}'s text), e.g. "1.4.18.18"; null for another module. */
@@ -1153,7 +1172,8 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 	 * It offers configuration byte 232's settings (button_mode, log_triggers, ttl_input) only where
 	 * the device had said it has the event channel when this was called, and byte 233's (audio_mode,
 	 * sound_level) only where it had said it records audio: probe first ({@link #probeEventChannel},
-	 * {@link #probeAudio}), and take the configuration again after.
+	 * {@link #probeAudio}), and take the configuration again after. log_triggers is held, not offered,
+	 * while button_mode is "As before".
 	 */
 	public Configuration editConfiguration() {
 		Pointer config = mLib.shimmer_host_core_logandstream_config_new_from_device(protocol());

@@ -50,6 +50,7 @@ registerHooks({
 });
 
 const { Device } = await import("../example/src/capture/device.ts");
+const { setExgBank } = await import("../example/src/capture/exgCard.ts");
 const { SdCard } = await import("../example/src/capture/sdCard.ts");
 const { recordedSensor } = await import("../example/src/capture/recorded.ts");
 const capture = await import("../../src/capture.ts");
@@ -244,7 +245,7 @@ test("the app's check on the recorded sensor, both SD passes among it: every ste
   }
 });
 
-test("the device's identity, its calibration warnings, and an ExG bank edited through it (the recorded sensor taken as an SR47 board's)", async () => {
+test("the device's identity, its calibration warnings, and an ExG bank edited in its edit (the recorded sensor taken as an SR47 board's)", async () => {
   const { d } = await connected();
   try {
     const id = d.deviceIdentity;
@@ -256,11 +257,10 @@ test("the device's identity, its calibration warnings, and an ExG bank edited th
     own.close();
     const bank = [...edit.bytes.subarray(10, 20)];
     bank[3] = 0x05;
-    const next = d.editExgBank(edit, 0, bank.map((b) => b.toString(16)).join(" "), sr47);
-    assert.equal(next.bytes[13], 0x05);
-    assert.ok(next.exgModes.length > 0, "taken again as the SR47 board's");
-    assert.throws(() => d.editExgBank(edit, 1, "zz", sr47), /10 bytes of hex/);
-    next.close();
+    setExgBank(edit, 0, bank.map((b) => b.toString(16)).join(" "));
+    assert.equal(edit.bytes[13], 0x05);
+    assert.ok(edit.exgModes.length > 0, "still the SR47 board's");
+    assert.throws(() => setExgBank(edit, 1, "zz"), /10 bytes of hex/);
     edit.close();
   } finally {
     await d.disconnect();

@@ -90,10 +90,14 @@ test("the event markers and audio view against the recorded v1.01.026: the probe
     // the recording wrote.
     const c = s.editConfiguration()!;
     const keys = c.settings.map((setting) => setting.key);
-    for (const key of ["button_mode", "log_triggers", "ttl_input", "audio_mode", "sound_level"]) {
+    for (const key of ["button_mode", "ttl_input", "audio_mode", "sound_level"]) {
       assert.ok(keys.includes(key), key);
     }
+    // Its button mode is "As before": the log triggers are held, not offered, until the mode leaves it.
+    assert.ok(!keys.includes("log_triggers"));
+    assert.match(c.settingGate("log_triggers")!, /As before/);
     c.set("button_mode", 5);
+    assert.ok(c.settings.some((setting) => setting.key === "log_triggers"));
     c.set("ttl_input", 1);
     c.set("audio_mode", 1);
     assert.equal(audioModeRecordsSpeech(lib, c.get("audio_mode")), false, "the fingerprint keeps no audio");
@@ -659,6 +663,33 @@ test("a start of the two together that the library refuses unsent rejects at onc
     assert.equal(link.writes.length, sent, "nothing sent");
     assert.equal(s.state, State.READY);
     assert.equal(typeof (await s.readStatus()).docked, "boolean", "the session goes on");
+  } finally {
+    await s.close();
+  }
+});
+
+test("the configuration memory written by address: the bytes put in, the whole configuration written and read back", async () => {
+  const s = new ShimmerSession(lib, await sensor());
+  try {
+    await s.start();
+    const before = s.configuration.slice();
+    // A byte the recordings never wrote, as the configuration write's own test changes it.
+    const changed = Uint8Array.of(before[3]! ^ 0x04);
+    const result = await s.writeConfigurationMemory(3, changed);
+    assert.equal(result.complete, true, result.message);
+    assert.equal(result.samplingRate, s.samplingRate);
+    const expected = before.slice();
+    expected[3] = changed[0]!;
+    assert.deepEqual(s.configuration, expected, "only that byte changed");
+    assert.deepEqual(await s.readConfigurationMemory(0, expected.length), expected, "as the device holds it");
+    assert.equal(s.state, State.READY);
+
+    // Bytes that run past the configuration's end fail the protocol, as a configuration of another
+    // length does: nothing is written, and the session ends.
+    await assert.rejects(
+      s.writeConfigurationMemory(expected.length - 1, Uint8Array.of(1, 2)),
+      new RegExp(`given 2 byte\\(s\\) at offset ${expected.length - 1}; the configuration is offsets 0 to ${expected.length - 1}`),
+    );
   } finally {
     await s.close();
   }

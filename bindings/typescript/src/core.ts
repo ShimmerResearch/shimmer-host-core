@@ -6,7 +6,7 @@
  */
 
 /** The ABI version this binding is written for: SHIMMER_HOST_CORE_ABI_VERSION. */
-export const ABI_VERSION = 44;
+export const ABI_VERSION = 47;
 
 /** What `device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to SHIMMER_LOGANDSTREAM_DEVICE_EXPANSION_BOARD_SPECIAL,
  * 1 to 8 in this order. */
@@ -298,6 +298,8 @@ export interface Core {
   logandstreamNames(p: Handle, field: number): string | null;
   /** 1 valid, 0 not, -1 none read. */
   logandstreamNamesValid(p: Handle): number;
+  /** ABI 47: the platform that wrote the record last read (NamePlatform); -1 none read. */
+  logandstreamNamesPlatform(p: Handle): number;
   logandstreamNameLimit(p: Handle, field: number): number;
   /** Null if the text can be the name. */
   logandstreamNameProblem(p: Handle, field: number, text: string): string | null;
@@ -360,6 +362,8 @@ export interface Core {
   logandstreamConfigExgMode(c: Handle): number;
   /** Puts the chips in mode `i`, or off for -1. */
   logandstreamConfigSetExgMode(c: Handle, i: number): number;
+  /** ABI 47: replaces ExG chip `chip`'s ten register bytes in the handle. */
+  logandstreamConfigSetExgRegisters(c: Handle, chip: number, registers: Uint8Array): number;
   logandstreamConfigRateRowCount(c: Handle): number;
   /** The return code, the sensor's key, its rate in hertz and whether it covers the sampling rate (1) or not (0). */
   logandstreamConfigRateRow(c: Handle, i: number): [code: number, sensor: string | null, hz: number, covers: number];
@@ -371,6 +375,70 @@ export interface Core {
   logandstreamConfigApplyFirmwareRules(p: Handle, c: Handle): number;
   /** 1 if the value of byte 233 keeps raw audio, else 0. */
   logandstreamAudioModeRecordsSpeech(value: number): number;
+  /** ABI 45: the board's SHIMMER_LOGANDSTREAM_BOARD_* or'd; ERROR_ARGUMENT for a null handle. */
+  logandstreamConfigBoardSupport(c: Handle): number;
+  /** ABI 45: byte 232's SHIMMER_LOGANDSTREAM_BUTTON_* or'd; -1 without the event channel. */
+  logandstreamConfigButtonLogModeBehaviour(c: Handle): number;
+  /** ABI 45: 1 or 0 from byte 233 as written and as read back; -1 when it asks nothing, or for a
+   * value that is not a byte. */
+  logandstreamSoundLevelSupportedByReadback(written: number, readBack: number): number;
+  /** ABI 45: what a text setting becomes when it is set empty; null for no such text setting. */
+  logandstreamConfigDefaultText(c: Handle, key: string): string | null;
+  /** ABI 45: 1 if the bytes were never written, else 0; ERROR_ARGUMENT for a null handle. */
+  logandstreamConfigBlank(c: Handle): number;
+  /** ABI 46: a calibration codec, holding a calibration dump apart from a device. */
+  logandstreamCalibrationCodecNew(): Handle;
+  logandstreamCalibrationCodecFree(c: Handle): void;
+  /** ABI 46: a dump read, in place of the one held; ERROR_ARGUMENT for a null handle. */
+  logandstreamCalibrationCodecParseDump(c: Handle, data: Uint8Array): number;
+  /** ABI 46: a new dump of a device's version; ERROR_ARGUMENT for numbers past their fields. */
+  logandstreamCalibrationCodecStartDump(
+    c: Handle,
+    hardwareVersion: number,
+    firmwareIdentifier: number,
+    firmwareMajor: number,
+    firmwareMinor: number,
+    firmwareInternal: number,
+  ): number;
+  /** ABI 46: the dump's stated length, then its version's five numbers. */
+  logandstreamCalibrationCodecDumpHeader(c: Handle): Float64Array;
+  logandstreamCalibrationCodecRecordCount(c: Handle): number;
+  /** ABI 46: record i's sensor ID and range; -1 if out of range. */
+  logandstreamCalibrationCodecRecordSensorId(c: Handle, i: number): number;
+  logandstreamCalibrationCodecRecordRange(c: Handle, i: number): number;
+  /** ABI 46: record i's time (8 bytes) and calibration bytes; null if out of range or none. */
+  logandstreamCalibrationCodecRecordTime(c: Handle, i: number): Uint8Array<ArrayBuffer> | null;
+  logandstreamCalibrationCodecRecordBytes(c: Handle, i: number): Uint8Array<ArrayBuffer> | null;
+  /** ABI 46: a record added; ERROR_ARGUMENT unless the time is 8 bytes and the data at most 255. */
+  logandstreamCalibrationCodecAddRecord(
+    c: Handle,
+    sensorId: number,
+    range: number,
+    time: Uint8Array,
+    data: Uint8Array,
+  ): number;
+  /** ABI 46: the dump's bytes. */
+  logandstreamCalibrationCodecDump(c: Handle): Uint8Array<ArrayBuffer> | null;
+  /** ABI 46: a 21-byte record's 15 values; empty for one that holds none, or a bad scale. */
+  logandstreamCalibrationCodecParseRecord(c: Handle, data: Uint8Array, sensitivityScale: number): Float64Array;
+  /** ABI 46: a 21-byte record; null for a bad scale. */
+  logandstreamCalibrationCodecRecord(
+    c: Handle,
+    offset: ArrayLike<number>,
+    sensitivity: ArrayLike<number>,
+    alignment: ArrayLike<number>,
+    sensitivityScale: number,
+  ): Uint8Array<ArrayBuffer> | null;
+  /** ABI 46: a sensor's 15 default values at a range; empty for a sensor the IMU does not have. */
+  logandstreamCalibrationCodecDefault(c: Handle, imu: number, sensorId: number, range: number): Float64Array;
+  /** ABI 46: the ranges with defaults, bit r for range r. */
+  logandstreamDefaultCalibrationRanges(imu: number, sensorId: number): number;
+  /** ABI 46: the range whose defaults apply; -1 for a sensor the IMU does not have. */
+  logandstreamDefaultCalibrationRange(imu: number, sensorId: number, range: number): number;
+  /** ABI 46: 100 for a gyro, 1 for another inertial sensor, -1 for none. */
+  logandstreamCalibrationSensitivityScale(sensorId: number): number;
+  /** ABI 46: the calibrated units; null for a sensor ID that is not an inertial sensor's. */
+  logandstreamCalibrationUnit(sensorId: number): string | null;
   /** ABI 23: byte 232's button mode in two parts, whether presses are recorded (1 or 0) and what a
    * press does to logging (SHIMMER_BUTTON_LOGGING_*), and joined (SHIMMER_BUTTON_MODE_*, or
    * ERROR_REFUSED where the firmware has no mode for the two). ERROR_ARGUMENT for a value that is
@@ -524,6 +592,10 @@ export interface Core {
   if820UpdateStepBytes(u: Handle): Uint8Array<ArrayBuffer> | null;
   if820UpdateStepText(u: Handle): string | null;
   if820Unsupported(p: Handle): string | null;
+  /** ABI 47: `if820Unsupported`'s reason as a code (If820Unsupported); 0 if the module may be updated. */
+  if820UnsupportedReason(p: Handle): number;
+  /** ABI 47: the CRC-32 the update's VERIFY carries, unsigned. */
+  if820Crc32(data: Uint8Array): number;
   if820ModuleVersion(p: Handle, banner: string): string | null;
   /** 1 or 0. */
   if820UpdateAvailable(banner: string, latest: string): number;
@@ -628,6 +700,8 @@ export interface Core {
   /** A name of the record last read; null before one is read. */
   logandstreamDockNames(d: Handle, field: number): string | null;
   logandstreamDockNamesProblem(d: Handle): string | null;
+  /** ABI 47: the platform that wrote the record last read (NamePlatform); -1 none read. */
+  logandstreamDockNamesPlatform(d: Handle): number;
   /** Null before the device is identified, or for a name it would not take. */
   logandstreamDockBuildNames(
     d: Handle,

@@ -260,16 +260,12 @@ def configuration_of(data: bytes, identity, event_channel: Optional[bool] = None
     return c
 
 
-def with_exg_bank(c, chip: int, text: str, identity, event_channel: Optional[bool] = None,
-                  audio: Optional[bool] = None) -> Configuration:
-    """A new Configuration of ``c``'s bytes with chip ``chip``'s register bank set from ``text``, for
-    a device of ``identity``, so that the card and the sensors show what the banks now hold. ``c`` is
-    left as it was, and the new one is the caller's. ValueError, changing nothing, for text that is
-    not 10 bytes of hex."""
-    bank = parse_exg_bank(text)
-    data = bytearray(c.bytes)
-    data[10 + chip * 10:20 + chip * 10] = bank
-    return configuration_of(bytes(data), identity, event_channel, audio)
+def set_exg_bank(c, chip: int, text: str) -> None:
+    """Chip ``chip``'s register bank set from ``text``, in ``c`` itself (``set_exg_registers``): the
+    card and the sensors then show what the banks hold, and ``c`` keeps what it knows of the device
+    it was read from, which one made again from its own bytes loses. ValueError, changing nothing,
+    for text that is not 10 bytes of hex."""
+    c.set_exg_registers(chip, parse_exg_bank(text))
 
 
 # --- What the library holds back, the rates, and the stale calibration warning -----------------------

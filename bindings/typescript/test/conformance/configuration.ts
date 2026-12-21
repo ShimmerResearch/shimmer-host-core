@@ -175,5 +175,27 @@ export function configurationTests(lib: HostCore, traces: Traces, assert: Assert
           assert.equal(c.settingGate("button_mode"), null);
         }),
     ],
+    [
+      "an ExG register bank is replaced in the configuration under edit",
+      () =>
+        edited((c) => {
+          // C ABI 47.
+          const bank = Uint8Array.of(0x02, 0xa0, 0x10, 0x40, 0x40, 0x2d, 0x00, 0x00, 0x02, 0x03);
+          const before = c.bytes;
+          assert.throws(() => c.setExgRegisters(2, bank), /no ExG chip 2/);
+          assert.throws(() => c.setExgRegisters(-1, bank), (e: unknown) => e instanceof RangeError);
+          assert.throws(() => c.setExgRegisters(0.5, bank), (e: unknown) => e instanceof RangeError);
+          assert.throws(() => c.setExgRegisters(0, bank.slice(0, 9)), /10 bytes, not 9/);
+          assert.throws(() => c.setExgRegisters(0, [...bank, ...bank]), /10 bytes, not 20/);
+          assert.deepEqual(c.bytes, before, "a refusal changes nothing");
+          c.setExgRegisters(1, bank);
+          const after = c.bytes;
+          assert.deepEqual(after.slice(20, 30), bank);
+          assert.deepEqual(after.slice(0, 20), before.slice(0, 20));
+          assert.deepEqual(after.slice(30), before.slice(30));
+          c.setExgRegisters(0, Array.from(bank));
+          assert.deepEqual(c.bytes.slice(10, 20), bank);
+        }),
+    ],
   ];
 }

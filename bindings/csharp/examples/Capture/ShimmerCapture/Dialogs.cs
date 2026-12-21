@@ -334,7 +334,7 @@ namespace ShimmerCapture
             return Ui.Section("ECG/EMG (ExG)", modes, holds, SettingsGrid(c, ExgCard.FrontSettings(c)), advanced);
         }
 
-        /// <summary>One chip's 10 register bytes as hex, editable: an edit takes the edit again from its own bytes with them replaced.</summary>
+        /// <summary>One chip's 10 register bytes as hex, editable: an edit sets them in the edit itself.</summary>
         private TextBox BankEditor(Configuration c, int chip)
         {
             var shown = ExgCard.BankHex(c.Bytes, chip);
@@ -347,17 +347,9 @@ namespace ShimmerCapture
                 var text = box.Text ?? "";
                 Change(() =>
                 {
-                    var id = _identity ?? Device.Identity();
-                    if (_config == null || id == null) return "Refused: no configuration to edit";
-                    Configuration next;
-                    try
-                    {
-                        var f = Device.Figures();
-                        next = ExgCard.EditBank(_config, id, chip, text, f.EventChannel == true, f.Audio == true);
-                    }
+                    if (_config == null) return "Refused: no configuration to edit";
+                    try { ExgCard.SetBank(_config, chip, text); }
                     catch (ArgumentException) { return $"Refused: chip {chip + 1}'s registers take {ExgCard.BankFormat}"; }
-                    _config.Dispose();
-                    _config = next;
                     return "";
                 });
             }

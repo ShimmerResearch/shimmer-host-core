@@ -88,6 +88,9 @@ external int shimmer_host_core_file_records_record_count(ffi.Pointer<ShimmerFile
 @ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerFileRecords>)>()
 external ffi.Pointer<ffi.Char> shimmer_host_core_file_records_refusal(ffi.Pointer<ShimmerFileRecords> records);
 
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ffi.Uint8>, ffi.Uint32)>()
+external int shimmer_host_core_if820_crc32(ffi.Pointer<ffi.Uint8> data, int len);
+
 @ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Pointer<ffi.Char>)>()
 external ffi.Pointer<ffi.Char> shimmer_host_core_if820_module_version(
   ffi.Pointer<ShimmerLogAndStream> protocol,
@@ -96,6 +99,9 @@ external ffi.Pointer<ffi.Char> shimmer_host_core_if820_module_version(
 
 @ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStream>)>()
 external ffi.Pointer<ffi.Char> shimmer_host_core_if820_unsupported(ffi.Pointer<ShimmerLogAndStream> protocol);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>)>()
+external int shimmer_host_core_if820_unsupported_reason(ffi.Pointer<ShimmerLogAndStream> protocol);
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Char>)>()
 external int shimmer_host_core_if820_update_available(ffi.Pointer<ffi.Char> banner, ffi.Pointer<ffi.Char> latest);
@@ -214,6 +220,165 @@ external int shimmer_host_core_logandstream_button_mode_logging(int raw);
 @ffi.Native<ffi.Int32 Function(ffi.Uint32)>()
 external int shimmer_host_core_logandstream_button_mode_records_presses(int raw);
 
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<ShimmerLogAndStreamCalibrationCodec>,
+    ffi.Uint32,
+    ffi.Uint32,
+    ffi.Pointer<ffi.Uint8>,
+    ffi.Uint32,
+    ffi.Pointer<ffi.Uint8>,
+    ffi.Uint32,
+  )
+>()
+external int shimmer_host_core_logandstream_calibration_codec_add_record(
+  ffi.Pointer<ShimmerLogAndStreamCalibrationCodec> codec,
+  int sensor_id,
+  int range,
+  ffi.Pointer<ffi.Uint8> time,
+  int time_len,
+  ffi.Pointer<ffi.Uint8> data,
+  int len,
+);
+
+@ffi.Native<
+  ffi.Pointer<ffi.Double> Function(
+    ffi.Pointer<ShimmerLogAndStreamCalibrationCodec>,
+    ffi.Int32,
+    ffi.Uint32,
+    ffi.Uint32,
+    ffi.Pointer<ffi.Uint32>,
+  )
+>()
+external ffi.Pointer<ffi.Double> shimmer_host_core_logandstream_calibration_codec_default(
+  ffi.Pointer<ShimmerLogAndStreamCalibrationCodec> codec,
+  int imu,
+  int sensor_id,
+  int range,
+  ffi.Pointer<ffi.Uint32> count,
+);
+
+@ffi.Native<
+  ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerLogAndStreamCalibrationCodec>, ffi.Pointer<ffi.Uint32>)
+>()
+external ffi.Pointer<ffi.Uint8> shimmer_host_core_logandstream_calibration_codec_dump(
+  ffi.Pointer<ShimmerLogAndStreamCalibrationCodec> codec,
+  ffi.Pointer<ffi.Uint32> len,
+);
+
+@ffi.Native<
+  ffi.Pointer<ffi.Double> Function(ffi.Pointer<ShimmerLogAndStreamCalibrationCodec>, ffi.Pointer<ffi.Uint32>)
+>()
+external ffi.Pointer<ffi.Double> shimmer_host_core_logandstream_calibration_codec_dump_header(
+  ffi.Pointer<ShimmerLogAndStreamCalibrationCodec> codec,
+  ffi.Pointer<ffi.Uint32> count,
+);
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<ShimmerLogAndStreamCalibrationCodec>)>()
+external void shimmer_host_core_logandstream_calibration_codec_free(
+  ffi.Pointer<ShimmerLogAndStreamCalibrationCodec> codec,
+);
+
+@ffi.Native<ffi.Pointer<ShimmerLogAndStreamCalibrationCodec> Function()>()
+external ffi.Pointer<ShimmerLogAndStreamCalibrationCodec> shimmer_host_core_logandstream_calibration_codec_new();
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamCalibrationCodec>, ffi.Pointer<ffi.Uint8>, ffi.Uint32)>()
+external int shimmer_host_core_logandstream_calibration_codec_parse_dump(
+  ffi.Pointer<ShimmerLogAndStreamCalibrationCodec> codec,
+  ffi.Pointer<ffi.Uint8> data,
+  int len,
+);
+
+@ffi.Native<
+  ffi.Pointer<ffi.Double> Function(
+    ffi.Pointer<ShimmerLogAndStreamCalibrationCodec>,
+    ffi.Pointer<ffi.Uint8>,
+    ffi.Uint32,
+    ffi.Double,
+    ffi.Pointer<ffi.Uint32>,
+  )
+>()
+external ffi.Pointer<ffi.Double> shimmer_host_core_logandstream_calibration_codec_parse_record(
+  ffi.Pointer<ShimmerLogAndStreamCalibrationCodec> codec,
+  ffi.Pointer<ffi.Uint8> data,
+  int len,
+  double sensitivity_scale,
+  ffi.Pointer<ffi.Uint32> count,
+);
+
+@ffi.Native<
+  ffi.Pointer<ffi.Uint8> Function(
+    ffi.Pointer<ShimmerLogAndStreamCalibrationCodec>,
+    ffi.Pointer<ffi.Double>,
+    ffi.Pointer<ffi.Double>,
+    ffi.Pointer<ffi.Double>,
+    ffi.Double,
+    ffi.Pointer<ffi.Uint32>,
+  )
+>()
+external ffi.Pointer<ffi.Uint8> shimmer_host_core_logandstream_calibration_codec_record(
+  ffi.Pointer<ShimmerLogAndStreamCalibrationCodec> codec,
+  ffi.Pointer<ffi.Double> offset,
+  ffi.Pointer<ffi.Double> sensitivity,
+  ffi.Pointer<ffi.Double> alignment,
+  double sensitivity_scale,
+  ffi.Pointer<ffi.Uint32> len,
+);
+
+@ffi.Native<
+  ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerLogAndStreamCalibrationCodec>, ffi.Uint32, ffi.Pointer<ffi.Uint32>)
+>()
+external ffi.Pointer<ffi.Uint8> shimmer_host_core_logandstream_calibration_codec_record_bytes(
+  ffi.Pointer<ShimmerLogAndStreamCalibrationCodec> codec,
+  int i,
+  ffi.Pointer<ffi.Uint32> len,
+);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerLogAndStreamCalibrationCodec>)>()
+external int shimmer_host_core_logandstream_calibration_codec_record_count(
+  ffi.Pointer<ShimmerLogAndStreamCalibrationCodec> codec,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamCalibrationCodec>, ffi.Uint32)>()
+external int shimmer_host_core_logandstream_calibration_codec_record_range(
+  ffi.Pointer<ShimmerLogAndStreamCalibrationCodec> codec,
+  int i,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamCalibrationCodec>, ffi.Uint32)>()
+external int shimmer_host_core_logandstream_calibration_codec_record_sensor_id(
+  ffi.Pointer<ShimmerLogAndStreamCalibrationCodec> codec,
+  int i,
+);
+
+@ffi.Native<
+  ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerLogAndStreamCalibrationCodec>, ffi.Uint32, ffi.Pointer<ffi.Uint32>)
+>()
+external ffi.Pointer<ffi.Uint8> shimmer_host_core_logandstream_calibration_codec_record_time(
+  ffi.Pointer<ShimmerLogAndStreamCalibrationCodec> codec,
+  int i,
+  ffi.Pointer<ffi.Uint32> len,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<ShimmerLogAndStreamCalibrationCodec>,
+    ffi.Uint32,
+    ffi.Uint32,
+    ffi.Uint32,
+    ffi.Uint32,
+    ffi.Uint32,
+  )
+>()
+external int shimmer_host_core_logandstream_calibration_codec_start_dump(
+  ffi.Pointer<ShimmerLogAndStreamCalibrationCodec> codec,
+  int hardware_version,
+  int firmware_identifier,
+  int firmware_major,
+  int firmware_minor,
+  int firmware_internal,
+);
+
 @ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerLogAndStream>)>()
 external int shimmer_host_core_logandstream_calibration_count(ffi.Pointer<ShimmerLogAndStream> protocol);
 
@@ -232,6 +397,9 @@ external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_calibration_range_
   int i,
 );
 
+@ffi.Native<ffi.Int32 Function(ffi.Uint32)>()
+external int shimmer_host_core_logandstream_calibration_sensitivity_scale(int sensor_id);
+
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint32)>()
 external int shimmer_host_core_logandstream_calibration_sensor_id(ffi.Pointer<ShimmerLogAndStream> protocol, int i);
 
@@ -240,6 +408,9 @@ external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_calibration_sensor
   ffi.Pointer<ShimmerLogAndStream> protocol,
   int i,
 );
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_calibration_unit(int sensor_id);
 
 @ffi.Native<ffi.Pointer<ffi.Double> Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Uint32, ffi.Pointer<ffi.Uint32>)>()
 external ffi.Pointer<ffi.Double> shimmer_host_core_logandstream_calibration_values(
@@ -290,10 +461,27 @@ external int shimmer_host_core_logandstream_config_apply_firmware_rules(
   ffi.Pointer<ShimmerLogAndStreamConfiguration> config,
 );
 
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>)>()
+external int shimmer_host_core_logandstream_config_blank(ffi.Pointer<ShimmerLogAndStreamConfiguration> config);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>)>()
+external int shimmer_host_core_logandstream_config_board_support(ffi.Pointer<ShimmerLogAndStreamConfiguration> config);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>)>()
+external int shimmer_host_core_logandstream_config_button_log_mode_behaviour(
+  ffi.Pointer<ShimmerLogAndStreamConfiguration> config,
+);
+
 @ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>, ffi.Pointer<ffi.Uint32>)>()
 external ffi.Pointer<ffi.Uint8> shimmer_host_core_logandstream_config_bytes(
   ffi.Pointer<ShimmerLogAndStreamConfiguration> config,
   ffi.Pointer<ffi.Uint32> len,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>, ffi.Pointer<ffi.Char>)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_config_default_text(
+  ffi.Pointer<ShimmerLogAndStreamConfiguration> config,
+  ffi.Pointer<ffi.Char> key,
 );
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>)>()
@@ -487,6 +675,16 @@ external int shimmer_host_core_logandstream_config_set_exg_mode(
   int i,
 );
 
+@ffi.Native<
+  ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>, ffi.Uint32, ffi.Pointer<ffi.Uint8>, ffi.Uint32)
+>()
+external int shimmer_host_core_logandstream_config_set_exg_registers(
+  ffi.Pointer<ShimmerLogAndStreamConfiguration> config,
+  int chip,
+  ffi.Pointer<ffi.Uint8> data,
+  int len,
+);
+
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>, ffi.Double)>()
 external int shimmer_host_core_logandstream_config_set_sampling_rate(
   ffi.Pointer<ShimmerLogAndStreamConfiguration> config,
@@ -591,6 +789,12 @@ external int shimmer_host_core_logandstream_crc_failures(ffi.Pointer<ShimmerLogA
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>)>()
 external int shimmer_host_core_logandstream_crc_mode(ffi.Pointer<ShimmerLogAndStream> protocol);
+
+@ffi.Native<ffi.Int32 Function(ffi.Int32, ffi.Uint32, ffi.Uint32)>()
+external int shimmer_host_core_logandstream_default_calibration_range(int imu, int sensor_id, int range);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Int32, ffi.Uint32)>()
+external int shimmer_host_core_logandstream_default_calibration_ranges(int imu, int sensor_id);
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Int32)>()
 external int shimmer_host_core_logandstream_device(ffi.Pointer<ShimmerLogAndStream> protocol, int item);
@@ -773,6 +977,9 @@ external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_dock_names(
   ffi.Pointer<ShimmerLogAndStreamDock> dock,
   int field,
 );
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamDock>)>()
+external int shimmer_host_core_logandstream_dock_names_platform(ffi.Pointer<ShimmerLogAndStreamDock> dock);
 
 @ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStreamDock>)>()
 external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_dock_names_problem(
@@ -1070,6 +1277,9 @@ external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_names(
   ffi.Pointer<ShimmerLogAndStream> protocol,
   int field,
 );
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>)>()
+external int shimmer_host_core_logandstream_names_platform(ffi.Pointer<ShimmerLogAndStream> protocol);
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>)>()
 external int shimmer_host_core_logandstream_names_valid(ffi.Pointer<ShimmerLogAndStream> protocol);
@@ -1584,6 +1794,9 @@ external int shimmer_host_core_logandstream_set_sensor_clock_time(ffi.Pointer<Sh
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Int32)>()
 external int shimmer_host_core_logandstream_set_stream_keep_alive(ffi.Pointer<ShimmerLogAndStream> protocol, int on);
+
+@ffi.Native<ffi.Int32 Function(ffi.Uint32, ffi.Uint32)>()
+external int shimmer_host_core_logandstream_sound_level_supported_by_readback(int written, int read_back);
 
 @ffi.Native<ffi.Uint32 Function(ffi.Uint32)>()
 external int shimmer_host_core_logandstream_sr_board_count(int hardware);
@@ -3984,6 +4197,8 @@ final class ShimmerIf820Update extends ffi.Opaque {}
 
 final class ShimmerLogAndStream extends ffi.Opaque {}
 
+final class ShimmerLogAndStreamCalibrationCodec extends ffi.Opaque {}
+
 final class ShimmerLogAndStreamConfiguration extends ffi.Opaque {}
 
 final class ShimmerLogAndStreamDock extends ffi.Opaque {}
@@ -4035,7 +4250,7 @@ final class ShimmerVerisenseSession extends ffi.Opaque {}
 final class ShimmerVerisenseStream extends ffi.Opaque {}
 
 // The header's constants.
-const int SHIMMER_HOST_CORE_ABI_VERSION = 44;
+const int SHIMMER_HOST_CORE_ABI_VERSION = 47;
 const int SHIMMER_OK = 0;
 const int SHIMMER_ERROR_ARGUMENT = -1;
 const int SHIMMER_ERROR_INTERNAL = -2;
@@ -4055,6 +4270,10 @@ const int SHIMMER_LOGANDSTREAM_NAME_BT_CLASSIC = 0;
 const int SHIMMER_LOGANDSTREAM_NAME_BLE = 1;
 const int SHIMMER_LOGANDSTREAM_NAME_USB_PRODUCT = 2;
 const int SHIMMER_LOGANDSTREAM_NAME_USB_MANUFACTURER = 3;
+const int SHIMMER_LOGANDSTREAM_NAME_PLATFORM_UNKNOWN = 0;
+const int SHIMMER_LOGANDSTREAM_NAME_PLATFORM_SHIMMER3 = 1;
+const int SHIMMER_LOGANDSTREAM_NAME_PLATFORM_SHIMMER3R = 2;
+const int SHIMMER_LOGANDSTREAM_NAME_PLATFORM_SHIMMER4_SDK = 3;
 const int SHIMMER_EVENT_NONE = 0;
 const int SHIMMER_EVENT_STATE_CHANGED = 1;
 const int SHIMMER_EVENT_INITIALISED = 2;
@@ -4149,6 +4368,11 @@ const int SHIMMER_IF820_STEP_WRITE = 4;
 const int SHIMMER_IF820_STEP_PROGRESS = 5;
 const int SHIMMER_IF820_STEP_STATUS = 6;
 const int SHIMMER_IF820_STEP_FINISHED = 7;
+const int SHIMMER_IF820_REASON_NONE = 0;
+const int SHIMMER_IF820_REASON_UNKNOWN = 1;
+const int SHIMMER_IF820_REASON_NOT_SHIMMER3R = 2;
+const int SHIMMER_IF820_REASON_NOT_LOGANDSTREAM = 3;
+const int SHIMMER_IF820_REASON_FIRMWARE_TOO_OLD = 4;
 const int SHIMMER_RECONNECT_ACTION_NONE = 0;
 const int SHIMMER_RECONNECT_ACTION_START_ATTEMPT = 1;
 const int SHIMMER_RECONNECT_ACTION_ABANDON_ATTEMPT = 2;
@@ -4249,6 +4473,17 @@ const int SHIMMER_EVENT_LOGANDSTREAM_EVENT_RECORD = 31;
 const int SHIMMER_EVENT_LOGANDSTREAM_EVENT_CHANNEL_STATUS = 32;
 const int SHIMMER_EVENT_LOGANDSTREAM_AUDIO_SUPPORT = 33;
 const int SHIMMER_EVENT_LOGANDSTREAM_AUDIO_STATUS = 34;
+const int SHIMMER_LOGANDSTREAM_BOARD_RECORDS_PRESSES = 1;
+const int SHIMMER_LOGANDSTREAM_BOARD_TTL_INPUT = 2;
+const int SHIMMER_LOGANDSTREAM_BUTTON_PRESS_TOGGLES_LOGGING = 1;
+const int SHIMMER_LOGANDSTREAM_BUTTON_DOUBLE_PRESS = 2;
+const int SHIMMER_LOGANDSTREAM_BUTTON_RECORDS_PRESSES = 4;
+const int SHIMMER_LOGANDSTREAM_BUTTON_UNDOCK_STARTS_LOGGING = 8;
+const int SHIMMER_LOGANDSTREAM_BUTTON_LOGGING_DISABLED = 16;
+const int SHIMMER_LOGANDSTREAM_BUTTON_DISABLED = 32;
+const int SHIMMER_LOGANDSTREAM_IMU_SHIMMER3 = 1;
+const int SHIMMER_LOGANDSTREAM_IMU_SHIMMER3_NEW_IMU = 2;
+const int SHIMMER_LOGANDSTREAM_IMU_SHIMMER3R = 3;
 const int SHIMMER_LOGANDSTREAM_SD_COMPANION_NO_EXTENSION = -1;
 const int SHIMMER_EVENT_VERISENSE_CALIBRATION = 35;
 const int SHIMMER_EVENT_VERISENSE_PPG_LED_TEST_FAILED = 36;

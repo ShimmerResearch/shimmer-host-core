@@ -25,6 +25,51 @@ def audio_mode_records_speech(value: int) -> bool:
     return keeps == 1
 
 
+def sound_level_supported_by_readback(written: int, read_back: int) -> Optional[bool]:
+    """Whether the firmware has the sound-level channel, from configuration byte 233 as a host
+    wrote it and as the device read it back (C ABI 45): True when bit 4 came back, False when the
+    firmware cleared it, which it does where it has no such channel; None when the byte written did
+    not set bit 4, which asks nothing. Ask only where the configuration has audio: firmware from
+    before audio recording stores the byte as written. Raises ValueError for a value that is not a
+    byte."""
+    for value in (written, read_back):
+        if not 0 <= value <= 255:
+            raise ValueError(f"byte 233 is a byte, not {value}")
+    has = _native.lib().shimmer_host_core_logandstream_sound_level_supported_by_readback(written, read_back)
+    return None if has < 0 else has == 1
+
+
+@dataclass(frozen=True)
+class BoardSupport:
+    """What a configuration's device's board supports of the event channel's inputs (C ABI 45):
+    ``Configuration.board_support``. A Shimmer3R with an SR48-6-0 board has neither; every other
+    board has both."""
+
+    records_presses: bool
+    """The board passes the button's presses to the firmware, which can record them."""
+    ttl_input: bool
+    """The board has the TTL input."""
+
+
+@dataclass(frozen=True)
+class ButtonLogModeBehaviour:
+    """What configuration byte 232 does on a device as the bytes stand, as the firmware works it out
+    with byte 217 and the board (C ABI 45): ``Configuration.button_log_mode_behaviour``."""
+
+    press_toggles_logging: bool
+    """A press starts and stops logging."""
+    double_press: bool
+    """It takes a double press."""
+    records_presses: bool
+    """Every press is recorded in the event file."""
+    undock_starts_logging: bool
+    """Undocking starts logging."""
+    logging_disabled: bool
+    """Nothing can start SD logging."""
+    button_disabled: bool
+    """The button does nothing, its LED included."""
+
+
 class ButtonMode(enum.IntEnum):
     """Configuration byte 232's button mode (bits 0-2, its ``button_mode`` setting): what a press
     does to logging, and whether every press and release is recorded."""
@@ -179,7 +224,8 @@ class Configuration:
     firmware has the byte: a connected device's where the device had said so when the
     configuration was taken (``LogAndStreamProtocol.probe_event_channel`` and ``probe_audio``
     first), and bytes read some other way once the host says so (``set_event_channel``,
-    ``set_audio``).
+    ``set_audio``). "log_triggers" is held, not offered, while "button_mode" is "As before"
+    (``setting_gate`` says why), and is still read and set by name.
     Sensors are turned on and off by name ("gyro", "gsr", ...) with the driver's rules:
     ``set_sensor_enabled`` turns off the sensors a change conflicts with, applies each sensor's
     defaults and the expansion power, and returns what else it changed. ``problems`` says what the
@@ -301,6 +347,24 @@ class Configuration:
             raise ValueError(f"no text setting {key}")
         return text.decode("utf-8")
 
+    def default_text(self, key: str) -> str:
+        """What a text setting becomes when it is set empty (C ABI 45), for a host to show as the
+        field's placeholder: "device_name" "Shimmer_" and the last four hex digits of the MAC address
+        the bytes hold, "trial_name" "DefaultTrial", as the Java driver names them. Raises
+        ValueError as ``get_text`` does."""
+        text = self._lib.shimmer_host_core_logandstream_config_default_text(self._config(), key.encode("utf-8"))
+        if text is None:
+            raise ValueError(f"no text setting {key}")
+        return text.decode("utf-8")
+
+    @property
+    def blank(self) -> bool:
+        """Whether the bytes were never written (C ABI 45): the first six are 0xFF, as an erased
+        configuration memory reads, until a host writes the device a configuration."""
+        blank = self._lib.shimmer_host_core_logandstream_config_blank(self._config())
+        self._check(blank)
+        return blank == 1
+
     def set_text(self, key: str, text: str) -> None:
         """Sets a text setting as the Java driver sets it. Raises ValueError with why, as
         ``set``."""
@@ -382,6 +446,21 @@ class Configuration:
             for i in range(lib.shimmer_host_core_logandstream_config_note_count(c))
         ]
 
+    def set_exg_registers(self, chip: int, registers: bytes) -> None:
+        """Replaces ExG chip ``chip``'s (0 or 1) ten register bytes, configuration bytes 10-19 and
+        then 20-29, as a host sets a bank it edits by hand (C ABI 47). Only those bytes change:
+        ``exg_mode``, the sensors and the ExG settings then read what the bank holds, and this
+        configuration keeps all it knows of the device it was read from (the calibrations its dump
+        gave for the ranges not in use, the button mode it was read in), which one made again from
+        these bytes loses. Raises ValueError with why for another chip, or for anything but ten
+        bytes, changing nothing."""
+        if not 0 <= chip <= 0xFFFFFFFF:
+            raise ValueError(f"no ExG chip {chip}: the chips are 0 and 1")
+        data = bytes(registers)
+        self._check(
+            self._lib.shimmer_host_core_logandstream_config_set_exg_registers(self._config(), chip, data, len(data))
+        )
+
     @property
     def rate_rows(self) -> tuple[RateRow, ...]:
         """Each enabled sensor's own rate against the sampling rate: the gyroscope, the wide-range
@@ -403,6 +482,32 @@ class Configuration:
         Shimmer3, the TCXO cleared by the firmware), or None when it is free."""
         why = self._lib.shimmer_host_core_logandstream_config_setting_gate(self._config(), key.encode("utf-8"))
         return why.decode("utf-8") if why is not None else None
+
+    @property
+    def board_support(self) -> BoardSupport:
+        """What the device's board supports of the event channel's inputs, as the firmware decides it
+        (C ABI 45): a Shimmer3R with an SR48-6-0 board neither records presses nor has the TTL
+        input, and the firmware drops both from byte 232; every other board has both."""
+        flags = self._lib.shimmer_host_core_logandstream_config_board_support(self._config())
+        self._check(flags)
+        return BoardSupport(records_presses=bool(flags & 1), ttl_input=bool(flags & 2))
+
+    @property
+    def button_log_mode_behaviour(self) -> Optional[ButtonLogModeBehaviour]:
+        """What configuration byte 232 does on the device as the bytes stand, as the firmware works
+        it out with Start Logging On Button Press (byte 217) and the board (C ABI 45); None without
+        the event channel, whose firmware does not read the byte."""
+        flags = self._lib.shimmer_host_core_logandstream_config_button_log_mode_behaviour(self._config())
+        if flags < 0:
+            return None
+        return ButtonLogModeBehaviour(
+            press_toggles_logging=bool(flags & 1),
+            double_press=bool(flags & 2),
+            records_presses=bool(flags & 4),
+            undock_starts_logging=bool(flags & 8),
+            logging_disabled=bool(flags & 16),
+            button_disabled=bool(flags & 32),
+        )
 
     def set_event_channel(self, on: bool) -> None:
         """Says whether the firmware these bytes are for has the event channel, which brings

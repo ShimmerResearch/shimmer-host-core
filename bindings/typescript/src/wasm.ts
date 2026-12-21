@@ -177,6 +177,7 @@ export interface Exports {
   shimmer_host_core_logandstream_set_reboot_on_disconnect(p: Handle, arm: number, mono: Time, wall: Time): number;
   shimmer_host_core_logandstream_names(p: Handle, field: number): Ptr;
   shimmer_host_core_logandstream_names_valid(p: Handle): number;
+  shimmer_host_core_logandstream_names_platform(p: Handle): number;
   shimmer_host_core_logandstream_name_limit(p: Handle, field: number): number;
   shimmer_host_core_logandstream_name_problem(p: Handle, field: number, text: Ptr): Ptr;
   shimmer_host_core_logandstream_name_preview(p: Handle, field: number, text: Ptr): Ptr;
@@ -220,6 +221,7 @@ export interface Exports {
   shimmer_host_core_logandstream_config_exg_mode_sensor(c: Handle, i: number): Ptr;
   shimmer_host_core_logandstream_config_exg_mode(c: Handle): number;
   shimmer_host_core_logandstream_config_set_exg_mode(c: Handle, i: number): number;
+  shimmer_host_core_logandstream_config_set_exg_registers(c: Handle, chip: number, data: Ptr, len: number): number;
   shimmer_host_core_logandstream_config_rate_row_count(c: Handle): number;
   shimmer_host_core_logandstream_config_rate_row(c: Handle, i: number, sensor: Ptr, hz: Ptr, covers: Ptr): number;
   shimmer_host_core_logandstream_config_setting_gate(c: Handle, key: Ptr): Ptr;
@@ -233,6 +235,64 @@ export interface Exports {
   shimmer_host_core_logandstream_config_set_audio(c: Handle, on: number): number;
   shimmer_host_core_logandstream_config_apply_firmware_rules(p: Handle, c: Handle): number;
   shimmer_host_core_logandstream_audio_mode_records_speech(value: number): number;
+  shimmer_host_core_logandstream_config_board_support(c: Handle): number;
+  shimmer_host_core_logandstream_config_button_log_mode_behaviour(c: Handle): number;
+  shimmer_host_core_logandstream_sound_level_supported_by_readback(written: number, readBack: number): number;
+  shimmer_host_core_logandstream_config_default_text(c: Handle, key: Ptr): Ptr;
+  shimmer_host_core_logandstream_config_blank(c: Handle): number;
+  shimmer_host_core_logandstream_calibration_codec_new(): Handle;
+  shimmer_host_core_logandstream_calibration_codec_free(c: Handle): void;
+  shimmer_host_core_logandstream_calibration_codec_parse_dump(c: Handle, data: Ptr, len: number): number;
+  shimmer_host_core_logandstream_calibration_codec_start_dump(
+    c: Handle,
+    hardwareVersion: number,
+    firmwareIdentifier: number,
+    firmwareMajor: number,
+    firmwareMinor: number,
+    firmwareInternal: number,
+  ): number;
+  shimmer_host_core_logandstream_calibration_codec_dump_header(c: Handle, count: Ptr): Ptr;
+  shimmer_host_core_logandstream_calibration_codec_record_count(c: Handle): number;
+  shimmer_host_core_logandstream_calibration_codec_record_sensor_id(c: Handle, i: number): number;
+  shimmer_host_core_logandstream_calibration_codec_record_range(c: Handle, i: number): number;
+  shimmer_host_core_logandstream_calibration_codec_record_time(c: Handle, i: number, len: Ptr): Ptr;
+  shimmer_host_core_logandstream_calibration_codec_record_bytes(c: Handle, i: number, len: Ptr): Ptr;
+  shimmer_host_core_logandstream_calibration_codec_add_record(
+    c: Handle,
+    sensorId: number,
+    range: number,
+    time: Ptr,
+    timeLen: number,
+    data: Ptr,
+    len: number,
+  ): number;
+  shimmer_host_core_logandstream_calibration_codec_dump(c: Handle, len: Ptr): Ptr;
+  shimmer_host_core_logandstream_calibration_codec_parse_record(
+    c: Handle,
+    data: Ptr,
+    len: number,
+    sensitivityScale: number,
+    count: Ptr,
+  ): Ptr;
+  shimmer_host_core_logandstream_calibration_codec_record(
+    c: Handle,
+    offset: Ptr,
+    sensitivity: Ptr,
+    alignment: Ptr,
+    sensitivityScale: number,
+    len: Ptr,
+  ): Ptr;
+  shimmer_host_core_logandstream_calibration_codec_default(
+    c: Handle,
+    imu: number,
+    sensorId: number,
+    range: number,
+    count: Ptr,
+  ): Ptr;
+  shimmer_host_core_logandstream_default_calibration_ranges(imu: number, sensorId: number): number;
+  shimmer_host_core_logandstream_default_calibration_range(imu: number, sensorId: number, range: number): number;
+  shimmer_host_core_logandstream_calibration_sensitivity_scale(sensorId: number): number;
+  shimmer_host_core_logandstream_calibration_unit(sensorId: number): Ptr;
   shimmer_host_core_logandstream_button_mode_records_presses(raw: number): number;
   shimmer_host_core_logandstream_button_mode_logging(raw: number): number;
   shimmer_host_core_logandstream_join_button_mode(recordsPresses: number, logging: number): number;
@@ -376,6 +436,8 @@ export interface Exports {
   shimmer_host_core_if820_update_step_bytes(u: Handle, len: Ptr): Ptr;
   shimmer_host_core_if820_update_step_text(u: Handle): Ptr;
   shimmer_host_core_if820_unsupported(p: Handle): Ptr;
+  shimmer_host_core_if820_unsupported_reason(p: Handle): number;
+  shimmer_host_core_if820_crc32(data: Ptr, len: number): number;
   shimmer_host_core_if820_module_version(p: Handle, banner: Ptr): Ptr;
   shimmer_host_core_if820_update_available(banner: Ptr, latest: Ptr): number;
 
@@ -458,6 +520,7 @@ export interface Exports {
   shimmer_host_core_logandstream_dock_read_names(d: Handle, data: Ptr, len: number): number;
   shimmer_host_core_logandstream_dock_names(d: Handle, field: number): Ptr;
   shimmer_host_core_logandstream_dock_names_problem(d: Handle): Ptr;
+  shimmer_host_core_logandstream_dock_names_platform(d: Handle): number;
   shimmer_host_core_logandstream_dock_build_names(d: Handle, btClassic: Ptr, ble: Ptr, usbProduct: Ptr, usbManufacturer: Ptr, len: Ptr): Ptr;
   shimmer_host_core_logandstream_dock_name_limit(d: Handle, field: number): number;
   shimmer_host_core_logandstream_dock_name_problem(d: Handle, field: number, text: Ptr): Ptr;
@@ -1463,6 +1526,10 @@ export class WasmCore implements Core {
     return this.x.shimmer_host_core_logandstream_names_valid(p);
   }
 
+  logandstreamNamesPlatform(p: Handle): number {
+    return this.x.shimmer_host_core_logandstream_names_platform(p);
+  }
+
   logandstreamNameLimit(p: Handle, field: number): number {
     return this.x.shimmer_host_core_logandstream_name_limit(p, field);
   }
@@ -1681,6 +1748,12 @@ export class WasmCore implements Core {
     return this.x.shimmer_host_core_logandstream_config_set_exg_mode(c, i);
   }
 
+  logandstreamConfigSetExgRegisters(c: Handle, chip: number, registers: Uint8Array): number {
+    return this.withBytes(registers, (ptr, len) =>
+      this.x.shimmer_host_core_logandstream_config_set_exg_registers(c, chip, ptr, len),
+    );
+  }
+
   logandstreamConfigRateRowCount(c: Handle): number {
     return this.x.shimmer_host_core_logandstream_config_rate_row_count(c);
   }
@@ -1731,6 +1804,161 @@ export class WasmCore implements Core {
 
   logandstreamAudioModeRecordsSpeech(value: number): number {
     return this.x.shimmer_host_core_logandstream_audio_mode_records_speech(value);
+  }
+
+  logandstreamConfigBoardSupport(c: Handle): number {
+    return this.x.shimmer_host_core_logandstream_config_board_support(c);
+  }
+
+  logandstreamConfigButtonLogModeBehaviour(c: Handle): number {
+    return this.x.shimmer_host_core_logandstream_config_button_log_mode_behaviour(c);
+  }
+
+  logandstreamSoundLevelSupportedByReadback(written: number, readBack: number): number {
+    return this.x.shimmer_host_core_logandstream_sound_level_supported_by_readback(written, readBack);
+  }
+
+  logandstreamConfigDefaultText(c: Handle, key: string): string | null {
+    return this.withText(key, (k) => this.text(this.x.shimmer_host_core_logandstream_config_default_text(c, k)));
+  }
+
+  logandstreamConfigBlank(c: Handle): number {
+    return this.x.shimmer_host_core_logandstream_config_blank(c);
+  }
+
+  logandstreamCalibrationCodecNew(): Handle {
+    return this.x.shimmer_host_core_logandstream_calibration_codec_new();
+  }
+
+  logandstreamCalibrationCodecFree(c: Handle): void {
+    this.x.shimmer_host_core_logandstream_calibration_codec_free(c);
+  }
+
+  logandstreamCalibrationCodecParseDump(c: Handle, data: Uint8Array): number {
+    return this.withBytes(data, (ptr, len) =>
+      this.x.shimmer_host_core_logandstream_calibration_codec_parse_dump(c, ptr, len),
+    );
+  }
+
+  logandstreamCalibrationCodecStartDump(
+    c: Handle,
+    hardwareVersion: number,
+    firmwareIdentifier: number,
+    firmwareMajor: number,
+    firmwareMinor: number,
+    firmwareInternal: number,
+  ): number {
+    return this.x.shimmer_host_core_logandstream_calibration_codec_start_dump(
+      c,
+      hardwareVersion,
+      firmwareIdentifier,
+      firmwareMajor,
+      firmwareMinor,
+      firmwareInternal,
+    );
+  }
+
+  logandstreamCalibrationCodecDumpHeader(c: Handle): Float64Array {
+    return this.doublesOut(this.x.shimmer_host_core_logandstream_calibration_codec_dump_header(c, this.scratch));
+  }
+
+  logandstreamCalibrationCodecRecordCount(c: Handle): number {
+    return this.x.shimmer_host_core_logandstream_calibration_codec_record_count(c);
+  }
+
+  logandstreamCalibrationCodecRecordSensorId(c: Handle, i: number): number {
+    return this.x.shimmer_host_core_logandstream_calibration_codec_record_sensor_id(c, i);
+  }
+
+  logandstreamCalibrationCodecRecordRange(c: Handle, i: number): number {
+    return this.x.shimmer_host_core_logandstream_calibration_codec_record_range(c, i);
+  }
+
+  logandstreamCalibrationCodecRecordTime(c: Handle, i: number): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_host_core_logandstream_calibration_codec_record_time(c, i, this.scratch));
+  }
+
+  logandstreamCalibrationCodecRecordBytes(c: Handle, i: number): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_host_core_logandstream_calibration_codec_record_bytes(c, i, this.scratch));
+  }
+
+  logandstreamCalibrationCodecAddRecord(
+    c: Handle,
+    sensorId: number,
+    range: number,
+    time: Uint8Array,
+    data: Uint8Array,
+  ): number {
+    return this.withBytes(time, (timePtr, timeLen) =>
+      this.withBytes(data, (dataPtr, dataLen) =>
+        this.x.shimmer_host_core_logandstream_calibration_codec_add_record(
+          c,
+          sensorId,
+          range,
+          timePtr,
+          timeLen,
+          dataPtr,
+          dataLen,
+        ),
+      ),
+    );
+  }
+
+  logandstreamCalibrationCodecDump(c: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_host_core_logandstream_calibration_codec_dump(c, this.scratch));
+  }
+
+  logandstreamCalibrationCodecParseRecord(c: Handle, data: Uint8Array, sensitivityScale: number): Float64Array {
+    return this.withBytes(data, (ptr, len) =>
+      this.doublesOut(
+        this.x.shimmer_host_core_logandstream_calibration_codec_parse_record(c, ptr, len, sensitivityScale, this.scratch),
+      ),
+    );
+  }
+
+  logandstreamCalibrationCodecRecord(
+    c: Handle,
+    offset: ArrayLike<number>,
+    sensitivity: ArrayLike<number>,
+    alignment: ArrayLike<number>,
+    sensitivityScale: number,
+  ): Uint8Array<ArrayBuffer> | null {
+    const values = [...Array.from(offset), ...Array.from(sensitivity), ...Array.from(alignment)];
+    const [s, a] = [8 * offset.length, 8 * (offset.length + sensitivity.length)];
+    return this.withDoubles(values, (ptr) =>
+      this.bytesOut(
+        this.x.shimmer_host_core_logandstream_calibration_codec_record(
+          c,
+          ptr,
+          ptr + s,
+          ptr + a,
+          sensitivityScale,
+          this.scratch,
+        ),
+      ),
+    );
+  }
+
+  logandstreamCalibrationCodecDefault(c: Handle, imu: number, sensorId: number, range: number): Float64Array {
+    return this.doublesOut(
+      this.x.shimmer_host_core_logandstream_calibration_codec_default(c, imu, sensorId, range, this.scratch),
+    );
+  }
+
+  logandstreamDefaultCalibrationRanges(imu: number, sensorId: number): number {
+    return this.x.shimmer_host_core_logandstream_default_calibration_ranges(imu, sensorId) >>> 0;
+  }
+
+  logandstreamDefaultCalibrationRange(imu: number, sensorId: number, range: number): number {
+    return this.x.shimmer_host_core_logandstream_default_calibration_range(imu, sensorId, range);
+  }
+
+  logandstreamCalibrationSensitivityScale(sensorId: number): number {
+    return this.x.shimmer_host_core_logandstream_calibration_sensitivity_scale(sensorId);
+  }
+
+  logandstreamCalibrationUnit(sensorId: number): string | null {
+    return this.text(this.x.shimmer_host_core_logandstream_calibration_unit(sensorId));
   }
 
   logandstreamButtonModeRecordsPresses(raw: number): number {
@@ -2256,6 +2484,14 @@ export class WasmCore implements Core {
     return this.text(this.x.shimmer_host_core_if820_unsupported(p));
   }
 
+  if820UnsupportedReason(p: Handle): number {
+    return this.x.shimmer_host_core_if820_unsupported_reason(p);
+  }
+
+  if820Crc32(data: Uint8Array): number {
+    return this.withBytes(data, (ptr, len) => this.x.shimmer_host_core_if820_crc32(ptr, len)) >>> 0;
+  }
+
   if820ModuleVersion(p: Handle, banner: string): string | null {
     return this.withText(banner, (b) => this.text(this.x.shimmer_host_core_if820_module_version(p, b)));
   }
@@ -2568,6 +2804,10 @@ export class WasmCore implements Core {
 
   logandstreamDockNamesProblem(d: Handle): string | null {
     return this.text(this.x.shimmer_host_core_logandstream_dock_names_problem(d));
+  }
+
+  logandstreamDockNamesPlatform(d: Handle): number {
+    return this.x.shimmer_host_core_logandstream_dock_names_platform(d);
   }
 
   logandstreamDockBuildNames(

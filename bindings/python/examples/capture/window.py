@@ -65,7 +65,7 @@ from autoreconnect import Reconnection
 from configure import (CALIBRATION_SOURCES, EXG_FRONT, EXG_SENSORS, changed_bytes, configuration_image_problem,
                        configuration_of, exg_bank_hex, exg_card_shown, exg_choices, exg_holds, held_sensors,
                        held_settings, loaded_question, loaded_text, plain_label, rate_lines, read_question,
-                       sensor_name, stale_ln_accel_warning, with_exg_bank, write_edit)
+                       sensor_name, set_exg_bank, stale_ln_accel_warning, write_edit)
 from device import (
     FACTORY_SECONDS,
     FACTORY_SUITES,
@@ -1147,15 +1147,12 @@ class CaptureWindow(QMainWindow):
         return True
 
     def _edit_exg_bank(self, chip: int, text: str) -> list:
-        """Chip ``chip``'s 10 register bytes set from hex, into the edit: the edit is taken again from
-        its own bytes with those replaced, so the card and the sensors show what the banks now hold.
-        ValueError, changing nothing, for anything but 10 bytes of hex."""
-        s = self._edit_session
-        if s is None or self._edit is None:
+        """Chip ``chip``'s 10 register bytes set from hex, in the edit itself, so the card and the
+        sensors show what the banks now hold. ValueError, changing nothing, for anything but 10
+        bytes of hex."""
+        if self._edit_session is None or self._edit is None:
             raise ValueError("no configuration to edit")
-        nxt = with_exg_bank(self._edit, chip, text, self._edit_identity or s.identity, s.event_channel, s.audio)
-        self._edit.close()
-        self._edit = nxt
+        set_exg_bank(self._edit, chip, text)
         return []
 
     def _render_config(self) -> None:

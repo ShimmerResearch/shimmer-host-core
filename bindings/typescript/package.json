@@ -2,8 +2,16 @@
   "name": "@shimmerresearch/host-core",
   "version": "0.1.0",
   "description": "The Shimmer devices' protocols and device models, from the shimmer-host-core library: what every family shares, a module per product family (/logandstream, /smartdock, /neurolynq, /verisense, /if820), the core built as WebAssembly (/wasm) for browsers and Node, and the browser's links (/web)",
-  "private": true,
   "license": "LicenseRef-Shimmer-Hardware",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ShimmerResearch/shimmer-host-core.git",
+    "directory": "bindings/typescript"
+  },
+  "homepage": "https://github.com/ShimmerResearch/shimmer-host-core/tree/main/bindings/typescript#readme",
+  "bugs": {
+    "url": "https://github.com/ShimmerResearch/shimmer-host-core/issues"
+  },
   "type": "module",
   "types": "./dist/index.d.ts",
   "exports": {
@@ -46,7 +54,8 @@
     "./capture": {
       "types": "./dist/capture.d.ts",
       "default": "./dist/capture.js"
-    }
+    },
+    "./shimmer_host_core.wasm": "./dist/shimmer_host_core.wasm"
   },
   "typesVersions": {
     "*": {
@@ -80,7 +89,8 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "LICENSE"
   ],
   "engines": {
     "node": ">=22.18"
@@ -93,11 +103,15 @@
     "example:browser": "npm run example:build && node examples/serve.mjs",
     "example:capture": "npm run build && node examples/capture/serve.mjs",
     "hil:capture": "npm run build && node examples/capture/hil.mjs",
-    "hil:serial": "npm run build && node examples/capture/hil-serial.mjs"
+    "hil:serial": "npm run build && node examples/capture/hil-serial.mjs",
+    "prepack": "node tools/prepack.mjs"
   },
   "devDependencies": {
-    "@types/node": "^22.20.7",
+    "@types/node": "^22.20.8",
     "@types/web-bluetooth": "^0.0.22",
     "typescript": "~7.0.2"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

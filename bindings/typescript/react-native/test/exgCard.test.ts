@@ -140,19 +140,17 @@ test("the test signal's banks hold 0x15 in CH1SET and CH2SET at gain 1; bank 1 e
     const v = banks[0]!.split(" ");
     v[3] = "05";
     v[4] = "0x05";
-    const next = card.editExgBank(lib, edit, sr47, 0, v.join(", "));
-    edit.close();
-    edit = next;
+    card.setExgBank(edit, 0, v.join(", "));
     assert.equal(card.exgBankHex(edit.bytes, 0).split(" ")[3], "05");
     assert.equal(card.exgBankHex(edit.bytes, 1), banks[1], "chip 2 as it was");
     assert.equal(gainLabel(edit), "6");
-    assert.equal(card.hasExgCard(edit), true, "taken again as the SR47 board's");
+    assert.equal(card.hasExgCard(edit), true, "still the SR47 board's");
     // Not 10 bytes of hex: refused, the edit as it was.
     const before = Uint8Array.from(edit.bytes);
     for (const bad of ["zz", "", "00 a0 10 40 40 2d 00 00 02", "00 a0 10 40 40 2d 00 00 02 03 04", "100 a0 10 40 40 2d 00 00 02 03", "0g a0 10 40 40 2d 00 00 02 03"]) {
-      assert.throws(() => card.editExgBank(lib, edit, sr47, 1, bad), /10 bytes of hex/, bad);
+      assert.throws(() => card.setExgBank(edit, 1, bad), /10 bytes of hex/, bad);
     }
-    assert.throws(() => card.editExgBank(lib, edit, sr47, 2, banks[1]!), /no ExG chip 3/);
+    assert.throws(() => card.setExgBank(edit, 2, banks[1]!), /no ExG chip 3/);
     assert.deepEqual(edit.bytes, before);
   } finally {
     edit.close();

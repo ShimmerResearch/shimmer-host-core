@@ -1,5 +1,5 @@
 /*
- * shimmer_host_core.h: the C interface to shimmer-host-core (ABI version 44).
+ * shimmer_host_core.h: the C interface to shimmer-host-core (ABI version 46).
  *
  * The Shimmer LogAndStream protocol (Shimmer3 from LogAndStream v1.01.003, and Shimmer3R) as an
  * I/O-free state machine, with the device model behind it: configuration, calibration and
@@ -533,6 +533,17 @@
  * The STATUS event carries the recorder too, in its last two values, audio recording and audio
  * fault, which a device pushes whenever either changes.
  *
+ * What a configuration's device does with bytes 232 and 233 (ABI 45), for a host to show beside
+ * the settings: config_board_support says whether the board passes presses to the firmware and
+ * has the TTL input (a Shimmer3R with an SR48-6-0 board has neither, and the firmware drops them
+ * from byte 232); config_button_log_mode_behaviour says what byte 232 does as it stands (a press
+ * starts and stops logging, with a double press or not; presses recorded; undocking starts
+ * logging; nothing can start it; the button does nothing), where the configuration has the event
+ * channel; and sound_level_supported_by_readback says, from byte 233 as written and as read back,
+ * whether the firmware has the sound-level channel (it clears bit 4 where it has not). With them
+ * (ABI 45): config_default_text, what a name becomes when it is set empty, for the field's
+ * placeholder, and config_blank, whether the bytes were never written.
+ *
  * Configuration bytes 232 and 233 (ABI 22). Byte 232 holds the event channel's settings:
  * button_mode (what a press does, and whether presses are recorded), log_triggers (what else
  * starts SD logging) and ttl_input (whether the TTL input is recorded). Byte 233 holds a
@@ -619,6 +630,26 @@
  * (SensorKionixAccel). The record stays in force, so decoded values are unchanged: a host shows the
  * warning once a connection, and the user recalibrates. An SD data file's header is checked the same
  * way (sd_data_file_calibration_warning_count, _key and the message).
+ *
+ * Calibrations apart from a device (ABI 46), for a host to show, edit and save calibrations with
+ * no device connected. A calibration codec handle (calibration_codec_new) holds a calibration dump
+ * as bytes, in the form calibration_dump gives and write_calibration_dump takes:
+ * calibration_codec_parse_dump reads one (leniently, as the Java driver's calibByteDumpParse does:
+ * any bytes are read, holding what records they can; an all-zero dump holds none, and a record cut
+ * short ends them), and calibration_codec_start_dump starts one of a device's version, to which
+ * calibration_codec_add_record adds records. calibration_codec_dump_header gives its stated
+ * length and version, the record_ calls each record (sensor ID, range, time, calibration bytes)
+ * as it stands, whatever the sensor, and calibration_codec_dump its bytes. A record's time is 8
+ * bytes of 32768 Hz ticks, LSB first, all zero for an undated calibration (the firmware's mark
+ * for its defaults). calibration_codec_parse_record reads an inertial sensor's 21-byte record into
+ * write_calibration's 15 values and calibration_codec_record writes one from them (the Java
+ * driver's parseCalParamByteArray and generateCalParamByteArray: offsets truncated toward zero,
+ * sensitivities and alignment rounded half up), each with the sensor's sensitivity scale
+ * (calibration_sensitivity_scale: 100 for a gyro, 1 otherwise). Each sensor's defaults are by IMU
+ * (SHIMMER_LOGANDSTREAM_IMU_*), sensor ID and range: default_calibration_ranges says which ranges
+ * have them, default_calibration_range which range's apply (the range asked if it has them, else
+ * the sensor's default range), and calibration_codec_default gives them; calibration_unit names
+ * the sensor's calibrated units.
  *
  * The SD card over Bluetooth (ABI 14): a Shimmer3R's card listed, read and deleted without docking
  * it, as log-and-stream-common's docs/SHIMMER3R_SD_FILE_TRANSFER.md specifies. Only a Shimmer3R on
@@ -733,9 +764,12 @@
  * for 4 s drops the link and reconnects (five tries) to go on at the next size (63, then 20); each
  * answer is bounded (10 s, VERIFY 30 s). An empty image makes an update whose start finishes it.
  * Apart from it: if820_unsupported says why this device's module may not be updated (it may on a
- * Shimmer3R on LogAndStream v1.01.022 or later), if820_module_version reads an IF820's version from
- * the read_bluetooth_module_version text, and if820_update_available says whether an image of a
- * version is an update for that module (only for an older IF820).
+ * Shimmer3R on LogAndStream v1.01.022 or later), and if820_unsupported_reason (ABI 47) gives that
+ * reason as a code, for a host that offers a firmware update where the firmware is what is
+ * missing; if820_module_version reads an IF820's version from the read_bluetooth_module_version
+ * text; if820_update_available says whether an image of a version is an update for that module
+ * (only for an older IF820); and if820_crc32 (ABI 47) is the CRC-32 VERIFY carries, to check a
+ * downloaded image against what its source says of it.
  *
  * Reconnecting after a lost link (ABI 33). A device out of range or switched off ends the link; a
  * host reconnects by the platform's id for the same device (BLE) or by reopening the same serial
@@ -837,7 +871,8 @@
  *   The names over the dock. The name record (see "The device's names") is 80 bytes of that
  *   memory at host offset 1936. dock_names_unsupported says why this firmware has none; the host
  *   reads the record with dock_read_expansion_board_memory and gives its bytes to dock_read_names
- *   (1 if the firmware takes it, then dock_names and dock_names_problem); dock_build_names builds
+ *   (1 if the firmware takes it, then dock_names and dock_names_problem, and from ABI 47
+ *   dock_names_platform, the platform that wrote it); dock_build_names builds
  *   the record of four names, stamped with this device's platform, which the host writes there.
  *   dock_name_limit, dock_name_problem, dock_name_preview and dock_stock_name are name_limit,
  *   name_problem, name_preview and stock_name for this device. The device takes new names at its
@@ -1660,7 +1695,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_HOST_CORE_ABI_VERSION 44
+#define SHIMMER_HOST_CORE_ABI_VERSION 47
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -1693,6 +1728,12 @@ extern "C" {
 #define SHIMMER_LOGANDSTREAM_NAME_BLE 1
 #define SHIMMER_LOGANDSTREAM_NAME_USB_PRODUCT 2
 #define SHIMMER_LOGANDSTREAM_NAME_USB_MANUFACTURER 3
+/* ABI 47. The platform that wrote a name record (names_platform, dock_names_platform): the
+   record's flags, recorded by the firmware that wrote the names and never enforced. */
+#define SHIMMER_LOGANDSTREAM_NAME_PLATFORM_UNKNOWN 0
+#define SHIMMER_LOGANDSTREAM_NAME_PLATFORM_SHIMMER3 1
+#define SHIMMER_LOGANDSTREAM_NAME_PLATFORM_SHIMMER3R 2
+#define SHIMMER_LOGANDSTREAM_NAME_PLATFORM_SHIMMER4_SDK 3
 
 /* Events, as returned by shimmer_host_core_logandstream_next_event. */
 #define SHIMMER_EVENT_NONE 0
@@ -2115,6 +2156,9 @@ const char *shimmer_host_core_logandstream_sd_backup_path(ShimmerLogAndStream *p
 const char *shimmer_host_core_logandstream_names(ShimmerLogAndStream *protocol, uint32_t field);
 /* 1 if the record last read is valid, 0 if not, -1 before one is read */
 int32_t shimmer_host_core_logandstream_names_valid(ShimmerLogAndStream *protocol);
+/* ABI 47. The platform that wrote the record last read (SHIMMER_LOGANDSTREAM_NAME_PLATFORM_*),
+   whether the record is valid or not; -1 before one is read */
+int32_t shimmer_host_core_logandstream_names_platform(ShimmerLogAndStream *protocol);
 /* The most characters of a name this device carries; -1 for another field */
 int32_t shimmer_host_core_logandstream_name_limit(ShimmerLogAndStream *protocol, uint32_t field);
 /* Why text cannot be the name; NULL if it can. The name text makes on this device. This
@@ -2214,6 +2258,16 @@ const char *shimmer_host_core_logandstream_config_exg_mode_label(ShimmerLogAndSt
 const char *shimmer_host_core_logandstream_config_exg_mode_sensor(ShimmerLogAndStreamConfiguration *config, uint32_t i);
 int32_t shimmer_host_core_logandstream_config_exg_mode(ShimmerLogAndStreamConfiguration *config);
 int32_t shimmer_host_core_logandstream_config_set_exg_mode(ShimmerLogAndStreamConfiguration *config, int32_t i);
+/* ABI 47. Replaces ExG chip `chip`'s (0 or 1) ten register bytes, configuration bytes 10-19 and
+ * then 20-29, with the len bytes at data, as a host sets a bank it edits by hand. Only those bytes
+ * change: the mode the chips are in, the sensors and the ExG settings then read what the bank
+ * holds, and the handle keeps all it knows of the device it was read from (its calibrations, the
+ * button mode it was read in). A host that makes a new handle from the edit's bytes instead loses
+ * both, so a button mode set to "As before" and back then carries the undock start into the log
+ * triggers of a device that never held "As before". SHIMMER_ERROR_REFUSED for another chip, or for
+ * anything but ten bytes (config_message says why); SHIMMER_ERROR_ARGUMENT for a null pointer. */
+int32_t shimmer_host_core_logandstream_config_set_exg_registers(ShimmerLogAndStreamConfiguration *config,
+                                                      uint32_t chip, const uint8_t *data, uint32_t len);
 /* ABI 34. Each enabled sensor's own rate against the sampling rate: the gyroscope ("gyro"), the
  * wide-range accelerometer ("accel_wr") and the magnetometer ("mag"), in that order, as the
  * setting each reads holds it; a sensor that is off or powered down has no row. Row i gives the
@@ -2515,6 +2569,17 @@ const uint8_t *shimmer_host_core_if820_update_step_bytes(ShimmerIf820Update *upd
 const char *shimmer_host_core_if820_update_step_text(ShimmerIf820Update *update);
 /* NULL if this device's module may be updated */
 const char *shimmer_host_core_if820_unsupported(ShimmerLogAndStream *protocol);
+/* ABI 47. if820_unsupported's reason as a code a host acts on: 0 if the module may be updated. */
+#define SHIMMER_IF820_REASON_NONE 0
+#define SHIMMER_IF820_REASON_UNKNOWN 1           /* the device's versions are not known (before the handshake) */
+#define SHIMMER_IF820_REASON_NOT_SHIMMER3R 2     /* the update is for a Shimmer3R only */
+#define SHIMMER_IF820_REASON_NOT_LOGANDSTREAM 3  /* a Shimmer3R on firmware other than LogAndStream */
+#define SHIMMER_IF820_REASON_FIRMWARE_TOO_OLD 4  /* a Shimmer3R on LogAndStream before v1.01.022 */
+/* SHIMMER_IF820_REASON_*; SHIMMER_ERROR_ARGUMENT for a null handle */
+int32_t shimmer_host_core_if820_unsupported_reason(ShimmerLogAndStream *protocol);
+/* ABI 47. The CRC-32 (IEEE) of len bytes, the one VERIFY carries: what a host checks a downloaded
+   image against before it sends it. 0 for a null pointer, as for no bytes */
+uint32_t shimmer_host_core_if820_crc32(const uint8_t *data, uint32_t len);
 /* NULL for another module */
 const char *shimmer_host_core_if820_module_version(ShimmerLogAndStream *protocol,
                                                       const char *banner);
@@ -2707,6 +2772,9 @@ int32_t shimmer_host_core_logandstream_dock_read_names(ShimmerLogAndStreamDock *
 const char *shimmer_host_core_logandstream_dock_names(ShimmerLogAndStreamDock *dock, uint32_t field);
 /* Why the record last read is not valid; NULL if it is, or before one is read */
 const char *shimmer_host_core_logandstream_dock_names_problem(ShimmerLogAndStreamDock *dock);
+/* ABI 47. The platform that wrote the record last read (SHIMMER_LOGANDSTREAM_NAME_PLATFORM_*);
+   -1 before one is read */
+int32_t shimmer_host_core_logandstream_dock_names_platform(ShimmerLogAndStreamDock *dock);
 /* The 80-byte record of these names for this device, to write at SHIMMER_LOGANDSTREAM_NAME_RECORD_OFFSET; NULL
    before the device is identified, or for a name it would not take. Valid until the next call */
 const uint8_t *shimmer_host_core_logandstream_dock_build_names(ShimmerLogAndStreamDock *dock, const char *bt_classic,
@@ -3089,6 +3157,111 @@ int32_t shimmer_host_core_logandstream_config_apply_firmware_rules(ShimmerLogAnd
 /* ABI 22: 1 if a value of byte 233, or of its audio_mode setting, keeps raw audio (modes 2 and 3,
    by its bits 0-1), else 0; SHIMMER_ERROR_ARGUMENT for a value that is not a byte */
 int32_t shimmer_host_core_logandstream_audio_mode_records_speech(uint32_t value);
+
+/* What the configuration's device does with bytes 232 and 233 (ABI 45, above) */
+#define SHIMMER_LOGANDSTREAM_BOARD_RECORDS_PRESSES 1 /* the board passes presses to the firmware */
+#define SHIMMER_LOGANDSTREAM_BOARD_TTL_INPUT 2       /* the board has the TTL input */
+#define SHIMMER_LOGANDSTREAM_BUTTON_PRESS_TOGGLES_LOGGING 1 /* a press starts and stops logging */
+#define SHIMMER_LOGANDSTREAM_BUTTON_DOUBLE_PRESS 2          /* it takes a double press */
+#define SHIMMER_LOGANDSTREAM_BUTTON_RECORDS_PRESSES 4       /* every press recorded in the event file */
+#define SHIMMER_LOGANDSTREAM_BUTTON_UNDOCK_STARTS_LOGGING 8 /* undocking starts logging */
+#define SHIMMER_LOGANDSTREAM_BUTTON_LOGGING_DISABLED 16     /* nothing can start SD logging */
+#define SHIMMER_LOGANDSTREAM_BUTTON_DISABLED 32             /* the button does nothing, its LED included */
+/* ABI 45: SHIMMER_LOGANDSTREAM_BOARD_* or'd: both on every board but a Shimmer3R's SR48-6-0, which
+   has neither (0). SHIMMER_ERROR_ARGUMENT for a NULL handle */
+int32_t shimmer_host_core_logandstream_config_board_support(ShimmerLogAndStreamConfiguration *config);
+/* ABI 45: the SHIMMER_LOGANDSTREAM_BUTTON_* that hold for byte 232 as it stands, or'd, as the
+   firmware works them out with byte 217 and the board (0 for none). -1 without the event channel
+   (and for a NULL handle) */
+int32_t shimmer_host_core_logandstream_config_button_log_mode_behaviour(ShimmerLogAndStreamConfiguration *config);
+/* ABI 45: from byte 233 as written and as read back: 1 the firmware has the sound-level channel (bit 4
+   came back), 0 it has not (the firmware cleared it); -1 when the byte written did not set bit 4,
+   which asks nothing, and for a value that is not a byte */
+int32_t shimmer_host_core_logandstream_sound_level_supported_by_readback(uint32_t written, uint32_t read_back);
+/* ABI 45: what a text setting becomes when it is set empty, UTF-8: device_name "Shimmer_" and the
+   last four hex digits of the MAC address the bytes hold, trial_name "DefaultTrial". NULL for no
+   such text setting. Valid until the next call to it */
+const char *shimmer_host_core_logandstream_config_default_text(ShimmerLogAndStreamConfiguration *config,
+                                                               const char *key);
+/* ABI 45: 1 if the bytes were never written (the first six 0xFF, as erased memory reads), else 0;
+   SHIMMER_ERROR_ARGUMENT for a NULL handle */
+int32_t shimmer_host_core_logandstream_config_blank(ShimmerLogAndStreamConfiguration *config);
+
+/* Calibrations apart from a device (ABI 46, above) */
+typedef struct ShimmerLogAndStreamCalibrationCodec ShimmerLogAndStreamCalibrationCodec;
+
+#define SHIMMER_LOGANDSTREAM_IMU_SHIMMER3 1         /* KXRB5-2042, MPU9150 and LSM303DLHC */
+#define SHIMMER_LOGANDSTREAM_IMU_SHIMMER3_NEW_IMU 2 /* KXTC9-2050, MPU9250 and LSM303AHTR */
+#define SHIMMER_LOGANDSTREAM_IMU_SHIMMER3R 3        /* LSM6DSV, LIS2DW12, LIS2MDL, ADXL371, LIS3MDL */
+/* ABI 46: a codec holding an empty dump (no version, no records) */
+ShimmerLogAndStreamCalibrationCodec *shimmer_host_core_logandstream_calibration_codec_new(void);
+void shimmer_host_core_logandstream_calibration_codec_free(ShimmerLogAndStreamCalibrationCodec *codec); /* NULL is ignored */
+/* A dump read, in place of the one held: SHIMMER_OK (any bytes are read) */
+int32_t shimmer_host_core_logandstream_calibration_codec_parse_dump(ShimmerLogAndStreamCalibrationCodec *codec,
+                                                          const uint8_t *data, uint32_t len);
+/* A new dump of a device's version, holding no records, in place of the one held. Numbers past
+   their fields (2 bytes each for the first three, 1 each for minor and internal) are
+   SHIMMER_ERROR_ARGUMENT */
+int32_t shimmer_host_core_logandstream_calibration_codec_start_dump(ShimmerLogAndStreamCalibrationCodec *codec,
+                                                          uint32_t hardware_version,
+                                                          uint32_t firmware_identifier,
+                                                          uint32_t firmware_major, uint32_t firmware_minor,
+                                                          uint32_t firmware_internal);
+/* Its 6 header values: its stated length (the bytes after the first two), then the hardware
+   version, firmware identifier, and firmware major, minor and internal versions. Valid until the
+   next call to it */
+const double *shimmer_host_core_logandstream_calibration_codec_dump_header(ShimmerLogAndStreamCalibrationCodec *codec,
+                                                                 uint32_t *count);
+/* Its records, in their order: each one's sensor ID and range (-1 if out of range), its time (8
+   bytes) and its calibration bytes (NULL if out of range or none). Valid until the dump changes */
+uint32_t shimmer_host_core_logandstream_calibration_codec_record_count(ShimmerLogAndStreamCalibrationCodec *codec);
+int32_t shimmer_host_core_logandstream_calibration_codec_record_sensor_id(ShimmerLogAndStreamCalibrationCodec *codec,
+                                                                uint32_t i);
+int32_t shimmer_host_core_logandstream_calibration_codec_record_range(ShimmerLogAndStreamCalibrationCodec *codec,
+                                                            uint32_t i);
+const uint8_t *shimmer_host_core_logandstream_calibration_codec_record_time(ShimmerLogAndStreamCalibrationCodec *codec,
+                                                                 uint32_t i, uint32_t *len);
+const uint8_t *shimmer_host_core_logandstream_calibration_codec_record_bytes(ShimmerLogAndStreamCalibrationCodec *codec,
+                                                                  uint32_t i, uint32_t *len);
+/* A record added after the others: time_len must be 8, and len at most 255; anything else is
+   SHIMMER_ERROR_ARGUMENT */
+int32_t shimmer_host_core_logandstream_calibration_codec_add_record(ShimmerLogAndStreamCalibrationCodec *codec,
+                                                          uint32_t sensor_id, uint32_t range,
+                                                          const uint8_t *time, uint32_t time_len,
+                                                          const uint8_t *data, uint32_t len);
+/* The dump's bytes. Valid until the next call to it */
+const uint8_t *shimmer_host_core_logandstream_calibration_codec_dump(ShimmerLogAndStreamCalibrationCodec *codec,
+                                                           uint32_t *len);
+/* A 21-byte record's 15 values (offset 3, sensitivity 3, alignment 9 by rows), its sensitivities
+   divided by sensitivity_scale; NULL for a record that holds none (shorter than 21 bytes, all 0xFF
+   or all zero) and for a scale that is not a positive number. Valid until the next of it and
+   calibration_codec_default */
+const double *shimmer_host_core_logandstream_calibration_codec_parse_record(ShimmerLogAndStreamCalibrationCodec *codec,
+                                                                  const uint8_t *data, uint32_t len,
+                                                                  double sensitivity_scale, uint32_t *count);
+/* A 21-byte record from offset[3], sensitivity[3] and alignment[9] by rows (the doubles need not
+   be aligned), its sensitivities times sensitivity_scale; NULL for a scale that is not a positive
+   number. Valid until the next call to it */
+const uint8_t *shimmer_host_core_logandstream_calibration_codec_record(ShimmerLogAndStreamCalibrationCodec *codec,
+                                                             const double *offset, const double *sensitivity,
+                                                             const double *alignment, double sensitivity_scale,
+                                                             uint32_t *len);
+/* A sensor's 15 default values at a range, for the range default_calibration_range gives; NULL for
+   an IMU that does not have the sensor. Valid until the next of it and calibration_codec_parse_record */
+const double *shimmer_host_core_logandstream_calibration_codec_default(ShimmerLogAndStreamCalibrationCodec *codec,
+                                                             int32_t imu, uint32_t sensor_id, uint32_t range,
+                                                             uint32_t *count);
+/* ABI 46: the ranges a sensor of an IMU has defaults for, bit r for range r; 0 for none */
+uint32_t shimmer_host_core_logandstream_default_calibration_ranges(int32_t imu, uint32_t sensor_id);
+/* ABI 46: the range whose defaults apply at a range: that range if it has them, else the sensor's
+   default range (its lowest); -1 for a sensor the IMU does not have */
+int32_t shimmer_host_core_logandstream_default_calibration_range(int32_t imu, uint32_t sensor_id, uint32_t range);
+/* ABI 46: what a sensor's records divide their sensitivities by: 100 for a gyro, 1 for the other
+   inertial sensors; -1 for a sensor ID that is not an inertial sensor's */
+int32_t shimmer_host_core_logandstream_calibration_sensitivity_scale(uint32_t sensor_id);
+/* ABI 46: its calibrated units, the Java driver's ("m/(s^2)", "deg/s", "local_flux"); NULL for a
+   sensor ID that is not an inertial sensor's. The text lasts as long as the library */
+const char *shimmer_host_core_logandstream_calibration_unit(uint32_t sensor_id);
 
 /* The files written beside a data file (ABI 22, above) */
 typedef struct ShimmerFileRecords ShimmerFileRecords;
