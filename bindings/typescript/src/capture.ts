@@ -104,12 +104,6 @@ export interface Figure {
   readonly warn: boolean;
 }
 
-/**
- * A stream's counters, from its samples: how many, at what rate over the last second, the share the
- * library says arrived (Packet_Reception_Rate_Trial), and the samples missing by the device's own
- * timestamps (a step longer than one and a half periods lacks round(step / period) - 1). Times are
- * this host's monotonic milliseconds.
- */
 /** How `StreamFigures` measures its window. */
 export interface StreamFiguresOptions {
   /** The bytes of one data packet on the link, for the throughput; none, or 0, for no throughput. */
@@ -118,6 +112,12 @@ export interface StreamFiguresOptions {
   readonly windowMs?: number;
 }
 
+/**
+ * A stream's counters, from its samples: how many, at what rate over the last second, the share the
+ * library says arrived (Packet_Reception_Rate_Trial), and the samples missing by the device's own
+ * timestamps (a step longer than one and a half periods lacks round(step / period) - 1). Times are
+ * this host's monotonic milliseconds.
+ */
 export class StreamFigures {
   /** Where the plot's x comes from: the host's plot time if the library gives it, else the device's
    * clock; -1 for neither. */
