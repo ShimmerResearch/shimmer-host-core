@@ -314,7 +314,11 @@ on USB.
 - **Download selected** asks for a folder where the platform has a folder picker (the browser's File
   System Access API) or uses the app's own (the recordings', `SD card/` under it), then takes the
   files under the ticked entries, folders walked (listing what was not listed), in listing order, and
-  downloads each with `sd_download`, writing its bytes as they come.
+  downloads each with `sd_download`, writing its bytes as they come. In TypeScript the walk is
+  `sdWalk` (`src/capture.ts`): depth-first, a name the card gives cut short skipped and said, at
+  most 8 folders deep; a listing that fails rejects with the `SdListingError` `sdListAll` gives,
+  whose status tells a folder the card does not have (FatFs FR_NO_FILE, FR_NO_PATH:
+  `SD_NOT_FOUND`) from a failure.
   - **The layout:** with **Consensys backup layout** (on unless turned off) each file goes to
     `sd_backup_path(<its path>, <the import stamp>)`, `<yyyy-MM-dd_HH.mm.ss>/<MAC>/<its path>`, the
     stamp this host's local time when the download started, which Consensys' "Import Data From

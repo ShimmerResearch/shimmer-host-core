@@ -3,7 +3,8 @@
  * plot, the CSV and the files opened), what its Write does before a configuration goes out, and the
  * files written beside a data file in its SD card view (src/capture.ts; bindings/CAPTURE.md), against
  * the recorded sensor as the apps make it: events_and_audio_view first in its traces, which makes it
- * a Shimmer3R on LogAndStream v1.01.026, and sd_card_companions after sd_card_browsed.
+ * a Shimmer3R on LogAndStream v1.01.026, and sd_card_companions after sd_card_browsed. And, over a
+ * stand-in card, the SD walk a download makes, and the error a listing that fails gives.
  */
 
 import assert from "node:assert/strict";
@@ -36,6 +37,8 @@ import {
   sdDownloadPlan,
   sdListCompanions,
   sdUnverified,
+  sdWalk,
+  SD_NOT_FOUND,
   writeChecked,
   type SdFile,
 } from "../src/capture.ts";
@@ -43,10 +46,12 @@ import { EventType, State, TraceSensor } from "../src/index.ts";
 import { loadWasm } from "../src/wasm.ts";
 import {
   Configuration,
+  SdListingError,
   ShimmerSession,
   sdCompanionKinds,
   type EventRecord,
   type SdEntry,
+  type SdResult,
 } from "../src/logandstream.ts";
 import { traceUrl } from "./traceFiles.ts";
 
@@ -618,4 +623,101 @@ test("a companion folder the view already holds is not listed again before a dow
       ["audio/T/S-000", 0],
     ],
   );
+});
+
+// --- The SD walk, and a listing that fails, over a stand-in card ----------------------------------
+
+const entry = (name: string, size = 0, directory = false, nameTruncated = false): SdEntry => ({
+  name,
+  directory,
+  nameTruncated,
+  size,
+  modifiedMs: 1_700_000_000_000 + size,
+});
+const sdResult = (complete: boolean, status: number | null, entries: SdEntry[], more: boolean, message = ""): SdResult => ({
+  command: 1 as SdResult["command"],
+  complete,
+  status,
+  figures: [entries.length, more ? 1 : 0],
+  entries,
+  message,
+});
+
+test("sdWalk lists a folder's tree depth-first, skips names it cannot address, and lists no folder it holds", async () => {
+  const card = new Map<string, SdEntry[]>([
+    ["data", [entry("T1", 0, true), entry("notes.txt", 10)]],
+    ["data/T1", [entry("S-000", 0, true), entry("A_VERY_LONG_NAME", 0, true, true), entry("S-001", 0, true)]],
+    ["data/T1/S-000", [entry("000", 100), entry("001", 50)]],
+    ["data/T1/S-001", [entry("000", 7)]],
+  ]);
+  const asked: string[] = [];
+  const session = {
+    sdListAll: async (path: string) => {
+      asked.push(path);
+      const e = card.get(path);
+      if (!e) throw new SdListingError(path, sdResult(false, 5, [], false, `no ${path}`), 0);
+      return e;
+    },
+  };
+  const listed: string[] = [];
+  const tree = await sdWalk(session, "data", { held: new Map([["data/T1/S-001", card.get("data/T1/S-001")!]]), onListed: (p) => listed.push(p) });
+  assert.deepEqual(tree.dirs, ["data/T1", "data/T1/S-000", "data/T1/S-001"]);
+  assert.deepEqual(
+    tree.files.map((f) => `${f.path} ${f.size}`),
+    ["data/T1/S-000/000 100", "data/T1/S-000/001 50", "data/T1/S-001/000 7", "data/notes.txt 10"],
+  );
+  assert.equal(tree.files[0]!.modifiedMs, 1_700_000_000_100);
+  assert.deepEqual(tree.skipped, ["data/T1/A_VERY_LONG_NAME"]);
+  assert.deepEqual(tree.tooDeep, []);
+  assert.equal(tree.totalBytes, 167);
+  assert.deepEqual(asked, ["data", "data/T1", "data/T1/S-000"], "the held folder is not asked for");
+  assert.deepEqual(listed, asked);
+
+  // A depth limit: the root is depth 0, so at 1 the sessions under the trial are named, not walked.
+  const shallow = await sdWalk(session, "data", { maxDepth: 1 });
+  assert.deepEqual(shallow.tooDeep, ["data/T1/S-000", "data/T1/S-001"]);
+  assert.deepEqual(shallow.files.map((f) => f.path), ["data/notes.txt"]);
+
+  // A root the card does not have rejects with the listing's error, whose status says so.
+  const missing = await sdWalk(session, "events").then(
+    () => null,
+    (e: unknown) => e,
+  );
+  assert.ok(missing instanceof SdListingError);
+  assert.equal(missing.status, 5);
+  assert.ok(SD_NOT_FOUND.includes(missing.status!));
+  assert.equal(missing.path, "events");
+  assert.equal(missing.message, "no events");
+});
+
+test("sdListAll rejects a listing that is not complete with its result, the firmware's status and how many it had listed", async () => {
+  const page = Array.from({ length: 16 }, (_, k) => entry(`F${k}`, k));
+  const pages = (path: string, start: number): SdResult => {
+    if (path === "events") return sdResult(false, 5, [], false, "SD listing of events: refused; no such folder");
+    if (start === 0) return sdResult(true, 0, page, true);
+    return sdResult(false, 1, [], false, "SD listing of data: refused; the card failed");
+  };
+  const session = { sdListDirectory: async (path: string, start = 0) => pages(path, start) };
+  const listAll = (path: string) => ShimmerSession.prototype.sdListAll.call(session as unknown as ShimmerSession, path);
+
+  const notFound = await listAll("events").then(
+    () => null,
+    (e: unknown) => e,
+  );
+  assert.ok(notFound instanceof SdListingError);
+  assert.ok(notFound instanceof Error, "still an Error, with the listing's message");
+  assert.equal(notFound.message, "SD listing of events: refused; no such folder");
+  assert.equal(notFound.name, "SdListingError");
+  assert.equal(notFound.status, 5);
+  assert.equal(notFound.listed, 0);
+  assert.equal(notFound.result.complete, false);
+
+  const failed = await listAll("data").then(
+    () => null,
+    (e: unknown) => e,
+  );
+  assert.ok(failed instanceof SdListingError);
+  assert.equal(failed.status, 1);
+  assert.equal(failed.listed, 16, "the second page failed");
+  assert.ok(!SD_NOT_FOUND.includes(failed.status!));
 });
