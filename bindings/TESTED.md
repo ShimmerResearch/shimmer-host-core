@@ -6,8 +6,10 @@ what has run and what has not without working it out again.
 
 - **The matrix** below says, for each binding or app on each platform, the latest result over each
   kind of link, and links to the run behind it.
-- **The readiness table** above the matrix says, for each binding, what it has passed on the code
-  `main` holds now and what it still owes before it can be tagged for release.
+- **The released table** says what each tag was tested on: the operating systems, links and
+  firmware, and where it was not tested. A tag's row is written once and not changed.
+- **The table toward the next release** says, for each binding, what it has passed on the code
+  `main` holds now and what it still owes before it can be tagged.
 - **A run** is a file in `test-runs/`, one per sitting: `<date>-<machine>-<what>.md`. It records
   when and at which commit, the machine and its OS, the toolchains, the units with their firmware,
   the commands, and the results with their counts. It also records what was not run, and why.
@@ -30,34 +32,114 @@ part: update its cells in the same change as the run.
   person's name or email, no customer, no signing team or certificate, no serial number beyond the
   unit's advertised name, and no link to an internal system.
 
-## Ready to release?
+## Released
 
-What each binding has passed on the code `main` holds now, and what it still owes the gate in
-[docs/RELEASING.md](../docs/RELEASING.md). The gate asks for each link a binding claims, on one
-Shimmer3 and one Shimmer3R, each on the latest LogAndStream release. Results from different
-commits stand together while the binding's code is unchanged between them. Update this table in
-the same change as a run's record, and tag the binding when it owes nothing.
+What each tag was tested on, written when the tag is made and not changed after. The gate in
+[docs/RELEASING.md](../docs/RELEASING.md) asks for each link once, on any operating system, so a
+tag says where it was tested rather than waiting on every one. Every result here was made at the
+tag's code. The units, their names and the machines are in each run.
+
+| Tag | Commit, C ABI | Tested on a device | Claimed, not tested on a device | Known problems | Firmware |
+|---|---|---|---|---|---|
+| `python-v0.1.0` | `86953532`, C ABI 39 | **Windows:** BLE and Classic, on a Shimmer3 and a Shimmer3R, 2026-12-09 ([run](test-runs/2026-12-09-windows11-laptop-hil-python-gate.md); `sd.abort` over BLE failed there and passed on its [rerun](test-runs/2026-12-09-windows11-laptop-hil-python-gate-rerun.md)). **Linux:** Classic on both; BLE on the Shimmer3R, 2026-12-15 ([run](test-runs/2026-12-15-ubuntu2604-vm-hil-python.md)). The library and binding were as tagged; the Classic run changed the HIL runner once, because at the tag it found a unit's Classic port only by a Windows hardware ID | macOS: its passes there came after the tag, with a fix the tag does not hold (the wait for the first command after a Shimmer3R's handshake) | BLE to a Shimmer3 from Linux fails ([Known gaps](#known-gaps-found-by-a-run)) | Shimmer3 v1.01.015, Shimmer3R v1.01.031 |
+| `web-v0.1.0` | `a185b8fb`, C ABI 39 | **Windows (Chrome):** BLE, Classic and USB, on a Shimmer3 and a Shimmer3R, 2026-12-10 (BLE: [first run](test-runs/2026-12-10-windows11-laptop-hil-web-gate-ble.md), [rerun](test-runs/2026-12-10-windows11-laptop-hil-web-gate-ble-rerun.md), [second rerun](test-runs/2026-12-10-windows11-laptop-hil-web-gate-ble-rerun-2.md); Classic: [first run](test-runs/2026-12-10-windows11-laptop-hil-web-gate-classic.md), [rerun](test-runs/2026-12-10-windows11-laptop-hil-web-gate-classic-rerun.md); [USB](test-runs/2026-12-10-windows11-laptop-hil-web-gate-usb.md)). Items that failed in a first run passed on a rerun at the same commit. **macOS (Chrome):** BLE and USB on both, 2026-12-14 to 2026-12-16 (BLE: [Shimmer3R](test-runs/2026-12-14-macmini-m4-hil-web.md), [Shimmer3](test-runs/2026-12-16-macmini-m4-hil-web-gate-be69.md); USB: [Shimmer3R](test-runs/2026-12-16-macmini-m4-hil-web-gate-usb-eb67.md), [Shimmer3](test-runs/2026-12-16-macmini-m4-hil-web-gate-usb-be69.md)) | Linux (Chrome): every link. macOS (Chrome): Classic | None found | Shimmer3 v1.01.015, Shimmer3R v1.01.031 |
+
+`python-v0.1.0` came before the rule that a known failure on a claimed operating system is fixed
+first or the claim dropped, and its release notes do not name its known problem.
+
+Neither tag is published yet: their GitHub releases are drafts, and neither package is on a
+registry (PyPI, npm).
+
+## Toward the next release
+
+What each binding has run on the code `main` holds now, and what it still owes the gate. Results
+from different commits stand together while the binding's code is unchanged between them. Update
+this table in the same change as a run's record. When the binding is tagged, its row in the
+released table above is written from this one.
 
 **As of 2026-12-17, `main` at `ac166da2`, C ABI 44.** The library was restructured by product
-family at `e9eb4f6c` on 2026-12-16, which set aside every earlier result. A unit on older firmware does
-not count: Shimmer3-BE92 is on v1.00.012.
+family at `e9eb4f6c` on 2026-12-16, which set aside every earlier result. A unit on older firmware
+does not count: Shimmer3-BE92 is on v1.00.012. Laid out per operating system on 2026-12-21 from
+the matrix's results; no new runs.
 
-| Binding (its tag) | Links it claims | Passed on a Shimmer3R | Passed on a Shimmer3 | Still owed | Last tag |
-|---|---|---|---|---|---|
-| Python (`python`) | BLE, Classic | BLE and Classic (9A3F, Windows and Linux) | BLE and Classic (BE69, Windows); Classic (BE69, Linux) | The multi-slot base | `python-v0.1.0`, C ABI 40 |
-| TypeScript, WebAssembly (`web`) | BLE, Classic, USB | BLE and Classic (9A3F, Windows); USB (EB67, macOS) | USB (BE69 in its dock, macOS); BLE and Classic (BE69, Windows) | Nothing | `web-v0.1.0`, C ABI 40 |
-| Java (`java`) | Classic, USB | Classic and USB (9A3F, Windows) | USB (BE69 in its dock, macOS); Classic (BE69, Windows) | Nothing | – |
-| C# (`csharp`) | BLE, Classic, USB | BLE, Classic and USB (9A3F, Windows) | USB (BE69 in its dock, macOS); BLE and Classic (BE69, Windows; over BLE `link.data_rate` on a rerun, with a gap in 11 of 32 runs started within 3 s of connecting and in 0 of 16 started 6 s after) | Nothing. Open on a Shimmer3 over BLE: the data-rate test soon after connecting, and samples missing at 256 Hz | – |
-| Swift (`swift`) | BLE, Classic, USB | BLE and USB (EB67, macOS) | BLE and USB (BE69, macOS) | Classic on both | – |
-| Dart and Flutter (`dart`) | BLE | BLE (EB67, macOS) | BLE (BE69, macOS) | Nothing by the gate's rule; it has not yet run on a phone | – |
-| React Native (`react-native`) | BLE | BLE (9A3F, an Android phone) | BLE (BE69, an Android phone) | Nothing | – |
-| Android, the AAR (`android`) | BLE | BLE (9A3F, an Android phone) | BLE (BE69, an Android phone) | Nothing | – |
+**These results are set aside for a tag.** Since `ac166da2`, `main` has gained C ABI 45 to 48 and
+the DEV-1798 configuration rules, each a change to the core. By *Which commits count* in
+[docs/RELEASING.md](../docs/RELEASING.md), a binding runs its links again at its release commit.
+The table stays as the last full picture, at C ABI 44: where each binding has run at all, and
+where it has not.
 
-Java, the web page, React Native, the Android AAR and Dart owe no hardware run; C# owes none and has one finding open. Every cell's run is in the matrix below, in that binding's row.
+One row per binding and operating system it claims, with a column per link and unit: **3R** a
+Shimmer3R, **3** a Shimmer3. **✅** passed at C ABI 44 or later; **not run** nothing passed there
+yet (an older result may be in the matrix); **failed** the latest run there failed; **–** the
+binding does not claim that link there. The units and the runs are in the binding's row of the
+matrix below.
 
-The Unity package (`bindings/csharp/unity`, DEV-1770) is the C# binding in Unity, pre-alpha, with no tag of its own: it has run in the editor and a Windows player on the recorded sensor, and on an Android phone with a Shimmer3R over BLE (the matrix's C# in Unity row).
+| Binding (its tag) | OS | BLE 3R | BLE 3 | Classic 3R | Classic 3 | USB 3R | USB 3 |
+|---|---|---|---|---|---|---|---|
+| Python (`python`) | Windows | ✅ | ✅ | ✅ | ✅ | – | – |
+| | macOS | ✅ | not run | not run | not run | – | – |
+| | Linux | ✅ | failed ¹ | ✅ | ✅ | – | – |
+| TypeScript, WebAssembly (`web`), in Chrome | Windows | ✅ | ✅ | ✅ | ✅ | not run | not run |
+| | macOS | ✅ | not run | not run | not run | ✅ | ✅ (dock) |
+| | Linux | not run | not run | not run | not run | not run | not run |
+| Java (`java`) | Windows | – | – | ✅ | ✅ | ✅ | not run |
+| | macOS | – | – | not run | not run | ✅ | ✅ (dock) |
+| | Linux | – | – | not run | not run | not run | not run |
+| C# (`csharp`) | Windows | ✅ | ✅ ² | ✅ | ✅ | ✅ | not run |
+| | macOS | – | – | – ³ | – ³ | not run | ✅ (dock) |
+| | Linux | – | – | not run | not run | not run | not run |
+| C# in Unity (the package; no tag of its own) | Android, a phone | ✅ | not run | – | – | – | – |
+| | Android, a Quest | not run | not run | – | – | – | – |
+| | Windows, macOS, iOS: no BLE link in the package yet. On Windows the editor and a player have streamed from the recorded sensor | – | – | – | – | – | – |
+| Swift (`swift`) | macOS | ✅ | ✅ | not run | not run | ✅ | ✅ (dock) |
+| | iOS | not run | not run | – | – | – | – |
+| Dart and Flutter (`dart`) | macOS | ✅ | ✅ | – | – | – | – |
+| | Windows, Linux, iOS, Android: each its own row once one runs | not run | not run | – | – | – | – |
+| React Native (`react-native`) | Android | ✅ | ✅ | – | – | – | – |
+| | iOS | not run | not run | – | – | – | – |
+| Android, the AAR (`android`) | Android | ✅ | ✅ | – | – | – | – |
+
+1. A Shimmer3's RN4678 module answers BlueZ's all-services search at a large MTU wrongly, so BLE
+   from Linux fails before the binding has the link (2026-12-15, C ABI 39; [Known gaps found by a
+   run](#known-gaps-found-by-a-run)). Chrome on Linux uses BlueZ too, so the web binding is
+   expected to meet the same fault there.
+2. Open: over BLE, the data-rate test soon after connecting, and samples missing at 256 Hz.
+3. C# does not claim Bluetooth Classic on macOS: that link to Shimmers from a Mac has not been
+   reliable (the C# README). On a Mac it claims USB, and the Swift binding is the one for
+   Bluetooth.
+
+**What the gate still asks before each binding's next tag.** Every binding: its links again at
+its release commit (above). Beyond that:
+
+- **Python:** the multi-slot base. And BLE to a Shimmer3 from Linux (¹): fixed, or no longer
+  claimed on Linux.
+- **Swift:** Classic, on both units.
+- **C#:** nothing, with the open finding (²). It does not claim Classic on macOS (³).
+- **C# in Unity:** the package is released with the C# binding, not on its own. Its phone run is
+  on a Shimmer3R only, and a Quest (`arm64-v8a`) has not run.
+- **Web, Java, Dart and Flutter, React Native, the Android AAR:** nothing more. Each "not run" on an
+  operating system they claim goes into the tag's row as not tested.
+
+Verisense and NeuroLynQ are outside the gate, which covers the Shimmer3 and Shimmer3R. No binding
+has a Verisense link yet, and NeuroLynQ's Span has run over a link from TypeScript and Python on
+Windows only ([Verisense](#verisense), [NeuroLynQ](#neurolynq)).
+
+**Lab Streaming Layer (LSL), not on `main` yet.** The LSL stream, its clock and one outlet are on
+the open draft [#219](https://github.com/ShimmerResearch/shimmer-host-core/pull/219). The outlet is
+built on liblsl, LSL's own C++ library, and sits in the library, wrapped in Python, Java and C#. Its
+runs are recorded on its branch and land here with it. Its C ABI numbers are the branch's own: the
+LSL calls are C ABI 45 there, which `main` has since given to other calls, so they take a new number
+when it merges. There:
+
+| Binding | Run against a device | Not yet |
+|---|---|---|
+| Python | Windows, C ABI 45 on its branch: the outlet over BLE on a Shimmer3R (v1.01.027), every sample received by an inlet. Earlier, on its branch at C ABI 40: that unit over BLE and a Shimmer3 over Classic in one LabRecorder file | A Shimmer3 since the branch's C ABI 40. macOS and Linux against a device. The stamps against true time (the sync-pulse test), which the draft waits on |
+| Java, C# | Their tests and the stream clock trace only | Any run against a device |
 
 ## The matrix
+
+This matrix is the Shimmer3 and Shimmer3R side, docks included. Verisense and NeuroLynQ have
+their own tables after it.
 
 Each cell gives the result, the date and the run. A dash means nothing has run there. **No hardware**
 means the binding's tests, trace replays and the app's check against the recorded sensor.

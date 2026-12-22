@@ -67,7 +67,38 @@ results. Each one also ships Shimmer Capture, an example app that streams, confi
 | Dart | `dart:ffi`, with a build hook that builds the core; BLE for Flutter | Dart, Flutter | [bindings/dart](bindings/dart/README.md) |
 
 What a transport and a host must do in each binding is in [bindings/HOST.md](bindings/HOST.md).
-What has run on which platform, link and unit is in [bindings/TESTED.md](bindings/TESTED.md).
+## Releases and what they were tested on
+
+Each binding is released on its own, under its own tag. "Runs on" above is where a binding builds
+and its tests pass. This table is where each release was tested against a device, and where it
+was not.
+
+| Binding | Latest tag | Tested on a device | Not tested on a device | Known problems | Firmware tested |
+|---|---|---|---|---|---|
+| Python | `python-v0.1.0`, C ABI 39 | Windows: BLE, Bluetooth Classic. Linux: Bluetooth Classic, and BLE on a Shimmer3R | macOS | BLE to a Shimmer3 from Linux fails | Shimmer3 v1.01.015, Shimmer3R v1.01.031 |
+| TypeScript, in Chrome | `web-v0.1.0`, C ABI 39 | Windows: BLE, Bluetooth Classic, USB. macOS: BLE, USB | Linux. Bluetooth Classic on macOS | None found | Shimmer3 v1.01.015, Shimmer3R v1.01.031 |
+| Java, C# (and its Unity package), Swift, Dart and Flutter, React Native, Android | No tag yet: build from `main` | – | – | – | – |
+
+Both tags are pre-alpha, made on 10 December 2026. Neither is published yet: their GitHub
+releases are drafts, and neither package is on a registry (PyPI, npm). Until one is, a binding is
+built from its tag or from `main`.
+
+The firmware is the LogAndStream release on each unit tested.
+[bindings/TESTED.md](bindings/TESTED.md#released) has the runs behind each cell, and what `main`
+has run on since.
+
+**Lab Streaming Layer (LSL):** an LSL outlet built on liblsl, LSL's own C++ library, is in
+development ([#219](https://github.com/ShimmerResearch/shimmer-host-core/pull/219)). It sits in the
+library, so Python, Java and C# (and C or C++ through the C ABI) all use the same outlet. It is in
+no release yet, and appears in this table with the first release that holds it.
+
+The other devices are not part of a release's tests yet:
+
+- **Verisense:** no binding has a Verisense link yet. Every binding's tests replay recorded
+  Verisense sessions, but none has run against a device.
+- **NeuroLynQ:** the Span has run over USB from Python, and from TypeScript in Node, on Windows.
+  The other bindings' tests replay recorded Span sessions, except the Android binding's, which do
+  not build at present.
 
 ## Getting started: Python on Ubuntu
 
