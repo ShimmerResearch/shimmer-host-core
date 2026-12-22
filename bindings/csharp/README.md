@@ -87,7 +87,7 @@ it uses `.LogAndStream`.
 Shimmer Capture, the app every binding ships (`bindings/CAPTURE.md`), is in `examples/Capture`, on
 Avalonia: see its README.
 
-BLE is on Windows only: macOS and Linux would each need their own `IBleCentral` (CoreBluetooth, BlueZ). On a Mac, the Swift binding is the one for BLE; Bluetooth Classic to Shimmers there has not been reliable.
+BLE is on Windows only: macOS and Linux would each need their own `IBleCentral` (CoreBluetooth, BlueZ). On a Mac, the Swift binding is the one for BLE; Bluetooth Classic to Shimmers there has not been reliable, so this binding does not claim it on macOS.
 
 Not yet: the Verisense classes
 (messages, operational configuration, stream and files; the functions are declared in `Native`) and
@@ -164,6 +164,13 @@ C ABI 22 adds the event channel and audio recording:
   CRC a module image is checked against; `If820UnsupportedReason` gives why a module may not be
   updated as an `If820.Unsupported`; and `NamesPlatform`, on the protocol and the dock, gives the
   `NamePlatform` that wrote the name record read.
+- **C ABI 48:** `BluetoothModuleLabel(text)`, on the protocol and the dock, names the Bluetooth
+  module as every app shows it (`IF820 v1.4.18.18 test_249`); `If820ModuleBuild(banner)` reads the
+  Infineon test build the module runs; `If820Update.UpdateOffered(banner, version, build,
+  replaces)` and `UpdateInstalled(banner, version, build)` say whether an image is an update for the
+  module and when the module runs it; and `If820UnsupportedFor(testBuild)` and
+  `If820UnsupportedReasonFor(testBuild)` refuse a test build's image to a Shimmer3R before
+  LogAndStream v1.01.027 (`BuildNotReported`).
 - **The files beside a data file:** `FileRecords` reads an event file, an audio WAV's header (with
   the file's length, where the host knows it) and an audio fingerprint file. `SdCompanionKind.All`
   lists the kinds; the protocol's `SdCompanionPath` and `SdDataPathForCompanion` give a data path's

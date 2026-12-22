@@ -23,6 +23,7 @@ pub extern "C" fn shimmer_host_core_logandstream_new() -> *mut ShimmerLogAndStre
         current_names: Default::default(),
         current_name_text: CString::default(),
         current_if820_text: CString::default(),
+        current_module_label: CString::default(),
         current_memory_read: Vec::new(),
         current_memory_values: [0.0; 2],
         current_calibration_dump: Vec::new(),
@@ -547,6 +548,32 @@ pub extern "C" fn shimmer_host_core_logandstream_read_bluetooth_module_version(
 ) -> i32 {
     input(p, |p| {
         p.read_bluetooth_module_version(Time::new(monotonic_ms, wall_ms))
+    })
+}
+
+/// ABI 48. The Bluetooth module's label, as every host shows it, from the text
+/// read_bluetooth_module_version gave (`bluetooth_module::label`): "IF820 v1.4.18.18 test_249",
+/// "RN4678 v1.23". A text no rule knows comes back as it came, on one line. Null for an empty text
+/// (the firmware read no module) and for a null string. Valid until the next call to this function.
+///
+/// # Safety
+/// `text` must be null or a NUL-terminated string.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_host_core_logandstream_bluetooth_module_label(
+    p: *mut ShimmerLogAndStream,
+    text: *const c_char,
+) -> *const c_char {
+    let Some(text) = host_str(text) else {
+        return ptr::null();
+    };
+    with(p, ptr::null(), |p| {
+        match crate::logandstream::bluetooth_module::label(text) {
+            Some(label) => {
+                p.current_module_label = c_string(&label);
+                p.current_module_label.as_ptr()
+            }
+            None => ptr::null(),
+        }
     })
 }
 

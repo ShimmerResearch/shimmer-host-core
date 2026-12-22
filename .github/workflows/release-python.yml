@@ -256,7 +256,7 @@ jobs:
                 echo '## Tested at this commit'
                 echo
                 echo "- **The hardware test (HIL):** $HIL"
-                echo '- **To write:** the core'"'"'s and the binding'"'"'s test counts; the units, their firmware and the platforms the HIL ran on, with a link to each run file; and what changed for this binding since its last release.'
+                echo '- **To write:** the core'"'"'s and the binding'"'"'s test counts; the operating systems, links, units and firmware the HIL ran on, with a link to each run file; each claimed operating system it was not tested on; and what changed for this binding since its last release.'
               } > notes.md
               cat notes.md
               gh release create "$GITHUB_REF_NAME" --draft --verify-tag \

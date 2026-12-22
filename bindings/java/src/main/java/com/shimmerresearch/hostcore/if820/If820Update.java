@@ -160,6 +160,34 @@ public final class If820Update implements AutoCloseable {
 	}
 
 	/**
+	 * Whether an image is an update for the module whose banner this is (C ABI 48). The image is
+	 * EZ-Serial {@code version}; {@code build} is its test build's name, null for a public release;
+	 * {@code replaces} are the builds of its own version it replaces, "release" for the public one.
+	 * An older version is always offered it and a newer one never. The same version is offered it
+	 * only when the build the module runs is listed and is not the image's own: Infineon's test
+	 * builds all report the same version, and their names can't be put in order.
+	 */
+	public static boolean updateOffered(String banner, String version, String build, String... replaces) {
+		if (banner == null || version == null) {
+			return false;
+		}
+		String list = replaces == null ? null : String.join(",", replaces);
+		return NativeLibrary.Holder.LIB.shimmer_host_core_if820_update_offered(banner, version, build, list) == 1;
+	}
+
+	/**
+	 * Whether the module whose banner this is now runs the image of {@code version} and
+	 * {@code build} (null for a public release) (C ABI 48): what a host checks once an update has
+	 * run. A newer version counts; the same version only with the same build.
+	 */
+	public static boolean updateInstalled(String banner, String version, String build) {
+		if (banner == null || version == null) {
+			return false;
+		}
+		return NativeLibrary.Holder.LIB.shimmer_host_core_if820_update_installed(banner, version, build) == 1;
+	}
+
+	/**
 	 * The CRC-32 (IEEE) of {@code data}: the one the update's VERIFY carries (C ABI 47), as an
 	 * unsigned 32-bit value. A host checks a downloaded image against the CRC its source gives before
 	 * it sends it.

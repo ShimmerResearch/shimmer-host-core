@@ -57,6 +57,14 @@ commits count", below, says which results stand together.
    RN4678 module, where the streaming keep-alive matters (`bindings/HOST.md`).
 4. **The record:** each run is a file in `bindings/test-runs/` and its cells in
    `bindings/TESTED.md`, failures included. The run file names the commit it was made at.
+5. **What the tag says it was tested on.** The gate asks for each link once, on any operating
+   system, so a release says where it was tested rather than waiting on every one. Each tag gets
+   a row in TESTED.md's [released table](../bindings/TESTED.md#released): the operating systems and
+   links its runs covered, the firmware, and each claimed operating system where it has not run.
+   The release notes say the same.
+6. **No known failure on a claimed operating system.** A link that failed on an operating system
+   the binding claims is fixed before the tag. Otherwise the binding stops claiming that link
+   there, in its README and the release notes.
 
 **Which commits count.** Results made at different commits stand together when nothing the
 binding is built from changed between them. That is the core (`src/`, `include/`, `Cargo.toml`,
@@ -101,7 +109,7 @@ the first wave also proves the release process itself.
 | 2 | React Native | the example app's HIL mode | an Android phone (iOS later) | Its first run on an Android phone |
 | 2 | Dart and Flutter | `bindings/dart/capture/lib/hil.dart` | a phone, macOS | Its first run on a phone |
 | 3 | Java | `hilClassic`, `hilUsb` | Windows, macOS, Linux | Nothing beyond the gate |
-| 3 | C# | `hil/csharp`, `hil/csharp-usb` | Windows (BLE, Classic), any (USB) | Nothing beyond the gate |
+| 3 | C# | `hil/csharp`, `hil/csharp-usb` | Windows (BLE, Classic), any (USB); it claims no Classic on macOS | Nothing beyond the gate |
 | 3 | Android (the AAR) | `HilTest` in `bindings/android/capture` | an Android phone | Nothing beyond the gate |
 | 3 | Swift | `hil/swift-ble`, `hil/swift-classic`, `hil/swift-usb` | a Mac with Xcode | Its Classic runner runs on a unit, and its USB runner on a Shimmer3: its `usb.reads` passed on a Shimmer3R at C ABI 40 on 2026-12-14 (`bindings/test-runs/2026-12-14-macmini-m4-hil-swift.md`). Its BLE runner passes on a Shimmer3R with the first stream's wait (C ABI 40, a way round the unit's fault DEV-1622): 18 of 18 over three runs on 2026-12-10 (`bindings/test-runs/2026-12-10-macmini-m4-first-stream-quiet.md`); a Shimmer3 passed earlier that day, and is to be run again at the release commit |
 
@@ -139,10 +147,11 @@ Verisense, so its support stays in the library and the bindings, unreleased, unt
      publishing the release uploads the wheels to PyPI ("Python on PyPI" below).
    - **The other bindings:** tag the commit `<binding>-v<version>`, push the tag, and draft the
      GitHub Release with the binding's package, by hand until each has its own workflow.
-5. Write the release notes: the version and C ABI, what changed for this binding since its last
-   release, the units and firmware it was tested against with a link to each run, and any waiver.
-   Then publish the release. For Python, publishing it uploads its wheels to PyPI, and that can't
-   be undone.
+5. Write the release notes: the version and C ABI, and what changed for this binding since its
+   last release. Then the operating systems, links and firmware it was tested on, with a link to
+   each run, where it was not tested, and any waiver. Add the tag's row to TESTED.md's released
+   table in the same change as its last run's record. Then publish the release. For Python,
+   publishing it uploads its wheels to PyPI, and that can't be undone.
 6. Bump the version on `main` when the last binding of a wave has released from it.
 
 ## Python on PyPI

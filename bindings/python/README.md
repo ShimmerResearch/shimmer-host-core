@@ -327,7 +327,14 @@ bytes in the edit, which keeps the unit's calibrations and the button mode it wa
 `Configuration` made again from the bytes loses them; `shimmer_host_core.if820.crc32(data)` is the
 CRC a module image is checked against; `if820_unsupported_reason` gives why a module may not be
 updated as an `if820.Unsupported`; and `names_platform`, on the protocol and the dock, gives the
-`NamePlatform` that wrote the name record read. `FileRecords.parse_event_file(data)`,
+`NamePlatform` that wrote the name record read.
+C ABI 48: `bluetooth_module_label(text)`, on the protocol and the dock, names the Bluetooth module
+as every app shows it (`IF820 v1.4.18.18 test_249`); `if820_module_build(banner)` reads the
+Infineon test build the module runs; `shimmer_host_core.if820.update_offered(banner, version, build,
+replaces)` and `update_installed(banner, version, build)` say whether an image is an update for the
+module and when the module runs it; and `if820_unsupported_for(test_build)` and
+`if820_unsupported_reason_for(test_build)` refuse a test build's image to a Shimmer3R before
+LogAndStream v1.01.027 (`BUILD_NOT_REPORTED`). `FileRecords.parse_event_file(data)`,
 `parse_audio_wav_header(data, file_length)` and `parse_audio_fingerprint_file(data)` read the
 files the firmware writes beside a data file into a `header` and `records`, each a dict of numbers
 and text by key, or raise `ValueError` saying why a file does not read. `sd_companion_kinds()` lists

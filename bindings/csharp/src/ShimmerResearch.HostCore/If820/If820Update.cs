@@ -77,6 +77,11 @@ namespace ShimmerResearch.HostCore.If820
         NotLogAndStream = 3,
         /// <summary>A Shimmer3R on LogAndStream before v1.01.022.</summary>
         FirmwareTooOld = 4,
+        /// <summary>
+        /// An image that is a test build, and a Shimmer3R on LogAndStream before v1.01.027, which does
+        /// not name the build its module runs (C ABI 48).
+        /// </summary>
+        BuildNotReported = 5,
     }
 
     /// <summary>
@@ -109,6 +114,37 @@ namespace ShimmerResearch.HostCore.If820
         {
             Library.EnsureLoaded();
             return Native.shimmer_host_core_if820_update_available(Utf8.Z(banner), Utf8.Z(latest)) == 1;
+        }
+
+        /// <summary>
+        /// Whether an image is an update for the module whose banner this is (C ABI 48). The image is
+        /// EZ-Serial <paramref name="version"/>; <paramref name="build"/> is its test build's name, null
+        /// for a public release; <paramref name="replaces"/> are the builds of its own version it
+        /// replaces, "release" for the public one. An older version is always offered it and a newer one
+        /// never. The same version is offered it only when the build the module runs is listed and is
+        /// not the image's own: Infineon's test builds all report the same version, and their names
+        /// can't be put in order.
+        /// </summary>
+        public static bool UpdateOffered(string banner, string version, string? build = null, params string[] replaces)
+        {
+            if (banner == null) throw new ArgumentNullException(nameof(banner));
+            if (version == null) throw new ArgumentNullException(nameof(version));
+            Library.EnsureLoaded();
+            return Native.shimmer_host_core_if820_update_offered(
+                Utf8.Z(banner), Utf8.Z(version), build == null ? null : Utf8.Z(build), Utf8.Z(string.Join(",", replaces ?? Array.Empty<string>()))) == 1;
+        }
+
+        /// <summary>
+        /// Whether the module whose banner this is now runs the image of <paramref name="version"/> and
+        /// <paramref name="build"/> (null for a public release) (C ABI 48): what a host checks once an
+        /// update has run. A newer version counts; the same version only with the same build.
+        /// </summary>
+        public static bool UpdateInstalled(string banner, string version, string? build = null)
+        {
+            if (banner == null) throw new ArgumentNullException(nameof(banner));
+            if (version == null) throw new ArgumentNullException(nameof(version));
+            Library.EnsureLoaded();
+            return Native.shimmer_host_core_if820_update_installed(Utf8.Z(banner), Utf8.Z(version), build == null ? null : Utf8.Z(build)) == 1;
         }
 
         /// <summary>

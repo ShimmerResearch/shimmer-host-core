@@ -6,7 +6,7 @@ from __future__ import annotations
 import ctypes
 import enum
 from dataclasses import dataclass
-from typing import Optional
+from typing import Iterable, Optional
 
 from .. import _native
 
@@ -188,6 +188,36 @@ def update_available(banner: str, latest: str) -> bool:
     return _native.lib().shimmer_host_core_if820_update_available(banner.encode("utf-8"), latest.encode("utf-8")) == 1
 
 
+def update_offered(banner: str, version: str, build: Optional[str] = None, replaces: Iterable[str] = ()) -> bool:
+    """Whether an image is an update for the module whose banner this is (C ABI 48). The image is
+    EZ-Serial ``version``; ``build`` is its test build's name, None for a public release;
+    ``replaces`` are the builds of its own version it replaces, "release" for the public one. An
+    older version is always offered it and a newer one never. The same version is offered it only
+    when the build the module runs is listed and is not the image's own: Infineon's test builds all
+    report the same version, and their names can't be put in order."""
+    return (
+        _native.lib().shimmer_host_core_if820_update_offered(
+            banner.encode("utf-8"),
+            version.encode("utf-8"),
+            None if build is None else build.encode("utf-8"),
+            ",".join(replaces).encode("utf-8"),
+        )
+        == 1
+    )
+
+
+def update_installed(banner: str, version: str, build: Optional[str] = None) -> bool:
+    """Whether the module whose banner this is now runs the image of ``version`` and ``build``
+    (None for a public release) (C ABI 48): what a host checks once an update has run. A newer
+    version counts; the same version only with the same build."""
+    return (
+        _native.lib().shimmer_host_core_if820_update_installed(
+            banner.encode("utf-8"), version.encode("utf-8"), None if build is None else build.encode("utf-8")
+        )
+        == 1
+    )
+
+
 def crc32(data: bytes) -> int:
     """The CRC-32 (IEEE) of ``data``: the one the update's VERIFY carries (C ABI 47). A host checks
     a downloaded image against the CRC its source gives before it sends it."""
@@ -197,7 +227,8 @@ def crc32(data: bytes) -> int:
 
 class Unsupported(enum.IntEnum):
     """Why a device's module may not be updated, as ``LogAndStreamProtocol.if820_unsupported_reason``
-    gives it (C ABI 47). A firmware update mends ``NOT_LOGANDSTREAM`` and ``FIRMWARE_TOO_OLD``; the
+    gives it (C ABI 47). A firmware update mends ``NOT_LOGANDSTREAM``, ``FIRMWARE_TOO_OLD`` and
+    ``BUILD_NOT_REPORTED``; the
     update was never for a device that is ``NOT_SHIMMER3R``."""
 
     NONE = 0
@@ -209,3 +240,6 @@ class Unsupported(enum.IntEnum):
     """A Shimmer3R on firmware other than LogAndStream."""
     FIRMWARE_TOO_OLD = 4
     """A Shimmer3R on LogAndStream before v1.01.022."""
+    BUILD_NOT_REPORTED = 5
+    """An image that is a test build, and a Shimmer3R on LogAndStream before v1.01.027, which does
+    not name the build its module runs (C ABI 48)."""

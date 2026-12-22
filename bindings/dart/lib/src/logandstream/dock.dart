@@ -230,6 +230,11 @@ final class DockProtocol implements Finalizable {
   Output readBluetoothModuleVersion({int? monotonicMs, int? wallMs}) =>
       _call(monotonicMs, wallMs, (d, m, w) => shimmer_host_core_logandstream_dock_read_bluetooth_module_version(d, m, w));
 
+  /// The Bluetooth module's label from [readBluetoothModuleVersion]'s text (C ABI 48), as
+  /// `LogAndStreamProtocol.bluetoothModuleLabel`: null for an empty text.
+  String? bluetoothModuleLabel(String text) =>
+      using((a) => string(shimmer_host_core_logandstream_dock_bluetooth_module_label(_handle, stringIn(a, text))));
+
   /// Runs the factory self-test's [suite] (0 everything, 1 the LEDs, 2 the chips, 3 the LED states),
   /// as over Bluetooth: FACTORY_TESTING, then one FACTORY_TEST_RESULT with the report, then READY.
   /// Calls made meanwhile wait.

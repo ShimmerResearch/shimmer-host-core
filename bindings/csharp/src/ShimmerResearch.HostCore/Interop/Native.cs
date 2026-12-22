@@ -14,7 +14,7 @@ namespace ShimmerResearch.HostCore.Interop
     public static class Abi
     {
         /// <summary>The ABI version this binding declares (SHIMMER_HOST_CORE_ABI_VERSION).</summary>
-        public const uint Version = 47;
+        public const uint Version = 48;
 
         public const int Ok = 0;
         public const int ErrorArgument = -1;
@@ -928,6 +928,13 @@ namespace ShimmerResearch.HostCore.Interop
         [DllImport(Lib)] public static extern uint shimmer_host_core_if820_crc32(byte[] data, uint len);
         [DllImport(Lib)] public static extern IntPtr shimmer_host_core_if820_module_version(ProtocolHandle p, byte[] banner);
         [DllImport(Lib)] public static extern int shimmer_host_core_if820_update_available(byte[] banner, byte[] latest);
+        // A test build's image, and the module's label (ABI 48)
+        [DllImport(Lib)] public static extern int shimmer_host_core_if820_unsupported_reason_for(ProtocolHandle p, int testBuild);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_if820_unsupported_for(ProtocolHandle p, int testBuild);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_if820_module_build(ProtocolHandle p, byte[] banner);
+        [DllImport(Lib)] public static extern int shimmer_host_core_if820_update_offered(byte[] banner, byte[] version, byte[]? build, byte[] replaces);
+        [DllImport(Lib)] public static extern int shimmer_host_core_if820_update_installed(byte[] banner, byte[] version, byte[]? build);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_bluetooth_module_label(ProtocolHandle p, byte[] text);
 
         // The dock protocol (ABI 17)
         [DllImport(Lib)] public static extern DockHandle shimmer_host_core_logandstream_dock_new();
@@ -948,6 +955,7 @@ namespace ShimmerResearch.HostCore.Interop
         [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_dock_read_expansion_board_memory(DockHandle d, uint offset, uint length, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_dock_write_expansion_board_memory(DockHandle d, uint offset, byte[] data, uint len, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_dock_read_bluetooth_module_version(DockHandle d, ulong monotonicMs, ulong wallMs);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_logandstream_dock_bluetooth_module_label(DockHandle d, byte[] text);
         [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_dock_start_factory_test(DockHandle d, uint suite, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_dock_read_clock_set_time(DockHandle d, ulong monotonicMs, ulong wallMs);
         [DllImport(Lib)] public static extern double shimmer_host_core_logandstream_dock_clock_set_time(DockHandle d);

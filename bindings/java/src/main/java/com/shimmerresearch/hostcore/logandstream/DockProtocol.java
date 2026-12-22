@@ -159,6 +159,14 @@ public final class DockProtocol implements AutoCloseable {
 	}
 
 	/**
+	 * The Bluetooth module's label from {@link #readBluetoothModuleVersion}'s text (C ABI 48), as
+	 * {@link LogAndStreamProtocol#bluetoothModuleLabel}: null for an empty text.
+	 */
+	public String bluetoothModuleLabel(String text) {
+		return text(mLib.shimmer_host_core_logandstream_dock_bluetooth_module_label(dock(), text));
+	}
+
+	/**
 	 * Runs the factory self-test's suite (0 everything, 1 the LEDs, 2 the chips, 3 the LED states),
 	 * as {@link LogAndStreamProtocol#startFactoryTest} does over Bluetooth: FACTORY_TESTING, then one
 	 * {@link Event.Type#FACTORY_TEST_RESULT} with the report, then READY. Calls made meanwhile wait.

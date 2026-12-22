@@ -7,6 +7,7 @@ mod common;
 
 // The tests, a module per file.
 mod audio;
+mod bluetooth_module;
 mod battery;
 mod calibration;
 mod calibration_codecs;
