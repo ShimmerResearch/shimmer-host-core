@@ -120,8 +120,10 @@ a device scripted after the firmware's handler: a Shimmer3R's and a Shimmer3's r
 read whole, a Bluetooth write between two pages, and one between the pages of every read. A write
 that leaves the flag clear, as on USB-C, is there too, with a length past 1024 and firmware without
 the property. Four dock traces (`dock_calibration_dump_*`) carry it to every binding. The firmware's
-side, DEV-1826, merged into log-and-stream-common on 22 December 2026 and is in no release yet. Not
-yet run on a device.*
+side, DEV-1826, merged into log-and-stream-common on 22 December 2026 and is in no release yet. Run on
+a Shimmer3 and a Shimmer3R in a Base6 on 22 December 2026, on test builds with it, through two
+undocks: one with the flag set and one with it cleared
+([run](../bindings/test-runs/2026-12-22-windows11-laptop-docked-calibration-dump-on-units.md)).*
 
 ### The dock protocol in the C ABI
 
