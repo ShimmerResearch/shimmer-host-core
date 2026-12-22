@@ -41,11 +41,14 @@ tag's code. The units, their names and the machines are in each run.
 
 | Tag | Commit, C ABI | Tested on a device | Claimed, not tested on a device | Known problems | Firmware |
 |---|---|---|---|---|---|
-| `python-v0.1.0` | `86953532`, C ABI 40 | **Windows:** BLE and Classic, on a Shimmer3 and a Shimmer3R, 2026-12-09 ([run](test-runs/2026-12-09-windows11-laptop-hil-python-gate.md); `sd.abort` over BLE failed there and passed on its [rerun](test-runs/2026-12-09-windows11-laptop-hil-python-gate-rerun.md)). **Linux:** Classic on both; BLE on the Shimmer3R, 2026-12-15 ([run](test-runs/2026-12-15-ubuntu2604-vm-hil-python.md)). The library and binding were as tagged; the Classic run changed the HIL runner once, because at the tag it found a unit's Classic port only by a Windows hardware ID | macOS: its passes there came after the tag, with a fix the tag does not hold (the wait for the first command after a Shimmer3R's handshake) | BLE to a Shimmer3 from Linux fails ([Known gaps](#known-gaps-found-by-a-run)) | Shimmer3 v1.01.015, Shimmer3R v1.01.031 |
-| `web-v0.1.0` | `a185b8fb`, C ABI 40 | **Windows (Chrome):** BLE, Classic and USB, on a Shimmer3 and a Shimmer3R, 2026-12-10 (BLE: [first run](test-runs/2026-12-10-windows11-laptop-hil-web-gate-ble.md), [rerun](test-runs/2026-12-10-windows11-laptop-hil-web-gate-ble-rerun.md), [second rerun](test-runs/2026-12-10-windows11-laptop-hil-web-gate-ble-rerun-2.md); Classic: [first run](test-runs/2026-12-10-windows11-laptop-hil-web-gate-classic.md), [rerun](test-runs/2026-12-10-windows11-laptop-hil-web-gate-classic-rerun.md); [USB](test-runs/2026-12-10-windows11-laptop-hil-web-gate-usb.md)). Items that failed in a first run passed on a rerun at the same commit. **macOS (Chrome):** BLE and USB on both, 2026-12-14 to 2026-12-16 (BLE: [Shimmer3R](test-runs/2026-12-14-macmini-m4-hil-web.md), [Shimmer3](test-runs/2026-12-16-macmini-m4-hil-web-gate-be69.md); USB: [Shimmer3R](test-runs/2026-12-16-macmini-m4-hil-web-gate-usb-eb67.md), [Shimmer3](test-runs/2026-12-16-macmini-m4-hil-web-gate-usb-be69.md)) | Linux (Chrome): every link. macOS (Chrome): Classic | None found | Shimmer3 v1.01.015, Shimmer3R v1.01.031 |
+| `python-v0.1.0` | `86953532`, C ABI 39 | **Windows:** BLE and Classic, on a Shimmer3 and a Shimmer3R, 2026-12-09 ([run](test-runs/2026-12-09-windows11-laptop-hil-python-gate.md); `sd.abort` over BLE failed there and passed on its [rerun](test-runs/2026-12-09-windows11-laptop-hil-python-gate-rerun.md)). **Linux:** Classic on both; BLE on the Shimmer3R, 2026-12-15 ([run](test-runs/2026-12-15-ubuntu2604-vm-hil-python.md)). The library and binding were as tagged; the Classic run changed the HIL runner once, because at the tag it found a unit's Classic port only by a Windows hardware ID | macOS: its passes there came after the tag, with a fix the tag does not hold (the wait for the first command after a Shimmer3R's handshake) | BLE to a Shimmer3 from Linux fails ([Known gaps](#known-gaps-found-by-a-run)) | Shimmer3 v1.01.015, Shimmer3R v1.01.031 |
+| `web-v0.1.0` | `a185b8fb`, C ABI 39 | **Windows (Chrome):** BLE, Classic and USB, on a Shimmer3 and a Shimmer3R, 2026-12-10 (BLE: [first run](test-runs/2026-12-10-windows11-laptop-hil-web-gate-ble.md), [rerun](test-runs/2026-12-10-windows11-laptop-hil-web-gate-ble-rerun.md), [second rerun](test-runs/2026-12-10-windows11-laptop-hil-web-gate-ble-rerun-2.md); Classic: [first run](test-runs/2026-12-10-windows11-laptop-hil-web-gate-classic.md), [rerun](test-runs/2026-12-10-windows11-laptop-hil-web-gate-classic-rerun.md); [USB](test-runs/2026-12-10-windows11-laptop-hil-web-gate-usb.md)). Items that failed in a first run passed on a rerun at the same commit. **macOS (Chrome):** BLE and USB on both, 2026-12-14 to 2026-12-16 (BLE: [Shimmer3R](test-runs/2026-12-14-macmini-m4-hil-web.md), [Shimmer3](test-runs/2026-12-16-macmini-m4-hil-web-gate-be69.md); USB: [Shimmer3R](test-runs/2026-12-16-macmini-m4-hil-web-gate-usb-eb67.md), [Shimmer3](test-runs/2026-12-16-macmini-m4-hil-web-gate-usb-be69.md)) | Linux (Chrome): every link. macOS (Chrome): Classic | None found | Shimmer3 v1.01.015, Shimmer3R v1.01.031 |
 
 `python-v0.1.0` came before the rule that a known failure on a claimed operating system is fixed
 first or the claim dropped, and its release notes do not name its known problem.
+
+Neither tag is published yet: their GitHub releases are drafts, and neither package is on a
+registry (PyPI, npm).
 
 ## Toward the next release
 
@@ -58,6 +61,12 @@ released table above is written from this one.
 family at `e9eb4f6c` on 2026-12-16, which set aside every earlier result. A unit on older firmware
 does not count: Shimmer3-BE92 is on v1.00.012. Laid out per operating system on 2026-12-21 from
 the matrix's results; no new runs.
+
+**These results are set aside for a tag.** Since `ac166da2`, `main` has gained C ABI 45 to 48 and
+the DEV-1798 configuration rules, each a change to the core. By *Which commits count* in
+[docs/RELEASING.md](../docs/RELEASING.md), a binding runs its links again at its release commit.
+The table stays as the last full picture, at C ABI 44: where each binding has run at all, and
+where it has not.
 
 One row per binding and operating system it claims, with a column per link and unit: **3R** a
 Shimmer3R, **3** a Shimmer3. **✅** passed at C ABI 44 or later; **not run** nothing passed there
@@ -77,7 +86,7 @@ matrix below.
 | | macOS | – | – | not run | not run | ✅ | ✅ (dock) |
 | | Linux | – | – | not run | not run | not run | not run |
 | C# (`csharp`) | Windows | ✅ | ✅ ² | ✅ | ✅ | ✅ | not run |
-| | macOS | – | – | not run ³ | not run ³ | not run | ✅ (dock) |
+| | macOS | – | – | – ³ | – ³ | not run | ✅ (dock) |
 | | Linux | – | – | not run | not run | not run | not run |
 | C# in Unity (the package; no tag of its own) | Android, a phone | ✅ | not run | – | – | – | – |
 | | Android, a Quest | not run | not run | – | – | – | – |
@@ -91,22 +100,24 @@ matrix below.
 | Android, the AAR (`android`) | Android | ✅ | ✅ | – | – | – | – |
 
 1. A Shimmer3's RN4678 module answers BlueZ's all-services search at a large MTU wrongly, so BLE
-   from Linux fails before the binding has the link (2026-12-15, C ABI 40; [Known gaps found by a
+   from Linux fails before the binding has the link (2026-12-15, C ABI 39; [Known gaps found by a
    run](#known-gaps-found-by-a-run)). Chrome on Linux uses BlueZ too, so the web binding is
    expected to meet the same fault there.
 2. Open: over BLE, the data-rate test soon after connecting, and samples missing at 256 Hz.
-3. The C# README says Bluetooth Classic to Shimmers from a Mac has not been reliable.
+3. C# does not claim Bluetooth Classic on macOS: that link to Shimmers from a Mac has not been
+   reliable (the C# README). On a Mac it claims USB, and the Swift binding is the one for
+   Bluetooth.
 
-**What the gate still asks before each binding's next tag:**
+**What the gate still asks before each binding's next tag.** Every binding: its links again at
+its release commit (above). Beyond that:
 
 - **Python:** the multi-slot base. And BLE to a Shimmer3 from Linux (¹): fixed, or no longer
   claimed on Linux.
 - **Swift:** Classic, on both units.
-- **C#:** nothing, with the open finding (²). Whether it claims Classic on macOS (³) is for its
-  release notes to say.
+- **C#:** nothing, with the open finding (²). It does not claim Classic on macOS (³).
 - **C# in Unity:** the package is released with the C# binding, not on its own. Its phone run is
   on a Shimmer3R only, and a Quest (`arm64-v8a`) has not run.
-- **Web, Java, Dart and Flutter, React Native, the Android AAR:** nothing. Each "not run" on an
+- **Web, Java, Dart and Flutter, React Native, the Android AAR:** nothing more. Each "not run" on an
   operating system they claim goes into the tag's row as not tested.
 
 Verisense and NeuroLynQ are outside the gate, which covers the Shimmer3 and Shimmer3R. No binding

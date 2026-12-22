@@ -102,7 +102,7 @@ the first wave also proves the release process itself.
 | 2 | React Native | the example app's HIL mode | an Android phone (iOS later) | Its first run on an Android phone |
 | 2 | Dart and Flutter | `bindings/dart/capture/lib/hil.dart` | a phone, macOS | Its first run on a phone |
 | 3 | Java | `hilClassic`, `hilUsb` | Windows, macOS, Linux | Nothing beyond the gate |
-| 3 | C# | `hil/csharp`, `hil/csharp-usb` | Windows (BLE, Classic), any (USB) | Nothing beyond the gate |
+| 3 | C# | `hil/csharp`, `hil/csharp-usb` | Windows (BLE, Classic), any (USB); it claims no Classic on macOS | Nothing beyond the gate |
 | 3 | Android (the AAR) | `HilTest` in `bindings/android/capture` | an Android phone | Nothing beyond the gate |
 | 3 | Swift | `hil/swift-ble`, `hil/swift-classic`, `hil/swift-usb` | a Mac with Xcode | Its Classic runner runs on a unit, and its USB runner on a Shimmer3: its `usb.reads` passed on a Shimmer3R at C ABI 40 on 2026-12-14 (`bindings/test-runs/2026-12-14-macmini-m4-hil-swift.md`). Its BLE runner passes on a Shimmer3R with the first stream's wait (C ABI 40, a way round the unit's fault DEV-1622): 18 of 18 over three runs on 2026-12-10 (`bindings/test-runs/2026-12-10-macmini-m4-first-stream-quiet.md`); a Shimmer3 passed earlier that day, and is to be run again at the release commit |
 
