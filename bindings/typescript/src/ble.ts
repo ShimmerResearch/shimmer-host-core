@@ -192,7 +192,8 @@ function webGatt(device: BleDevice): GattDevice {
     // A device can miss the start of a connection, which then drops within 50 ms. Chrome on Windows
     // keeps hold of it: Windows opens the link again by itself, `connect()` then resolves at once and
     // `getPrimaryService` never settles, and `disconnect()` does nothing, as the page was told of the
-    // drop. Measured on Chrome 159; not seen, and not looked for, on another platform.
+    // drop. It does the same with some links that had been up. Measured on Chrome 159; not seen, and not
+    // looked for, on another platform.
     ...(onWindows() ? { letGoMs: WINDOWS_LET_GO_MS } : {}),
   };
 }

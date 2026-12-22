@@ -23,7 +23,7 @@ a host over them, `VerisenseConnection`.
 | `cargo test --profile test-release` | 2,378 passed in 10 binaries; 2,380 with the longer wait below, by `cargo test --release`, clippy clean |
 | `cargo clippy --all-targets --profile test-release` | clean |
 | The WebAssembly build: `node conformance/run_traces.mjs` | 417 of 417 traces, 16 of 16 staged traces and 9 of 9 Verisense vector files replayed identically, at ABI 51 |
-| TypeScript: `npm run typecheck`, `npm test` | clean; 801 passed, seven of them the fix below |
+| TypeScript: `npm run typecheck`, `npm test` | clean; 809 passed, fifteen of them the two fixes for a dropped connection below |
 | React Native: `node scripts/generate-core.mjs --check`, `npm test` | the generated core is what the header makes, 711 functions; 72 passed, among them the link given a Verisense's services |
 | Python: `pytest` | 747 passed |
 | C#: `dotnet test` | the binding's 568, Capture's 55 and its headless window's 7 passed |
@@ -116,6 +116,29 @@ the drop, or by the link's own next attempt:
 |---|---|---|
 | Disconnecting at once | 4 of 5. The drops cost it up to two more attempts and 10.4 s, one never connected, and one connected over a link Windows still held | 2 of 2, in 5.5 and 6.8 s, one over a link still held |
 | Holding for 500 ms, as committed | **5 of 5**, let go of each time: three in 6.6 to 6.7 s, and two in 12.4 and 12.5 s, through one more drop that was not asked for | **2 of 2**, let go of each time, in 6.7 s |
+
+## A link that drops once it is up
+
+The SR61-6 again, late the same evening, with nothing else using it. Its link was asked to end over its USB
+port once it had been up for 1.5 s, again and again. A second after each drop a new `VerisenseConnection`
+connected and read the clock, as a host does after a loss. A connection was held where `connect()` was
+there at once.
+
+| Build | Drops | Held by Windows | Connected again after a held one | After the rest |
+|---|---|---|---|---|
+| Before | 16 | 2 | 29.4 and 29.5 s | 0.7 to 1.1 s |
+| With the change | 36 | 3 | **8.7 to 8.8 s** | 0.6 to 3.8 s |
+
+- **What was wrong.** Windows sometimes opens such a link again by itself and holds it, as it does one that
+  drops as it opens. `connect()` then resolves at once and the services are never found, so the attempt
+  ran to its 20 s. The next, 3 s later, came before Windows had let the link go, and dropped.
+- **The change.** After a drop, a connection that is there in under 30 ms has 3 s to find its services, then is
+  let go of for 5 s. This is done once: the next has its full time. A connection whose services are not
+  found within an attempt's full time is let go of in the same way.
+- **How the two are told apart.** `connect()` took 0 to 4 ms on the 5 that were held, and 71 ms or more on the 47
+  that were not. None of those was cut short.
+- **Not covered:** a new link asked for within about 0.2 s of the drop can find the held one still coming up. It
+  then has the attempt's full 20 s.
 
 ## A stream's start that is acknowledged late
 

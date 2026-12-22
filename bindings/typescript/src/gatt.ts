@@ -59,9 +59,9 @@ export interface GattDevice {
   /** Whether the host is a Mac, where a Shimmer3R's first command waits for the link's quiet spell
    * (`Link.firstStreamQuiet`); absent where the platform cannot say, which is taken as not. */
   readonly firstStreamQuiet?: boolean;
-  /** Set where the platform keeps hold of a connection that drops before its services are found, as
-   * Chrome on Windows does (`webGatt`): how long it takes to let go of the device, in ms. The link
-   * then has it let go before the next attempt. Absent where a failed attempt leaves nothing held. */
+  /** Set where the platform can keep hold of a connection that drops, as Chrome on Windows does
+   * (`webGatt`): how long it takes to let go of the device, in ms. A link then has it let go before the
+   * next attempt, where its services could not be found. Absent where a drop leaves nothing held. */
   readonly letGoMs?: number;
 }
 
@@ -94,6 +94,34 @@ const LET_GO_TRIES = 3;
 
 /** The devices being let go of, by `GattDevice.lease`: a new link to one waits, or it would be closed too. */
 const lettingGo = new WeakMap<object, Promise<void>>();
+
+/** A connection made in less than this was up already. After a drop, one the platform held took 0 to
+ * 4 ms, 19 times in 19, and one it had to make took 71 ms or more, over 160 times. One asked for within
+ * 0.2 s of the drop can be held and still coming up: it has an attempt's full time. */
+const AT_ONCE_MS = 30;
+/** How long such a connection has to find its services: a good one took 0.5 to 0.71 s, 117 times. */
+const FIND_IF_HELD_MS = 3000;
+
+/** The devices whose link dropped once it was up, by `GattDevice.lease`, until services are found again
+ * or one is let go of. The platform may be holding such a link, and mostly is not. Letting go takes over
+ * 5 s, so it is done only for a connection that is there at once and does not find its services. */
+const droppedOnceUp = new WeakSet<object>();
+
+/** The services were not found in time: the connection is up, as far as the platform says. */
+class NotFoundInTime extends Error {}
+
+/** `work`, or a rejection with `why` once `ms` have passed. */
+async function within<T>(work: Promise<T>, ms: number, why: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new NotFoundInTime(why)), ms);
+  });
+  try {
+    return await Promise.race([work, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
@@ -159,29 +187,20 @@ export class GattLink implements Link {
     for (let attempt = 1; ; attempt++) {
       if (this.closed) throw new Error("the link was closed while it opened");
       try {
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        const timedOut = new Promise<never>((_, reject) => {
-          timer = setTimeout(
-            () => reject(new Error(`the link did not open within ${openTimeoutMs / 1000} s`)),
-            openTimeoutMs,
-          );
-        });
-        try {
-          await Promise.race([this.openOnce(onBytes, onLost, ++this.attemptNo), timedOut]);
-        } finally {
-          clearTimeout(timer);
-        }
+        const why = `the link did not open within ${openTimeoutMs / 1000} s`;
+        await within(this.openOnce(onBytes, onLost, ++this.attemptNo), openTimeoutMs, why);
       } catch (e) {
         this.attemptNo++;
         this.teardown?.();
         this.teardown = null;
-        const dropped = this.finding && !this.gatt.connected && !this.closed;
+        // Dropped while its services were looked for, or still up and they were not found in time.
+        const held = this.finding && !this.closed && (!this.gatt.connected || e instanceof NotFoundInTime);
         this.finding = false;
-        if (this.gatt.connected) this.gatt.disconnect();
         const last = attempt >= attempts || this.closed;
         if (last) this.gaveUp = true;
         // On the last attempt too, not waited for: the device is out of reach while it is held.
-        const letGo = dropped && this.gatt.letGoMs !== undefined ? this.letGo(this.gatt.letGoMs) : undefined;
+        const letGo = held && this.gatt.letGoMs !== undefined ? this.letGo(this.gatt.letGoMs) : undefined;
+        if (!letGo && this.gatt.connected) this.gatt.disconnect();
         if (last) throw e;
         try {
           this.options.onRetry?.(e, attempt);
@@ -239,10 +258,11 @@ export class GattLink implements Link {
     return new GattUpdateChannel(this.gatt);
   }
 
-  /** Has the platform let go of a connection that dropped before its services were found: it takes a
-   * disconnect only while connected, so connects first. Resolves once the device is free, `ms` after. */
+  /** Has the platform let go of a connection whose services were not found: it takes a disconnect only
+   * while connected, so connects first if that dropped. Resolves once the device is free, `ms` after. */
   private letGo(ms: number): Promise<void> {
     const { gatt, attemptNo } = this;
+    droppedOnceUp.delete(gatt.lease); // the next connection has its full time, whatever comes of this
     // One that connects late is let go too, unless a later attempt has come to use it.
     const unused = (): boolean => attemptNo === this.attemptNo || this.closed || this.gaveUp;
     const disconnected = (async () => {
@@ -269,7 +289,11 @@ export class GattLink implements Link {
     };
     const gatt = this.gatt;
     if (gatt.unavailable) throw new Error(gatt.unavailable);
+    // Where the page is connected already, connect() is at once on any link.
+    const suspect = gatt.letGoMs !== undefined && droppedOnceUp.has(gatt.lease) && !gatt.connected;
+    const asked = performance.now();
     await gatt.connect();
+    const maybeHeld = suspect && performance.now() - asked < AT_ONCE_MS;
     try {
       stale();
     } catch (e) {
@@ -278,20 +302,22 @@ export class GattLink implements Link {
       throw e;
     }
     this.finding = true;
-    let profile: GattProfile | null = null;
-    let service: GattService | null = null;
     // Not this device's service: try the other. Anything else (a link still settling) is the
     // attempt's failure, and open() retries it.
-    for (const p of this.options.profiles ?? [SHIMMER3R_GATT, SHIMMER3_GATT]) {
-      service = await gatt.service(p.service);
-      stale();
-      if (service) {
-        profile = p;
-        break;
+    const find = async (): Promise<{ profile: GattProfile; service: GattService } | null> => {
+      for (const profile of this.options.profiles ?? [SHIMMER3R_GATT, SHIMMER3_GATT]) {
+        const service = await gatt.service(profile.service);
+        stale();
+        if (service) return { profile, service };
       }
-    }
+      return null;
+    };
+    const why = `the device's services were not found within ${FIND_IF_HELD_MS / 1000} s`;
+    const found = await (maybeHeld ? within(find(), FIND_IF_HELD_MS, why) : find());
+    stale();
     this.finding = false;
-    if (!profile || !service) {
+    droppedOnceUp.delete(gatt.lease);
+    if (!found) {
       const asked = this.options.profiles?.map((p) => p.service).join(" or ");
       throw new Error(
         asked === undefined
@@ -299,6 +325,7 @@ export class GattLink implements Link {
           : `${this.name} does not offer the serial service ${asked}`,
       );
     }
+    const { profile, service } = found;
     const writeChar = await service.characteristic(profile.write);
     const notifyChar = profile.notify === profile.write ? writeChar : await service.characteristic(profile.notify);
 
@@ -313,7 +340,9 @@ export class GattLink implements Link {
     };
     // Lost only once open: a disconnect while opening fails the attempt instead.
     removeDisconnected = gatt.onDisconnected(() => {
-      if (this.closed || !this.isOpen) return;
+      if (this.closed) return;
+      droppedOnceUp.add(gatt.lease);
+      if (!this.isOpen) return;
       this.closed = true;
       detach();
       onLost("the device disconnected");

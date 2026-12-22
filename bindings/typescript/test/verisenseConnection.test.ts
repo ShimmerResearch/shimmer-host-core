@@ -18,7 +18,7 @@ import { readFile } from "node:fs/promises";
 import { describe, test } from "node:test";
 
 import { State, tapLink, type Link } from "../src/index.ts";
-import { GattLink, type GattCharacteristic, type GattDevice } from "../src/gatt.ts";
+import { GattLink, type GattCharacteristic, type GattDevice, type OpenOptions } from "../src/gatt.ts";
 import { loadWasm } from "../src/wasm.ts";
 import {
   VERISENSE_REQUEST_OPTIONS,
@@ -487,8 +487,13 @@ function fakeDevice(services: readonly string[] = [VERISENSE_GATT.service]) {
  * link again by itself, `connect()` resolves at once and `getPrimaryService` never settles.
  * `disconnect()` does nothing while the page is told it is disconnected. Made as soon as the link is up
  * it can leave Windows holding it, and lookups then work. Later than that, Windows takes 3.1 to 3.5 s to
- * let the link go. `dropping` numbers the page's connections that drop, the first being 1. */
-function chromeOnWindows({ dropping = [1] }: { dropping?: number[] } = {}) {
+ * let the link go. `dropping` numbers the page's connections that drop, the first being 1.
+ *
+ * Windows sometimes does the same with a link that had been up: `drop`, 19 times in 156 on that sensor. A
+ * connection it holds is there at once, and one it has to make takes `connectMs`. `findMs` is how long a
+ * lookup takes on a good link, read at each. */
+function chromeOnWindows(options: { dropping?: number[]; connectMs?: number; findMs?: number } = {}) {
+  const { dropping = [1], connectMs = 0 } = options;
   const { device } = fakeDevice();
   const whole = device.gatt!;
   const calls: string[] = [];
@@ -499,6 +504,7 @@ function chromeOnWindows({ dropping = [1] }: { dropping?: number[] } = {}) {
   let deaf = false;
   let upAt = 0;
   let goneAt = 0;
+  const listeners = new Set<() => void>();
   const lost = () => Object.assign(new Error("GATT Server is disconnected. Cannot retrieve services."), { name: "NetworkError" });
   const server = {
     get connected() {
@@ -506,6 +512,7 @@ function chromeOnWindows({ dropping = [1] }: { dropping?: number[] } = {}) {
     },
     async connect() {
       calls.push("connect");
+      if (connectMs && !held && !connected) await sleep(connectMs);
       connected = true;
       upAt = performance.now();
       if (dropping.includes(++connects)) setTimeout(() => ([connected, held, deaf] = [false, true, true]), 5);
@@ -529,11 +536,25 @@ function chromeOnWindows({ dropping = [1] }: { dropping?: number[] } = {}) {
         connected = false;
         throw lost();
       }
+      if (options.findMs) await sleep(options.findMs);
       calls.push("found");
       return whole.getPrimaryService(uuid);
     },
   };
-  return { device: { ...device, gatt: server } as BleDevice, calls, held: () => held };
+  /** The link drops, having been up. With `held`, Windows opens it again and holds it, and lookups on it
+   * never settle unless it `answers`. */
+  const drop = (after: { held?: boolean; answers?: boolean } = {}) => {
+    [connected, held, deaf] = [false, after.held ?? false, (after.held ?? false) && !after.answers];
+    goneAt = 0;
+    for (const l of [...listeners]) l();
+  };
+  const own = {
+    ...device,
+    gatt: server,
+    addEventListener: (_type: string, l: () => void) => void listeners.add(l),
+    removeEventListener: (_type: string, l: () => void) => void listeners.delete(l),
+  };
+  return { device: own as BleDevice, calls, held: () => held, drop };
 }
 
 /** What `make` makes where the browser says it runs on `platform`. */
@@ -612,6 +633,94 @@ describe("a connection that drops before its services are found, in Chrome on Wi
     await assert.rejects(link.open(() => {}, () => {}), /did not open/);
     assert.deepEqual(calls, ["connect", "connect", "disconnect"]);
   });
+});
+
+describe("a link that drops once it is up, in Chrome on Windows", { concurrency: true }, () => {
+  /** A device connected as a real one is, and its link's losses. */
+  async function up(platform = "Windows") {
+    const options = { dropping: [], connectMs: 100, findMs: 0 };
+    const fake = chromeOnWindows(options);
+    const losses: string[] = [];
+    const link = on(platform, () => new VerisenseBleLink(fake.device));
+    await link.open(() => {}, (why) => losses.push(why));
+    fake.calls.length = 0;
+    /** A new link to it, as a host makes after a loss, and why each attempt failed. */
+    const again = async (open: OpenOptions = {}) => {
+      const failed: string[] = [];
+      const onRetry = (e: unknown) => void failed.push((e as Error).message);
+      const next = on(platform, () => new VerisenseBleLink(fake.device, { retryMs: 1, onRetry, ...open }));
+      const t0 = performance.now();
+      await next.open(() => {}, () => {});
+      return { next, failed, ms: performance.now() - t0 };
+    };
+    return { ...fake, options, losses, again };
+  }
+
+  test("and is held, is given up on after 3 s and let go of, and the next attempt opens it", async () => {
+    const { calls, drop, held, again, losses } = await up();
+    drop({ held: true });
+    const { failed, ms } = await again();
+    assert.deepEqual(failed, ["the device's services were not found within 3 s"]);
+    assert.deepEqual(calls, ["connect", "disconnect", "connect", "found"]);
+    assert.ok(ms > 7900 && ms < 11_000, `${ms} ms: 3 s, then 5 s to let go`);
+    assert.deepEqual([held(), losses], [false, ["the device disconnected"]]);
+  });
+
+  test("and is held, is let go of before the next link opens where each has one attempt", async () => {
+    const { calls, drop, again } = await up();
+    drop({ held: true });
+    await assert.rejects(again({ attempts: 1 }), /services were not found within 3 s/);
+    await again({ attempts: 1 });
+    assert.deepEqual(calls, ["connect", "disconnect", "connect", "found"]);
+  });
+
+  test("and is not held, has its full time to find its services again", async () => {
+    const { calls, drop, again, options } = await up();
+    drop();
+    options.findMs = 3500;
+    assert.deepEqual((await again()).failed, []);
+    assert.deepEqual(calls, ["connect", "found"]);
+  });
+
+  test("and is held but answers, is used as it is", async () => {
+    const { calls, drop, again } = await up();
+    drop({ held: true, answers: true });
+    assert.deepEqual((await again()).failed, []);
+    assert.deepEqual(calls, ["connect", "found"]);
+  });
+
+  test("is given up on early only once: the attempt after has its full time", async () => {
+    const { drop, again, options } = await up();
+    drop({ held: true, answers: true });
+    options.findMs = 3500;
+    // Held again by the time it has been let go of, so that connection is there at once too.
+    setTimeout(() => drop({ held: true, answers: true }), 7000);
+    assert.deepEqual((await again()).failed, ["the device's services were not found within 3 s"]);
+  });
+
+  test("and is found again, has its full time after that", async () => {
+    const { drop, again, options } = await up();
+    drop();
+    await (await again()).next.close();
+    drop({ held: true, answers: true }); // with no link of the page's to drop
+    options.findMs = 3500;
+    assert.deepEqual((await again()).failed, []);
+  });
+
+  test("elsewhere has its full time", async () => {
+    const { drop, again } = await up("macOS");
+    drop({ held: true });
+    await assert.rejects(again({ attempts: 1, openTimeoutMs: 3500 }), /did not open within 3.5 s/);
+  });
+});
+
+test("a connection whose services are never found is let go of before the next attempt", async () => {
+  const { device, calls, drop } = chromeOnWindows({ dropping: [] });
+  drop({ held: true }); // from before this page looked
+  const link = on("Windows", () => new VerisenseBleLink(device, { retryMs: 1, openTimeoutMs: 300 }));
+  await link.open(() => {}, () => {});
+  assert.deepEqual(calls, ["connect", "disconnect", "connect", "found"]);
+  await link.close();
 });
 
 test("VerisenseBleLink finds the Verisense's service alone, and writes with response when asked", async () => {

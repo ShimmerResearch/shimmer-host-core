@@ -259,7 +259,9 @@ timers: a link and a session, as `bindings/HOST.md` defines them in every bindin
 Shimmer3R's or a Shimmer3's serial service, found by its UUID rather than its name. Opening it
 tries again when an attempt fails, as one does while the previous link is still closing. In Chrome on
 Windows, a connection that drops before its services are found stays held, and every later attempt
-fails, so the link first has it let go, which takes 6 s (`GattDevice.letGoMs`). Its rules
+fails, so the link first has it let go, which takes 6 s (`GattDevice.letGoMs`). Windows sometimes holds
+a link that had been up in the same way. After such a drop, a connection that is there at once has 3 s
+to find its services, not the attempt's 20 s, and is then let go of. Its rules
 are the shared link's (`src/gatt.ts`, `GattLink` over a `GattDevice`, the package's `/gatt`), which React Native's
 `BlePlxLink` runs too (`react-native/`): `BleLink` is that link over Web Bluetooth.
 `ShimmerSession` opens the link and drives the protocol over it, each step a promise:
