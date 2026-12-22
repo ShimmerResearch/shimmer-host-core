@@ -73,13 +73,14 @@ Where the Java driver and the firmware differ, the library follows the firmware:
 
 ### The docked calibration
 
-While a unit is docked its SD card is the host's, so the firmware cannot write its calibration file
-then. A calibration written over Bluetooth while docked goes into RAM, the configuration bytes and
-InfoMem at once, and the firmware sets a flag. At undock, a set flag writes the image in RAM over
-the card's calibration file (`/Calibration/calib_<XXXX>`, the MAC's last four hex digits); a clear
-one loads the file into RAM. So a host holding the card reads a file that undocking may be about to
-overwrite. log-and-stream-common's `UART_PROP_CALIB_DUMP` (component 0x01, property 0x0D;
-[dock protocol](https://github.com/ShimmerResearch/log-and-stream-common/blob/main/docs/SHIMMER3_DOCK_PROTOCOL.md)
+While a unit is docked, in a dock or a base's slot, its SD card is the host's, so the firmware
+cannot write its calibration file then. A calibration written over Bluetooth while docked goes into
+RAM, the configuration bytes and InfoMem at once, and the firmware sets a flag. At undock, a set
+flag writes the image in RAM over the card's calibration file (`/Calibration/calib_<XXXX>`, the
+MAC's last four hex digits); a clear one loads the file into RAM. So a host holding the card reads a
+file that undocking may be about to overwrite. log-and-stream-common's `UART_PROP_CALIB_DUMP`
+(component 0x01, property 0x0D; [dock
+protocol](https://github.com/ShimmerResearch/log-and-stream-common/blob/main/docs/SHIMMER3_DOCK_PROTOCOL.md)
 §4.5) lets the host see and settle that. Three requests use it:
 
 - **`read_calibration_flags`** reads its flags and change count (READ with a length of 0): a
@@ -96,8 +97,16 @@ overwrite. log-and-stream-common's `UART_PROP_CALIB_DUMP` (component 0x01, prope
 - **`clear_calibration_flag`** (WRITE 0) clears the flag, so that at undock the unit loads the card's
   file. A host clears it only once it has written the file it wants the unit to take.
 
+**Not on USB-C.** A Shimmer3R on a USB-C cable, in no dock or base, does not count itself docked,
+though the host has its card. A calibration written over Bluetooth then goes straight to the card's
+file, through the unit's own mount of the card, and the flag stays clear. The change count still
+moves. So a clear flag there does not mean that the file the host reads is up to date. In the
+firmware's bench run on 21 December 2026, Windows went on showing the old file until the card was
+mounted again. The firmware's ticket for this is DEV-1829.
+
 The whole docked flow, what to do with the image and the order of the writes, is in
-[bindings/HOST.md](../bindings/HOST.md#the-calibration-a-docked-unit-holds-in-ram).
+[bindings/HOST.md](../bindings/HOST.md#the-calibration-a-docked-unit-holds-in-ram), with what a host
+does on USB-C.
 
 Firmware without the property answers each of the three BAD_CMD. That is how a host tells firmware
 that cannot say whether undocking will overwrite the file, so the result is BAD_COMMAND with "not
@@ -106,12 +115,13 @@ supported" in its text, and the dock stays READY. It is not an error.
 The Java driver has no request for this property.
 
 *Added in C ABI 48 (DEV-1827), in every binding. Tests: `tests/logandstream/dock.rs` holds the
-requests and replies to the frames the firmware's dock protocol documents. It runs the reads
-against a device scripted after the firmware's handler: a Shimmer3R's and a Shimmer3's recorded
-calibration read whole, a Bluetooth write between two pages, and one between the pages of every
-read. A length past 1024 and firmware without the property are there too. Four dock traces
-(`dock_calibration_dump_*`) carry it to every binding. The firmware's side is log-and-stream-common
-DEV-1826, not yet released. Not yet run on a device.*
+requests and replies to the frames the firmware's dock protocol documents. It runs the reads against
+a device scripted after the firmware's handler: a Shimmer3R's and a Shimmer3's recorded calibration
+read whole, a Bluetooth write between two pages, and one between the pages of every read. A write
+that leaves the flag clear, as on USB-C, is there too, with a length past 1024 and firmware without
+the property. Four dock traces (`dock_calibration_dump_*`) carry it to every binding. The firmware's
+side, DEV-1826, merged into log-and-stream-common on 22 December 2026 and is in no release yet. Not
+yet run on a device.*
 
 ### The dock protocol in the C ABI
 

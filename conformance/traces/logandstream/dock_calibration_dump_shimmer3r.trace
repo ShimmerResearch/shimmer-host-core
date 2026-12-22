@@ -27,7 +27,7 @@ write	240305010d0000005742
 deadline	1500
 call	receive	1000	1790960000000	240204010d00070126
 event	calibrationdump	0000000000000000 401c000000000000	
-event	dockresult	4026000000000000 0000000000000000	the flag is clear: the card's calibration file is the unit's calibration (change count 7)
+event	dockresult	4026000000000000 0000000000000000	the flag is clear: undocking loads the card's calibration file (change count 7)
 deadline	none
 call	readcalibrationdump	1000	1790960000000
 write	240305010d8000000d79
@@ -73,5 +73,5 @@ write	240305010d0000005742
 deadline	1500
 call	receive	1000	1790960000000	240204010d00083f36
 event	calibrationdump	0000000000000000 4020000000000000	
-event	dockresult	4026000000000000 0000000000000000	the flag is clear: the card's calibration file is the unit's calibration (change count 8)
+event	dockresult	4026000000000000 0000000000000000	the flag is clear: undocking loads the card's calibration file (change count 8)
 deadline	none

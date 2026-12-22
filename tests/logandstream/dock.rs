@@ -103,6 +103,9 @@ struct CalibrationRam {
     /// once: the image changes, the count moves and the flag is set (ShimBt_updateCalibDumpFile
     /// while docked).
     written_before: Vec<usize>,
+    /// On a USB-C cable, in no dock or base: a Bluetooth write goes to the card's file at once and
+    /// leaves the flag clear (§4.5, "Only in a dock or a Base").
+    on_usb_c: bool,
 }
 
 impl CalibrationRam {
@@ -114,15 +117,18 @@ impl CalibrationRam {
             flags: 0,
             count: 7,
             written_before: Vec::new(),
+            on_usb_c: false,
         }
     }
 
-    /// A calibration written over Bluetooth while docked: the first record's first byte of
-    /// payload changes, as a sensor's offset would.
+    /// A calibration written over Bluetooth: the first record's first byte of payload changes, as
+    /// a sensor's offset would. The flag is set while docked, and not on USB-C.
     fn written_over_bluetooth(&mut self) {
         self.image[22] = self.image[22].wrapping_add(1);
         self.count = self.count.wrapping_add(1);
-        self.flags |= CALIBRATION_RAM_NEWER;
+        if !self.on_usb_c {
+            self.flags |= CALIBRATION_RAM_NEWER;
+        }
     }
 }
 
@@ -3238,7 +3244,7 @@ fn discarded(events: &[DockEvent]) -> Vec<String> {
 }
 
 const FLAG_CLEAR_7: &str =
-    "the flag is clear: the card's calibration file is the unit's calibration (change count 7)";
+    "the flag is clear: undocking loads the card's calibration file (change count 7)";
 
 /// The frames §4.5 gives: the library writes the documented requests, and reads the documented
 /// replies, the flag clear with count 7 and set with count 9, the clear's ACK, and older
@@ -3386,6 +3392,39 @@ fn an_image_written_over_bluetooth_between_its_pages_is_read_again() {
         (DockRequest::ReadCalibrationDump, DockOutcome::Complete)
     );
     assert!(text.contains("the flag is set"), "{}", text);
+}
+
+/// On USB-C a Bluetooth write leaves the flag clear, and only the count shows it: the image is
+/// still read again from offset 0, and the result has the image after the write, the flag clear.
+#[test]
+fn an_image_written_over_bluetooth_on_usb_c_is_read_again_though_the_flag_stays_clear() {
+    let mut dev = Device::shimmer3r();
+    let length = recorded(SHIMMER3R_SESSION).calibration_dump.len();
+    let ram = dev.calibration.as_mut().unwrap();
+    ram.on_usb_c = true;
+    ram.written_before = vec![256];
+    let (mut p, mut now, _) = connected(&mut dev);
+    let out = p.read_calibration_dump(time(now));
+    let events = run(&mut p, &mut dev, out, &mut now);
+    let mut asked = pages(length)[..3].to_vec();
+    asked.extend(pages(length));
+    assert_eq!(calibration_reads(&dev), asked);
+    assert_eq!(discarded(&events).len(), 1);
+    let ram = dev.calibration.as_ref().unwrap();
+    assert_eq!(
+        calibration_dumps(&events),
+        vec![(0, 8, ram.image[..length].to_vec())]
+    );
+    let (_, outcome, text) = one_result(&events);
+    assert_eq!(outcome, DockOutcome::Complete);
+    // It says what undocking does, and not that the file the host reads is up to date.
+    assert!(
+        text.ends_with(
+            "the flag is clear: undocking loads the card's calibration file (change count 8)"
+        ),
+        "{}",
+        text
+    );
 }
 
 /// An image that changes during every read is given up after `CALIBRATION_DUMP_READS` reads:

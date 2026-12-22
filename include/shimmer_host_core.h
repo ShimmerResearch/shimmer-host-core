@@ -864,7 +864,10 @@
  *       The docked calibration (ABI 48), log-and-stream-common's UART_PROP_CALIB_DUMP (DEV-1826).
  *         While a unit is docked the card is the host's, so a calibration written over Bluetooth
  *         stays in RAM, the unit sets a flag, and undocking writes the image in RAM over the card's
- *         calibration file, /Calibration/calib_<XXXX>. A CALIBRATION_DUMP's event_values are the
+ *         calibration file, /Calibration/calib_<XXXX>. A Shimmer3R on a USB-C cable, in no dock or
+ *         base, does not count itself docked: it writes the card's file at once, unseen by the
+ *         host's mount of the card, and the flag stays clear, though the count moves
+ *         (bindings/HOST.md). A CALIBRATION_DUMP's event_values are the
  *         flags (bit 0, SHIMMER_LOGANDSTREAM_DOCK_CALIBRATION_RAM_NEWER: undocking will write the
  *         image over the file) and a count of changes to the image since boot, 8 bits and wrapping;
  *         dock_event_bytes is the image, its two length bytes and as many as they say, a calibration

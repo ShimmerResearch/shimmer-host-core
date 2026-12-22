@@ -123,7 +123,8 @@ final class DockCalibrationDump {
   final Uint8List image;
 
   /// The flags' bit 0: undocking will write the image in RAM over the card's calibration file.
-  /// Clear, the card's file is the unit's calibration.
+  /// Clear, undocking loads the card's file. A Shimmer3R on a USB-C cable, in no dock, writes the
+  /// card's file itself and leaves this clear, so the host's view of the file may be out of date.
   bool get ramNewer => flags & DockProtocol.calibrationRamNewer != 0;
 
   /// From CALIBRATION_DUMP's values and bytes; null without its two values.

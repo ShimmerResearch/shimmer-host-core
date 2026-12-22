@@ -243,11 +243,12 @@ write that fails). The device answers nothing while it boots, and a docked devic
 
 #### The calibration a docked unit holds in RAM
 
-While a unit is docked its SD card is the host's, so a calibration written over Bluetooth then
-stays in RAM, and the unit sets a flag. At undock a set flag writes the image in RAM over the card's
-calibration file, `/Calibration/calib_<XXXX>`. A host that reads that file while the unit is docked
-may read one that is about to be replaced, and a file it writes there may be overwritten. From C
-ABI 48 `DockProtocol` reads the flag and the image, and clears the flag
+While a unit is docked, in a dock or a base's slot, its SD card is the host's, so a calibration
+written over Bluetooth then stays in RAM, and the unit sets a flag. A Shimmer3R on a USB-C cable is
+not docked in this sense, and does something else (below). At undock a set flag writes the image in
+RAM over the card's calibration file, `/Calibration/calib_<XXXX>`. A host that reads that file while
+the unit is docked may read one that is about to be replaced, and a file it writes there may be
+overwritten. From C ABI 48 `DockProtocol` reads the flag and the image, and clears the flag
 (`read_calibration_flags`, `read_calibration_dump`, `clear_calibration_flag`;
 [docs/SHIMMER3_DOCKS.md](../docs/SHIMMER3_DOCKS.md#the-docked-calibration) has the requests). A host
 that writes the card's calibration file while a unit is docked does this, in this order:
@@ -258,7 +259,8 @@ that writes the card's calibration file while a unit is docked does this, in thi
    reads the image in pages, and from the start again if the count moves between two pages, which
    means a Bluetooth write landed between them. After three reads that each changed it ends
    `CHANGED_DURING_READ`, and the host tries again later. If the flag is clear, the card's file is
-   the unit's calibration, and the host goes on to step 4.
+   the unit's calibration, and the host goes on to step 4. On USB-C a clear flag does not say this
+   (below).
 3. **Give the image to the configuration after the card's file,** so that where both hold a
    calibration, the one in RAM is in force: the card's file first, then the image, each through the
    configuration's call that applies a calibration dump (`config_apply_calibration_dump`, which
@@ -273,6 +275,27 @@ card's file, which does not have it. Just before step 5, read the flag again, an
 not the one the image was read with, start again from step 2. That leaves a window one request
 long. A host that also holds the unit's Bluetooth link closes it by writing no calibration over
 Bluetooth until the flow is done.
+
+**On USB-C the flag stays clear.** The firmware takes "docked" from the pin that a dock or a base's
+slot drives. A Shimmer3R on a USB-C cable, in neither, does not count itself docked, though the host
+has its card. It writes a calibration it gets over Bluetooth to the card's file at once, through a
+mount of its own that the host's does not see, and leaves the flag clear (the firmware's dock
+protocol, §4.5). On the bench, Windows went on showing the file's old contents until the card was
+mounted again. So a host that has the card over a Shimmer3R's USB-C port:
+
+- **Does not take a clear flag to mean that the file it reads is up to date.** It mounts the card
+  again before it reads the file, or it reads the image as well, whatever the flag says, and
+  compares the two. If they hold the same calibrations, the file is up to date. If they differ,
+  either the host's view of the file is old, or a host has written the file and the unit has not
+  loaded it yet. Nothing the unit reports tells these apart; mounting the card again does.
+- **Watches the change count.** A Bluetooth write moves it on USB-C too. If it has moved since the
+  host read the file, what the host read is out of date.
+- **Writes the card only while nothing uses the unit's Bluetooth.** The unit can write the card's
+  configuration file when a Bluetooth link opens or closes, and its calibration file when a
+  calibration is written. On the bench, a write by the unit one second after one by Windows left
+  the configuration file unreadable.
+
+log-and-stream-common's DEV-1829 is the open ticket for how the firmware treats the card on USB-C.
 
 **Firmware without the property** answers each request BAD_CMD: the result is BAD_COMMAND, its text
 says "not supported", and the dock stays READY. This is not an error: the firmware cannot say

@@ -219,8 +219,7 @@ fn calibration_flags_text(flags: u8, count: u8) -> String {
         )
     } else {
         format!(
-            "the flag is clear: the card's calibration file is the unit's calibration (change \
-             count {})",
+            "the flag is clear: undocking loads the card's calibration file (change count {})",
             count
         )
     }
@@ -847,8 +846,13 @@ impl DockProtocol {
     /// While a unit is docked, the card is the host's, so a calibration written over Bluetooth
     /// cannot reach the card's calibration file. The firmware keeps it in RAM and sets the flag
     /// (`CALIBRATION_RAM_NEWER`) instead, and undocking writes the image in RAM over the file.
-    /// Clear, the card's file is the unit's calibration. Set, `read_calibration_dump` reads the
-    /// image the file is about to lose.
+    /// Clear, undocking loads the card's file. Set, `read_calibration_dump` reads the image the
+    /// file is about to be replaced by.
+    ///
+    /// A Shimmer3R on a USB-C cable, in no dock or base, does not count itself docked, though the
+    /// host has its card. It writes the card's file at once, through a mount of its own, and the
+    /// flag stays clear. So there a clear flag does not mean that the file the host reads is up
+    /// to date; the count still moves with each write (`bindings/HOST.md`).
     ///
     /// Firmware without the property answers BAD_CMD: the result's outcome is `BadCommand`, and
     /// its text says this firmware cannot be asked. Nothing else changes; the protocol stays
