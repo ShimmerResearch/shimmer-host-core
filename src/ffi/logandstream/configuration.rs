@@ -647,10 +647,11 @@ pub unsafe extern "C" fn shimmer_host_core_logandstream_config_set_exg_registers
 /// record for a sensor and range the device has replaces what the configuration held for it, so
 /// a range change then writes the unit's own calibration for the new range. A blank or short
 /// record, one for a sensor or range the device does not have, and one for a range a calibration
-/// was typed for (`config_set_calibration_for_range`) are passed over. No configuration byte
-/// changes. Gives how many records it took: 0 for bytes that are not this kind of device's dump,
-/// which leave no dump to write back. SHIMMER_ERROR_ARGUMENT for a null handle, or null data
-/// with a length.
+/// was typed for (`config_set_calibration_for_range`) are passed over. The block for a range in
+/// use takes the file's record where the two differ, as the unit sets it from the file at
+/// undock; no other byte changes. Gives how many records it took: 0 for bytes that are not this
+/// kind of device's dump, which change nothing and leave no dump to write back.
+/// SHIMMER_ERROR_ARGUMENT for a null handle, or null data with a length.
 ///
 /// # Safety
 /// `data` must point at `len` readable bytes (it may be null if `len` is 0).
