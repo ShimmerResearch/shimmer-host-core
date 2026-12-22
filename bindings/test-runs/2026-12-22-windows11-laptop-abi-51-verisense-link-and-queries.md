@@ -9,8 +9,8 @@
   tests on net8.0); Dart 3.13.7; the Android SDK, without the NDK build; Chrome 159.0.8154.113
 - **Hardware:** two second-generation Verisense units, docked on USB power:
   - Verisense-00-26011401CB9F, an SR61-6 (IMU), firmware v2.01.006, no passkey
-  - Verisense-01-26090302D727, an SR68-10 (Pulse+), firmware v2.02.000, the default passkey, already
-    paired with this laptop
+  - Verisense-01-26090302D727, an SR68-10 (Pulse+), firmware v2.02.000, the default passkey, paired
+    with this laptop before all but the last section
 
 One call and one event kind are new, and no existing call changed: `verisense_session_query`, and
 `SHIMMER_EVENT_VERISENSE_QUERY_RESULT` (62). TypeScript has a Verisense's Bluetooth and USB links and
@@ -168,10 +168,26 @@ over two more connections, and compared with the computer's at the middle of eac
 | SR61-6 (CB9F) | 113 minutes since 1970: never set since it last started | Taken in 45 ms, and kept through a reconnect | 31 ms behind the computer, both times |
 | SR68-10 (D727) | The same | Taken in 15 ms, and kept through a reconnect | 13 and 12 ms behind |
 
-The clock is the only thing written to either unit in this record.
+The clock is the only setting written to either unit in this record.
+
+## Pairing a unit with a passkey, from unpaired
+
+The SR68-10 again, on the build as committed. A person removed it from Windows' Bluetooth devices, then
+typed its passkey when asked. `examples/verisense-hil.mjs` connected in a Chrome window, with the Bluetooth
+traffic traced, and then twice more, headless.
+
+| Connection | Result |
+|---|---|
+| The first, unpaired | Connected in 30.1 s, the wait for the passkey included. Every query answered, and it streamed 5 s |
+| Again, 4 s later | Connected in 0.6 s, no passkey asked for. Every query answered, streamed 3 s |
+| Again, 4 s later | Connected in 19.9 s, no passkey asked for: two connections dropped as they opened, and the third and last attempt held. Every query answered, streamed 3 s |
+
+- **One link throughout the pairing.** It came up, was encrypted 28.2 s later, once the passkey was in, and
+  ended only when the unit was asked to end it. The first read had gone unanswered after 3 s, the page was
+  told once that the computer might be asking to pair, and the link kept asking, within its 45 s.
+- **The two drops were not asked for,** and were not traced: the trace ended with the first connection.
 
 ## Not run
 
-- **Pairing from unpaired:** the unit with a passkey was already paired.
 - **Every other request that writes to a unit,** its configuration among them.
 - **Any other browser or operating system.**
