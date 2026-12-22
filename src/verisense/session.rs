@@ -63,7 +63,7 @@
 //!   firmware is not known). Each is written, then its reply waited for `REQUEST_TIMEOUT_MS`; a
 //!   NACK of its property ends it refused. Its end is one `QueryResult` in `Output::queries`, with
 //!   the reply's payload for `payloads` to read. They run from READY, as the operations do, and
-//!   leave the state as it was. The library has them; the C ABI does not carry them yet.
+//!   leave the state as it was.
 
 use super::calibration::{self, CalibrationBlob};
 use super::factory_test_run::{Phase, ReportRun, REPORT_MAX_BYTES};
@@ -425,7 +425,7 @@ pub struct Output {
     /// The operations' events (`read_calibration`, `write_calibration`, `max86xxx_led_test`,
     /// `debug_command`, `run_factory_test_report`).
     pub operations: Vec<OperationEvent>,
-    /// The queries' ends (`query`). The C ABI does not carry them yet.
+    /// The queries' ends (`query`).
     pub queries: Vec<QueryResult>,
 }
 

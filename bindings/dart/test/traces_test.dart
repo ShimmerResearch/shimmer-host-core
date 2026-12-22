@@ -935,7 +935,8 @@ List<String> eventLines(List<Event> events, List<Channel> channels) {
           EventType.verisensePayloadCrcErrors ||
           EventType.verisenseFactoryTestReportText ||
           EventType.verisenseFactoryTestReport ||
-          EventType.verisenseOperationResult:
+          EventType.verisenseOperationResult ||
+          EventType.verisenseQueryResult:
         fail("a Verisense session's event from a LogAndStream protocol: ${e.type}");
       // A Span's (C ABI 41), each from its typed fields, so that their reading is checked too.
       case EventType.spanSettings:
@@ -1085,6 +1086,16 @@ const verisenseDebugCommands = {
   VerisenseDebugCommand.deleteAllBonds: (0x15, 'delete_all_bonds'),
 };
 
+/// A session's queries (C ABI 51) by the traces' names: the test's own table, not the binding's names.
+const verisenseQueries = {
+  'status': VerisenseQuery.status,
+  'status2': VerisenseQuery.status2,
+  'time': VerisenseQuery.time,
+  'set_time': VerisenseQuery.setTime,
+  'ble_link_parameters': VerisenseQuery.bleLinkParameters,
+  'ble_link_optimisation': VerisenseQuery.bleLinkOptimisation,
+};
+
 const ppgLedTestFailures = {
   VerisensePpgLedTestFailure.ppgComms: 'ppg-comms',
   VerisensePpgLedTestFailure.notSupported: 'not-supported',
@@ -1182,6 +1193,11 @@ List<String> verisenseEventLines(Event e, VerisenseSession s) {
         name = verisenseOperations[r.operation]!;
       }
       return ['event\toperation\t$name\t${r.complete ? 1 : 0}\t${r.message}'];
+    case EventType.verisenseQueryResult:
+      final r = e.verisenseQueryResult!;
+      expect(verisenseQueries[r.query.libraryName], r.query);
+      final payload = r.payload == null ? 'none' : hex(r.payload!);
+      return ['event\tquery\t${r.query.libraryName}\t${r.complete ? 1 : 0}\t$payload\t${r.message}'];
     default:
       return ['event\t${e.type.name}\t$message'];
   }
@@ -1228,6 +1244,10 @@ void replayVerisenseSession(List<String> lines) {
       case 'factorytestreport':
         int n(int k) => int.parse(f[k]);
         out = s.runFactoryTestReport(n(3), n(4), n(5), n(6), quietMs: n(7), monotonicMs: t());
+      case 'query':
+        out = f[3] == 'set_time'
+            ? s.setTime(int.parse(f[4]), monotonicMs: t())
+            : s.query(verisenseQueries[f[3]]!, monotonicMs: t());
       case 'new':
         s.dispose();
         s = VerisenseSession();

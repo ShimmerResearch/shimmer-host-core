@@ -37,7 +37,7 @@ Future<bool> eventually(bool Function() done, {int ms = 2000}) async {
 /// What the recorded Verisense answers a host from: what a host does on connecting first, then the
 /// bootstrap, the calibration read and the stream.
 RecordedSensor verisense() => RecordedSensor([
-  trace('verisense_session_host_view', 'library-traces'),
+  trace('verisense_session_host_view'),
   trace('verisense_session_bootstrap'),
   trace('verisense_session_calibration_read'),
   trace('verisense_session_streaming'),

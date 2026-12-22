@@ -186,7 +186,10 @@ enum EventType {
   powerOnReset(48),
 
   /// How a `SpanProtocol` request ended; see `Event.span`.
-  spanResult(49);
+  spanResult(49),
+
+  /// How a `VerisenseSession` query ended (C ABI 51); see `Event.verisenseQueryResult`.
+  verisenseQueryResult(62);
 
   const EventType(this.code);
   final int code;

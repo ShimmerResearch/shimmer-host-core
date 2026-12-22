@@ -11,13 +11,12 @@ import time
 from pathlib import Path
 
 import pytest
-from trace_link import TRACES, trace_text
+from trace_link import trace_text
 
 from shimmer_host_core import RecordedSensor, State, TraceSensor, _native
 from shimmer_host_core.logandstream import DeviceStatus, Session, SessionError
 
 FAST = 0.1
-LIBRARY_TRACES = TRACES.parent / "library-traces"
 
 
 def verisense(**options) -> RecordedSensor:
@@ -25,7 +24,7 @@ def verisense(**options) -> RecordedSensor:
     calibration read and the stream."""
     return RecordedSensor(
         [
-            (LIBRARY_TRACES / "verisense_session_host_view.trace").read_text(encoding="utf-8"),
+            trace_text("verisense_session_host_view"),
             trace_text("verisense_session_bootstrap"),
             trace_text("verisense_session_calibration_read"),
             trace_text("verisense_session_streaming"),

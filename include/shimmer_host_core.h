@@ -1589,6 +1589,25 @@
  * Another call while one runs, or one out of READY, fails the session, as any call out of place
  * does.
  *
+ * A Verisense session's queries (ABI 51). From READY, verisense_session_query asks the device for
+ * what it answers at once, a SHIMMER_VERISENSE_QUERY_*, its reply waited for 3 s. Each ends with
+ * one VERISENSE_QUERY_RESULT [query, complete, answered] and its text (what was read, or why not),
+ * the state left as it was. Answered is 1 where the device gave a payload: verisense_session_event_bytes
+ * gives it, to read with verisense_parse_payload as the kind named here:
+ *   STATUS (PAYLOAD_STATUS) the battery as the device measured it once this connection, the same on
+ *     every later read, its storage and its state; STATUS2 the same, the battery measured afresh.
+ *     A host that shows the battery while connected asks for STATUS2.
+ *   TIME (PAYLOAD_TIME) the device's clock. SET_TIME sets it to time_ms, milliseconds since 1970 on
+ *     the clock the host means the device to keep (its files are named and stamped by it): ACKed,
+ *     with no payload, and not sent before 1970.
+ *   BLE_LINK_PARAMETERS (PAYLOAD_BLE_LINK_PARAMETERS) the BLE link's ATT MTU, data length,
+ *     connection interval and PHYs. BLE_LINK_OPTIMISATION asks the device to speed the link up, and
+ *     is answered with the parameters as they still are and what was asked for: read them again
+ *     for what the link then has. Neither is sent before firmware v1.04.023, or with no firmware
+ *     known; over USB the device refuses them.
+ * One not sent, refused (a NACK) or unanswered is not complete, its text saying which; the session
+ * goes on. Like an operation, a query out of READY or while another call runs fails it.
+ *
  * The button mode in two parts (ABI 23). Configuration byte 232's button_mode (bits 0-2) holds two
  * settings a host can show apart: whether every press and release is recorded, and what a press
  * does to logging (SHIMMER_BUTTON_LOGGING_*: as before, where Start Logging On Button Press
@@ -1703,7 +1722,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_HOST_CORE_ABI_VERSION 48
+#define SHIMMER_HOST_CORE_ABI_VERSION 51
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -3428,6 +3447,21 @@ int32_t shimmer_host_core_verisense_session_debug_command(ShimmerVerisenseSessio
 int32_t shimmer_host_core_verisense_session_run_factory_test_report(
     ShimmerVerisenseSession *session, uint32_t hardware_major, uint32_t hardware_minor,
     uint32_t hardware_internal, uint32_t suite, uint64_t quiet_ms, uint64_t monotonic_ms);
+
+/* A Verisense session's queries (ABI 51, above) */
+#define SHIMMER_EVENT_VERISENSE_QUERY_RESULT 62 /* event_values [query, complete, answered], event_text, verisense_session_event_bytes */
+#define SHIMMER_VERISENSE_QUERY_STATUS 0  /* the battery as measured once this connection */
+#define SHIMMER_VERISENSE_QUERY_STATUS2 1 /* the battery measured afresh */
+#define SHIMMER_VERISENSE_QUERY_TIME 2
+#define SHIMMER_VERISENSE_QUERY_SET_TIME 3 /* time_ms; ACKed, no payload */
+#define SHIMMER_VERISENSE_QUERY_BLE_LINK_PARAMETERS 4   /* firmware v1.04.023 on */
+#define SHIMMER_VERISENSE_QUERY_BLE_LINK_OPTIMISATION 5 /* firmware v1.04.023 on */
+
+/* ABI 51. From READY, ending with one VERISENSE_QUERY_RESULT. query: a SHIMMER_VERISENSE_QUERY_*;
+   time_ms: what SET_TIME sets, milliseconds since 1970, else ignored. SHIMMER_ERROR_ARGUMENT for
+   another code */
+int32_t shimmer_host_core_verisense_session_query(ShimmerVerisenseSession *session, uint32_t query,
+                                                  int64_t time_ms, uint64_t monotonic_ms);
 
 /* The button mode in two parts (ABI 23, above) */
 #define SHIMMER_LOGANDSTREAM_BUTTON_MODE_LEGACY 0          /* as before: Start Logging On Button Press decides */

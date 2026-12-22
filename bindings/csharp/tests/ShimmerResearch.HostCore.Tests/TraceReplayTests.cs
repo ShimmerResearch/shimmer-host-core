@@ -1248,6 +1248,8 @@ namespace ShimmerResearch.HostCore.Tests
         // --- Verisense session traces --------------------------------------------------------------
 
         private static readonly string[] VerisenseCauses = { "timeout", "linklost", "unexpectedreply", "refused" };
+        /// <summary>A session's queries (C ABI 51) by the traces' names: the test's own table, not the binding's names.</summary>
+        private static readonly string[] VerisenseQueries = { "status", "status2", "time", "set_time", "ble_link_parameters", "ble_link_optimisation" };
 
         private static string Number(double v) => v.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
@@ -1331,6 +1333,15 @@ namespace ShimmerResearch.HostCore.Tests
                         lines.Add($"event\toperation\t{name}\t{(e.Complete ? 1 : 0)}\t{e.Text}");
                         break;
                     }
+                    case VerisenseEventKind.QueryResult:
+                    {
+                        // Its bytes are there only where the device answered.
+                        var query = e.Query!.Value;
+                        Assert.Equal(VerisenseQueries[(int)query], query.Name());
+                        Assert.True(e.Answered || e.Data.Length == 0);
+                        lines.Add($"event\tquery\t{query.Name()}\t{(e.Complete ? 1 : 0)}\t{(e.Answered ? Hex(e.Data) : "none")}\t{e.Text}");
+                        break;
+                    }
                     default: throw new InvalidOperationException($"no trace line for {e.Kind}");
                 }
             }
@@ -1381,6 +1392,11 @@ namespace ShimmerResearch.HostCore.Tests
                                 : s.RunFactoryTestReport(N(3), N(4), N(5), N(6), quietMs, T()));
                             break;
                         }
+                        case "query":
+                            got = VerisenseLines(s, f[3] == "set_time"
+                                ? s.SetTime(long.Parse(f[4]), T())
+                                : s.Query((VerisenseQuery)Array.IndexOf(VerisenseQueries, f[3]), T()));
+                            break;
                         case "new": s.Dispose(); s = new VerisenseSession(); break;
                         case "retry": retry?.Dispose(); retry = new VerisenseConnectRetry(int.Parse(f[2])); break;
                         case "retrybegin": retry!.Begin(); break;

@@ -13,7 +13,7 @@ import sys
 from ctypes import POINTER, c_char_p, c_double, c_int32, c_int64, c_uint32, c_uint64, c_void_p
 from pathlib import Path
 
-ABI_VERSION = 48
+ABI_VERSION = 51
 
 OK = 0
 ERROR_ARGUMENT = -1
@@ -74,6 +74,7 @@ EVENT_NODE_STATUS = 46
 EVENT_RADIO_FRAME = 47
 EVENT_POWER_ON_RESET = 48
 EVENT_SPAN_RESULT = 49
+EVENT_VERISENSE_QUERY_RESULT = 62  # a Verisense session's query's end (ABI 51)
 
 # What shimmer_host_core_logandstream_device returns (ABI 6).
 DEVICE_HARDWARE_VERSION = 1
@@ -129,6 +130,14 @@ VERISENSE_DEBUG_DELETE_ALL_BONDS = 0x15
 VERISENSE_PAYLOAD_CRC_CHECK_MOST = 4
 VERISENSE_REPORT_QUIET_MS = 120000
 VERISENSE_REPORT_QUIET_MIN_MS = 1000
+
+# A Verisense session's queries (ABI 51): a VERISENSE_QUERY_RESULT's query.
+VERISENSE_QUERY_STATUS = 0
+VERISENSE_QUERY_STATUS2 = 1
+VERISENSE_QUERY_TIME = 2
+VERISENSE_QUERY_SET_TIME = 3
+VERISENSE_QUERY_BLE_LINK_PARAMETERS = 4
+VERISENSE_QUERY_BLE_LINK_OPTIMISATION = 5
 
 # The button mode in two parts (ABI 23): configuration byte 232's modes, and what a press does to
 # logging.
@@ -666,6 +675,8 @@ _SIGNATURES = {
         c_int32,
         [_VSESSION, c_uint32, c_uint32, c_uint32, c_uint32, c_uint64, c_uint64],
     ),
+    # A Verisense session's queries (ABI 51)
+    "shimmer_host_core_verisense_session_query": (c_int32, [_VSESSION, c_uint32, c_int64, c_uint64]),
     "shimmer_host_core_verisense_connect_retry_new": (_VRETRY, [c_uint32]),
     "shimmer_host_core_verisense_connect_retry_free": (None, [_VRETRY]),
     "shimmer_host_core_verisense_connect_retry_begin": (c_int32, [_VRETRY]),

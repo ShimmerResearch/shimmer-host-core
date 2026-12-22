@@ -1368,6 +1368,10 @@ public class TraceReplayTest {
 					out = s.runFactoryTestReport(Integer.parseInt(c[3]), Integer.parseInt(c[4]), Integer.parseInt(c[5]),
 							Integer.parseInt(c[6]), Long.parseLong(c[7]), Long.parseLong(c[2]));
 					break;
+				case "query":
+					out = c[3].equals("set_time") ? s.setTime(Long.parseLong(c[4]), Long.parseLong(c[2]))
+							: s.query(VERISENSE_QUERIES.get(c[3]), Long.parseLong(c[2]));
+					break;
 				case "new":
 					s.close();
 					s = new VerisenseSession();
@@ -1418,6 +1422,17 @@ public class TraceReplayTest {
 		VERISENSE_CAUSES.put("linklost", VerisenseSession.Cause.LINK_LOST);
 		VERISENSE_CAUSES.put("unexpectedreply", VerisenseSession.Cause.UNEXPECTED_REPLY);
 		VERISENSE_CAUSES.put("refused", VerisenseSession.Cause.REFUSED);
+	}
+
+	/** A session's queries (C ABI 51) by the traces' names: the test's own table, not the binding's names. */
+	private static final java.util.Map<String, VerisenseSession.Query> VERISENSE_QUERIES = new java.util.HashMap<String, VerisenseSession.Query>();
+	static {
+		VERISENSE_QUERIES.put("status", VerisenseSession.Query.STATUS);
+		VERISENSE_QUERIES.put("status2", VerisenseSession.Query.STATUS2);
+		VERISENSE_QUERIES.put("time", VerisenseSession.Query.TIME);
+		VERISENSE_QUERIES.put("set_time", VerisenseSession.Query.SET_TIME);
+		VERISENSE_QUERIES.put("ble_link_parameters", VerisenseSession.Query.BLE_LINK_PARAMETERS);
+		VERISENSE_QUERIES.put("ble_link_optimisation", VerisenseSession.Query.BLE_LINK_OPTIMISATION);
 	}
 
 	private static String causeName(VerisenseSession.Cause cause) {
@@ -1503,6 +1518,11 @@ public class TraceReplayTest {
 						+ (e.operation == VerisenseSession.Operation.DEBUG_COMMAND ? e.debugCommand.libraryName
 								: e.operation.libraryName)
 						+ "\t" + (e.complete ? 1 : 0) + "\t" + e.message);
+				break;
+			case QUERY_RESULT:
+				assertEquals(e.query, VERISENSE_QUERIES.get(e.query.libraryName));
+				lines.add("event\tquery\t" + e.query.libraryName + "\t" + (e.complete ? 1 : 0) + "\t"
+						+ (e.bytes == null ? "none" : hex(e.bytes)) + "\t" + e.message);
 				break;
 			}
 		}

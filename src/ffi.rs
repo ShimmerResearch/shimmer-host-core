@@ -128,8 +128,8 @@ use crate::verisense::payloads::{self, ProductionConfig};
 use crate::verisense::ppg_led_test::PpgLedTestFailure;
 use crate::verisense::session::{
     self, AttemptEnd, Cause, ConnectRetry, DebugCommand, Event as VEvent, Operation,
-    OperationEvent, Output as VOutput, Request as VRequest, Retry as VRetry, State as VState,
-    VerisenseSession, Write as VWrite,
+    OperationEvent, Output as VOutput, Query, QueryResult, Request as VRequest, Retry as VRetry,
+    State as VState, VerisenseSession, Write as VWrite,
 };
 use crate::verisense::{FirmwareVersion, HardwareVersion};
 
@@ -247,7 +247,10 @@ use crate::verisense::{FirmwareVersion, HardwareVersion};
 /// 44: no new call. Every name says its product family (DEV-1737): `shimmer_host_core_logandstream_*`
 /// and `shimmer_host_core_smartdock_*` for what had no prefix or `smart_dock_`, with their types and
 /// constants. docs/C_ABI_RENAMES.md lists each old name beside its new one; nothing else changed.
-pub const ABI_VERSION: u32 = 48;
+/// 51: a Verisense session's queries, its status, its clock read and set, and its BLE link's
+/// parameters read and its optimisation asked for (verisense_session_query,
+/// VERISENSE_QUERY_RESULT). 49 and 50 are other changes', under review when it was made.
+pub const ABI_VERSION: u32 = 51;
 
 pub const SHIMMER_OK: i32 = 0;
 /// A null handle or pointer.

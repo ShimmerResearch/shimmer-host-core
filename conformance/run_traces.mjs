@@ -1633,6 +1633,8 @@ const VERISENSE_EVENT = {
   FACTORY_TEST_REPORT_TEXT: 39,
   FACTORY_TEST_REPORT: 40,
   OPERATION_RESULT: 41,
+  // The session's queries (ABI 51).
+  QUERY_RESULT: 62,
 };
 // An operation by its code, as the traces name it; a debug command by its own name instead.
 const VERISENSE_OPERATIONS = [
@@ -1644,6 +1646,8 @@ const VERISENSE_OPERATIONS = [
   "factory_test_report",
 ];
 const VERISENSE_OPERATION_DEBUG_COMMAND = 4;
+// A query by its code, as the traces name it.
+const VERISENSE_QUERIES = ["status", "status2", "time", "set_time", "ble_link_parameters", "ble_link_optimisation"];
 const PPG_LED_TEST_FAILURES = ["ppg-comms", "not-supported", "no-response", "unknown"];
 // A debug command's name by its code, the firmware's debug mode.
 const DEBUG_COMMANDS = {
@@ -1734,6 +1738,12 @@ function verisenseSessionDrain(s) {
       const operation =
         values[0] === VERISENSE_OPERATION_DEBUG_COMMAND ? DEBUG_COMMANDS[values[2]] : VERISENSE_OPERATIONS[values[0]];
       lines.push(`event\toperation\t${operation}\t${values[1]}\t${eventText()}`);
+    } else if (kind === VERISENSE_EVENT.QUERY_RESULT) {
+      // Null where the device gave no payload, and only then.
+      const ptr = x.shimmer_host_core_verisense_session_event_bytes(s, scratch);
+      if ((ptr === 0) !== (values[2] === 0)) throw new Error(`a query's bytes at ${ptr}, answered ${values[2]}`);
+      const payload = ptr ? hex(bytesAt(ptr)) : "none";
+      lines.push(`event\tquery\t${VERISENSE_QUERIES[values[0]]}\t${values[1]}\t${payload}\t${eventText()}`);
     } else throw new Error(`unknown event ${kind}`);
   }
   const deadline = x.shimmer_host_core_verisense_session_next_deadline(s);
@@ -1791,6 +1801,9 @@ function verisenseSessionReplay(name, trace) {
             t(),
           ),
         );
+      } else if (op === "query") {
+        const query = VERISENSE_QUERIES.indexOf(args[1]);
+        got = input(x.shimmer_host_core_verisense_session_query(s, query, BigInt(args[2] ?? 0), t()));
       } else if (op === "new") {
         x.shimmer_host_core_verisense_session_free(s);
         s = x.shimmer_host_core_verisense_session_new();

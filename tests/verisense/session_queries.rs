@@ -11,10 +11,9 @@
 //! read on (7.10); and the bootstrap's configurations and the calibration blob as the session's
 //! other tests script them.
 //!
-//! The last tests write the queries' traces. The C ABI does not carry the queries yet, so their
-//! traces go in `conformance/library-traces/`, which no binding replays; the recorded sensor
-//! (`bindings/CAPTURE.md`) answers from them. `verisense_session_host_view` is what a host does on
-//! connecting to a Verisense, in its order, for the recorded sensor to answer.
+//! The last tests write the queries' traces, which every binding replays; the recorded sensor
+//! (`bindings/CAPTURE.md`) answers from them too. `verisense_session_host_view` is what a host does
+//! on connecting to a Verisense, in its order, for the recorded sensor to answer.
 
 use crate::common;
 
@@ -685,7 +684,7 @@ fn the_queries_are_from_ready_only() {
 // --- The traces ----------------------------------------------------------------------------------
 
 fn traced_ready(name: &str, sensor: &mut Sensor) -> (TracedVerisenseSession, u64) {
-    let mut s = TracedVerisenseSession::library_only(name);
+    let mut s = TracedVerisenseSession::new(name);
     let out = s.connect(START);
     let t = ready_on(&mut s, sensor, out);
     (s, t)

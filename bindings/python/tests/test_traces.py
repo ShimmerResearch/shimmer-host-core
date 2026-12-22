@@ -74,6 +74,7 @@ from shimmer_host_core.verisense import (
     VerisenseDfuOutcome,
     VerisenseEventType,
     VerisenseOperation,
+    VerisenseQuery,
     VerisenseSession,
 )
 
@@ -715,6 +716,10 @@ def replay_file_records(lines: list[str]) -> None:
 CAUSES = {"timeout": VerisenseCause.TIMEOUT, "linklost": VerisenseCause.LINK_LOST,
           "unexpectedreply": VerisenseCause.UNEXPECTED_REPLY, "refused": VerisenseCause.REFUSED}
 CAUSE_NAMES = {v: k for k, v in CAUSES.items()}
+# A session's queries (C ABI 51) by the traces' names: the test's own table, not the binding's names.
+QUERIES = {"status": VerisenseQuery.STATUS, "status2": VerisenseQuery.STATUS2, "time": VerisenseQuery.TIME,
+           "set_time": VerisenseQuery.SET_TIME, "ble_link_parameters": VerisenseQuery.BLE_LINK_PARAMETERS,
+           "ble_link_optimisation": VerisenseQuery.BLE_LINK_OPTIMISATION}
 
 
 def verisense_lines(out, s: VerisenseSession) -> list[str]:
@@ -776,6 +781,10 @@ def operation_event_line(e) -> str:
             assert e.debug_command is None
             name = e.operation.library_name
         return f"event\toperation\t{name}\t{int(e.complete)}\t{e.message}"
+    if t is VerisenseEventType.QUERY_RESULT:  # C ABI 51
+        assert QUERIES[e.query.library_name] is e.query
+        payload = "none" if e.payload is None else e.payload.hex()
+        return f"event\tquery\t{e.query.library_name}\t{int(e.complete)}\t{payload}\t{e.message}"
     raise AssertionError(f"unknown event {t}")
 
 
@@ -829,6 +838,7 @@ def replay_verisense_session(lines: list[str]) -> None:
                     "factorytestreport": lambda: s.run_factory_test_report(
                         int(args[1]), int(args[2]), int(args[3]), int(args[4]), int(args[5]), t
                     ),
+                    "query": lambda: s.set_time(int(args[2]), t) if args[1] == "set_time" else s.query(QUERIES[args[1]], t),
                 }
                 got = verisense_lines(calls[op](), s)
             end = i + 1

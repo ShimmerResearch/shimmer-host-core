@@ -30,6 +30,10 @@ import com.shimmerresearch.hostcore.internal.NativeLibrary;
  * after the session's own events of the same call. Another while one runs, or one out of READY,
  * fails the session, as any call out of place does.
  * <p>
+ * From READY too, {@link #query} asks the device for what it answers at once (C ABI 51): its status,
+ * its clock, its BLE link's parameters; {@link #setTime} sets its clock. Each ends with one
+ * {@link Event.Kind#QUERY_RESULT}, and is one at a time with the operations.
+ * <p>
  * Not thread-safe: one thread at a time. {@link #close()} it when done.
  */
 public final class VerisenseSession implements AutoCloseable {
@@ -145,6 +149,47 @@ public final class VerisenseSession implements AutoCloseable {
 	}
 
 	/**
+	 * What {@link #query} asks the device for, and its {@link Event.Kind#QUERY_RESULT} names, in the
+	 * order of the C ABI's codes (C ABI 51). Each one's reply is read with
+	 * {@link VerisenseMessages#parsePayload}, as the kind named here.
+	 */
+	public enum Query {
+		/**
+		 * The device's status ({@link VerisensePayload.Kind#STATUS}): its battery as the device measured
+		 * it once this connection, the same on every later read, its storage and its state.
+		 */
+		STATUS("status"),
+		/**
+		 * The same status, the battery measured afresh: what a host that shows the battery while
+		 * connected asks for.
+		 */
+		STATUS2("status2"),
+		/** The device's clock ({@link VerisensePayload.Kind#TIME}). */
+		TIME("time"),
+		/** The clock set, by {@link VerisenseSession#setTime}: ACKed, with no payload. */
+		SET_TIME("set_time"),
+		/**
+		 * The BLE link's ATT MTU, data length, connection interval and PHYs
+		 * ({@link VerisensePayload.Kind#BLE_LINK_PARAMETERS}). Not sent before firmware v1.04.023, nor
+		 * where the firmware is not known; over USB the device refuses it.
+		 */
+		BLE_LINK_PARAMETERS("ble_link_parameters"),
+		/**
+		 * Asks the device to speed the BLE link up: answered with the parameters as they still are and
+		 * what was asked for, so read them again for what the link then has. Sent as
+		 * {@link #BLE_LINK_PARAMETERS} is.
+		 */
+		BLE_LINK_OPTIMISATION("ble_link_optimisation");
+
+		/** Its name in the library, the same in every binding. */
+		public final String libraryName;
+
+		Query(String libraryName) {
+			this.libraryName = libraryName;
+		}
+	}
+
+	/**
 	 * Why the PPG LED test did not pass, a {@link Event.Kind#PPG_LED_TEST_FAILED}'s, in the order of
 	 * the C ABI's codes (C ABI 23). The firmware NACKs the test alike when the MAX86xxx does not answer,
 	 * on a board without one and when it does not know the test, so the board decides which it is. Show
@@ -222,7 +267,13 @@ public final class VerisenseSession implements AutoCloseable {
 			 * An operation's end (C ABI 23): {@link #operation}, {@link #debugCommand} for a debug command,
 			 * {@link #complete} and {@link #message}, what happened or why not.
 			 */
-			OPERATION_RESULT
+			OPERATION_RESULT,
+			/**
+			 * A query's end (C ABI 51): {@link #query}, {@link #complete}, the reply's payload,
+			 * {@link #bytes} (null where the device gave none: a clock set, or a query not complete), and
+			 * {@link #message}, what was read or why not. The session goes on either way.
+			 */
+			QUERY_RESULT
 		}
 
 		public final Kind kind;
@@ -267,16 +318,24 @@ public final class VerisenseSession implements AutoCloseable {
 		public final int factoryTestOutcome;
 		/** OPERATION_RESULT's operation; null for other events. */
 		public final Operation operation;
+		/** QUERY_RESULT's query; null for other events. */
+		public final Query query;
 
 		Event(Kind kind, State state, Request request, Cause cause, boolean complete, int index,
 				int payloads, byte[] bytes, String message) {
 			this(kind, state, request, cause, complete, index, payloads, bytes, message, null, null, null, null, null,
-					null, null, -1, null);
+					null, null, -1, null, null);
 		}
 
 		Event(FieldRecord production, byte[] operational) {
 			this(Kind.READY, null, null, null, false, 0, 0, null, null, production, operational, null, null, null, null,
-					null, -1, null);
+					null, -1, null, null);
+		}
+
+		/** A query's end (C ABI 51). */
+		Event(Query query, boolean complete, byte[] payload, String message) {
+			this(Kind.QUERY_RESULT, null, null, null, complete, 0, 0, payload, message, null, null, null, null, null, null,
+					null, -1, null, query);
 		}
 
 		/** An operation's event (C ABI 23). */
@@ -284,13 +343,13 @@ public final class VerisenseSession implements AutoCloseable {
 				PpgLedTestFailure ppgLedTestFailure, Boolean hasMax86xxx, DebugCommand debugCommand, int[] bankIndexes,
 				int factoryTestOutcome, Operation operation) {
 			this(kind, null, null, null, complete, 0, 0, bytes, message, null, null, calibrationBlocks, ppgLedTestFailure,
-					hasMax86xxx, debugCommand, bankIndexes, factoryTestOutcome, operation);
+					hasMax86xxx, debugCommand, bankIndexes, factoryTestOutcome, operation, null);
 		}
 
 		private Event(Kind kind, State state, Request request, Cause cause, boolean complete,
 				int index, int payloads, byte[] bytes, String message, FieldRecord production,
 				byte[] operational, Integer calibrationBlocks, PpgLedTestFailure ppgLedTestFailure, Boolean hasMax86xxx,
-				DebugCommand debugCommand, int[] bankIndexes, int factoryTestOutcome, Operation operation) {
+				DebugCommand debugCommand, int[] bankIndexes, int factoryTestOutcome, Operation operation, Query query) {
 			this.kind = kind;
 			this.state = state;
 			this.request = request;
@@ -309,6 +368,7 @@ public final class VerisenseSession implements AutoCloseable {
 			this.bankIndexes = bankIndexes;
 			this.factoryTestOutcome = factoryTestOutcome;
 			this.operation = operation;
+			this.query = query;
 		}
 
 		@Override
@@ -460,6 +520,30 @@ public final class VerisenseSession implements AutoCloseable {
 				hardwareMinor, hardwareInternal, suite, quietMs, monotonicMs));
 	}
 
+	/**
+	 * Asks the device for what it answers at once, from READY (C ABI 51): one QUERY_RESULT, on its
+	 * reply, on a NACK, or with nothing for 3 s.
+	 *
+	 * @throws IllegalArgumentException for {@link Query#SET_TIME}, which takes a time: {@link #setTime}
+	 */
+	public Output query(Query query, long monotonicMs) {
+		if (query == Query.SET_TIME) {
+			throw new IllegalArgumentException("a clock is set with setTime, which takes the time");
+		}
+		return drain(mLib.shimmer_host_core_verisense_session_query(session(), query.ordinal(), 0, monotonicMs));
+	}
+
+	/**
+	 * Sets the device's clock, from READY (C ABI 51), to {@code timeMs}: milliseconds since 1970 on the
+	 * clock the host means the device to keep, which its files are named and stamped by. One
+	 * QUERY_RESULT, on its ACK, a NACK, or with nothing for 3 s; a time before 1970 is not sent, the
+	 * result saying so.
+	 */
+	public Output setTime(long timeMs, long monotonicMs) {
+		return drain(mLib.shimmer_host_core_verisense_session_query(session(), Query.SET_TIME.ordinal(), timeMs,
+				monotonicMs));
+	}
+
 	public State getState() {
 		return STATES[check(mLib.shimmer_host_core_verisense_session_state(session()))];
 	}
@@ -603,6 +687,9 @@ public final class VerisenseSession implements AutoCloseable {
 						operation == Operation.DEBUG_COMMAND ? debugCommand(v[2]) : null, null, -1, operation));
 				break;
 			}
+			case NativeLibrary.EVENT_VERISENSE_QUERY_RESULT:
+				events.add(new Event(Query.values()[(int) v[0]], v[1] == 1, bytes, message));
+				break;
 			default:
 				throw new IllegalStateException("unknown Verisense session event " + kind + " from the shimmer-host-core library");
 			}

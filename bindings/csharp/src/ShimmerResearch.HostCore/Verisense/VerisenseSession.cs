@@ -53,6 +53,41 @@ namespace ShimmerResearch.HostCore.Verisense
         /// what happened, or why not. Its other events come before it.
         /// </summary>
         OperationResult = Abi.EventVerisenseOperationResult,
+        /// <summary>
+        /// A query's end (C ABI 51): <see cref="VerisenseEvent.Query"/>, <see cref="VerisenseEvent.Complete"/>,
+        /// whether the device answered with a payload (<see cref="VerisenseEvent.Answered"/>) and the
+        /// payload, <see cref="VerisenseEvent.Data"/>, and the text: what was read, or why not. The
+        /// session goes on either way.
+        /// </summary>
+        QueryResult = Abi.EventVerisenseQueryResult,
+    }
+
+    /// <summary>
+    /// What <see cref="VerisenseSession.Query"/> asks the device for (C ABI 51). The payload each gives
+    /// is the device's own bytes, laid out as the protocol's payload of the same name: this binding does
+    /// not read a Verisense's payloads as fields.
+    /// </summary>
+    public enum VerisenseQuery
+    {
+        /// <summary>The device's status: its battery as the device measured it once this connection, the same on every later read, its storage and its state.</summary>
+        Status = Abi.VerisenseQueryStatus,
+        /// <summary>The same status, the battery measured afresh: what a host that shows the battery while connected asks for.</summary>
+        Status2 = Abi.VerisenseQueryStatus2,
+        /// <summary>The device's clock.</summary>
+        Time = Abi.VerisenseQueryTime,
+        /// <summary>The clock set, by <see cref="VerisenseSession.SetTime"/>: ACKed, with no payload.</summary>
+        SetTime = Abi.VerisenseQuerySetTime,
+        /// <summary>
+        /// The BLE link's ATT MTU, data length, connection interval and PHYs. Not sent before firmware
+        /// v1.04.023, nor where the firmware is not known; over USB the device refuses it.
+        /// </summary>
+        BleLinkParameters = Abi.VerisenseQueryBleLinkParameters,
+        /// <summary>
+        /// Asks the device to speed the BLE link up: answered with the parameters as they still are and
+        /// what was asked for, so read them again for what the link then has. Sent as
+        /// <see cref="BleLinkParameters"/> is.
+        /// </summary>
+        BleLinkOptimisation = Abi.VerisenseQueryBleLinkOptimisation,
     }
 
     /// <summary>A Verisense session's operation (C ABI 23), as its <see cref="VerisenseEventKind.OperationResult"/> names it.</summary>
@@ -111,7 +146,7 @@ namespace ShimmerResearch.HostCore.Verisense
         DeleteAllBonds = Abi.VerisenseDebugDeleteAllBonds,
     }
 
-    /// <summary>The library's names of a Verisense session's operations, debug commands and PPG LED test failures (C ABI 23), the same in every binding.</summary>
+    /// <summary>The library's names of a Verisense session's operations, debug commands and PPG LED test failures (C ABI 23) and its queries (C ABI 51), the same in every binding.</summary>
     public static class VerisenseOperationNames
     {
         /// <summary>The operation's name: "read_calibration", ..., "factory_test_report"; "debug_command" for any debug command.</summary>
@@ -124,6 +159,18 @@ namespace ShimmerResearch.HostCore.Verisense
             VerisenseOperation.DebugCommand => "debug_command",
             VerisenseOperation.FactoryTestReport => "factory_test_report",
             _ => throw new ArgumentOutOfRangeException(nameof(operation)),
+        };
+
+        /// <summary>The query's name: "status", ..., "ble_link_optimisation".</summary>
+        public static string Name(this VerisenseQuery query) => query switch
+        {
+            VerisenseQuery.Status => "status",
+            VerisenseQuery.Status2 => "status2",
+            VerisenseQuery.Time => "time",
+            VerisenseQuery.SetTime => "set_time",
+            VerisenseQuery.BleLinkParameters => "ble_link_parameters",
+            VerisenseQuery.BleLinkOptimisation => "ble_link_optimisation",
+            _ => throw new ArgumentOutOfRangeException(nameof(query)),
         };
 
         /// <summary>The debug command's name: "led_test", "check_payload_crc_errors", ...</summary>
@@ -202,6 +249,10 @@ namespace ShimmerResearch.HostCore.Verisense
         public FactoryTestOutcome? Outcome { get; init; }
         /// <summary>The operation an operation result ends.</summary>
         public VerisenseOperation? Operation { get; init; }
+        /// <summary>The query a query result ends.</summary>
+        public VerisenseQuery? Query { get; init; }
+        /// <summary>Whether the device answered a query with a payload; false for a clock set, which it only ACKs, and for a query not complete.</summary>
+        public bool Answered { get; init; }
     }
 
     /// <summary>What a Verisense session call produced: the writes to make, in order, then the events.</summary>
@@ -212,7 +263,8 @@ namespace ShimmerResearch.HostCore.Verisense
     /// bootstrap (the production configuration read, then the operational one), streaming, the
     /// operational configuration's write (with the firmware's comms interlock and the Bluetooth-off
     /// guard), the logged data's transfer, and the operations (C ABI 23): the calibration blob read and
-    /// written, the MAX86xxx PPG LED test, the debug commands and the factory test report's run.
+    /// written, the MAX86xxx PPG LED test, the debug commands and the factory test report's run; and the
+    /// queries (C ABI 51): the device's status, its clock read and set, and its BLE link's parameters.
     /// </summary>
     /// <remarks>
     /// No I/O and no timers of its own: each call takes the monotonic time and returns the writes to
@@ -340,6 +392,30 @@ namespace ShimmerResearch.HostCore.Verisense
             return Drain(Native.shimmer_host_core_verisense_session_run_factory_test_report(Handle, Unsigned(hardwareMajor), Unsigned(hardwareMinor),
                 Unsigned(hardwareInternal), Unsigned(suite), (ulong)quietMs, (ulong)monotonicMs));
         }
+
+        // C ABI 51: the queries. Each from READY, one at a time with the operations, ending with one
+        // QueryResult, the state left as it was.
+
+        /// <summary>
+        /// Asks the device for what it answers at once: one <see cref="VerisenseEventKind.QueryResult"/>,
+        /// on its reply, on a NACK, or with nothing for 3 s.
+        /// </summary>
+        /// <exception cref="ArgumentException"><see cref="VerisenseQuery.SetTime"/>, which takes a time: <see cref="SetTime"/>.</exception>
+        /// <exception cref="ShimmerLibraryException">A query that is not one.</exception>
+        public VerisenseOutput Query(VerisenseQuery query, long monotonicMs)
+        {
+            if (query == VerisenseQuery.SetTime) throw new ArgumentException("a clock is set with SetTime, which takes the time", nameof(query));
+            return Drain(Native.shimmer_host_core_verisense_session_query(Handle, Unsigned((int)query), 0, (ulong)monotonicMs));
+        }
+
+        /// <summary>
+        /// Sets the device's clock to <paramref name="timeMs"/>: milliseconds since 1970 on the clock the
+        /// host means the device to keep, which its files are named and stamped by. One
+        /// <see cref="VerisenseEventKind.QueryResult"/>, on its ACK, a NACK, or with nothing for 3 s; a time
+        /// before 1970 is not sent, the result saying so.
+        /// </summary>
+        public VerisenseOutput SetTime(long timeMs, long monotonicMs) =>
+            Drain(Native.shimmer_host_core_verisense_session_query(Handle, Abi.VerisenseQuerySetTime, timeMs, (ulong)monotonicMs));
 
         /// <summary>A number for the library to range-check: a negative one is out of every range.</summary>
         private static uint Unsigned(int value) => value < 0 ? uint.MaxValue : (uint)value;
@@ -478,6 +554,14 @@ namespace ShimmerResearch.HostCore.Verisense
                         Operation = (VerisenseOperation)(int)v[0],
                         Complete = v[1] == 1,
                         DebugCommand = v[2] < 0 ? (VerisenseDebugCommand?)null : (VerisenseDebugCommand)(int)v[2],
+                        Text = text,
+                    },
+                    Abi.EventVerisenseQueryResult => new VerisenseEvent(VerisenseEventKind.QueryResult)
+                    {
+                        Query = (VerisenseQuery)(int)v[0],
+                        Complete = v[1] == 1,
+                        Answered = v[2] == 1,
+                        Data = bytes,
                         Text = text,
                     },
                     _ => throw new ShimmerLibraryException($"unknown Verisense event {kind} from the shimmer-host-core library"),

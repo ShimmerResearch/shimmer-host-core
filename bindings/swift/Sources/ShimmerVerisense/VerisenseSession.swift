@@ -174,6 +174,52 @@ public enum VerisensePpgLedTestFailure: Int32, CaseIterable, Sendable {
     }
 }
 
+/// What `VerisenseSession.query` asks the device for (SHIMMER_VERISENSE_QUERY_*, C ABI 51). Each
+/// one's reply is read with `VerisenseMessages.parsePayload`, as the kind named here.
+public enum VerisenseQuery: Int32, CaseIterable, Sendable {
+    /// The device's status (`VerisensePayloadKind.status`): its battery as the device measured it once
+    /// this connection, the same on every later read, its storage and its state.
+    case status = 0
+    /// The same status, the battery measured afresh: what a host that shows the battery while
+    /// connected asks for.
+    case status2 = 1
+    /// The device's clock (`VerisensePayloadKind.time`).
+    case time = 2
+    /// The clock set, by `VerisenseSession.setTime`: ACKed, with no payload.
+    case setTime = 3
+    /// The BLE link's ATT MTU, data length, connection interval and PHYs
+    /// (`VerisensePayloadKind.bleLinkParameters`). Not sent before firmware v1.04.023, nor where the
+    /// firmware is not known; over USB the device refuses it.
+    case bleLinkParameters = 4
+    /// Asks the device to speed the BLE link up: answered with the parameters as they still are and
+    /// what was asked for, so read them again for what the link then has. Sent as
+    /// `bleLinkParameters` is.
+    case bleLinkOptimisation = 5
+
+    /// The library's name for it: `ble_link_parameters`, ...
+    public var name: String {
+        switch self {
+        case .status: "status"
+        case .status2: "status2"
+        case .time: "time"
+        case .setTime: "set_time"
+        case .bleLinkParameters: "ble_link_parameters"
+        case .bleLinkOptimisation: "ble_link_optimisation"
+        }
+    }
+}
+
+/// How a `VerisenseSession` query ended: VERISENSE_QUERY_RESULT's.
+public struct VerisenseQueryResult: Equatable, Sendable {
+    public var query: VerisenseQuery
+    public var complete: Bool
+    /// The reply's payload, to read with `VerisenseMessages.parsePayload`; nil where the device gave
+    /// none: a clock set, or a query not complete.
+    public var payload: Data?
+    /// What was read, or why not.
+    public var message: String
+}
+
 /// The calibration blob `VerisenseSession.readCalibration` read: VERISENSE_CALIBRATION's.
 public struct VerisenseCalibrationRead: Equatable, Sendable {
     /// The blob's blocks; nil where the bytes do not read as a blob (the result says why).
@@ -264,6 +310,16 @@ extension Event {
         return VerisenseOperationResult(
             operation: operation, command: command, complete: values[1] == 1, message: message ?? "")
     }
+
+    /// VERISENSE_QUERY_RESULT's (C ABI 51).
+    public var verisenseQueryResult: VerisenseQueryResult? {
+        guard type == .verisenseQueryResult, values.count >= 3,
+            let query = VerisenseQuery(rawValue: Int32(values[0]))
+        else { return nil }
+        return VerisenseQueryResult(
+            query: query, complete: values[1] == 1, payload: values[2] == 1 ? packet ?? Data() : nil,
+            message: message ?? "")
+    }
 }
 
 /// A Verisense on one link (its BLE link, or a USB serial port), as the shimmer-host-core library
@@ -288,6 +344,10 @@ extension Event {
 /// `.verisenseFactoryTestReport`) come before it, after the session's own events of the same call.
 /// Another call while one runs, or one out of READY, fails the session, as any call out of place
 /// does.
+///
+/// And from READY, one at a time with the operations, `query` asks the device for what it answers at
+/// once (C ABI 51): its status, its clock, its BLE link's parameters; `setTime` sets its clock. Each
+/// ends with one `.verisenseQueryResult`, the state left as it was.
 ///
 /// Not thread-safe: one thread (or one actor) at a time.
 public final class VerisenseSession {
@@ -430,6 +490,28 @@ public final class VerisenseSession {
         return try call(monotonicMs, argumentError: outOfRange) { s, m in
             shimmer_host_core_verisense_session_run_factory_test_report(
                 s, major, minor, internalVersion, suiteCode, quietMs, m)
+        }
+    }
+
+    // MARK: The session's queries (C ABI 51)
+
+    /// Asks the device for what it answers at once, from READY: one `.verisenseQueryResult`, on its
+    /// reply, on a NACK, or with nothing for 3 s. Throws `ShimmerLibraryError.invalidArgument` for
+    /// `.setTime`, which takes a time: `setTime`.
+    public func query(_ query: VerisenseQuery, monotonicMs: UInt64? = nil) throws -> Output {
+        if query == .setTime {
+            throw ShimmerLibraryError.invalidArgument("a clock is set with setTime, which takes the time")
+        }
+        return try call(monotonicMs) { shimmer_host_core_verisense_session_query($0, UInt32(query.rawValue), 0, $1) }
+    }
+
+    /// Sets the device's clock, from READY, to `timeMs`: milliseconds since 1970 on the clock the host
+    /// means the device to keep, which its files are named and stamped by. One
+    /// `.verisenseQueryResult`, on its ACK, a NACK, or with nothing for 3 s; a time before 1970 is not
+    /// sent, the result saying so.
+    public func setTime(_ timeMs: Int64, monotonicMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs) {
+            shimmer_host_core_verisense_session_query($0, UInt32(SHIMMER_VERISENSE_QUERY_SET_TIME), timeMs, $1)
         }
     }
 

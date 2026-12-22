@@ -33,8 +33,8 @@ def replay(target, name: str, until: str) -> None:
             target.tick(m, w)
 
 
-def test_the_binding_is_at_abi_48() -> None:
-    assert _native.ABI_VERSION == 48 == _native.lib().shimmer_host_core_abi_version()
+def test_the_binding_and_the_library_agree_on_their_abi() -> None:
+    assert _native.ABI_VERSION == 51 == _native.lib().shimmer_host_core_abi_version()
 
 
 def test_the_module_has_one_label() -> None:

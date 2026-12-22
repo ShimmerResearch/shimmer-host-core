@@ -1,7 +1,8 @@
 """A Verisense on one link, and its connection's retries, run by the shimmer-host-core library
 through its C ABI (C ABI 20): its bootstrap, streaming, the operational configuration's write and
 the logged data's transfer; and from C ABI 23 its operations: the calibration blob read and
-written, the MAX86xxx PPG LED test, the debug commands and the factory test report's run."""
+written, the MAX86xxx PPG LED test, the debug commands and the factory test report's run; and from
+C ABI 51 its queries: the device's status, its clock read and set, and its BLE link's parameters."""
 
 from __future__ import annotations
 
@@ -58,6 +59,10 @@ class VerisenseEventType(enum.Enum):
     OPERATION_RESULT = _native.EVENT_VERISENSE_OPERATION_RESULT
     """An operation's end, after its other events: the ``operation`` (and for a debug command its
     ``debug_command``), ``complete`` and ``message``, what happened or why not."""
+    QUERY_RESULT = _native.EVENT_VERISENSE_QUERY_RESULT
+    """A query's end: the ``query``, ``complete``, the reply's ``payload`` (None where the device gave
+    none: a clock set, or a query not complete) and ``message``, what was read or why not. The
+    session goes on either way."""
 
 
 class VerisenseSessionRequest(enum.IntEnum):
@@ -82,6 +87,35 @@ class VerisenseOperation(enum.IntEnum):
     @property
     def library_name(self) -> str:
         """The library's name for it ("read_calibration"), the same in every binding."""
+        return self.name.lower()
+
+
+class VerisenseQuery(enum.IntEnum):
+    """What ``VerisenseSession.query`` asks the device for, and a QUERY_RESULT names (C ABI 51). Each
+    one's reply is read with ``VerisenseMessages.parse_payload``, as the kind named here."""
+
+    STATUS = _native.VERISENSE_QUERY_STATUS
+    """The device's status (``VerisensePayloadKind.STATUS``): its battery as the device measured it
+    once this connection, the same on every later read, its storage and its state."""
+    STATUS2 = _native.VERISENSE_QUERY_STATUS2
+    """The same status, the battery measured afresh: what a host that shows the battery while
+    connected asks for."""
+    TIME = _native.VERISENSE_QUERY_TIME
+    """The device's clock (``VerisensePayloadKind.TIME``)."""
+    SET_TIME = _native.VERISENSE_QUERY_SET_TIME
+    """The clock set, by ``VerisenseSession.set_time``: ACKed, with no payload."""
+    BLE_LINK_PARAMETERS = _native.VERISENSE_QUERY_BLE_LINK_PARAMETERS
+    """The BLE link's ATT MTU, data length, connection interval and PHYs
+    (``VerisensePayloadKind.BLE_LINK_PARAMETERS``). Not sent before firmware v1.04.023, nor where the
+    firmware is not known; over USB the device refuses it."""
+    BLE_LINK_OPTIMISATION = _native.VERISENSE_QUERY_BLE_LINK_OPTIMISATION
+    """Asks the device to speed the BLE link up: answered with the parameters as they still are and
+    what was asked for, so read them again for what the link then has. Sent as BLE_LINK_PARAMETERS
+    is."""
+
+    @property
+    def library_name(self) -> str:
+        """The library's name for it ("ble_link_parameters"), the same in every binding."""
         return self.name.lower()
 
 
@@ -172,7 +206,8 @@ class VerisenseSessionEvent:
     cause: Optional[VerisenseCause] = None
     index: Optional[int] = None
     payload: Optional[bytes] = None
-    """STREAM's and SYNC_DATA's payload; CALIBRATION's blob; DEBUG_REPLY's reply."""
+    """STREAM's and SYNC_DATA's payload; CALIBRATION's blob; DEBUG_REPLY's reply; QUERY_RESULT's, None
+    where the device gave none."""
     payloads: Optional[int] = None
     production: Optional[dict[str, Union[float, str]]] = None
     """READY's production configuration, its fields as ``VerisenseMessages.parse_payload`` reads one."""
@@ -194,6 +229,8 @@ class VerisenseSessionEvent:
     """FACTORY_TEST_REPORT_TEXT's next part of the report; FACTORY_TEST_REPORT's whole report."""
     outcome: Optional[FactoryTestOutcome] = None
     """FACTORY_TEST_REPORT's outcome."""
+    query: Optional[VerisenseQuery] = None
+    """QUERY_RESULT's query."""
 
 
 @dataclass
@@ -225,6 +262,10 @@ class VerisenseSession:
     ``write_calibration``, ``max86xxx_led_test``, ``debug_command`` and ``run_factory_test_report``.
     Each ends with one OPERATION_RESULT, the state left as it was; its other events come before it.
     Another call while one runs fails the session, as any call out of place does.
+
+    And from READY, one at a time with the operations, its queries (C ABI 51): ``query`` asks the
+    device for what it answers at once (its status, its clock, its BLE link's parameters) and
+    ``set_time`` sets its clock. Each ends with one QUERY_RESULT, the state left as it was.
 
     Not thread-safe: one thread at a time. One object serves one link; close it when done (or use
     it as a context manager)."""
@@ -348,6 +389,30 @@ class VerisenseSession:
         return self._call(
             lambda s, m: self._lib.shimmer_host_core_verisense_session_run_factory_test_report(
                 s, *numbers, quiet, m
+            ),
+            monotonic_ms,
+        )
+
+    def query(self, query: VerisenseQuery, monotonic_ms: Optional[int] = None) -> VerisenseSessionOutput:
+        """Asks the device for what it answers at once: one QUERY_RESULT, on its reply, on a NACK, or
+        with nothing for 3 s. Raises ValueError for a code that is not a query, and for SET_TIME,
+        which takes a time: ``set_time``."""
+        if query == VerisenseQuery.SET_TIME:
+            raise ValueError("a clock is set with set_time, which takes the time")
+        code = _native.unsigned(query)
+        return self._call(
+            lambda s, m: self._lib.shimmer_host_core_verisense_session_query(s, code, 0, m), monotonic_ms
+        )
+
+    def set_time(self, time_ms: int, monotonic_ms: Optional[int] = None) -> VerisenseSessionOutput:
+        """Sets the device's clock to ``time_ms``: milliseconds since 1970 on the clock the host means
+        the device to keep, which its files are named and stamped by. One QUERY_RESULT, on its ACK, a
+        NACK, or with nothing for 3 s; a time before 1970 is not sent, the result saying so."""
+        if not -(1 << 63) <= time_ms < 1 << 63:
+            raise ValueError(f"{time_ms} is out of range")
+        return self._call(
+            lambda s, m: self._lib.shimmer_host_core_verisense_session_query(
+                s, int(VerisenseQuery.SET_TIME), time_ms, m
             ),
             monotonic_ms,
         )
@@ -476,6 +541,10 @@ class VerisenseSession:
             command = VerisenseDebugCommand(int(v[2])) if operation is VerisenseOperation.DEBUG_COMMAND else None
             return VerisenseSessionEvent(
                 t, operation=operation, debug_command=command, complete=v[1] == 1, message=message
+            )
+        if t is VerisenseEventType.QUERY_RESULT:
+            return VerisenseSessionEvent(
+                t, query=VerisenseQuery(int(v[0])), complete=v[1] == 1, payload=payload, message=message
             )
         return VerisenseSessionEvent(t, message=message)
 

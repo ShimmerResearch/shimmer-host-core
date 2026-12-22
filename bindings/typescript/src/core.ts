@@ -6,7 +6,7 @@
  */
 
 /** The ABI version this binding is written for: SHIMMER_HOST_CORE_ABI_VERSION. */
-export const ABI_VERSION = 48;
+export const ABI_VERSION = 51;
 
 /** What `device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to SHIMMER_LOGANDSTREAM_DEVICE_EXPANSION_BOARD_SPECIAL,
  * 1 to 8 in this order. */
@@ -1042,6 +1042,9 @@ export interface Core {
     quietMs: number,
     monotonicMs: number,
   ): number;
+  /** ABI 51: a query from READY, ending with one VERISENSE_QUERY_RESULT; `timeMs` what SET_TIME sets,
+   * else ignored. ERROR_ARGUMENT for a code that is not a query. */
+  verisenseSessionQuery(s: Handle, query: number, timeMs: number, monotonicMs: number): number;
 
   /** Whether a host tries a Verisense connection again (ABI 20), across its sessions. */
   verisenseConnectRetryNew(retries: number): Handle;

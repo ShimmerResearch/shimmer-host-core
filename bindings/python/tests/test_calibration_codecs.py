@@ -36,7 +36,7 @@ def test_the_imu_codes_are_the_header_s() -> None:
             defined[fields[1]] = int(fields[2].strip("()"))
     for imu in Imu:
         assert defined[f"SHIMMER_LOGANDSTREAM_IMU_{imu.name}"] == imu.value
-    assert _native.ABI_VERSION == 48
+    assert _native.ABI_VERSION == 51
 
 
 def test_a_two_record_dump_goes_round_unchanged() -> None:
