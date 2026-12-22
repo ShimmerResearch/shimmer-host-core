@@ -204,11 +204,16 @@ test("the recorded sensor sends a stream in whole packets, so a stop after all o
   const sensor = new TraceSensor(lib, [recorded]);
   const received: number[] = [];
   await sensor.open((bytes) => received.push(...bytes), () => {});
+  // Waits for the bytes, however slow the machine, then a little longer for any that should not come.
+  const arrived = async (count: number) => {
+    for (let waited = 0; received.length < count && waited < 5000; waited += 20) await sleep(20);
+    await sleep(40);
+  };
   await sensor.write(new Uint8Array([0x07]));
-  await sleep(60);
+  await arrived(1 + 20 * 5);
   assert.equal(received.length, 1 + 20 * 5, "the ACK and 20 whole packets");
   await sensor.write(new Uint8Array([0x20]));
-  await sleep(40);
+  await arrived(1 + 20 * 5 + 1);
   // The STOP's ACK, not the rest of a packet; with no checksum asked for on this link, a bare ACK.
   assert.deepEqual(received.slice(1 + 20 * 5), [0xff], "the STOP's ACK, not the rest of a packet");
   await sensor.close();
