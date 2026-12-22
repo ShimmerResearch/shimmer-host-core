@@ -182,9 +182,10 @@ checks.
 - **A dry run:** run the workflow by hand on a branch (`gh workflow run "Release Python" --ref main`).
   It builds and tests the wheels and releases nothing.
 - **A rehearsal:** run it by hand on the tag with `test_pypi`. It also uploads the wheels to TestPyPI.
-- **Attestations are off** while this repository is private. An attestation would put the
-  repository's name in Sigstore's public log, and PyPI would link to a repository its readers can't
-  open. Turn them on, the action's default, once the repository is public.
+- **Attestations are on.** Each wheel is uploaded with a signed statement that
+  `release-python.yml`, in this repository, published it (PEP 740). PyPI shows it on the file's
+  page, with a link to the repository. It says who published the wheel, not how it was built.
+  Sigstore's public log keeps each one for good, a TestPyPI rehearsal's included.
 - **`python-v0.1.0` predates the workflow,** so it stays a GitHub Release only. The first version on
   PyPI is the next one.
 

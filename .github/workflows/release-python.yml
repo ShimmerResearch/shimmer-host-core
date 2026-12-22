@@ -290,7 +290,7 @@ jobs:
           # A rehearsal may be run again on a version TestPyPI already has.
           skip-existing: true
           # As for PyPI, below.
-          attestations: false
+          attestations: true
 
   pypi:
     name: Upload the published release's wheels to PyPI
@@ -322,7 +322,7 @@ jobs:
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           packages-dir: dist/
-          # The repository is private. An attestation would put its name and this workflow's in
-          # Sigstore's public log, and PyPI would link to a repository its readers cannot open.
-          # Turn this on (the action's default) once the repository is public.
-          attestations: false
+          # Each wheel is uploaded with a signed statement that this workflow, in this repository,
+          # published it (PEP 740). PyPI shows it on the file's page, and Sigstore's public log
+          # keeps it for good. It needs only the id-token permission above.
+          attestations: true
