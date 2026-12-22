@@ -191,19 +191,26 @@ checks.
 
 **Set up once, before the first upload:**
 
-1. **The project's owner on PyPI:** a maintainer's own account for now, and the company's later
-   (decided 2026-12-22, DEV-1753). PyPI requires two-factor authentication on it. Once the project
-   exists, add a second owner, so that the project does not rest on one sign-in. Then move it to
-   the company's account when that is ready.
-2. **A pending trusted publisher,** registered on PyPI (Account → Publishing) by that account:
+1. **The project's owner on PyPI:** the company's PyPI organisation, not a person's account
+   (decided 2026-12-22, DEV-1753). PyPI has to approve the organisation, and nothing is uploaded
+   until it has. PyPI refuses uploads from a company organisation that has no paid seat. Give the
+   organisation a second owner, so that it does not rest on one sign-in.
+2. **A pending trusted publisher,** registered by an owner of that organisation on the
+   organisation's own page (Your organizations → Manage → Publishing):
    - PyPI project name `shimmer-host-core`;
-   - owner `ShimmerResearch`: the GitHub organisation, whichever PyPI account registers it;
+   - owner `ShimmerResearch`: the GitHub organisation, not the PyPI one;
    - repository `shimmer-host-core`;
    - workflow `release-python.yml`;
    - environment `pypi`.
 
-   The first upload creates the project, owned by that account. A pending publisher does not
-   reserve the name: until that upload, anyone can still register `shimmer-host-core`.
+   The first upload creates the project, owned by the organisation. Registered on a person's
+   account instead, the project would be that person's. PyPI takes these settings only once, so
+   remove any registration of them on a person's account first. Whoever registers it must still be
+   an owner of the organisation at the first upload, or PyPI drops the registration.
+
+   A pending publisher does not reserve the name: until that upload, anyone can still register
+   `shimmer-host-core`. PyPI deletes one that has not been used within 30 days, so register it
+   shortly before the first upload.
 
    To rehearse, register the same on TestPyPI, with environment `testpypi`. TestPyPI is a separate
    site with its own accounts, so this needs a TestPyPI account too.
