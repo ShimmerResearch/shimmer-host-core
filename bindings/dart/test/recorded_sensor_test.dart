@@ -4,7 +4,6 @@
 // LED, a status it pushes and its configuration read back as written. As the TypeScript binding's
 // traceSensor tests check it.
 
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:shimmer_host_core/logandstream.dart';
@@ -13,8 +12,7 @@ import 'package:test/test.dart';
 
 import 'trace_format.dart';
 
-String trace(String name, [String dir = 'traces']) =>
-    (dir == 'traces' ? traceFile(name) : File('../../conformance/$dir/$name.trace')).readAsStringSync();
+String trace(String name) => traceFile(name).readAsStringSync();
 
 Future<void> sleep(int ms) => Future.delayed(Duration(milliseconds: ms));
 
