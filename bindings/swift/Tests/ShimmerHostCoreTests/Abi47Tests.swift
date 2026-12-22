@@ -13,7 +13,7 @@ private let bank = Data([0x02, 0xA0, 0x10, 0x40, 0x40, 0x2D, 0x00, 0x00, 0x02, 0
 @Suite struct Abi47Tests {
     @Test func theBindingsCodesAreTheHeaders() throws {
         // SHIMMER_LOGANDSTREAM_NAME_PLATFORM_ and SHIMMER_IF820_REASON_, as the header numbers them.
-        #expect(libraryAbiVersion() == 47)
+        #expect(libraryAbiVersion() == 48)
         let text = try String(
             contentsOf: repository.appendingPathComponent("include/shimmer_host_core.h"), encoding: .utf8)
         func defined(_ name: String) -> Int32? {
@@ -30,7 +30,7 @@ private let bank = Data([0x02, 0xA0, 0x10, 0x40, 0x40, 0x2D, 0x00, 0x00, 0x02, 0
         #expect(If820Unsupported.allCases.map(\.rawValue) == [
             defined("SHIMMER_IF820_REASON_NONE"), defined("SHIMMER_IF820_REASON_UNKNOWN"),
             defined("SHIMMER_IF820_REASON_NOT_SHIMMER3R"), defined("SHIMMER_IF820_REASON_NOT_LOGANDSTREAM"),
-            defined("SHIMMER_IF820_REASON_FIRMWARE_TOO_OLD"),
+            defined("SHIMMER_IF820_REASON_FIRMWARE_TOO_OLD"), defined("SHIMMER_IF820_REASON_BUILD_NOT_REPORTED"),
         ])
     }
 

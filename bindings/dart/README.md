@@ -211,7 +211,7 @@ Windows with LLVM's libclang (`LIBCLANG`), which also needs the clang options `-
 (LLVM's `lib/clang/<version>`) to find `stdint.h` where Visual Studio's headers are not installed
 (`test-runs/2026-12-11-windows11-laptop-dart-native-regenerated.md`).
 
-The binding is at C ABI 47 (`bindingAbiVersion`), and refuses a library of any other version: each
+The binding is at C ABI 48 (`bindingAbiVersion`), and refuses a library of any other version: each
 class that makes a handle in the core checks it first. Beside `LogAndStreamProtocol`,
 `SdDataFile`, `If820Update` and the Verisense classes, it has:
 
@@ -263,6 +263,12 @@ class that makes a handle in the core checks it first. Beside `LogAndStreamProto
   `if820UnsupportedReason` gives why a module may not be updated as an `If820Unsupported`; and
   `namesPlatform`, on the protocol and the dock, gives the `NamePlatform` that wrote the name
   record read;
+- C ABI 48. `bluetoothModuleLabel(text)`, on the protocol and the dock, names the Bluetooth module
+  as every app shows it (`IF820 v1.4.18.18 test_249`); `if820ModuleBuild(banner)` reads the
+  Infineon test build the module runs; `if820UpdateOffered(...)` and `if820UpdateInstalled(...)`
+  say whether an image is an update for the module and when the module runs it; and
+  `if820UnsupportedFor(testBuild:)` and `if820UnsupportedReasonFor(testBuild:)` refuse a test
+  build's image to a Shimmer3R before LogAndStream v1.01.027 (`buildNotReported`);
 - the files written beside a data file (C ABI 22). `FileRecords.parseEventFile`,
   `parseAudioWavHeader` and `parseAudioFingerprintFile` read each into records of named fields,
   and throw `Refused` with the reason for a file that does not read. `SdCompanionKind.all` lists

@@ -50,7 +50,8 @@ Each request ends with one result: complete, refused with the device's error, un
 - **`write_expansion_board_id`** writes the expansion board's identity page (WRITE CARD_ID, up to 16
   bytes), then reads it back and takes the board into the model. A read-back that is not the bytes
   written ends it MALFORMED_REPLY, its text saying what was written and what read back.
-- **`read_bluetooth_module_version`**.
+- **`read_bluetooth_module_version`**. `dock_bluetooth_module_label` (C ABI 48) names the module
+  from its text, as over Bluetooth (`docs/SHIMMER3_BLUETOOTH_SESSION.md`, "The module's label").
 - **`enter_bootloader`** reboots a Shimmer3R into its bootloader in a number of seconds, or cancels
   that (WRITE ENTER_BOOTLOADER). Only a Shimmer3R from LogAndStream v1.00.027 has it. On others it
   is not sent, and ends BAD_CMD, which they would answer.

@@ -799,6 +799,104 @@ fn the_update_is_offered_only_to_an_older_if820() {
     assert_eq!(module_version("RN4678 V1.23"), None);
 }
 
+const V16: &str = "CYW20820 app=v01.04.16.16, stack=0x00000000, protocol=0x0104, hardware=0xf1";
+const V18: &str = "CYW20820 app=v01.04.18.18, stack=0x00000233, protocol=0x0104, hardware=0x50";
+const V18_TEST_254: &str =
+    "CYW20820 app=v01.04.18.18, stack=0x00000233, protocol=0x0104, hardware=0x50, build=test_254";
+const V18_TEST_249: &str =
+    "CYW20820 app=v01.04.18.18, stack=0x00000233, protocol=0x0104, hardware=0x50, build=test_249";
+const V19: &str = "CYW20820 app=v01.04.19.19, stack=0x00000233, protocol=0x0104, hardware=0x50";
+
+/// The test build's name is the one the Shimmer3R adds last (LogAndStream v1.01.027); a public
+/// release, an older release's line and another module have none.
+#[test]
+fn a_test_build_is_named_by_the_banner() {
+    assert_eq!(module_build(V18_TEST_249).as_deref(), Some("test_249"));
+    assert_eq!(module_version(V18_TEST_249).as_deref(), Some("1.4.18.18"));
+    assert_eq!(module_build(V18), None);
+    assert_eq!(module_build("CYW20820 app=v01.04.18.18"), None);
+    assert_eq!(module_build("CYW20820 app=v01.04.18.18, build="), None);
+    assert_eq!(module_build("CYW20820 app=v01.04.18.18, build=test_251\0\0\0").as_deref(), Some("test_251"));
+    assert_eq!(module_build("RN4678 V1.23, build=test_249"), None);
+}
+
+/// An image names its version, its test build (None for a public release) and the builds of that
+/// version it replaces ("release" for the public one). Test builds can't be ordered by name, so
+/// a build of the image's own version is updated only when the image lists it.
+#[test]
+fn a_same_version_module_is_offered_a_build_only_where_the_image_replaces_it() {
+    let replaces = ["release", "test_254"];
+    let test_249 = |banner: &str| update_offered(banner, "1.4.18.18", Some("test_249"), &replaces);
+    assert!(test_249(V16), "an older version is always offered");
+    assert!(test_249(V18), "the public release, listed");
+    assert!(test_249(V18_TEST_254), "test_254, listed");
+    assert!(!test_249(V18_TEST_249), "the image's own build");
+    assert!(
+        !test_249("CYW20820 app=v01.04.18.18, stack=0x00000233, protocol=0x0104, hardware=0x50, build=test_251"),
+        "test_251, not listed"
+    );
+    assert!(!test_249(V19), "a newer version is never offered an older one");
+    assert!(!test_249("RN4678 V1.23 06/30/2021 (c)Microchip Technology Inc"));
+    assert!(!test_249(""));
+
+    // A public release replacing test builds of its own version.
+    let release = |banner: &str| update_offered(banner, "1.4.18.18", None, &["test_254"]);
+    assert!(release(V18_TEST_254));
+    assert!(!release(V18_TEST_249));
+    assert!(!release(V18));
+
+    // Without a list, an image is offered only to an older version, as update_available.
+    assert!(!update_offered(V18, "1.4.18.18", Some("test_249"), &[]));
+    assert!(!update_available(V18_TEST_254, "1.4.18.18"));
+    assert!(update_available(V16, "1.4.18.18"));
+    // Names are taken whole: spaces around a list entry are ignored, case is not.
+    assert!(update_offered(V18_TEST_254, "1.4.18.18", Some("test_249"), &[" test_254 "]));
+    assert!(!update_offered(V18_TEST_254, "1.4.18.18", Some("test_249"), &["TEST_254"]));
+}
+
+/// An update has taken once the module reports the image's version and build: the same version on
+/// another build is the old image still running.
+#[test]
+fn an_update_has_taken_when_the_module_runs_the_images_version_and_build() {
+    assert!(update_installed(V18_TEST_249, "1.4.18.18", Some("test_249")));
+    assert!(!update_installed(V18_TEST_254, "1.4.18.18", Some("test_249")));
+    assert!(!update_installed(V18, "1.4.18.18", Some("test_249")));
+    assert!(!update_installed(V16, "1.4.18.18", Some("test_249")));
+    assert!(update_installed(V18, "1.4.18.18", None));
+    assert!(!update_installed(V18_TEST_254, "1.4.18.18", None));
+    assert!(update_installed(V19, "1.4.18.18", None), "a newer version has taken too");
+    assert!(!update_installed("", "1.4.18.18", None));
+}
+
+/// A test build's image needs LogAndStream v1.01.027 or later, which names the build the module
+/// runs: before it a module on that build reads as the public release, so the update would be
+/// offered again once it had run. Any other image keeps v1.01.022.
+#[test]
+fn a_test_build_needs_a_sensor_that_names_the_build() {
+    assert_eq!(MIN_SENSOR_FIRMWARE_FOR_BUILD, (1, 1, 27));
+    let s3r = |v: (u16, u8, u8), build: bool| {
+        unsupported_reason_for(Some(SHIMMER_3R), Some(LOGANDSTREAM), Some(v), build)
+    };
+    assert_eq!(s3r((1, 1, 26), true), Some(Unsupported::BuildNotReported));
+    assert_eq!(s3r((1, 1, 22), true), Some(Unsupported::BuildNotReported));
+    assert_eq!(s3r((1, 1, 27), true), None);
+    assert_eq!(s3r((1, 1, 26), false), None);
+    assert_eq!(s3r((1, 1, 21), true), Some(Unsupported::FirmwareTooOld));
+    assert_eq!(Unsupported::BuildNotReported as i32, 5);
+    assert_eq!(
+        unsupported_for(Some(SHIMMER_3R), Some(LOGANDSTREAM), Some((1, 1, 26)), true).as_deref(),
+        Some(
+            "the module update needs LogAndStream v1.01.027 or later on the sensor, \
+             the first that names the module's test build"
+        )
+    );
+    assert_eq!(unsupported_for(Some(SHIMMER_3R), Some(LOGANDSTREAM), Some((1, 1, 26)), false), None);
+    assert_eq!(
+        unsupported_reason_for(Some(SHIMMER_3), Some(LOGANDSTREAM), Some((1, 1, 30)), true),
+        Some(Unsupported::NotShimmer3R)
+    );
+}
+
 /// A Shimmer3R on LogAndStream v1.01.022 or later may be updated.
 #[test]
 fn a_shimmer3r_on_v1_01_022_or_later_may_be_updated() {

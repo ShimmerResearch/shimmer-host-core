@@ -121,6 +121,13 @@ input's edges, each with its own time) and a Shimmer3R's audio recording:
   module image is checked against; `getIf820UnsupportedReason()` gives why a module may not be
   updated as an `If820Unsupported`; and `getNamesPlatform()`, on the protocol and the dock, gives
   the `NamePlatform` that wrote the name record read.
+- **C ABI 48,** shared with the Java binding: `bluetoothModuleLabel(text)`, on the protocol and the
+  dock, names the Bluetooth module as every app shows it (`IF820 v1.4.18.18 test_249`);
+  `if820ModuleBuild(banner)` reads the Infineon test build the module runs;
+  `If820Update.updateOffered(banner, version, build, replaces...)` and `updateInstalled(banner,
+  version, build)` say whether an image is an update for the module and when the module runs it;
+  and `getIf820Unsupported(testBuild)` and `getIf820UnsupportedReason(testBuild)` refuse a test
+  build's image to a Shimmer3R before LogAndStream v1.01.027 (`BUILD_NOT_REPORTED`).
 - **The files written beside a data file:** `FileRecords.parseEventFile`, `parseAudioWavHeader`
   (with the whole file's length, where it is known) and `parseAudioFingerprintFile` give a file's
   records with their fields by key, or `getRefusal()` for a file that does not read.

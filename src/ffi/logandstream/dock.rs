@@ -68,6 +68,8 @@ pub struct ShimmerLogAndStreamDock {
     current_record: Vec<u8>,
     /// The text last asked of a name, or why this firmware has no record.
     current_name_text: CString,
+    /// The Bluetooth module's label last asked for (ABI 48).
+    current_module_label: CString,
     /// The calibrations as dock_calibration_count last listed them, the warnings as
     /// dock_calibration_warning_count last found them, and the text and values last asked of a
     /// calibration (ABI 36).
@@ -173,6 +175,7 @@ pub extern "C" fn shimmer_host_core_logandstream_dock_new() -> *mut ShimmerLogAn
         current_names_problem: CString::default(),
         current_record: Vec::new(),
         current_name_text: CString::default(),
+        current_module_label: CString::default(),
         calibrations: Vec::new(),
         calibration_warnings: Vec::new(),
         current_calibration_text: CString::default(),
@@ -396,6 +399,31 @@ pub extern "C" fn shimmer_host_core_logandstream_dock_read_bluetooth_module_vers
 ) -> i32 {
     dock_input(d, |d| {
         d.read_bluetooth_module_version(Time::new(monotonic_ms, wall_ms))
+    })
+}
+
+/// ABI 48. The Bluetooth module's label from the text dock_read_bluetooth_module_version gave, as
+/// bluetooth_module_label: null for an empty text and a null string. Valid until the next call to
+/// this function.
+///
+/// # Safety
+/// `text` must be null or a NUL-terminated string.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_host_core_logandstream_dock_bluetooth_module_label(
+    d: *mut ShimmerLogAndStreamDock,
+    text: *const c_char,
+) -> *const c_char {
+    let Some(text) = host_str(text) else {
+        return ptr::null();
+    };
+    with(d, ptr::null(), |d| {
+        match crate::logandstream::bluetooth_module::label(text) {
+            Some(label) => {
+                d.current_module_label = c_string(&label);
+                d.current_module_label.as_ptr()
+            }
+            None => ptr::null(),
+        }
     })
 }
 

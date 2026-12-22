@@ -770,6 +770,14 @@
  * text; if820_update_available says whether an image of a version is an update for that module
  * (only for an older IF820); and if820_crc32 (ABI 47) is the CRC-32 VERIFY carries, to check a
  * downloaded image against what its source says of it.
+ * An image may be an Infineon test build (ABI 48). Every build of one EZ-Serial version reports
+ * the same version, and a Shimmer3R from LogAndStream v1.01.027 adds the build's name to the
+ * text (", build=test_249"), which if820_module_build reads. if820_update_offered takes the
+ * image's version, build and the builds of its own version it replaces (test builds can't be put
+ * in order by name); if820_update_installed says when the module runs the image; and
+ * if820_unsupported_reason_for and if820_unsupported_for refuse a test build's image to a sensor
+ * before v1.01.027, which would not name the build. logandstream_bluetooth_module_label (and the
+ * dock's) is the module's name as every host shows it: "IF820 v1.4.18.18 test_249".
  *
  * Reconnecting after a lost link (ABI 33). A device out of range or switched off ends the link; a
  * host reconnects by the platform's id for the same device (BLE) or by reopening the same serial
@@ -1695,7 +1703,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_HOST_CORE_ABI_VERSION 47
+#define SHIMMER_HOST_CORE_ABI_VERSION 48
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -1980,6 +1988,11 @@ int32_t shimmer_host_core_logandstream_start_factory_test(ShimmerLogAndStream *p
 /* ABI 10 */
 int32_t shimmer_host_core_logandstream_read_bluetooth_module_version(ShimmerLogAndStream *protocol,
                                                            uint64_t monotonic_ms, uint64_t wall_ms);
+/* ABI 48. The module's label from that text, as every host shows it: "IF820 v1.4.18.18 test_249",
+   "RN4678 v1.23"; a text no rule knows as it came, on one line. NULL for an empty text (no module
+   read) and a NULL string. Valid until the next call to this function. */
+const char *shimmer_host_core_logandstream_bluetooth_module_label(ShimmerLogAndStream *protocol,
+                                                                  const char *text);
 int32_t shimmer_host_core_logandstream_toggle_led(ShimmerLogAndStream *protocol, uint64_t monotonic_ms,
                                         uint64_t wall_ms);
 int32_t shimmer_host_core_logandstream_update_sd_log_config(ShimmerLogAndStream *protocol,
@@ -2575,6 +2588,8 @@ const char *shimmer_host_core_if820_unsupported(ShimmerLogAndStream *protocol);
 #define SHIMMER_IF820_REASON_NOT_SHIMMER3R 2     /* the update is for a Shimmer3R only */
 #define SHIMMER_IF820_REASON_NOT_LOGANDSTREAM 3  /* a Shimmer3R on firmware other than LogAndStream */
 #define SHIMMER_IF820_REASON_FIRMWARE_TOO_OLD 4  /* a Shimmer3R on LogAndStream before v1.01.022 */
+#define SHIMMER_IF820_REASON_BUILD_NOT_REPORTED 5 /* ABI 48: a test build's image, and a Shimmer3R
+                                                     on LogAndStream before v1.01.027 */
 /* SHIMMER_IF820_REASON_*; SHIMMER_ERROR_ARGUMENT for a null handle */
 int32_t shimmer_host_core_if820_unsupported_reason(ShimmerLogAndStream *protocol);
 /* ABI 47. The CRC-32 (IEEE) of len bytes, the one VERIFY carries: what a host checks a downloaded
@@ -2585,6 +2600,23 @@ const char *shimmer_host_core_if820_module_version(ShimmerLogAndStream *protocol
                                                       const char *banner);
 /* 1 or 0 */
 int32_t shimmer_host_core_if820_update_available(const char *banner, const char *latest);
+/* ABI 48. As if820_unsupported_reason and if820_unsupported, for an image that is a test build
+   when test_build is 1: one needs LogAndStream v1.01.027 or later
+   (SHIMMER_IF820_REASON_BUILD_NOT_REPORTED), any other v1.01.022 or later */
+int32_t shimmer_host_core_if820_unsupported_reason_for(ShimmerLogAndStream *protocol, int32_t test_build);
+const char *shimmer_host_core_if820_unsupported_for(ShimmerLogAndStream *protocol, int32_t test_build);
+/* ABI 48. The test build an IF820 runs ("test_249"); NULL for a public release or another module */
+const char *shimmer_host_core_if820_module_build(ShimmerLogAndStream *protocol, const char *banner);
+/* ABI 48. 1 if an image of version, build (NULL for a public release) is an update for the
+   module: always for an older version, never for a newer one, and for the same version only when
+   the build it runs is in replaces (comma-separated, "release" for the public one) and is not the
+   image's own. 0 if not; SHIMMER_ERROR_ARGUMENT for a NULL banner or version */
+int32_t shimmer_host_core_if820_update_offered(const char *banner, const char *version,
+                                               const char *build, const char *replaces);
+/* ABI 48. 1 once the module runs the image (a newer version, or the same version and build), 0 if
+   not; SHIMMER_ERROR_ARGUMENT for a NULL banner or version */
+int32_t shimmer_host_core_if820_update_installed(const char *banner, const char *version,
+                                                 const char *build);
 
 /* ABI 33: reconnecting after a lost link (above) */
 typedef struct ShimmerReconnector ShimmerReconnector;
@@ -2719,6 +2751,9 @@ int32_t shimmer_host_core_logandstream_dock_write_expansion_board_memory(Shimmer
 int32_t shimmer_host_core_logandstream_dock_read_bluetooth_module_version(ShimmerLogAndStreamDock *dock,
                                                                 uint64_t monotonic_ms,
                                                                 uint64_t wall_ms);
+/* ABI 48. As logandstream_bluetooth_module_label, from the text the dock read gave */
+const char *shimmer_host_core_logandstream_dock_bluetooth_module_label(ShimmerLogAndStreamDock *dock,
+                                                                       const char *text);
 /* suite 0 to 3 */
 int32_t shimmer_host_core_logandstream_dock_start_factory_test(ShimmerLogAndStreamDock *dock, uint32_t suite,
                                                      uint64_t monotonic_ms, uint64_t wall_ms);

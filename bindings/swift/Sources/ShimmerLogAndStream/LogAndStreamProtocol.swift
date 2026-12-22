@@ -734,6 +734,38 @@ public final class LogAndStreamProtocol {
         banner.withCString { string(shimmer_host_core_if820_module_version(p, $0)) }
     }
 
+    /// Why this device's Bluetooth module may not take an image (C ABI 48), as `if820Unsupported`,
+    /// for an image that is a test build when `testBuild`: one needs LogAndStream v1.01.027 or
+    /// later, the first that names the build the module runs; any other v1.01.022 or later. Nil if
+    /// it may.
+    public func if820Unsupported(testBuild: Bool) -> String? {
+        string(shimmer_host_core_if820_unsupported_for(p, testBuild ? 1 : 0))
+    }
+
+    /// `if820Unsupported(testBuild:)`'s reason as a code (C ABI 48).
+    public func if820UnsupportedReason(testBuild: Bool) throws -> If820Unsupported {
+        let reason = shimmer_host_core_if820_unsupported_reason_for(p, testBuild ? 1 : 0)
+        try check(reason)
+        guard let known = If820Unsupported(rawValue: reason) else {
+            throw ShimmerLibraryError.refusedCall(reason)
+        }
+        return known
+    }
+
+    /// The Infineon test build an IF820 runs, from its banner (C ABI 48): "test_249" for
+    /// `..., build=test_249`, which LogAndStream v1.01.027 and later add. Nil for a public release
+    /// and for another module.
+    public func if820ModuleBuild(_ banner: String) -> String? {
+        banner.withCString { string(shimmer_host_core_if820_module_build(p, $0)) }
+    }
+
+    /// The Bluetooth module's label, as every app shows it (C ABI 48), from
+    /// `readBluetoothModuleVersion`'s text: "IF820 v1.4.18.18 test_249", "RN4678 v1.23". A text no
+    /// rule knows comes back as it came, on one line; nil for an empty text (no module read).
+    public func bluetoothModuleLabel(_ text: String) -> String? {
+        text.withCString { string(shimmer_host_core_logandstream_bluetooth_module_label(p, $0)) }
+    }
+
     /// Why `text` cannot be `field` on this device: empty, too long, not printable ASCII, a comma;
     /// nil if it can.
     public func nameProblem(_ field: NameField, _ text: String) -> String? {

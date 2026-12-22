@@ -11,6 +11,7 @@
 //! what to send once a lost link is back.
 
 pub mod audio;
+pub mod bluetooth_module;
 pub mod calibration;
 pub mod configure;
 pub mod dock;
