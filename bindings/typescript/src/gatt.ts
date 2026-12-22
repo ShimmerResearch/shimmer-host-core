@@ -83,9 +83,17 @@ export interface OpenOptions {
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
-/** How long the connection made to let go of a device may take (`GattDevice.letGoMs`): where the
- * platform holds the link it is there at once. */
+/** How long the connection made to let go of a device may take (`GattDevice.letGoMs`), its hold
+ * included: where the platform holds the link it is there at once. */
 const LET_GO_CONNECT_MS = 2000;
+/** How long that connection is held. One disconnected within 6 ms of the link coming up left Windows
+ * holding the link in 2 of 4 tries, and one held for this long in none of 4. */
+const LET_GO_HOLD_MS = 500;
+/** How many are made: such a connection can drop too. */
+const LET_GO_TRIES = 3;
+
+/** The devices being let go of, by `GattDevice.lease`: a new link to one waits, or it would be closed too. */
+const lettingGo = new WeakMap<object, Promise<void>>();
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
@@ -146,6 +154,8 @@ export class GattLink implements Link {
     const attempts = this.options.attempts ?? 3;
     const retryMs = this.options.retryMs ?? 3000;
     const openTimeoutMs = this.options.openTimeoutMs ?? 20000;
+    const held = lettingGo.get(this.gatt.lease);
+    if (held) await held;
     for (let attempt = 1; ; attempt++) {
       if (this.closed) throw new Error("the link was closed while it opened");
       try {
@@ -231,17 +241,22 @@ export class GattLink implements Link {
 
   /** Has the platform let go of a connection that dropped before its services were found: it takes a
    * disconnect only while connected, so connects first. Resolves once the device is free, `ms` after. */
-  private async letGo(ms: number): Promise<void> {
-    const { attemptNo } = this;
-    const connected = this.gatt.connect().then(
-      // One that connects late is let go too, unless a later attempt has come to use it.
-      () => {
-        if (attemptNo === this.attemptNo || this.closed || this.gaveUp) this.gatt.disconnect();
-      },
-      () => {},
-    );
-    await Promise.race([connected, sleep(LET_GO_CONNECT_MS)]);
-    await sleep(ms);
+  private letGo(ms: number): Promise<void> {
+    const { gatt, attemptNo } = this;
+    // One that connects late is let go too, unless a later attempt has come to use it.
+    const unused = (): boolean => attemptNo === this.attemptNo || this.closed || this.gaveUp;
+    const disconnected = (async () => {
+      for (let n = 0; n < LET_GO_TRIES && !gatt.connected && unused(); n++) {
+        await gatt.connect();
+        await sleep(LET_GO_HOLD_MS);
+      }
+      if (gatt.connected && unused()) gatt.disconnect();
+    })().catch(() => {});
+    const free = Promise.race([disconnected, sleep(LET_GO_CONNECT_MS)])
+      .then(() => sleep(ms))
+      .finally(() => lettingGo.delete(gatt.lease));
+    lettingGo.set(gatt.lease, free);
+    return free;
   }
 
   private async openOnce(

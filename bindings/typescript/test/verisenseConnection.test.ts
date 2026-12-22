@@ -485,15 +485,19 @@ function fakeDevice(services: readonly string[] = [VERISENSE_GATT.service]) {
 /** Chrome on Windows with a device that misses the start of its first connection, as measured on an
  * SR61-6. Chrome keeps hold of a connection that drops before its services are found: Windows opens the
  * link again by itself, `connect()` resolves at once and `getPrimaryService` never settles.
- * `disconnect()` does nothing while the page is told it is disconnected, and once it does something,
- * Windows takes 3.1 to 3.5 s to let the link go. */
-function chromeOnWindows({ drops = true } = {}) {
+ * `disconnect()` does nothing while the page is told it is disconnected. Made as soon as the link is up
+ * it can leave Windows holding it, and lookups then work. Later than that, Windows takes 3.1 to 3.5 s to
+ * let the link go. `dropping` numbers the page's connections that drop, the first being 1. */
+function chromeOnWindows({ dropping = [1] }: { dropping?: number[] } = {}) {
   const { device } = fakeDevice();
   const whole = device.gatt!;
   const calls: string[] = [];
   let connects = 0;
   let connected = false;
   let held = false;
+  /** Lookups never settle: from a drop until the page has disconnected. */
+  let deaf = false;
+  let upAt = 0;
   let goneAt = 0;
   const lost = () => Object.assign(new Error("GATT Server is disconnected. Cannot retrieve services."), { name: "NetworkError" });
   const server = {
@@ -503,20 +507,22 @@ function chromeOnWindows({ drops = true } = {}) {
     async connect() {
       calls.push("connect");
       connected = true;
-      if (++connects === 1 && drops) setTimeout(() => ([connected, held] = [false, true]), 5);
+      upAt = performance.now();
+      if (dropping.includes(++connects)) setTimeout(() => ([connected, held, deaf] = [false, true, true]), 5);
       return server;
     },
     disconnect() {
       calls.push(connected ? "disconnect" : "disconnect, ignored");
       if (!connected) return;
-      connected = false;
+      connected = deaf = false;
+      if (held && performance.now() - upAt < 100) return;
       goneAt = performance.now() + 3500;
       held = false;
     },
     async getPrimaryService(uuid: string) {
       if (connects === 1) await sleep(10);
       if (!connected) throw lost();
-      if (held) return new Promise<never>(() => {});
+      if (deaf) return new Promise<never>(() => {});
       const left = goneAt - performance.now();
       if (left > 0) {
         await sleep(left);
@@ -555,12 +561,41 @@ describe("a connection that drops before its services are found, in Chrome on Wi
     const { device, calls, held } = chromeOnWindows();
     const link = on("Windows", () => new VerisenseBleLink(device, { attempts: 1 }));
     await assert.rejects(link.open(() => {}, () => {}), /GATT Server is disconnected/);
-    await sleep(20);
+    await sleep(700);
     assert.deepEqual([calls, held()], [["connect", "connect", "disconnect"], false]);
   });
 
+  test("is let go of by another connection where the one made for it drops too", async () => {
+    const { device, calls, held } = chromeOnWindows({ dropping: [1, 2] });
+    const link = on("Windows", () => new VerisenseBleLink(device, { attempts: 1 }));
+    await assert.rejects(link.open(() => {}, () => {}), /GATT Server is disconnected/);
+    await sleep(1300);
+    assert.deepEqual([calls, held()], [["connect", "connect", "connect", "disconnect"], false]);
+  });
+
+  test("is let go of though the link is closed meanwhile", async () => {
+    const { device, calls, held } = chromeOnWindows();
+    const link = on("Windows", () => new VerisenseBleLink(device));
+    const opening = link.open(() => {}, () => {});
+    opening.catch(() => {});
+    await sleep(60);
+    await link.close();
+    await assert.rejects(opening, /closed/);
+    assert.deepEqual([calls, held()], [["connect", "connect", "disconnect", "connect", "disconnect"], false]);
+  });
+
+  test("is let go of before a new link to the device opens, which it would close", async () => {
+    const { device, calls } = chromeOnWindows();
+    const first = on("Windows", () => new VerisenseBleLink(device, { attempts: 1 }));
+    await assert.rejects(first.open(() => {}, () => {}), /GATT Server is disconnected/);
+    const next = on("Windows", () => new VerisenseBleLink(device, { attempts: 1 }));
+    await next.open(() => {}, () => {});
+    assert.deepEqual(calls, ["connect", "connect", "disconnect", "connect", "found"]);
+    await next.close();
+  });
+
   test("is not mistaken for a close() while they are being found, which connects no more", async () => {
-    const { device, calls } = chromeOnWindows({ drops: false });
+    const { device, calls } = chromeOnWindows({ dropping: [] });
     const link = on("Windows", () => new VerisenseBleLink(device));
     const opening = link.open(() => {}, () => {});
     opening.catch(() => {});

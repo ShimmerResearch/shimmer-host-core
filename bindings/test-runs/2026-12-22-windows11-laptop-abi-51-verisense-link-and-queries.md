@@ -23,7 +23,7 @@ a host over them, `VerisenseConnection`.
 | `cargo test --profile test-release` | 2,378 passed in 10 binaries; 2,380 with the longer wait below, by `cargo test --release`, clippy clean |
 | `cargo clippy --all-targets --profile test-release` | clean |
 | The WebAssembly build: `node conformance/run_traces.mjs` | 417 of 417 traces, 16 of 16 staged traces and 9 of 9 Verisense vector files replayed identically, at ABI 51 |
-| TypeScript: `npm run typecheck`, `npm test` | clean; 798 passed, four of them the fix below |
+| TypeScript: `npm run typecheck`, `npm test` | clean; 801 passed, seven of them the fix below |
 | React Native: `node scripts/generate-core.mjs --check`, `npm test` | the generated core is what the header makes, 711 functions; 72 passed, among them the link given a Verisense's services |
 | Python: `pytest` | 747 passed |
 | C#: `dotnet test` | the binding's 568, Capture's 55 and its headless window's 7 passed |
@@ -86,6 +86,7 @@ events). It streamed 1 s a connection, 4 s apart, unless the table says otherwis
   So the link's next attempts, 3 s apart, all failed.
 - **The fix.** After such a drop the link connects, disconnects, and waits 5 s before its next attempt. The
   disconnect then takes effect, and Windows let the link go 3.1 to 3.5 s later, the 11 times it was timed.
+  The runs above disconnected as soon as they had connected; the next section says why that changed.
 - **Forced on the unit,** by asking it over its USB port to end the link as Chrome connected: the
   attempts as they were did not recover within three, in 2 of 2; with the fix the second attempt
   connected, in 5 of 5.
@@ -96,6 +97,25 @@ events). It streamed 1 s a connection, 4 s apart, unless the table says otherwis
   data was missing (29 to 31 blocks of its 960 Hz sensor in 5 s, not 38 or 39), with the link's
   parameters unchanged. The SR68-10 was streaming to another program over the same Bluetooth radio
   by then: a trace just after shows it taking 2 KB/s, and the SR61-6 getting 12.5 KB/s of the 14.4 it makes.
+
+## A dropped connection that is given up on
+
+The SR61-6 again, later the same day, asked over its USB port to end each link as Chrome connected.
+
+- **What was left wrong.** Disconnected within 6 ms of the link coming up, Windows sometimes kept hold of
+  it: in 2 of 4 tries, against none of 4 where the connection was held for 500 ms first. A next attempt then
+  connected all the same, on the link Windows held. With no attempt left, the unit stayed connected and
+  could not be found. A new link opened at once was also closed by the last one's disconnect.
+- **The change.** The connection made to let go is held for 500 ms, and made again, up to three times, if it
+  drops too. A new link to the device waits until it has been let go of.
+
+`VerisenseConnection` connects and reads the clock, either after a link with one attempt has given up on
+the drop, or by the link's own next attempt:
+
+| Build | A new link at once, after one that gave up | The link's own next attempt |
+|---|---|---|
+| Disconnecting at once | 4 of 5. The drops cost it up to two more attempts and 10.4 s, one never connected, and one connected over a link Windows still held | 2 of 2, in 5.5 and 6.8 s, one over a link still held |
+| Holding for 500 ms, as committed | **5 of 5**, let go of each time: three in 6.6 to 6.7 s, and two in 12.4 and 12.5 s, through one more drop that was not asked for | **2 of 2**, let go of each time, in 6.7 s |
 
 ## A stream's start that is acknowledged late
 
@@ -137,8 +157,21 @@ disconnect request.
 
 Both ran before the longer wait for a stream's start.
 
+## The clock set, over Bluetooth
+
+A one-off page over the built package: `VerisenseConnection` reads the clock, sets it with `setTime` to
+the computer's, reads it, and reads it again over a new connection. Twelve minutes later the clock was read
+over two more connections, and compared with the computer's at the middle of each request.
+
+| Unit | Before | Set | Twelve minutes later |
+|---|---|---|---|
+| SR61-6 (CB9F) | 113 minutes since 1970: never set since it last started | Taken in 45 ms, and kept through a reconnect | 31 ms behind the computer, both times |
+| SR68-10 (D727) | The same | Taken in 15 ms, and kept through a reconnect | 13 and 12 ms behind |
+
+The clock is the only thing written to either unit in this record.
+
 ## Not run
 
 - **Pairing from unpaired:** the unit with a passkey was already paired.
-- **The clock set** (`setTime`), and every request that writes to a unit.
+- **Every other request that writes to a unit,** its configuration among them.
 - **Any other browser or operating system.**
