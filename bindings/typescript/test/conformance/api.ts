@@ -10,11 +10,14 @@
  * calls given what they cannot take; and a Verisense's session (its operations given numbers out
  * of range), connection retries, firmware update, attempts, calibration blob, factory test report
  * and a host's utilities where the traces and vectors do not reach; and a reconnect on the library's
- * default policy, which the reconnect traces do not use. Shared: test/api.test.ts runs these on the
- * WebAssembly core, and the React Native example app on the native one.
+ * default policy, which the reconnect traces do not use; and the clock drift, which has no trace.
+ * Shared: test/api.test.ts runs these on the WebAssembly core, and the React Native example app on
+ * the native one.
  */
 
 import {
+  ClockDriftEventKind,
+  ClockDriftMonitor,
   DEFAULT_RECONNECT_POLICY,
   EventType,
   FactoryTestReport,
@@ -1209,6 +1212,63 @@ export function apiTests(lib: HostCore, traces: Traces, assert: Assert): SharedT
           "startStreaming",
           "the log's state after unknown: no second log",
         );
+      },
+    ],
+    [
+      "the clock drift: the fit, each clock's step, the readings and their CSV rows (C ABI 50)",
+      () => {
+        const t0 = 1_750_000_000; // 2025-06-15T15:06:40Z
+        const names = "host_iso,host_unix_s,device_unix_s,offset_s,rtt_ms,perf_monotonic_s";
+        const drift = new ClockDriftMonitor(lib);
+        const own = new ClockDriftMonitor(lib, { deviceStepS: 0.25, hostStepS: 0.125 });
+        try {
+          assert.equal(drift.ppm, null);
+          assert.equal(drift.elapsedMinutes, 0);
+          assert.deepEqual(drift.csvRows(), [names]);
+          // A device 100 ppm fast, read every 300 s.
+          for (let i = 0; i < 3; i++) {
+            const since = i * 300;
+            assert.deepEqual(drift.add(t0 + since, t0 + since + (100 / 1e6) * since, 40, since * 1000), {
+              kind: ClockDriftEventKind.READING,
+              stepS: 0,
+            });
+          }
+          assert.ok(Math.abs(drift.ppm! - 100) < 0.0005, `${drift.ppm} ppm`);
+          assert.equal(drift.elapsedMinutes, 10);
+          assert.deepEqual(drift.readings[0], { hostS: t0, deviceS: t0, roundTripMs: 40, monotonicMs: 0, offsetS: 0 });
+          assert.deepEqual(drift.csvRows({ transport: "ble", ppm_fit: 42.1, note: "  line1\r\nline2  " }).slice(0, 6), [
+            "# transport: ble",
+            "# ppm_fit: 42.1",
+            "# note: line1 line2",
+            names,
+            "2025-06-15T15:06:40.000Z,1750000000.000,1750000000.00000,0.000,40,0.000",
+            "2025-06-15T15:11:40.000Z,1750000300.000,1750000300.03000,0.030,40,300.000",
+          ]);
+          // The device's clock steps 2.5 s; then this host's is set back 1.4 s, and the series
+          // starts again.
+          const last = drift.readings[2]!;
+          let event = drift.add(last.hostS + 300, last.deviceS + 302.5, 40, last.monotonicMs + 300_000);
+          assert.equal(event.kind, ClockDriftEventKind.DEVICE_STEP);
+          assert.ok(Math.abs(event.stepS - 2.5) < 1e-6, `${event.stepS} s`);
+          assert.equal(drift.readings.length, 4);
+          event = drift.add(last.hostS + 600 - 1.4, last.deviceS + 602.5, 40, last.monotonicMs + 600_000);
+          assert.equal(event.kind, ClockDriftEventKind.HOST_STEP);
+          assert.ok(Math.abs(event.stepS + 1.4) < 1e-6, `${event.stepS} s`);
+          assert.deepEqual([drift.deviceSteps, drift.hostSteps, drift.readings.length], [1, 1, 1]);
+          drift.rebaseline();
+          assert.deepEqual([drift.deviceSteps, drift.hostSteps, drift.readings.length], [1, 1, 0]);
+          drift.reset();
+          assert.deepEqual([drift.deviceSteps, drift.hostSteps], [0, 0]);
+
+          // A host's own thresholds: half a second is a step of the device's clock.
+          own.add(1024, 1024, 40, 0);
+          assert.equal(own.add(1088, 1088.5, 40, 64_000).kind, ClockDriftEventKind.DEVICE_STEP);
+          assert.throws(() => new ClockDriftMonitor(lib, { deviceStepS: 0.25 }), /both thresholds/);
+        } finally {
+          drift.close();
+          own.close();
+        }
+        assert.throws(() => drift.ppm, /closed/);
       },
     ],
   ];

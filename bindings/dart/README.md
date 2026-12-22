@@ -75,7 +75,7 @@ The package is a library for each product family, and one for what the families 
 
 | Product | Family | Library |
 |---|---|---|
-| What every family uses: the library's version, the errors, `Event`, `EventType`, `State` and `Output`, the battery, the link, the reconnector, the recorded sensor, the factory test report, file records, `Field` and `FieldRecord`, `Setting` | common | `package:shimmer_host_core/shimmer_host_core.dart` |
+| What every family uses: the library's version, the errors, `Event`, `EventType`, `State` and `Output`, the battery, the link, the reconnector, the clock drift (`ClockDriftMonitor`, `ClockDriftEvent`, `ClockDriftEventKind`, `ClockDriftReading`), the recorded sensor, the factory test report, file records, `Field` and `FieldRecord`, `Setting` | common | `package:shimmer_host_core/shimmer_host_core.dart` |
 | Shimmer3, Shimmer3R and their single docks | `logandstream` | `package:shimmer_host_core/logandstream.dart` |
 | Consensys Base6 and Base15 | `smartdock` | `package:shimmer_host_core/smartdock.dart` |
 | Verisense | `verisense` | `package:shimmer_host_core/verisense.dart` |
@@ -210,11 +210,11 @@ after that file, so the functions find the core without naming it. It was last g
 calls, by `dart run tool/ffigen.dart` on Windows with LLVM's libclang (`LIBCLANG`) and, where Visual Studio's headers
 are not installed, MinGW-w64 GCC's include folders on `CPATH` to find `stdint.h`; it changed nothing
 of the C ABI 47 file but those calls. The C ABI 48 calls were written by hand, in the form ffigen
-writes, and CI regenerates the file and fails on any difference. The clang options `-ffreestanding` and `-resource-dir`
+writes, and so were the C ABI 50 calls, after that generation. CI regenerates the file and fails on any difference. The clang options `-ffreestanding` and `-resource-dir`
 (LLVM's `lib/clang/<version>`) do the same from a scratch package
 (`test-runs/2026-12-11-windows11-laptop-dart-native-regenerated.md`).
 
-The binding is at C ABI 49 (`bindingAbiVersion`), and refuses a library of any other version: each
+The binding is at C ABI 50 (`bindingAbiVersion`), and refuses a library of any other version: each
 class that makes a handle in the core checks it first. Beside `LogAndStreamProtocol`,
 `SdDataFile`, `If820Update` and the Verisense classes, it has:
 
@@ -362,6 +362,30 @@ class that makes a handle in the core checks it first. Beside `LogAndStreamProto
   on a lost link and leaves an SD log running, so a stream comes back as a stream, and as stream and
   log only when the status read after the reconnect says the log ended too; with no status it never
   starts a second log;
+- the clock drift (C ABI 50): how fast a device's clock runs against this host's, measured over a
+  live link. The host reads the device's clock every so often and gives each reading to a
+  `ClockDriftMonitor`. `add(hostS:, deviceS:, roundTripMs:, monotonicMs:)` takes this host's wall
+  clock at the middle of the read's round trip and the device's clock, both in seconds since the
+  Unix epoch. It also takes the round trip and this host's monotonic clock, both in milliseconds.
+  `ppm` is the least-squares slope of the device's clock less the host's against the host's time:
+  positive for a device that runs fast, null until two readings at different times.
+  `elapsedMinutes` is the time the series spans. `add` returns a `ClockDriftEvent`: its `kind` is
+  a `ClockDriftEventKind` (each with the C ABI's `code`) and its `stepS` the step's size in
+  seconds. `reading` is one more reading. `hostStep` is this host's wall clock set, seen as it and
+  the monotonic clock disagreeing by more than 0.5 s: the series starts again from this reading,
+  and `hostSteps` counts it.
+  `deviceStep` is the offset moving by more than 1 s, so the device's clock stepped: `deviceSteps`
+  counts it, and the reading stays in the series. `ClockDriftMonitor.withThresholds(deviceStepS:,
+  hostStepS:)` takes other thresholds, in seconds. Call `rebaseline()` when the device's clock is
+  written: the readings go and the counts stay. `reset()` drops both. `readings` is the series,
+  oldest first, each a `ClockDriftReading`: `hostS`, `deviceS`, `roundTripMs`, `monotonicMs` and
+  `offsetS`. `csvRows(metadata:)` gives it as CSV rows without line endings: a `# name: value` row
+  for each entry of `metadata` in its order, the names, then a row per reading. `dispose()` frees
+  the core's monitor, and a call after it throws `StateError`. No I/O and no clock: the host owns
+  the timer, the read and both of its clocks.
+
+  *Added in C ABI 50 (DEV-1833). Tests: `test/abi_50_test.dart`. Not run on a device: it needs
+  none.*
 - the bytes the protocol last read (C ABI 26), for a host with its own device model:
   `LogAndStreamProtocol.calibrationDump`, the device's calibration dump as the handshake or the
   read-back after a configuration or dump write read it, and `writeCalibrationDump`, which writes

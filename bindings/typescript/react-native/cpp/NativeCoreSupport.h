@@ -51,6 +51,7 @@ enum class Kind : uint8_t {
   TrialPlan,
   PortProbe,
   CalibrationCodec,
+  ClockDrift,
 };
 
 const char* kindName(Kind kind);

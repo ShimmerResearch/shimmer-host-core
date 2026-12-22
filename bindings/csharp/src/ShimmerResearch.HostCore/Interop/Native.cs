@@ -285,6 +285,14 @@ namespace ShimmerResearch.HostCore.Interop
         public const int StreamResumeStartStreaming = 1;
         public const int StreamResumeStartStreamingAndLogging = 2;
 
+        // The clock drift (ABI 50): what clock_drift_add says a reading showed
+        /// <summary>One more reading in the series.</summary>
+        public const int ClockDriftReading = 1;
+        /// <summary>The host's clock was set: the series starts again.</summary>
+        public const int ClockDriftHostStep = 2;
+        /// <summary>The device's clock stepped: counted, and kept.</summary>
+        public const int ClockDriftDeviceStep = 3;
+
         // The NeuroLynQ Span (ABI 41): its seven events
         /// <summary>[channel, group, address, window_ticks]</summary>
         public const int EventSpanSettings = 43;
@@ -507,6 +515,14 @@ namespace ShimmerResearch.HostCore.Interop
         public ReconnectorHandle() : base(IntPtr.Zero, true) { }
         public override bool IsInvalid => handle == IntPtr.Zero;
         protected override bool ReleaseHandle() { Native.shimmer_host_core_reconnector_free(handle); return true; }
+    }
+
+    /// <summary>A clock-drift monitor (ShimmerClockDrift *).</summary>
+    public sealed class ClockDriftHandle : SafeHandle
+    {
+        public ClockDriftHandle() : base(IntPtr.Zero, true) { }
+        public override bool IsInvalid => handle == IntPtr.Zero;
+        protected override bool ReleaseHandle() { Native.shimmer_host_core_clock_drift_free(handle); return true; }
     }
 
     /// <summary>
@@ -1180,6 +1196,31 @@ namespace ShimmerResearch.HostCore.Interop
         [DllImport(Lib)] public static extern double* shimmer_host_core_reconnector_action_values(ReconnectorHandle r, out uint count);
         // Before, 0 or not; after, 1, 0, or -1 unknown (both -1: no status)
         [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_plan_stream_resume(int streamingBefore, int sdLoggingBefore, int streamingAfter, int sdLoggingAfter);
+
+        // The clock drift (ABI 50): a monitor given each reading of the device's clock, with the
+        // host's wall and monotonic clocks; no I/O and no clock of its own
+        [DllImport(Lib)] public static extern ClockDriftHandle shimmer_host_core_clock_drift_new();
+        // Both thresholds in seconds
+        [DllImport(Lib)] public static extern ClockDriftHandle shimmer_host_core_clock_drift_new_with_thresholds(double deviceStepS, double hostStepS);
+        [DllImport(Lib)] public static extern void shimmer_host_core_clock_drift_free(IntPtr monitor);
+        // ClockDrift*; ErrorArgument for a null handle
+        [DllImport(Lib)] public static extern int shimmer_host_core_clock_drift_add(ClockDriftHandle m, double hostS, double deviceS, double roundTripMs, double monotonicMs);
+        // The step the last reading showed, in seconds; 0 for none
+        [DllImport(Lib)] public static extern double shimmer_host_core_clock_drift_last_step_s(ClockDriftHandle m);
+        [DllImport(Lib)] public static extern int shimmer_host_core_clock_drift_rebaseline(ClockDriftHandle m);
+        [DllImport(Lib)] public static extern int shimmer_host_core_clock_drift_reset(ClockDriftHandle m);
+        // NaN until two readings at different times
+        [DllImport(Lib)] public static extern double shimmer_host_core_clock_drift_ppm(ClockDriftHandle m);
+        [DllImport(Lib)] public static extern double shimmer_host_core_clock_drift_elapsed_minutes(ClockDriftHandle m);
+        [DllImport(Lib)] public static extern uint shimmer_host_core_clock_drift_device_steps(ClockDriftHandle m);
+        [DllImport(Lib)] public static extern uint shimmer_host_core_clock_drift_host_steps(ClockDriftHandle m);
+        [DllImport(Lib)] public static extern uint shimmer_host_core_clock_drift_reading_count(ClockDriftHandle m);
+        // [host_s, device_s, round_trip_ms, monotonic_ms, offset_s]; valid until the next clock_drift_reading; null past the last
+        [DllImport(Lib)] public static extern double* shimmer_host_core_clock_drift_reading(ClockDriftHandle m, uint index, out uint count);
+        // Row 0 the names, then a row per reading; valid until the next call that gives text; null past the last
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_clock_drift_csv_row(ClockDriftHandle m, uint index);
+        // "# name: value"; valid until the next call that gives text
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_clock_drift_csv_metadata_row(ClockDriftHandle m, byte[] name, byte[] value);
 
         // The NeuroLynQ Span (ABI 41): fed and drained as a protocol is; after each call, every write,
         // then every event
