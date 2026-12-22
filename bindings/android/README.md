@@ -128,6 +128,9 @@ input's edges, each with its own time) and a Shimmer3R's audio recording:
   version, build)` say whether an image is an update for the module and when the module runs it;
   and `getIf820Unsupported(testBuild)` and `getIf820UnsupportedReason(testBuild)` refuse a test
   build's image to a Shimmer3R before LogAndStream v1.01.027 (`BUILD_NOT_REPORTED`).
+- **C ABI 51,** shared with the Java binding: `VerisenseSession.query(query, nowMs)` asks a Verisense
+  for its status, its clock or its BLE link's parameters, or for a faster BLE link, and
+  `setTime(timeMs, nowMs)` sets its clock. Each ends with one VERISENSE_QUERY_RESULT.
 - **The files written beside a data file:** `FileRecords.parseEventFile`, `parseAudioWavHeader`
   (with the whole file's length, where it is known) and `parseAudioFingerprintFile` give a file's
   records with their fields by key, or `getRefusal()` for a file that does not read.

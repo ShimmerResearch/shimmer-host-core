@@ -94,8 +94,9 @@ no release yet, and appears in this table with the first release that holds it.
 
 The other devices are not part of a release's tests yet:
 
-- **Verisense:** no binding has a Verisense link yet. Every binding's tests replay recorded
-  Verisense sessions, but none has run against a device.
+- **Verisense:** TypeScript has its Bluetooth and USB links, and has run over Bluetooth against an
+  IMU and a Pulse+ in Chrome on Windows. No other binding has a Verisense link yet; every binding's tests replay
+  recorded Verisense sessions.
 - **NeuroLynQ:** the Span has run over USB from Python, and from TypeScript in Node, on Windows.
   The other bindings' tests replay recorded Span sessions, except the Android binding's, which do
   not build at present.

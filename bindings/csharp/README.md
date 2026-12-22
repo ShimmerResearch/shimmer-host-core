@@ -171,6 +171,9 @@ C ABI 22 adds the event channel and audio recording:
   module and when the module runs it; and `If820UnsupportedFor(testBuild)` and
   `If820UnsupportedReasonFor(testBuild)` refuse a test build's image to a Shimmer3R before
   LogAndStream v1.01.027 (`BuildNotReported`).
+- **C ABI 51:** `VerisenseSession.Query(query, monotonicMs)` asks a Verisense for its status, its clock or its
+  BLE link's parameters, or for a faster BLE link, and `SetTime(timeMs, monotonicMs)` sets its clock. Each ends
+  with one VERISENSE_QUERY_RESULT.
 - **The files beside a data file:** `FileRecords` reads an event file, an audio WAV's header (with
   the file's length, where the host knows it) and an audio fingerprint file. `SdCompanionKind.All`
   lists the kinds; the protocol's `SdCompanionPath` and `SdDataPathForCompanion` give a data path's

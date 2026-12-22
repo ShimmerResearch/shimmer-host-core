@@ -63,10 +63,13 @@ family shares is the package's root:
   React Native's use it.
 - `@shimmerresearch/host-core/gatt`: `GattLink`, a Shimmer3's or Shimmer3R's BLE link and its
   module update channel over any platform's Bluetooth (a `GattDevice`), which `/web`'s `BleLink` and
-  React Native's `BlePlxLink` are. A transport, outside the root because it serves the Shimmer3 and
-  Shimmer3R only: it finds `/logandstream`'s serial services and `/if820`'s update services.
+  React Native's `BlePlxLink` are. A transport, outside the root because it knows a family's
+  services: it finds `/logandstream`'s serial services and `/if820`'s update services, or the serial
+  services `OpenOptions.profiles` names (a Verisense's is `/verisense`'s `VERISENSE_GATT`).
 - `@shimmerresearch/host-core/web`: the browser's links, `BleLink` with `requestShimmer` (Web
-  Bluetooth) and `SerialLink` with `requestSerialPort` (Web Serial).
+  Bluetooth) and `SerialLink` with `requestSerialPort` (Web Serial); and a Verisense's,
+  `VerisenseBleLink` with `requestVerisense`, and `VerisenseUsbLink` with `requestVerisensePort` and
+  `allowedVerisensePorts`.
 
 Each subpath is in `exports`, and in `typesVersions` for a project still on `moduleResolution:
 node`, which reads no `exports`.
@@ -304,12 +307,56 @@ the device keeping what a device keeps across them: its memory as written, its c
 and its link checksum as asked (`test/traceSensor.test.ts`). `new TraceSensor(lib, traces)` is a
 sensor and its one link (`test/session.test.ts`). Given Verisense session traces it answers as a
 Verisense (`verisense` is then true): start it with `verisense_session_host_view` from
-`conformance/library-traces/`, which holds what a host asks on connecting, then the bootstrap, the
+`conformance/traces/verisense/`, which holds what a host asks on connecting, then the bootstrap, the
 calibration read and the stream. Its test hooks (`bindings/HOST.md`) are the device's:
 `holdReplies(match)`, `failNext(match, reply)`, `push(bytes)` and `drop(reason)`, kept across a
 page's reconnects.
 
-**The Bluetooth module's update** (a Shimmer3R's IF820, on LogAndStream v1.01.022 or later):
+### A Verisense
+
+`VerisenseConnection` (`/verisense`) is a Verisense's host, over Bluetooth or its USB port:
+
+```ts
+import { VerisenseConnection, VerisenseQuery } from "@shimmerresearch/host-core/verisense";
+import { VerisenseBleLink, requestVerisense } from "@shimmerresearch/host-core/web";
+
+const device = await requestVerisense();   // from a click: the browser's chooser
+const verisense = new VerisenseConnection(lib, () => new VerisenseBleLink(device), {
+  onEvent: (e) => { if (e.type === "stream") decode(e.payload); },
+  onRetry: (r) => { if (r.kind === "pairing") say("Accept the computer's pairing prompt."); },
+  onEnded: (why) => say(why),
+});
+const { production, operational } = await verisense.connect();   // both configurations read
+const { payload } = await verisense.query(VerisenseQuery.STATUS2);
+await verisense.setTime(Date.now());
+await verisense.startStreaming();
+await verisense.stopStreaming();
+await verisense.close();
+```
+
+- **It takes a function that makes a link,** not a link, because each attempt at connecting needs a
+  new one. Over USB, choose the port first (`const port = await requestVerisensePort()`), then pass
+  `() => new VerisenseUsbLink(port)`.
+- **Every request is a promise of how it ended.** `result.complete` says whether it did what was
+  asked, and `result.message` why not. The promise rejects only where the request could not be made:
+  not connected, or a call the session does not take in its state. Requests run one at a time, in the
+  order made.
+- **The requests:** `query`, `setTime`, `startStreaming`, `stopStreaming`, `sync`,
+  `writeOperationalConfig`, `readCalibration`, `writeCalibration`, `max86xxxLedTest`, `debugCommand`
+  and `runFactoryTestReport`.
+- **Pairing:** a unit with a passkey answers nothing until the computer has paired with it.
+  Connecting then says so once through `onRetry`, and keeps asking over the same link for 45 s
+  (`pairingMs`).
+- **It does not reconnect** once connected. A lost link is `onEnded`, and a new connection is a new
+  `VerisenseConnection`.
+
+`examples/browser/verisense.html` is a page on it, at `http://localhost:8080/browser/verisense.html`
+once `npm run example:browser` is running. `examples/verisense-hil.mjs` runs that page against a
+unit in Chrome, answering the Bluetooth chooser itself.
+
+### The Bluetooth module's update
+
+A Shimmer3R's IF820 is updated over its own BLE link, on LogAndStream v1.01.022 or later:
 `session.updateModule(image, { onProgress, onStatus, signal })` runs the library's update
 (`If820Update`) over the link's update channel (`BleLink.moduleUpdate()`, Infineon's OTA service
 beside the serial one: `bindings/HOST.md`), and resolves with its result, complete or not; an
@@ -450,6 +497,9 @@ test build the module runs; `if820UpdateOffered(lib, banner, version, build, rep
 and when the module runs it; and `p.if820UnsupportedFor(testBuild)` and
 `p.if820UnsupportedReasonFor(testBuild)` refuse a test build's image to a Shimmer3R before
 LogAndStream v1.01.027 (`BUILD_NOT_REPORTED`).
+C ABI 51: `VerisenseSession`'s `query(query, t)` asks a Verisense for its status, its clock or its
+BLE link's parameters, or for a faster BLE link, and `setTime(timeMs, t)` sets its clock. Each ends
+with one "queryResult" event.
 
 ```ts
 await session.probeAudio();

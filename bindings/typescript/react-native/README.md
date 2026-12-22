@@ -171,7 +171,9 @@ may not be updated as a code, and the platform that wrote a name record
 `logandstream_names_platform`, `logandstream_dock_names_platform`): 703 functions; C ABI 48 an Infineon
 test build's image and the module's label (`if820_unsupported_reason_for`, `if820_unsupported_for`,
 `if820_module_build`, `if820_update_offered`, `if820_update_installed`,
-`logandstream_bluetooth_module_label`, `logandstream_dock_bluetooth_module_label`): 710 functions; each regenerated with `node scripts/generate-core.mjs`
+`logandstream_bluetooth_module_label`, `logandstream_dock_bluetooth_module_label`): 710 functions; and C ABI 51
+added a Verisense session's queries (`verisense_session_query`): 711 functions. Each was regenerated
+with `node scripts/generate-core.mjs`
 and checked by `npm test` against the header and `Core`; likewise called on the WebAssembly core only, not yet on a device. On
 React Native a `ReconnectingSession` takes a factory of `BlePlxLink`s to the same device, each made
 once `whenModuleUpdateIdle(device)` has resolved.

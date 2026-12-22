@@ -69,18 +69,10 @@ A trace's file name is unique across the folders, so a test can find a trace by 
 Each binding replays every folder's traces. `tests/library/trace_folders.rs` fails on a trace in the
 wrong folder, on a file outside the family folders, and on two traces with one name.
 
-`library-traces/` holds the traces of calls the library has and the C ABI does not carry yet, in
-the same formats. No binding replays them. They move to `traces/<family>/` with the C ABI that carries their
-calls. The recorded sensor (`bindings/HOST.md`) answers from them as from any trace. Today they are
-the Verisense session's queries (`tests/verisense/session_queries.rs`):
+`library-traces/` is where the traces of calls the library has and the C ABI does not carry yet go, in
+the same formats. No binding replays them. They move to `traces/<family>/` with the C ABI that
+carries their calls. There are none today.
 
-| Library trace | What it covers |
-|---|---|
-| `verisense_session_status_read` | STATUS twice, the battery as measured once this connection both times, then STATUS2 twice, each measured afresh |
-| `verisense_session_clock_read_and_set` | The clock read, set an hour ahead and ACKed, and read back; a time before 1970 not sent |
-| `verisense_session_ble_link` | The BLE link's parameters read, its optimisation asked for (answered with the link as it still is, and what was asked for), and read again as the updates left it; then a unit on v1.04.022, neither sent |
-| `verisense_session_queries_not_complete` | STATUS2 refused (NACK), the clock read unanswered for 3 s, and the link lost with a BLE link read under way |
-| `verisense_session_host_view` | What a host does on connecting to a Verisense, in its order, for the recorded sensor to answer each request as often as a host asks it: the bootstrap; STATUS2, the clock, the BLE link and the calibration read; the link optimised twice and read until it settles; STATUS2 twice more, the battery a little lower each time; and the clock set and read back |
 
 | Trace | What it covers |
 |---|---|
@@ -132,6 +124,11 @@ the Verisense session's queries (`tests/verisense/session_queries.rs`):
 | `verisense_dfu_*` | A Verisense's firmware update, as Verisense DFU traces (below; `tests/verisense/dfu.rs`), against a bootloader played after nrf_dfu_req_handler: a whole image over USB and over BLE; a resume at the object reached, an init packet held already; an object whose CRC fails sent again, and one that fails every time; the bootloader's refusal of EXECUTE and a request unanswered; packages with a SoftDevice and a bootloader, or a bootloader, refused at the start; the link lost in the second object over BLE, the attempts giving another and the transfer resuming; a write failed and made again, a cancel; the buttonless entry done on Success and when the unit drops the link, refused, its write failed twice, and given up after 30 s; and the attempts at entering DFU mode |
 | `verisense_session_calibration_*`, `verisense_session_ppg_led_test*`, `verisense_session_debug_commands`, `verisense_session_operations_link_lost` | The Verisense session's operations (`tests/verisense/session_operations.rs`, C ABI 23; in the library and in `library-traces/` before it), as Verisense session traces (below) with their calls (`readcalibration`, `writecalibration` and its blob, `ppgledtest` and 1 or 0, `debugcommand` and the command's request bytes) and events (`calibration` with its block count, or `none`, and its bytes; `ppgledtestfailed` with its reason and whether the board has a MAX86xxx, 1, 0 or `unknown`; `debugreply`, the command and its reply's bytes; `payloadcrcerrors`, the count and the bank indexes; `operation` with its name, whether complete, and its message): the calibration read whole, in 244-byte notifications, refused and unanswered; written in chunks and read back, a chunk refused, and a blob not sent; the PPG LED test started and stopped, refused with its MAX86xxx not answering, unanswered, refused on a board without one and on a unit never provisioned; the link lost mid-read, mid-write and mid-test; and each debug command the device ACKs, the payload CRC check with two failing banks, the test lookup table, a flash erase and the LEDs refused, one unanswered, and the system reset with the link closed after it |
 | `verisense_session_factory_test_report*` | The Verisense factory test report run by the session (`tests/verisense/factory_test_run.rs`, C ABI 23), against a sensor scripted after the firmware (SR68-9, internal 0x0102), with the call `factorytestreport` and the events `factorytestreporttext`, `factorytestreport` and `operation`: a report of the chips, its ACK and banner in one read and the rest in 40-byte reads, its degree sign the byte 0xB0, a message after its last line discarded; a suite the firmware has none of, not sent; a report refused (NACK). `_given_up`: a report given up after a quiet period of 5 s counted from its last bytes, the device told to stop and its closing lines swallowed until its `TEST END` line, a message after it discarded; a start never ACKed, stopped all the same; and a quiet period of 10 ms taken as a second. `_link_lost`: control bytes left out of the text, then the link lost with the report under way, which ends it with what came and no stop |
+| `verisense_session_status_read` | STATUS twice, the battery as measured once this connection both times, then STATUS2 twice, each measured afresh |
+| `verisense_session_clock_read_and_set` | The clock read, set an hour ahead and ACKed, and read back; a time before 1970 not sent |
+| `verisense_session_ble_link` | The BLE link's parameters read, its optimisation asked for (answered with the link as it still is, and what was asked for), and read again as the updates left it; then a unit on v1.04.022, neither sent |
+| `verisense_session_queries_not_complete` | STATUS2 refused (NACK), the clock read unanswered for 3 s, and the link lost with a BLE link read under way |
+| `verisense_session_host_view` | What a host does on connecting to a Verisense, in its order, for the recorded sensor to answer each request as often as a host asks it: the bootstrap; STATUS2, the clock, the BLE link and the calibration read; the link optimised twice and read until it settles; STATUS2 twice more, the battery a little lower each time; and the clock set and read back |
 | `button_mode_parts` | The button mode in two parts (`tests/logandstream/event_channel.rs`, C ABI 23), a button mode trace (below): all 256 values of byte 232 split; both press-recording settings joined with each of the four logging choices, two of them with no mode; which choices can go with recording; recording turned on in all 256 values, with Start Logging On Button Press off and on; and the choices offered, with their labels |
 | `config_rewritten_by_the_firmware` | The configuration bytes the firmware rewrites (C ABI 34; `tests/logandstream/config_write.rs`): `rewrittenbytes` (a query: `start+length/mask` runs, mask in hex, or `none`); a write whose MAC and configuration-file flag the firmware puts back is not reported as stored otherwise |
 | `configuration_read_again` | The configuration read again from the unit (`readconfig`, C ABI 34; `tests/logandstream/session_calibration_writes.rs`): the configuration's chunks and the inquiry, one COMMAND_RESULT (0x8E) saying how many bytes differ from what was held, and the held configuration replaced |
@@ -236,7 +233,8 @@ without the feature, and its COMMAND_RESULT) and five traces (`log_start_nack_*`
 C ABI 39. Turning the opt-in off (`set_log_start_nack(false)`) is a Rust call only, with no `op`, so
 no trace has it; `tests/logandstream/log_start_nack.rs` covers it. The eight Span traces (`span_*`),
 C ABI 41's, were staged until the Swift and Dart bindings carried the Span, and are replayed by
-every binding above at C ABI 42. The Swift
+every binding above at C ABI 42. The five traces of a Verisense session's queries were in
+`library-traces/` until C ABI 51 carried the calls, and are replayed by every binding above at C ABI 51. The Swift
 replays were written without their toolchain and are still to be run (`bindings/TESTED.md`).
 
 For each `call` line: make that call, then collect what it produced in the trace's form, and
@@ -724,7 +722,7 @@ A Verisense on one link (ABI 20). The first line is
 | `call  ppgledtest  <t>  <1 or 0>` | `verisense_session_max86xxx_led_test` (ABI 23) | As `connect` |
 | `call  debugcommand  <t>  <request>` | `verisense_session_debug_command` (ABI 23): the command's request bytes, `[header][length, 2 bytes][mode][arguments]`, stand for it; the command is the mode (`SHIMMER_VERISENSE_DEBUG_*`), `arg0` the little-endian value of the one or two bytes after it, `arg1` that of the two after those, 0 where there are none | As `connect` |
 | `call  factorytestreport  <t>  <hardware major>  <hardware minor>  <hardware internal>  <suite>  <quiet ms>` | `verisense_session_run_factory_test_report` (ABI 23) | As `connect` |
-| `call  query  <t>  <query>  [time ms]` | `VerisenseSession::query` (the library only, `library-traces/`): the query by its name, `status`, `status2`, `time`, `set_time` (with the time it sets, milliseconds since 1970), `ble_link_parameters` or `ble_link_optimisation` | As `connect` |
+| `call  query  <t>  <query>  [time ms]` | `verisense_session_query` (ABI 51): the query by its name, `status`, `status2`, `time`, `set_time` (with the time it sets, milliseconds since 1970), `ble_link_parameters` or `ble_link_optimisation` | As `connect` |
 
 **The events:** `event  state  <STATE>` (a protocol trace's names); `event  ready`, then
 `production  <fields>` and each of the production configuration's fields, `number  <key>  <bits>` or

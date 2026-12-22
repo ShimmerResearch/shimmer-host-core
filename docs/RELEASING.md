@@ -110,8 +110,9 @@ Wave 2 holds the bindings the library is mainly for, but their runners have the 
 so they are brought up on phones while wave 1 goes through the gate. Wave 3's bindings are complete
 and tested offline; no host API has moved onto them yet.
 
-**Not in any wave:** Verisense. No binding has a Verisense link, and no HIL runner covers a
-Verisense, so its support stays in the library and the bindings, unreleased, until both exist.
+**Not in any wave:** Verisense. Only TypeScript has a Verisense link, and no HIL runner covers a
+Verisense, so its support stays in the library and the bindings, unreleased, until the runner exists
+and a binding's link has passed it.
 
 ## Releasing a binding
 
