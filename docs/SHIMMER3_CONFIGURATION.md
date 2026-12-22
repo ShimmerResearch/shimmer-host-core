@@ -316,7 +316,8 @@ The Shimmer3R firmware runs the same undock sync, so the library follows the fir
 `set_calibration_for_range` and `calibration_dump`, in each binding's naming). Tests:
 `tests/logandstream/calibration_from_host.rs`, `tests/logandstream/calibration_writes.rs` and
 `tests/ffi/abi.rs`; trace `dock_range_change_with_the_cards_calibration_file`. Checked against
-log-and-stream-common's `main`. Not yet run on a device.*
+log-and-stream-common's `main`. Run on a docked Shimmer3R and Shimmer3, each undocked and read back
+([run](../bindings/test-runs/2026-12-22-windows11-laptop-docked-calibrations-on-units.md)).*
 
 ### Calibrations apart from a device
 
