@@ -87,7 +87,7 @@ it uses `.LogAndStream`.
 Shimmer Capture, the app every binding ships (`bindings/CAPTURE.md`), is in `examples/Capture`, on
 Avalonia: see its README.
 
-BLE is on Windows only: macOS and Linux would each need their own `IBleCentral` (CoreBluetooth, BlueZ). On a Mac, the Swift binding is the one for BLE; Bluetooth Classic to Shimmers there has not been reliable.
+BLE is on Windows only: macOS and Linux would each need their own `IBleCentral` (CoreBluetooth, BlueZ). On a Mac, the Swift binding is the one for BLE; Bluetooth Classic to Shimmers there has not been reliable, so this binding does not claim it on macOS.
 
 Not yet: the Verisense classes
 (messages, operational configuration, stream and files; the functions are declared in `Native`) and
