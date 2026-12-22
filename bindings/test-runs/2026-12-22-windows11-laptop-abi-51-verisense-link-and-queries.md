@@ -20,7 +20,7 @@ a host over them, `VerisenseConnection`.
 
 | What | Result |
 |---|---|
-| `cargo test --profile test-release` | 2,378 passed in 10 binaries |
+| `cargo test --profile test-release` | 2,378 passed in 10 binaries; 2,380 with the longer wait below, by `cargo test --release` |
 | `cargo clippy --all-targets --profile test-release` | clean |
 | The WebAssembly build: `node conformance/run_traces.mjs` | 417 of 417 traces, 16 of 16 staged traces and 9 of 9 Verisense vector files replayed identically, at ABI 51 |
 | TypeScript: `npm run typecheck`, `npm test` | clean; 798 passed, four of them the fix below |
@@ -97,6 +97,33 @@ events). It streamed 1 s a connection, 4 s apart, unless the table says otherwis
   parameters unchanged. The SR68-10 was streaming to another program over the same Bluetooth radio
   by then: a trace just after shows it taking 2 KB/s, and the SR61-6 getting 12.5 KB/s of the 14.4 it makes.
 
+## A stream's start that is acknowledged late
+
+The SR68-10 again, once the other program had finished with it, on the build with the fix above.
+
+| Build | Unit | Connections | Result |
+|---|---|---|---|
+| The start's ACK waited for 3 s | SR68-10 (D727) | 10, streaming 5 s, 3 s apart | All 10 connected, one of them in 17.9 s through two drops as it opened. **None streamed:** "no ACK to the stream's start within 3000 ms" |
+| Waited for 10 s, as committed | SR68-10 (D727) | 10, the same | **10 of 10**, connecting in 0.4 to 0.6 s. 247 payloads each; GSR at 128 Hz with no gap |
+| Waited for 10 s, as committed | SR61-6 (CB9F) | 8, the same | 8 of 8, connecting in 0.6 to 0.8 s. 49 payloads and 71,957 bytes each, no gap: with the SR68-10 idle, no data was missing |
+
+- **The cause.** The firmware (v2.02.000) queues the start's ACK, then starts the sensors, then sends what is
+  queued: its tasks run in the order of their bits, and TASK_CONFIG_OPER_PARSE and
+  TASK_CONFIG_OPER_WRITE come before TASK_SEND_RESPONSE. So the ACK comes once the sensors are up.
+- **Measured,** from the request to the ACK over Bluetooth:
+
+  | Unit | Sensors on | The ACK came after |
+  |---|---|---|
+  | SR61-6 | its IMU among them | 0.38 to 0.40 s, 23 starts |
+  | SR68-10 | GSR, and PPG through the algorithm hub | 2.68 to 2.76 s, 8 starts |
+  | SR68-10 | the same and the IMU | 3.07 and 3.14 s |
+
+  The SR68-10's IMU was off in the day's first runs, which passed, and on in the ten that failed. It
+  was turned on between them, not by these runs.
+- **The fix.** The start's ACK is waited for 10 s. So is the ACK to a write of the operational configuration,
+  which the firmware queues behind the same work. That half is from reading the firmware and from the
+  core's tests: no configuration was written to a unit.
+
 ## Over USB, in Chrome
 
 The same script with `--usb`, a person picking the port in Chrome's chooser once. Closing leaves out the
@@ -105,10 +132,11 @@ disconnect request.
 | Unit | Connections | Result |
 |---|---|---|
 | SR61-6 (CB9F) | 8, streaming 5 s each, 2 s apart | 8 of 8, connecting in 9 to 15 ms. 415 payloads, every one decoded, no gap in any stream |
+| SR68-10 (D727) | 8, streaming 5 s each, 2 s apart | 8 of 8, connecting in 9 to 42 ms. GSR with no gap; PPG's jitter as over Bluetooth; sensor 8 not decoded |
+
+Both ran before the longer wait for a stream's start.
 
 ## Not run
-
-- **The SR68-10 with the fix:** another program was using it.
 
 - **Pairing from unpaired:** the unit with a passkey was already paired.
 - **The clock set** (`setTime`), and every request that writes to a unit.

@@ -391,13 +391,16 @@ the host calls in with the time, and takes writes and events out.
   configuration is erased too (a unit never provisioned). `ConnectRetry` retries a connection
   twice after a timeout, a lost link or an unexpected reply, and never once the host has
   disconnected mid-attempt.
-- **Streaming:** the start waits for its ACK. The stop is written with response and the session is
+- **Streaming:** the start waits up to 10 s for its ACK, which the firmware sends once the sensors
+  are up. That took 0.4 s on an SR61-6, and 2.7 to 3.1 s on an SR68-10, whose algorithm hub is slow
+  to start. The stop is written with response and the session is
   READY at once, the stop's ACK not waited for, since at a high rate it is lost or buried in the
   stream's tail.
 - **The operational configuration's write** applies the firmware's comms interlock and the
   Bluetooth-off guard (DEV-1096) to the bytes written, with the version the device reported. The
   version is read first when none is known and the write would turn Bluetooth off, and Bluetooth
-  is kept on if it cannot be read. `operational_config` has the interlock and the guard as
+  is kept on if it cannot be read. Its ACK is waited for up to 10 s too, since the firmware
+  applies the new settings to the sensors before it sends it. `operational_config` has the interlock and the guard as
   functions of the bytes too.
 - **The logged data's transfer** (`sync`) checks each data response's CRC, and hands the response
   over whole and acknowledges it, or refuses it. A repeat after a lost ACK is acknowledged but not

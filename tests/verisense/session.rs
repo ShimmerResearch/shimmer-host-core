@@ -446,9 +446,26 @@ fn a_start_unanswered_is_not_complete() {
     let (mut s, t) = ready(&mut sensor);
     let out = s.start_streaming(t + 10);
     let r = run(&mut s, &mut sensor, out, t + 10, is_result);
-    let why = "no ACK to the stream's start within 3000 ms";
+    let why = "no ACK to the stream's start within 10000 ms";
     assert_eq!(result(&r.events), (Request::StartStreaming, false, why.into()));
     assert_eq!(s.state(), State::Ready);
+}
+
+/// The start's ACK comes once the sensors are up: 3.1 s on an SR68-10 with its algorithm hub and
+/// its IMU on (v2.02.000), later than another request's reply is waited for.
+#[test]
+fn a_start_acked_once_the_sensors_are_up_streams() {
+    for late in [390, 2_700, 3_136, 9_999] {
+        let mut sensor = Sensor::new(fw(2, 2, 0));
+        let (mut s, t) = ready(&mut sensor);
+        let _ = s.start_streaming(t);
+        let before = s.tick(t + late - 1);
+        assert!(before.events.is_empty(), "{} ms: {:?}", late, before.events);
+        let out = s.receive(&[0x4A, 0, 0], t + late);
+        assert_eq!(result(&out.events), (Request::StartStreaming, true, "streaming".into()));
+        assert_eq!(s.state(), State::Streaming);
+        assert_eq!(s.next_deadline(), None);
+    }
 }
 
 /// The stop is written with response, and READY at once: its ACK, lost, is not waited for.
@@ -512,6 +529,28 @@ fn an_operational_configuration_is_written() {
     assert_eq!(result(&r.events), (Request::WriteOperationalConfig, true, done.into()));
     assert_eq!(written_config(&sensor), c);
     assert_eq!(s.operational(), Some(&c[..]));
+}
+
+/// The write's ACK comes once the new settings are applied to the sensors, as late as the
+/// stream's start's when they start with it; unanswered, it is not complete.
+#[test]
+fn a_configuration_acked_once_the_sensors_are_up_is_written() {
+    let mut c = operational();
+    c[20] = 3;
+    let mut sensor = Sensor::new(fw(2, 2, 0));
+    let (mut s, t) = ready(&mut sensor);
+    let _ = s.write_operational_config(&c, t);
+    assert!(s.tick(t + 3_199).events.is_empty());
+    let out = s.receive(&[0x44, 0, 0], t + 3_200);
+    let done = "the operational configuration written";
+    assert_eq!(result(&out.events), (Request::WriteOperationalConfig, true, done.into()));
+    assert_eq!(s.operational(), Some(&c[..]));
+
+    let _ = s.write_operational_config(&c, t + 4_000);
+    assert!(s.tick(t + 13_999).events.is_empty());
+    let out = s.tick(t + 14_000);
+    let why = "no ACK to the operational configuration's write within 10000 ms";
+    assert_eq!(result(&out.events), (Request::WriteOperationalConfig, false, why.into()));
 }
 
 /// A sensor reporting v2.01.002: Bluetooth kept on, saying with which version; the caller's
