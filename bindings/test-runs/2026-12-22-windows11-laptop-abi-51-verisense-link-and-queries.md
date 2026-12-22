@@ -20,7 +20,7 @@ a host over them, `VerisenseConnection`.
 
 | What | Result |
 |---|---|
-| `cargo test --profile test-release` | 2,378 passed in 10 binaries; 2,380 with the longer wait below, by `cargo test --release` |
+| `cargo test --profile test-release` | 2,378 passed in 10 binaries; 2,380 with the longer wait below, by `cargo test --release`, clippy clean |
 | `cargo clippy --all-targets --profile test-release` | clean |
 | The WebAssembly build: `node conformance/run_traces.mjs` | 417 of 417 traces, 16 of 16 staged traces and 9 of 9 Verisense vector files replayed identically, at ABI 51 |
 | TypeScript: `npm run typecheck`, `npm test` | clean; 798 passed, four of them the fix below |
@@ -121,8 +121,9 @@ The SR68-10 again, once the other program had finished with it, on the build wit
   The SR68-10's IMU was off in the day's first runs, which passed, and on in the ten that failed. It
   was turned on between them, not by these runs.
 - **The fix.** The start's ACK is waited for 10 s. So is the ACK to a write of the operational configuration,
-  which the firmware queues behind the same work. That half is from reading the firmware and from the
-  core's tests: no configuration was written to a unit.
+  which the firmware queues behind the same work. No configuration was written to a unit here. DEV-1784
+  measured both on this SR68-10 over USB on 2026-12-17: 2.7 s for each, and 3.7 s for each after a
+  session of the firmware's own PPG, which makes the hub's next start reset it first.
 
 ## Over USB, in Chrome
 

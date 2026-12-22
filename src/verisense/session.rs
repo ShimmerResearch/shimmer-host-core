@@ -87,7 +87,8 @@ pub const REQUEST_TIMEOUT_MS: u64 = 3000;
 /// firmware queues it behind the sensors' start (main.c runs TASK_CONFIG_OPER_PARSE and
 /// TASK_CONFIG_OPER_WRITE before TASK_SEND_RESPONSE), so it comes once they are up. Measured from
 /// the start's request to its ACK on v2.02.000: 0.39 s on an SR61-6 with its IMU on; on an
-/// SR68-10, whose algorithm hub takes most of it, 2.7 s, and 3.1 s with its IMU on as well.
+/// SR68-10, whose algorithm hub takes most of it, 2.7 s, and 3.1 s with its IMU on as well. A
+/// session of the firmware's own PPG before it makes that 3.7 s, for either request (DEV-1784).
 pub const SENSORS_START_TIMEOUT_MS: u64 = 10_000;
 /// How long the calibration's read waits for the whole blob, a kilobyte that can take many
 /// notifications.

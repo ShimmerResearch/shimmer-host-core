@@ -392,8 +392,8 @@ the host calls in with the time, and takes writes and events out.
   twice after a timeout, a lost link or an unexpected reply, and never once the host has
   disconnected mid-attempt.
 - **Streaming:** the start waits up to 10 s for its ACK, which the firmware sends once the sensors
-  are up. That took 0.4 s on an SR61-6, and 2.7 to 3.1 s on an SR68-10, whose algorithm hub is slow
-  to start. The stop is written with response and the session is
+  are up. That took 0.4 s on an SR61-6, and 2.7 to 3.7 s on an SR68-10, whose algorithm hub is slow
+  to start (DEV-1784). The stop is written with response and the session is
   READY at once, the stop's ACK not waited for, since at a high rate it is lost or buried in the
   stream's tail.
 - **The operational configuration's write** applies the firmware's comms interlock and the
