@@ -59,7 +59,7 @@ private func readySession() throws -> VerisenseSession {
         let s = try readySession()
         #expect(try s.setTime(1_795_172_400_000, monotonicMs: 1040).writes.map(\.bytes) == [bytes(hex: "2507003489c801000000")])
         let set = try #require(try s.receive(bytes(hex: "450000"), monotonicMs: 1060).events.first?.verisenseQueryResult)
-        #expect(set == VerisenseQueryResult(query: .setTime, complete: true, payload: nil, message: "the clock set"))
+        #expect(set.query == .setTime && set.complete && set.payload == nil && set.message == "the clock set")
         let out = try s.setTime(-1, monotonicMs: 1080)
         #expect(out.writes.isEmpty)
         let refused = try #require(out.events.first?.verisenseQueryResult)
