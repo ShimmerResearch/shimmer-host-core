@@ -65,9 +65,9 @@ export function tapLink<L extends Link>(link: L, options: LinkTapOptions): Tappe
         report("RX", bytes);
         onBytes(bytes);
       }, onLost),
-    write: (bytes: Uint8Array<ArrayBuffer>): Promise<void> => {
+    write: (bytes: Uint8Array<ArrayBuffer>, withResponse?: boolean): Promise<void> => {
       report("TX", bytes);
-      return link.write(bytes);
+      return withResponse === undefined ? link.write(bytes) : link.write(bytes, withResponse);
     },
   };
   const bound = new WeakMap<object, unknown>();

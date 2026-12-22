@@ -24,8 +24,10 @@ export interface Link {
    */
   open(onBytes: (bytes: Uint8Array) => void, onLost: (reason: string) => void): Promise<void>;
   /** Sends one write, and resolves once the platform has taken it; the session makes them one at a
-   * time, in order. A write that fails is a lost link. */
-  write(bytes: Uint8Array<ArrayBuffer>): Promise<void>;
+   * time, in order. A write that fails is a lost link. `withResponse` asks for a write the device's
+   * Bluetooth stack acknowledges, which resolves once it has (a Verisense's stream stop); a link that
+   * has no such write, a serial port's, makes it as any other. */
+  write(bytes: Uint8Array<ArrayBuffer>, withResponse?: boolean): Promise<void>;
   /** Ends the link; `onLost` is not called. Closing again does nothing. */
   close(): Promise<void>;
   /** The Bluetooth module's update channel on the same device (bindings/HOST.md), for a Shimmer3R
@@ -40,6 +42,22 @@ export interface Link {
    * device's name by itself and gets no answer from a Shimmer3R that is busy; false, or
    * absent, for any other link. */
   readonly firstStreamQuiet?: boolean;
+  /** Whether the link is a BLE connection, which a device may pair on as it opens, answering nothing
+   * until it has, and which the device itself can end (`VerisenseConnection`); absent for any other. */
+  readonly isBle?: boolean;
+}
+
+/** A device's serial service over BLE: what a `GattLink` looks for. */
+export interface GattProfile {
+  readonly service: string;
+  readonly write: string;
+  readonly notify: string;
+  /** The module's RX flow characteristic, notified: subscribed to as well, best effort. */
+  readonly rxFlow?: string;
+  /** The device takes each write as one whole request, as a Verisense does: a write longer than the
+   * radio carries is refused rather than cut, since the device would read each piece as a request of
+   * its own. Absent for a byte stream, which any cut leaves whole. */
+  readonly wholeWrites?: boolean;
 }
 
 /**

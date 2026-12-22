@@ -2,7 +2,8 @@
  * A Shimmer3 or Shimmer3R over Bluetooth Classic, through Web Serial: a `Link` for
  * `ShimmerSession`, as `BleLink` is for BLE. And a port that speaks the dock protocol, a
  * Shimmer3R's USB-C port or a dock's (`UsbSerialLink`), a multi-slot dock's two ports
- * (`requestSmartDockPort`), and a NeuroLynQ Span's port (`SpanSerialLink`, at the end).
+ * (`requestSmartDockPort`), a NeuroLynQ Span's port and a node's (`SpanSerialLink`,
+ * `NodeSerialLink`), and a Verisense's (`VerisenseUsbLink`, at the end).
  *
  *     const link = new SerialLink(await requestSerialPort());   // the browser's port chooser
  *     const [port] = await allowedSerialPorts();                // or one allowed before
@@ -560,5 +561,74 @@ export class NodeSerialLink extends SerialLink {
 
   protected override signals(): SerialSignals {
     return { dataTerminalReady: true, requestToSend: true };
+  }
+}
+
+/**
+ * A Verisense's USB ids: its application, and its bootloader (v3), which takes only a firmware update.
+ * One running NeuroLynQ's node firmware keeps the application's (`NODE_USB_IDS`), and answers nothing
+ * a Verisense is asked.
+ */
+export const VERISENSE_USB_IDS = {
+  APPLICATION: { usbVendorId: 0x1915, usbProductId: 0x520f },
+  BOOTLOADER: { usbVendorId: 0x1915, usbProductId: 0x521f },
+} as const;
+
+/** For `requestPort`: a Verisense's application. */
+export const VERISENSE_SERIAL_REQUEST_OPTIONS = { filters: [VERISENSE_USB_IDS.APPLICATION] } as const;
+
+/** Opens the browser's chooser for a Verisense's USB port (`VERISENSE_SERIAL_REQUEST_OPTIONS`). Call it
+ * from a click. */
+export function requestVerisensePort(
+  serial: SerialLike | undefined = (globalThis.navigator as { serial?: SerialLike } | undefined)?.serial,
+): Promise<SerialPortLike> {
+  if (!serial) return Promise.reject(new Error("this browser has no Web Serial: use Chrome or Edge"));
+  return serial.requestPort(VERISENSE_SERIAL_REQUEST_OPTIONS);
+}
+
+/** Whether `port` has these USB ids. */
+function hasUsbIds(port: SerialPortLike, ids: { readonly usbVendorId: number; readonly usbProductId: number }): boolean {
+  const info = port.getInfo?.() ?? {};
+  return info.usbVendorId === ids.usbVendorId && info.usbProductId === ids.usbProductId;
+}
+
+/** The Verisense ports this page is already allowed to open. */
+export async function allowedVerisensePorts(
+  serial: SerialLike | undefined = (globalThis.navigator as { serial?: SerialLike } | undefined)?.serial,
+): Promise<SerialPortLike[]> {
+  if (!serial?.getPorts) return [];
+  return (await serial.getPorts()).filter((p) => hasUsbIds(p, VERISENSE_USB_IDS.APPLICATION));
+}
+
+/** Why `port` is not a Verisense's application, or null if it is. */
+function notAVerisensePort(port: SerialPortLike): string | null {
+  if (hasUsbIds(port, VERISENSE_USB_IDS.APPLICATION)) return null;
+  if (hasUsbIds(port, VERISENSE_USB_IDS.BOOTLOADER)) {
+    return "USB 1915:521F is a Verisense in its bootloader, which takes only a firmware update";
+  }
+  return "the port is not a Verisense's (USB 1915:520F)";
+}
+
+/**
+ * A Verisense's USB port, as a `Link` for `VerisenseConnection` (bindings/HOST.md, a Verisense's link):
+ * a CDC-ACM port, which ignores the rate, with DTR asserted, which is how the device knows the port is
+ * open. It refuses, unopened, a port that is not a Verisense's application.
+ */
+export class VerisenseUsbLink extends SerialLink {
+  override readonly description: string = "USB";
+  private readonly refusal: string | null;
+
+  constructor(port: SerialPortLike, options: SerialOpenOptions = {}) {
+    super(port, { name: options.name ?? "Verisense", timeoutMs: options.timeoutMs ?? 5000 });
+    this.refusal = notAVerisensePort(port);
+  }
+
+  override open(onBytes: (bytes: Uint8Array) => void, onLost: (reason: string) => void): Promise<void> {
+    if (this.refusal !== null) return Promise.reject(new Error(`not opened: ${this.refusal}`));
+    return super.open(onBytes, onLost);
+  }
+
+  protected override openOptions(): SerialOpenSettings {
+    return DOCK_SERIAL_OPTIONS;
   }
 }

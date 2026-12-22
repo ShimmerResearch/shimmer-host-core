@@ -4,14 +4,9 @@
  * (the package's `/gatt`), and through it the web's `BleLink` and React Native's `BlePlxLink`.
  */
 
-/** The device's serial service over BLE. */
-export interface GattProfile {
-  readonly service: string;
-  readonly write: string;
-  readonly notify: string;
-  /** The module's RX flow characteristic, notified: subscribed to as well, best effort. */
-  readonly rxFlow?: string;
-}
+import type { GattProfile } from "../link.ts";
+
+export type { GattProfile } from "../link.ts";
 
 const CA102 = "65333333-a115-11e2-9e9a-0800200ca102";
 /** Shimmer3R: CA102 offers notify and write without response, and carries both directions; CA103 is

@@ -7,7 +7,9 @@
  * notifications, and reads their payloads as named fields; `VerisenseOperationalConfig` edits its
  * operational configuration. Its data is decoded into `VerisenseDataBlock`s of samples: streamed,
  * by `VerisenseDataStream`; logged, in the files `readVerisenseFile` and `recoverVerisenseRtc`
- * read. `VerisenseSession` runs one on a link, `VerisenseDfu` updates its firmware, and
+ * read. `VerisenseConnection` connects to one over a `Link` and runs it, each request a promise;
+ * `VerisenseSession` is the protocol under it, for a host with its own; `VerisenseDfu` updates its
+ * firmware, and
  * `VerisenseUtilities` does what a host does around one: its advertised name, its pairing PIN, the
  * names of the files it syncs. Its calibration blob is a `VerisenseCalibration`, and its factory
  * test report is read by `FactoryTestReport.parseVerisense`.
@@ -51,6 +53,17 @@ export {
   type VerisenseSessionOutput,
   type VerisenseWrite,
 } from "./verisense/session.ts";
+export {
+  VERISENSE_PAIRING_MS,
+  VerisenseConnection,
+  type VerisenseConnectionHandlers,
+  type VerisenseConnectionOptions,
+  type VerisenseConnectionRetry,
+  type VerisenseQueryReply,
+  type VerisenseReady,
+  type VerisenseReply,
+} from "./verisense/connection.ts";
+export { VERISENSE_DFU_SERVICE, VERISENSE_GATT, VERISENSE_NAME_PREFIX } from "./verisense/gatt.ts";
 export { VerisenseUtilities, type VerisenseAdvertisedName } from "./verisense/utilities.ts";
 export {
   VERISENSE_DFU_ATTEMPTS,

@@ -9,15 +9,15 @@
  * Each platform gives a `GattDevice`: Web Bluetooth's is `BleLink`'s (the package's /web), React
  * Native's is react-native-ble-plx's (@shimmerresearch/host-core-react-native).
  *
- * This is the package's `/gatt`: a transport, outside what every family shares, because it serves
- * the Shimmer3 and Shimmer3R only. It finds their serial services (`SHIMMER3R_GATT`, `SHIMMER3_GATT`,
- * from `/logandstream`) and the Shimmer3R's module update services (`IF820_UPDATE_GATT`, from
- * `/if820`).
+ * This is the package's `/gatt`: a transport, outside what every family shares. It finds a Shimmer3's
+ * or Shimmer3R's serial service (`SHIMMER3R_GATT`, `SHIMMER3_GATT`, from `/logandstream`) unless it is
+ * given another's to look for (`OpenOptions.profiles`: a Verisense's, `VERISENSE_GATT`, from
+ * `/verisense`), and the Shimmer3R's module update services (`IF820_UPDATE_GATT`, from `/if820`).
  */
 
 import { IF820_UPDATE_GATT, type UpdateService } from "./if820/gatt.ts";
-import { type Link, type UpdateChannel, UpdateChannelError } from "./link.ts";
-import { type GattProfile, SHIMMER3_GATT, SHIMMER3R_GATT } from "./logandstream/gatt.ts";
+import { type GattProfile, type Link, type UpdateChannel, UpdateChannelError } from "./link.ts";
+import { SHIMMER3_GATT, SHIMMER3R_GATT } from "./logandstream/gatt.ts";
 
 /** A characteristic, as a platform reaches it. */
 export interface GattCharacteristic {
@@ -73,6 +73,8 @@ export interface OpenOptions {
   onRetry?: (error: unknown, attempt: number) => void;
   /** Subscribes to the Shimmer3R's RX flow characteristic as well, best effort (bindings/HOST.md). */
   rxFlow?: boolean;
+  /** The serial services to look for, in order: the Shimmer3R's, then the Shimmer3's, if not given. */
+  profiles?: readonly GattProfile[];
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -81,7 +83,8 @@ const message = (e: unknown): string => (e instanceof Error ? e.message : String
 
 /**
  * The device's serial service, as a `Link`: whichever of the Shimmer3R's and the Shimmer3's it
- * offers, found by the service rather than the name, which a host is not always given.
+ * offers (or of `OpenOptions.profiles`), found by the service rather than the name, which a host is
+ * not always given.
  *
  * An attempt to open it that fails is closed and tried again. A link reopened soon after the
  * previous one closed can fail its service discovery ("GATT Server is disconnected"): Web
@@ -92,6 +95,7 @@ export class GattLink implements Link {
   readonly name: string;
   /** BLE does not slow when it is left quiet: a session runs it without the keep-alive. */
   readonly keepAlive = false;
+  readonly isBle = true;
   /** On a Mac, a Shimmer3R's first command waits for the link's quiet spell: macOS reads the
    * device's name by itself, and a Shimmer3R that is busy then (streaming hard, sending an SD
    * file, just after a logging start) often never answers it. */
@@ -102,6 +106,8 @@ export class GattLink implements Link {
   private readonly gatt: GattDevice;
   private readonly options: OpenOptions;
   private writeChar: GattCharacteristic | null = null;
+  /** The device takes each write whole (`GattProfile.wholeWrites`). */
+  private wholeWrites = false;
   /** The writes, one after another: the pieces of two never interleave. */
   private writing: Promise<unknown> = Promise.resolve();
   /** Undoes an attempt to open: the listeners removed, the link disconnected. */
@@ -173,14 +179,20 @@ export class GattLink implements Link {
     }
   }
 
-  write(bytes: Uint8Array<ArrayBuffer>): Promise<void> {
+  write(bytes: Uint8Array<ArrayBuffer>, withResponse = false): Promise<void> {
     if (this.closed) return Promise.reject(new Error("the link is closed"));
     const c = this.writeChar;
     if (!c) return Promise.reject(new Error("the link is not open"));
     const max = this.gatt.maxWriteWithoutResponse;
+    if (this.wholeWrites && max !== null && bytes.length > max) {
+      const why = `a request of ${bytes.length} bytes does not fit the link, which carries ${max} a write, and ${this.name} takes each write as a whole request`;
+      return Promise.reject(new Error(why));
+    }
+    const one = (piece: Uint8Array<ArrayBuffer>): Promise<void> =>
+      withResponse ? c.writeWithResponse(piece) : c.writeWithoutResponse(piece);
     const send = async (): Promise<void> => {
-      if (max === null || bytes.length <= max) return c.writeWithoutResponse(bytes);
-      for (let at = 0; at < bytes.length; at += max) await c.writeWithoutResponse(bytes.slice(at, at + max));
+      if (max === null || bytes.length <= max) return one(bytes);
+      for (let at = 0; at < bytes.length; at += max) await one(bytes.slice(at, at + max));
     };
     const done = this.writing.then(send, send);
     this.writing = done.catch(() => {});
@@ -226,7 +238,7 @@ export class GattLink implements Link {
     let service: GattService | null = null;
     // Not this device's service: try the other. Anything else (a link still settling) is the
     // attempt's failure, and open() retries it.
-    for (const p of [SHIMMER3R_GATT, SHIMMER3_GATT]) {
+    for (const p of this.options.profiles ?? [SHIMMER3R_GATT, SHIMMER3_GATT]) {
       service = await gatt.service(p.service);
       stale();
       if (service) {
@@ -235,7 +247,12 @@ export class GattLink implements Link {
       }
     }
     if (!profile || !service) {
-      throw new Error(`${this.name} offers neither the Shimmer3R's nor the Shimmer3's serial service`);
+      const asked = this.options.profiles?.map((p) => p.service).join(" or ");
+      throw new Error(
+        asked === undefined
+          ? `${this.name} offers neither the Shimmer3R's nor the Shimmer3's serial service`
+          : `${this.name} does not offer the serial service ${asked}`,
+      );
     }
     const writeChar = await service.characteristic(profile.write);
     const notifyChar = profile.notify === profile.write ? writeChar : await service.characteristic(profile.notify);
@@ -277,6 +294,7 @@ export class GattLink implements Link {
       detach();
       throw e;
     }
+    this.wholeWrites = profile.wholeWrites ?? false;
     this.writeChar = writeChar;
   }
 }
