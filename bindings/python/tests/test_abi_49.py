@@ -1,4 +1,4 @@
-"""C ABI 48: a docked unit's configuration given the card's calibration file, a calibration typed for
+"""C ABI 49: a docked unit's configuration given the card's calibration file, a calibration typed for
 a range, and the dump to write back. On the recorded Shimmer3, which a conformance trace connects
 through its dock."""
 
@@ -41,8 +41,8 @@ def card_file() -> bytes:
     return bytes.fromhex(line.split("\t")[4])
 
 
-def test_the_binding_is_at_abi_48() -> None:
-    assert _native.ABI_VERSION == 48 == _native.lib().shimmer_host_core_abi_version()
+def test_the_binding_is_at_abi_49() -> None:
+    assert _native.ABI_VERSION == 49 == _native.lib().shimmer_host_core_abi_version()
 
 
 def test_a_docked_configuration_is_given_the_cards_calibration_file() -> None:

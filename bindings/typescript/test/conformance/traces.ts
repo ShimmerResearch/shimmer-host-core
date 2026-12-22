@@ -798,7 +798,7 @@ function dockAnswer(d: DockProtocol, op: string, args: string[]): string[] {
       return calibrationWarningLines(d.calibrationWarnings);
     case "rewrittenbytes":
       return [rewrittenBytesLine(d.configRewrittenRanges)];
-    // C ABI 48: a configuration of the docked device given the card's calibration file, then edits.
+    // C ABI 49: a configuration of the docked device given the card's calibration file, then edits.
     case "hostcalibrations":
       return [hostCalibrationsLine(d, args[0]!, args[1]!)];
     case "clocksettime": {
@@ -825,7 +825,7 @@ function dockAnswer(d: DockProtocol, op: string, args: string[]): string[] {
   }
 }
 
-/** A `hostcalibrations` query's answer (C ABI 48): a new configuration of the docked device,
+/** A `hostcalibrations` query's answer (C ABI 49): a new configuration of the docked device,
  * given the file (`-` for none), then each edit in order (`key=n`, or
  * `calibration:<sensor>:<range>:<time ms>=<15 values joined by ;>`); the records taken, the bytes
  * and the dump to write back. */

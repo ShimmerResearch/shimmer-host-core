@@ -86,7 +86,7 @@ final class Configure {
 	}
 
 	/**
-	 * The card's calibration file given to a docked unit's configuration (C ABI 48), so a range change
+	 * The card's calibration file given to a docked unit's configuration (C ABI 49), so a range change
 	 * writes the unit's own calibration for the new range; how many records it took. What to log goes
 	 * to {@code log}: a warning first where the file's name is not this unit's ({@code calib_} and its
 	 * MAC's last four hex digits; none checked for a null MAC), then how many records it took. The

@@ -556,7 +556,7 @@ and Classic devices, in a row of its own, and does what the dock protocol does:
 - **The configuration:** the configuration editor (above), on what the dock read; Write writes the
   changed 128-byte chunks and reads them back. The dock has no command for the ExG registers: they
   go as configuration bytes.
-- **The card's calibration file** (C ABI 48; the TypeScript, Python and Java apps): **Calibration
+- **The card's calibration file** (C ABI 49; the TypeScript, Python and Java apps): **Calibration
   file…**, beside the configuration editor, opens a file picker for the unit's `Calibration/calib_<XXXX>` on its card, which is a
   drive while docked (`XXXX`, the last four hex digits of its MAC). The app gives the file to the
   configuration under edit (`applyCalibrationDump`), and again to each configuration it takes

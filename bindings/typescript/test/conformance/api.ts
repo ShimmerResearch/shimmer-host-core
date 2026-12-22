@@ -1073,7 +1073,7 @@ export function apiTests(lib: HostCore, traces: Traces, assert: Assert): SharedT
     [
       "a docked configuration is given the card's calibration file",
       () => {
-        // C ABI 48. The recorded Shimmer3 in its dock: its configuration and no calibration dump.
+        // C ABI 49. The recorded Shimmer3 in its dock: its configuration and no calibration dump.
         const d = new DockProtocol(lib);
         for (const line of traces["dock_connect_shimmer3.trace"]!.split("\n")) {
           const [kind, op, m, w, arg = ""] = line.split("\t");

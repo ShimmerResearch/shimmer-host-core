@@ -55,7 +55,7 @@ port has a USB vendor. Connect, then the tabs:
   board does not carry are shown greyed under "Not on this board", the library's reason as their
   tooltip; the settings the library holds back (the event channel's, audio's, the TCXO) under "Held
   back" with why; and each enabled sensor's rate against the sampling rate under "Sensor rates".
-  Over USB, Configure has **Calibration file…** (C ABI 48): it takes the card's
+  Over USB, Configure has **Calibration file…** (C ABI 49): it takes the card's
   `Calibration/calib_<the MAC's last four hex digits>` file (the docked unit's card is a drive on
   the computer) and gives it to the edit, so a range change writes the unit's own calibration for
   the new range rather than the range's default. A calibration block of a range in use that the

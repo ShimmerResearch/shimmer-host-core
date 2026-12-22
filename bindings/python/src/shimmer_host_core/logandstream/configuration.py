@@ -470,7 +470,7 @@ class Configuration:
         )
 
     def apply_calibration_dump(self, data: Optional[bytes]) -> int:
-        """Gives this configuration the unit's calibration dump (C ABI 48): the card's
+        """Gives this configuration the unit's calibration dump (C ABI 49): the card's
         ``/Calibration/calib_<last four hex digits of the MAC>`` for a unit read through a dock or
         its USB port, which gives its configuration and no calibrations, or a GET_CALIB_DUMP reply.
         Each record for a sensor and range the device has replaces what the configuration held,
@@ -494,7 +494,7 @@ class Configuration:
         alignment: Sequence,
         calib_time_ms: int,
     ) -> None:
-        """Sets a sensor's calibration (its dump sensor ID) at any of its ranges (C ABI 48), as
+        """Sets a sensor's calibration (its dump sensor ID) at any of its ranges (C ABI 49), as
         ``LogAndStreamProtocol.write_calibration`` takes the values: the offset (3 values), the
         sensitivity (3) and the alignment (9 by rows, or 3 rows of 3), dated ``calib_time_ms``
         (milliseconds since 1970, this host's clock). For the range in use the sensor's block takes
@@ -523,7 +523,7 @@ class Configuration:
 
     def calibration_dump(self) -> Optional[bytes]:
         """The calibration dump to write to the card's ``/Calibration/calib_<last four hex digits of
-        the MAC>`` after a docked configuration write (C ABI 48), as this configuration holds every
+        the MAC>`` after a docked configuration write (C ABI 49), as this configuration holds every
         sensor and range: the records ``apply_calibration_dump`` took, and the calibrations
         ``set_calibration_for_range`` typed since. At undock the unit reads the file and takes it.
         None until a dump was given: without one, the ranges the unit holds and the host never saw

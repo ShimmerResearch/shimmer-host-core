@@ -917,7 +917,7 @@ public class TraceReplayTest {
 		case "rewrittenbytes":
 			got.add(rewrittenBytesLine(d.getConfigRewrittenRanges()));
 			break;
-		// C ABI 48: a configuration of the docked device given the card's calibration file, then edited.
+		// C ABI 49: a configuration of the docked device given the card's calibration file, then edited.
 		case "hostcalibrations":
 			got.add(hostCalibrationsLine(d, call[4], call[5]));
 			break;

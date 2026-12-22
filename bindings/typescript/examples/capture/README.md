@@ -31,7 +31,7 @@ the reboot on disconnect, the event markers and the two statuses beside them, th
 is greyed out, its tooltip saying why.
 
 A docked unit gives its configuration and no calibrations; they are on its card, a drive on the
-computer while docked. **Calibration file…** (Configure, over USB only; C ABI 48) gives the card's
+computer while docked. **Calibration file…** (Configure, over USB only; C ABI 49) gives the card's
 `Calibration/calib_<the last four hex digits of the MAC>` to the configuration under edit
 (`applyCalibrationDump`): the blocks of the ranges in use take the file's records, shown as an edit
 like any other, and a range change then writes the unit's own calibration for the new range, not

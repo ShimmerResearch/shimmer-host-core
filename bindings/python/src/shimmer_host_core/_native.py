@@ -758,7 +758,7 @@ _SIGNATURES = {
     "shimmer_host_core_logandstream_config_exg_mode": (c_int32, [_CONFIG]),
     "shimmer_host_core_logandstream_config_set_exg_mode": (c_int32, [_CONFIG, c_int32]),
     "shimmer_host_core_logandstream_config_set_exg_registers": (c_int32, [_CONFIG, c_uint32, c_char_p, c_uint32]),
-    # The unit's calibrations, given by the host (ABI 48)
+    # The unit's calibrations, given by the host (ABI 49)
     "shimmer_host_core_logandstream_config_apply_calibration_dump": (c_int32, [_CONFIG, c_char_p, c_uint32]),
     "shimmer_host_core_logandstream_config_set_calibration_for_range": (
         c_int32,

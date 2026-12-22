@@ -413,7 +413,7 @@ List<String> dockAnswer(DockProtocol d, String op, List<String> args) {
           .map((r) => '${r.start}+${r.length}/${r.mask.toRadixString(16).padLeft(2, '0')}')
           .join(' ');
       return ['rewrittenbytes\t${ranges.isEmpty ? 'none' : ranges}'];
-    // C ABI 48: a configuration of the docked device given the card's calibration file, then edits.
+    // C ABI 49: a configuration of the docked device given the card's calibration file, then edits.
     case 'hostcalibrations':
       final c = d.editConfiguration()!;
       try {

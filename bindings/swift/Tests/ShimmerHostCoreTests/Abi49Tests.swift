@@ -1,4 +1,4 @@
-// C ABI 48 through the Swift binding: a docked unit's configuration given the card's calibration
+// C ABI 49 through the Swift binding: a docked unit's configuration given the card's calibration
 // file, a calibration typed for a range not in use, and the dump to write back to the card, on the
 // recorded Shimmer3 a conformance trace connects through its dock.
 
@@ -52,9 +52,9 @@ private func cardFile() throws -> Data {
     return bytes(hex: line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)[4])
 }
 
-@Suite struct Abi48Tests {
-    @Test func theBindingIsAtAbi48() {
-        #expect(libraryAbiVersion() == 48)
+@Suite struct Abi49Tests {
+    @Test func theBindingIsAtAbi49() {
+        #expect(libraryAbiVersion() == 49)
     }
 
     @Test func aDockedConfigurationIsGivenTheCardsCalibrationFile() throws {

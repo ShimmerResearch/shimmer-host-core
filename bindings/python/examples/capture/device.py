@@ -419,7 +419,7 @@ class DeviceSession:
         self.calibration_warnings: list = []
         self.mac_address: Optional[str] = None  # from its configuration
         # A docked unit's calibration file, read from its card: its name and bytes, given to each
-        # configuration edit taken (C ABI 48).
+        # configuration edit taken (C ABI 49).
         self.calibration_file: Optional[tuple[str, bytes]] = None
         self.bluetooth_module: Optional[str] = None  # the module's own version text, once read
         self.clock: Optional[ClockReading] = None  # the last reading of the device's clock

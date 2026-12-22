@@ -1,4 +1,4 @@
-// The calls of C ABI 48 through the Dart binding: a docked unit's configuration given the card's
+// The calls of C ABI 49 through the Dart binding: a docked unit's configuration given the card's
 // calibration file, a calibration typed for a range not in use, and the dump to write back to the
 // card. On the recorded Shimmer3 its dock trace connects, with the file the trace of a docked range
 // change gives it. The same checks as the library's own tests of its C ABI.
@@ -46,12 +46,12 @@ Uint8List cardFile() {
 }
 
 void main() {
-  group('C ABI 48', () {
+  group('C ABI 49', () {
     test('the header is the ABI this binding was built for', () {
       final header = File('../../include/shimmer_host_core.h').readAsStringSync();
       int defined(String name) => int.parse(RegExp('^#define $name (\\d+)', multiLine: true).firstMatch(header)![1]!);
-      expect(defined('SHIMMER_HOST_CORE_ABI_VERSION'), 48);
-      expect(bindingAbiVersion, 48);
+      expect(defined('SHIMMER_HOST_CORE_ABI_VERSION'), 49);
+      expect(bindingAbiVersion, 49);
     });
 
     test("a host gives a docked configuration the card's calibration file", () {

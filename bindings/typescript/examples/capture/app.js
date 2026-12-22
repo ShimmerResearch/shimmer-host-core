@@ -315,7 +315,7 @@ let edit = null;
 let editIdentity = null;
 let editNotes = [];
 /** The docked unit's calibration file from its card, as the person gave it ({ name, bytes }): given
- * to each configuration the page takes of the unit (C ABI 48); null with none. */
+ * to each configuration the page takes of the unit (C ABI 49); null with none. */
 let cardCalFile = null;
 /** How many bytes of the edit the firmware's checks changed, at the last Write; null before one. */
 let firmwareChecks = null;
@@ -2900,7 +2900,7 @@ function takeEdit() {
 }
 
 /** Gives a docked unit's configuration the calibration file the person gave from its card (C ABI
- * 48), and logs what it took: so that a range change writes the unit's own calibration, not the
+ * 49), and logs what it took: so that a range change writes the unit's own calibration, not the
  * range's default. The blocks of the ranges in use take the file's records, as an edit. */
 function giveCardCalibration(c) {
   if (c === null || cardCalFile === null || !overUsb(session)) return;

@@ -133,7 +133,7 @@
  * edit (a rate's options follow its low-power mode): list them again after one. The SD sync
  * settings are not offered.
  *
- * The unit's calibrations, given by the host (ABI 48). A unit read through a dock or its USB port
+ * The unit's calibrations, given by the host (ABI 49). A unit read through a dock or its USB port
  * (config_new_from_dock, config_new) gives its configuration and no calibration dump, so a range
  * change can only write the new range's default. Its calibrations are in the file it keeps on its
  * SD card, /Calibration/calib_<XXXX> (the last four hex digits of its MAC), a calibration dump
@@ -2281,7 +2281,7 @@ int32_t shimmer_host_core_logandstream_config_set_exg_mode(ShimmerLogAndStreamCo
  * anything but ten bytes (config_message says why); SHIMMER_ERROR_ARGUMENT for a null pointer. */
 int32_t shimmer_host_core_logandstream_config_set_exg_registers(ShimmerLogAndStreamConfiguration *config,
                                                       uint32_t chip, const uint8_t *data, uint32_t len);
-/* ABI 48. The unit's calibrations, given by the host (above). config_apply_calibration_dump
+/* ABI 49. The unit's calibrations, given by the host (above). config_apply_calibration_dump
  * takes a calibration dump, the card's file or a GET_CALIB_DUMP reply: each record for a sensor and
  * range the device has replaces what the configuration held, except one for a range a calibration
  * was typed for. Docked, the card's file is the unit's calibration, so the block for a range in use

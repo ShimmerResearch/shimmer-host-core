@@ -772,7 +772,7 @@ test("a silent USB port: the dock's unanswered first read says to try the other 
 });
 
 test("a docked unit's calibration file is named for its MAC, and what it gave is told", () => {
-  // C ABI 48: the firmware names it calib_ and the last four hex digits of its MAC.
+  // C ABI 49: the firmware names it calib_ and the last four hex digits of its MAC.
   assert.equal(cardCalibrationFileName("E747AA7D2F31"), "calib_2F31");
   assert.equal(cardCalibrationFileName("e7:47:aa:7d:2f:31"), "calib_2F31");
   assert.equal(cardCalibrationFileName(null), null);

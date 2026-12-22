@@ -2177,7 +2177,7 @@ fn a_shimmer3rs_calibrations_over_its_usb_c_port_are_traced() {
     assert_eq!(p.config_rewritten_bytes(now).len(), 2);
 }
 
-/// A docked Shimmer3's range changed, without its card's calibration file and with it (C ABI 48,
+/// A docked Shimmer3's range changed, without its card's calibration file and with it (C ABI 49,
 /// DEV-1801): the first range setting and range whose record in the file is not the default. (The
 /// recorded Shimmer3R's file holds the default for every range it is not using.) Without the file
 /// the new range's default goes into the sensor's block, and there is no dump to write back. With

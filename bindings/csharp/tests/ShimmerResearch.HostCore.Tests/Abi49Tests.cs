@@ -1,4 +1,4 @@
-// C ABI 48: a docked unit's configuration given the card's calibration file, a calibration typed for
+// C ABI 49: a docked unit's configuration given the card's calibration file, a calibration typed for
 // a range not in use, and the dump to write back to the card, on the recorded Shimmer3 a conformance
 // trace connects through its dock.
 
@@ -13,7 +13,7 @@ using Xunit;
 
 namespace ShimmerResearch.HostCore.Tests
 {
-    public class Abi48Tests
+    public class Abi49Tests
     {
         /// <summary>The MPU9x50 gyro's dump sensor ID.</summary>
         private const uint Gyro = 30;
@@ -50,12 +50,12 @@ namespace ShimmerResearch.HostCore.Tests
         }
 
         [Fact]
-        public void TheBindingIsAtAbi48()
+        public void TheBindingIsAtAbi49()
         {
-            Assert.Equal(48u, Abi.Version);
+            Assert.Equal(49u, Abi.Version);
             Assert.Equal(Abi.Version, Library.AbiVersion);
             var header = File.ReadAllText(Path.Combine(TraceReplayTests.Root, "include", "shimmer_host_core.h"));
-            Assert.Equal("48", Regex.Match(header, @"^#define SHIMMER_HOST_CORE_ABI_VERSION (\d+)", RegexOptions.Multiline).Groups[1].Value);
+            Assert.Equal("49", Regex.Match(header, @"^#define SHIMMER_HOST_CORE_ABI_VERSION (\d+)", RegexOptions.Multiline).Groups[1].Value);
         }
 
         [Fact]

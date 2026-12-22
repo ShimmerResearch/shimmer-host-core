@@ -1663,11 +1663,11 @@ export function configurationImageProblem(fileBytes: number, deviceBytes: number
   return `this file holds ${fileBytes} byte(s), and this sensor's configuration is ${deviceBytes}: it is not a configuration image for this sensor`;
 }
 
-// A docked unit's calibration file (C ABI 48): the unit gives its configuration and no
+// A docked unit's calibration file (C ABI 49): the unit gives its configuration and no
 // calibrations over the dock, which are on its card, a calibration dump byte for byte. The page
 // gives the file to the configuration under edit (`Configuration.applyCalibrationDump`).
 
-/** The name a unit's firmware gives its calibration file on its card (C ABI 48): `calib_` and the
+/** The name a unit's firmware gives its calibration file on its card (C ABI 49): `calib_` and the
  * last four hex digits of its MAC, in `/Calibration` (or `/calibration`). Null with no MAC. */
 export function cardCalibrationFileName(macAddress: string | null | undefined): string | null {
   const hex = (macAddress ?? "").replace(/[^0-9a-fA-F]/g, "").toUpperCase();

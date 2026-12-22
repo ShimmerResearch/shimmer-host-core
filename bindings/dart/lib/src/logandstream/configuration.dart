@@ -241,7 +241,7 @@ final class Configuration implements Finalizable {
     );
   }
 
-  /// Gives this configuration the unit's calibration dump (C ABI 48): the file its card holds,
+  /// Gives this configuration the unit's calibration dump (C ABI 49): the file its card holds,
   /// `/Calibration/calib_<the last four hex digits of the MAC>` (for example `calib_2F31`), or a
   /// GET_CALIB_DUMP reply. A unit read through a dock or its USB port gives its configuration and
   /// no calibrations, so until it has them a range change can only write the new range's default
@@ -260,7 +260,7 @@ final class Configuration implements Finalizable {
   }
 
   /// Sets sensor [sensorId]'s calibration (its dump sensor ID) at [range], any of its ranges (C ABI
-  /// 48), as `LogAndStreamProtocol.writeCalibration` takes the values: offset (3 values),
+  /// 49), as `LogAndStreamProtocol.writeCalibration` takes the values: offset (3 values),
   /// sensitivity (3) and alignment (9, by rows), dated [calibTimeMs] (milliseconds since 1970, this
   /// host's clock). For the range in use the sensor's calibration block takes it; for another, a
   /// later change to that range writes it. A dump given after it leaves it. A Shimmer3
@@ -310,7 +310,7 @@ final class Configuration implements Finalizable {
   }
 
   /// The calibration dump to write back to the card's file after a docked configuration write (C
-  /// ABI 48), `/Calibration/calib_<the last four hex digits of the MAC>`: every sensor and range as
+  /// ABI 49), `/Calibration/calib_<the last four hex digits of the MAC>`: every sensor and range as
   /// this configuration holds them, the file's records and the calibrations typed since. At undock
   /// the unit reads the file, and its records win over a calibration block the host did not
   /// change. Null until a dump was given ([applyCalibrationDump] took a record): with no file, the

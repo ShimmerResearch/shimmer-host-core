@@ -252,7 +252,7 @@ export class Configuration {
     this.check(this.core.logandstreamConfigSetExgRegisters(this.handle(), chip, bytes));
   }
 
-  /** Gives this configuration a calibration dump (C ABI 48): a docked unit's card file,
+  /** Gives this configuration a calibration dump (C ABI 49): a docked unit's card file,
    * `/Calibration/calib_<the last four hex digits of its MAC>` (the folder may be lower-case), or a
    * calibration dump read over Bluetooth. A unit read through a dock or its USB port
    * (`DockProtocol.editConfiguration()`, `Configuration.fromBytes`) gives its configuration and no
@@ -270,7 +270,7 @@ export class Configuration {
   }
 
   /** Sets a sensor's calibration (its dump sensor ID, as `LogAndStreamProtocol.writeCalibration`
-   * takes it) at any of its ranges, as a person types one (C ABI 48): its offset (3 values),
+   * takes it) at any of its ranges, as a person types one (C ABI 49): its offset (3 values),
    * sensitivity (3) and alignment (9, by rows), dated `calibTimeMs` (milliseconds since 1970, by
    * this host's clock).
    * For the range in use the sensor's calibration block takes it; for another range no byte
@@ -304,7 +304,7 @@ export class Configuration {
     );
   }
 
-  /** The calibration dump to write back to the docked unit's card (C ABI 48), to
+  /** The calibration dump to write back to the docked unit's card (C ABI 49), to
    * `/Calibration/calib_<the last four hex digits of its MAC>`, after the configuration is written
    * through the dock: at undock the unit reads the file and takes its calibrations. It holds every
    * sensor and range this configuration holds, the file's records and the calibrations typed

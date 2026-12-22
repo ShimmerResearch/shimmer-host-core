@@ -474,7 +474,7 @@ class CaptureWindow(QMainWindow):
         self.btn_cfg_load.setToolTip("Loads a configuration image from a file in place of the edit. A file of "
                                      "another length than the device's configuration is refused. Nothing reaches "
                                      "the device until Write, which asks first")
-        # A docked unit's calibration file, from its card (C ABI 48): shown for a docked device only.
+        # A docked unit's calibration file, from its card (C ABI 49): shown for a docked device only.
         self.btn_cfg_calibration_file = QPushButton("Calibration file…")
         self.btn_cfg_calibration_file.setToolTip(
             "A docked unit gives its configuration and no calibrations: they are on its card, a drive while "

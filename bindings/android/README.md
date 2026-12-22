@@ -121,7 +121,7 @@ input's edges, each with its own time) and a Shimmer3R's audio recording:
   module image is checked against; `getIf820UnsupportedReason()` gives why a module may not be
   updated as an `If820Unsupported`; and `getNamesPlatform()`, on the protocol and the dock, gives
   the `NamePlatform` that wrote the name record read.
-- **C ABI 48,** shared with the Java binding: `Configuration.applyCalibrationDump(bytes)` gives a
+- **C ABI 49,** shared with the Java binding: `Configuration.applyCalibrationDump(bytes)` gives a
   docked unit's configuration its card's calibration file (`Calibration/calib_<the MAC's last four
   hex digits>`), so a range change writes the unit's own calibration for the new range, and returns
   how many records it took; `setCalibrationForRange(sensorId, range, offset, sensitivity, alignment,

@@ -312,7 +312,7 @@ mag, as the Java driver does.
 The Java driver leaves the Shimmer3R out of both steps (`ShimmerVerObject.isSupportedCalibDump`).
 The Shimmer3R firmware runs the same undock sync, so the library follows the firmware.
 
-*Added in C ABI 48 (DEV-1801), in every binding (`apply_calibration_dump`,
+*Added in C ABI 49 (DEV-1801), in every binding (`apply_calibration_dump`,
 `set_calibration_for_range` and `calibration_dump`, in each binding's naming). Tests:
 `tests/logandstream/calibration_from_host.rs`, `tests/logandstream/calibration_writes.rs` and
 `tests/ffi/abi.rs`; trace `dock_range_change_with_the_cards_calibration_file`. Checked against

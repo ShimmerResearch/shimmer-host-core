@@ -364,9 +364,9 @@ export interface Core {
   logandstreamConfigSetExgMode(c: Handle, i: number): number;
   /** ABI 47: replaces ExG chip `chip`'s ten register bytes in the handle. */
   logandstreamConfigSetExgRegisters(c: Handle, chip: number, registers: Uint8Array): number;
-  /** ABI 48: gives the configuration a calibration dump (the card's file); the records taken. */
+  /** ABI 49: gives the configuration a calibration dump (the card's file); the records taken. */
   logandstreamConfigApplyCalibrationDump(c: Handle, data: Uint8Array): number;
-  /** ABI 48: a sensor's calibration at one of its ranges, dated `calibTimeMs` (ms since 1970); the
+  /** ABI 49: a sensor's calibration at one of its ranges, dated `calibTimeMs` (ms since 1970); the
    * offset (3), sensitivity (3) and alignment (9) as C takes them. */
   logandstreamConfigSetCalibrationForRange(
     c: Handle,
@@ -377,7 +377,7 @@ export interface Core {
     alignment: ArrayLike<number>,
     calibTimeMs: number,
   ): number;
-  /** ABI 48: the dump to write back to the card; null until one was given. */
+  /** ABI 49: the dump to write back to the card; null until one was given. */
   logandstreamConfigCalibrationDump(c: Handle): Uint8Array<ArrayBuffer> | null;
   logandstreamConfigRateRowCount(c: Handle): number;
   /** The return code, the sensor's key, its rate in hertz and whether it covers the sampling rate (1) or not (0). */

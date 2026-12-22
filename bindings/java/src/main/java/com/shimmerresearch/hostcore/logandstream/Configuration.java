@@ -489,7 +489,7 @@ public final class Configuration implements AutoCloseable {
 	}
 
 	/**
-	 * Gives this configuration the unit's calibration dump (C ABI 48): the card's file
+	 * Gives this configuration the unit's calibration dump (C ABI 49): the card's file
 	 * {@code /Calibration/calib_<the last four hex digits of the MAC>}, or a GET_CALIB_DUMP reply. A
 	 * unit read through a dock or its USB port gives its configuration and no calibrations, so until
 	 * it has the file a range change can write only the new range's default. Each record for a
@@ -513,7 +513,7 @@ public final class Configuration implements AutoCloseable {
 
 	/**
 	 * Sets sensor {@code sensorId}'s (its calibration dump sensor ID) calibration at {@code range},
-	 * any of its ranges (C ABI 48): offset and sensitivity x, y, z and the alignment matrix by rows,
+	 * any of its ranges (C ABI 49): offset and sensitivity x, y, z and the alignment matrix by rows,
 	 * as the device takes them, dated {@code calibTimeMs} (milliseconds since 1970, this host's
 	 * clock). For the range in use the sensor's calibration block takes it; for another a later
 	 * change to that range writes it. A dump given after it does not replace it. A Shimmer3
@@ -537,7 +537,7 @@ public final class Configuration implements AutoCloseable {
 
 	/**
 	 * The calibration dump to write to the unit's card after a docked configuration write (C ABI
-	 * 48), to {@code /Calibration/calib_<the last four hex digits of the MAC>}: every sensor and
+	 * 49), to {@code /Calibration/calib_<the last four hex digits of the MAC>}: every sensor and
 	 * range as this configuration holds them, the file's records and the calibrations typed since.
 	 * At undock the unit reads the file, and its calibration blocks follow it. Null until a dump was
 	 * given ({@link #applyCalibrationDump}): without one, the ranges the unit has its own calibration

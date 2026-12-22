@@ -240,7 +240,7 @@ a time); call `tick` when `next_deadline` is due (each request waits 500 ms, the
 `SERIAL_PORT_TIMEOUT`); and call `link_lost` when the port goes away (unplugged, undocked, a read or
 write that fails). The device answers nothing while it boots, and a docked device does not log.
 
-**The unit's calibrations** (C ABI 48). The dock reads no calibration dump: a docked unit's
+**The unit's calibrations** (C ABI 49). The dock reads no calibration dump: a docked unit's
 calibrations are in a file on its SD card, `/Calibration/calib_<XXXX>`, `XXXX` being the last four
 hex digits of its MAC, which is a calibration dump byte for byte. Docked, that file is the unit's
 calibration: at undock the unit sets the configuration's blocks from it. Once the card is a drive,
@@ -616,7 +616,7 @@ firmware clears on every write, always). Every binding has them:
 - **`logandstream_names_platform` and `logandstream_dock_names_platform`** give the platform that
   wrote the name record last read (`SHIMMER_LOGANDSTREAM_NAME_PLATFORM_*`; `namesPlatform`).
 
-### C ABI 48: a docked unit's calibrations, given by the host
+### C ABI 49: a docked unit's calibrations, given by the host
 
 - **`logandstream_config_apply_calibration_dump`** gives a configuration the card's calibration
   file, or a GET_CALIB_DUMP reply, and says how many records it took: 0 for bytes that are not this

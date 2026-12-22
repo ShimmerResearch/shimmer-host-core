@@ -978,7 +978,7 @@ def test_the_log_triggers_show_held_while_the_button_mode_is_as_before() -> None
         assert ("log_triggers", "What else starts logging", why) in held_settings(c)
 
 
-# --- A docked unit's calibration file (C ABI 48) ---------------------------------------------------------
+# --- A docked unit's calibration file (C ABI 49) ---------------------------------------------------------
 
 
 def calibration_files() -> tuple[bytes, bytes]:

@@ -1063,7 +1063,7 @@ function dockAnswer(d, op, args) {
       x.shimmer_host_core_logandstream_dock_calibration_warning(d, k),
     ]);
   }
-  // ABI 48: a configuration of the docked device given the card's calibration file, then edits.
+  // ABI 49: a configuration of the docked device given the card's calibration file, then edits.
   if (op === "hostcalibrations") {
     const c = x.shimmer_host_core_logandstream_config_new_from_dock(d);
     if (!c) throw new Error("a configuration once the dock has read it");

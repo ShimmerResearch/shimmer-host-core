@@ -1135,7 +1135,7 @@ def dock_answer(d: DockProtocol, op: str, args: list) -> list:
 
 
 def host_calibrations_line(d: DockProtocol, dump: str, edits: str) -> str:
-    """A ``hostcalibrations`` query's answer (C ABI 48): a new configuration of the docked device,
+    """A ``hostcalibrations`` query's answer (C ABI 49): a new configuration of the docked device,
     given the card's calibration file (``-`` for none), then the edits in order: ``key=n``, or
     ``calibration:<sensor>:<range>:<time ms>=<15 values joined by ;>``. Its records taken, its
     bytes and the dump to write back."""

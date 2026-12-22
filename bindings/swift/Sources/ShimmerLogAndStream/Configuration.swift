@@ -217,7 +217,7 @@ public final class Configuration {
         try check(code)
     }
 
-    /// Gives this configuration the unit's calibration dump (C ABI 48): a docked unit's card file,
+    /// Gives this configuration the unit's calibration dump (C ABI 49): a docked unit's card file,
     /// `/Calibration/calib_<the last four hex digits of its MAC>`, or a GET_CALIB_DUMP reply. A unit
     /// read through a dock or its USB port gives its configuration and no calibrations: they are on
     /// its card, which is a drive while it is docked. Each record for a sensor and range this device
@@ -234,7 +234,7 @@ public final class Configuration {
         return Int(taken)
     }
 
-    /// Sets a sensor's calibration (its dump sensor ID) at any of its ranges (C ABI 48), dated
+    /// Sets a sensor's calibration (its dump sensor ID) at any of its ranges (C ABI 49), dated
     /// `calibTimeMs` (milliseconds since 1970, this host's clock): offset and sensitivity 3 values
     /// each, alignment 9, row by row. For the range in use the sensor's block takes it, for another a
     /// later change to that range writes it. A calibration dump given after it does not replace it. A
@@ -262,7 +262,7 @@ public final class Configuration {
     }
 
     /// The calibration dump to write to the unit's card after a docked configuration write (C ABI
-    /// 48), to the file it was read from (`/Calibration/calib_<the last four hex digits of its
+    /// 49), to the file it was read from (`/Calibration/calib_<the last four hex digits of its
     /// MAC>`): at undock the unit reads it, and its calibrations follow the configuration. It holds
     /// every sensor and range as this configuration holds them: the records `applyCalibrationDump`
     /// took and the calibrations typed since. Nil until a dump was given, since without one the

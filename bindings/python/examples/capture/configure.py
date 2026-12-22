@@ -140,7 +140,7 @@ def read_failed_verdict(why: str) -> Verdict:
     return Verdict("err", f"Read from the device: {why}")
 
 
-# --- A docked unit's calibration file (C ABI 48) ---------------------------------------------------
+# --- A docked unit's calibration file (C ABI 49) ---------------------------------------------------
 
 
 def calibration_file_name(mac: Optional[str]) -> Optional[str]:

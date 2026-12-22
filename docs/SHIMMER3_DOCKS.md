@@ -86,7 +86,7 @@ drained as a protocol is. Every binding wraps it as `DockProtocol`, beside its
 - **From C ABI 36**: the docked device's calibrations, their warnings and the bytes its firmware
   rewrites, as a connection gives them (`dock_calibration_*`, `dock_config_rewritten_range_*`), from
   the configuration it read.
-- **From C ABI 48**: the card's calibration file, `/Calibration/calib_<XXXX>`, given to the
+- **From C ABI 49**: the card's calibration file, `/Calibration/calib_<XXXX>`, given to the
   configuration (`config_apply_calibration_dump`), so a range change writes the unit's own
   calibration, and the dump to write back once a calibration is typed
   (`config_set_calibration_for_range`, `config_calibration_dump`). The dock reads no dump itself:

@@ -2093,7 +2093,7 @@ impl TracedDock {
         ranges
     }
 
-    /// The unit's calibrations given to its configuration by the host (C ABI 48), as a host gives
+    /// The unit's calibrations given to its configuration by the host (C ABI 49), as a host gives
     /// them: a configuration made of the docked device's (`config_new_from_dock`), the card's
     /// calibration file given (`config_apply_calibration_dump`; `-` gives no bytes), then `edits`
     /// in order. `edits` is `-` or comma-separated: a setting's key and number (`config_set`), or

@@ -931,7 +931,7 @@ namespace ShimmerResearch.HostCore.Tests
                     got.Add($"rewrittenbytes\t{(ranges.Length == 0 ? "none" : ranges)}");
                     break;
                 }
-                // C ABI 48: a new configuration of the docked device given the card's calibration
+                // C ABI 49: a new configuration of the docked device given the card's calibration
                 // file ("-" gives nothing), then each edit in order: a setting's key and number, or a
                 // calibration typed for a range.
                 case "hostcalibrations":

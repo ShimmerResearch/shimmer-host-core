@@ -19,11 +19,11 @@ import com.shimmerresearch.hostcore.TraceReplayTest;
 import com.shimmerresearch.hostcore.internal.NativeLibrary;
 
 /**
- * C ABI 48: a docked unit's configuration given the card's calibration file, a calibration typed for
+ * C ABI 49: a docked unit's configuration given the card's calibration file, a calibration typed for
  * a range not in use, and the dump to write back to the card. On the recorded Shimmer3 a dock trace
  * connects, with the file its {@code dock_range_change_with_the_cards_calibration_file} trace gives.
  */
-public class Abi48Test {
+public class Abi49Test {
 
 	private static final int MPU9X50_GYRO = 30;
 	private static final double[] OFFSET = { 1, -2, 3 };
@@ -78,10 +78,10 @@ public class Abi48Test {
 	}
 
 	@Test
-	public void theBindingIsAtAbi48() throws IOException {
-		assertEquals(48, NativeLibrary.ABI_VERSION);
+	public void theBindingIsAtAbi49() throws IOException {
+		assertEquals(49, NativeLibrary.ABI_VERSION);
 		String header = new String(Files.readAllBytes(new File("../../include/shimmer_host_core.h").toPath()), StandardCharsets.UTF_8);
-		assertTrue(header.contains("#define SHIMMER_HOST_CORE_ABI_VERSION 48"));
+		assertTrue(header.contains("#define SHIMMER_HOST_CORE_ABI_VERSION 49"));
 	}
 
 	@Test

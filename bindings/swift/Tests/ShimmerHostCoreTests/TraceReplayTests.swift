@@ -539,7 +539,7 @@ func dockAnswer(_ d: DockProtocol, _ op: String, _ args: [String]) throws -> [St
             "\(r.start)+\(r.length)/" + (r.mask < 16 ? "0" : "") + String(r.mask, radix: 16)
         }.joined(separator: " ")
         return ["rewrittenbytes\t\(ranges.isEmpty ? "none" : ranges)"]
-    // C ABI 48: a new configuration of the docked device given the card's calibration file ("-"
+    // C ABI 49: a new configuration of the docked device given the card's calibration file ("-"
     // gives nothing), then each edit in order: a setting's key and number, or a calibration typed
     // for a range.
     case "hostcalibrations":

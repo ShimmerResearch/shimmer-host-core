@@ -9340,7 +9340,7 @@ fn a_host_replaces_an_exg_bank_in_the_handle_it_edits() {
     }
 }
 
-/// ABI 48: a host gives a docked unit's configuration the card's calibration file, types a
+/// ABI 49: a host gives a docked unit's configuration the card's calibration file, types a
 /// calibration for a range not in use, and takes the dump to write back. No dump before the file
 /// is given; a refusal says why and changes nothing; null pointers are SHIMMER_ERROR_ARGUMENT.
 #[test]

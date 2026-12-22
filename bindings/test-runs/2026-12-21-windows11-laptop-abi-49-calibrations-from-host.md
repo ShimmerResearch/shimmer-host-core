@@ -1,8 +1,8 @@
-# C ABI 48: a docked unit's calibrations, given by the host (DEV-1801)
+# C ABI 49: a docked unit's calibrations, given by the host (DEV-1801)
 
 - **When:** 2026-12-21
 - **Commit:** this change, on DEV-1801's branch from `a41b96bc` (`main` at `e95b4945`, C ABI 47,
-  merged in), C ABI 48
+  merged in), C ABI 49
 - **Where:** a Windows 11 laptop, Windows 11 Pro 10.0.26200
 - **Toolchains:**
   - Rust 1.99.0 (GNU host: the laptop has no MSVC linker), the core built with `cargo build
@@ -50,7 +50,7 @@ C#, Swift, Dart and Android apps have no USB link yet.
 |---|---|
 | `cargo test --release` | 2,366 passed in 10 binaries, among them `calibration_from_host`'s and `calibration_writes`' new and changed tests, `dock::a_docked_range_change_with_the_cards_calibration_file_is_traced`, and `abi::a_host_gives_a_docked_configuration_the_cards_calibration_file` |
 | `cargo clippy --release --all-targets -- -D warnings` | clean |
-| The WebAssembly build: `node conformance/run_traces.mjs` | 413 of 413 traces (the new one included), 16 of 16 staged traces and 9 of 9 Verisense vector files replayed identically, at ABI 48 |
+| The WebAssembly build: `node conformance/run_traces.mjs` | 413 of 413 traces (the new one included), 16 of 16 staged traces and 9 of 9 Verisense vector files replayed identically, at ABI 49 |
 | TypeScript: `npm run typecheck`, `npm test` | clean; 768 passed |
 | The TypeScript Capture page: `examples/capture/verify.mjs` in headless Chrome on the recorded sensor | 50 of 50, the new USB check of **Calibration file…** among them |
 | React Native: `node scripts/generate-core.mjs --check`, `npm test` | the generated core is what the header makes, 706 functions; 71 passed |
@@ -59,7 +59,7 @@ C#, Swift, Dart and Android apps have no USB link yet.
 | Java: `gradlew test captureTest` | `test` 576 (413 trace replays), `captureTest` 103 |
 | Android: `gradlew compileDebugAndroidTestJavaWithJavac -x cargoNdk` | compiled. The app's JVM tests and the instrumented tests were not run: the latter need an emulator or a phone |
 | Dart: `dart test` | 571 passed. `lib/src/native.dart` was made by `dart run tool/ffigen.dart` from the header |
-| Swift | not run: no Swift here. The binding, its ABI 48 tests and its replay of the new trace were written without a compiler. CI is their first compile and first run |
+| Swift | not run: no Swift here. The binding, its ABI 49 tests and its replay of the new trace were written without a compiler. CI is their first compile and first run |
 
 The bindings' tests ran on the core as committed in this change; C#, Java, Python and Dart were
 run again after the last core change. The Capture apps' **Calibration file…** buttons were not

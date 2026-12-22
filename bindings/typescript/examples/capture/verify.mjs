@@ -1379,7 +1379,7 @@ const checks = [
   [
     "over USB: the card's calibration file is given to the configuration, and again after Revert",
     async () => {
-      // C ABI 48. The button is a docked device's alone; Bluetooth reads the dump from the sensor.
+      // C ABI 49. The button is a docked device's alone; Bluetooth reads the dump from the sensor.
       check(await evaluate(`!document.getElementById("btnCfgCalFile").hidden`), "Calibration file… is shown over USB");
       await click("btnCfgRevert");
       check((await evaluate(`capture.configuration.changed`)) === 0, "reverted before the file");

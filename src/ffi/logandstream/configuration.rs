@@ -634,7 +634,7 @@ pub unsafe extern "C" fn shimmer_host_core_logandstream_config_set_exg_registers
     })
 }
 
-// --- The unit's calibrations, given by the host (ABI 48, DEV-1801) ------------------------------
+// --- The unit's calibrations, given by the host (ABI 49, DEV-1801) ------------------------------
 //
 // A unit read through a dock or its USB port gives its configuration and no calibration dump. Its
 // calibrations are in the file it keeps on its SD card, /Calibration/calib_<MAC>, a calibration
@@ -642,7 +642,7 @@ pub unsafe extern "C" fn shimmer_host_core_logandstream_config_set_exg_registers
 // for any range, and after a docked configuration write writes the dump the configuration gives
 // back to that file. The library touches no file system.
 
-/// ABI 48. Takes the unit's calibrations from a calibration dump the host read: the bytes of its
+/// ABI 49. Takes the unit's calibrations from a calibration dump the host read: the bytes of its
 /// SD card's /Calibration/calib_<MAC>, or a GET_CALIB_DUMP reply (`calibration_dump`). Each
 /// record for a sensor and range the device has replaces what the configuration held for it, so
 /// a range change then writes the unit's own calibration for the new range. A blank or short
@@ -672,7 +672,7 @@ pub unsafe extern "C" fn shimmer_host_core_logandstream_config_apply_calibration
     })
 }
 
-/// ABI 48. Sets the unit's calibration for a sensor (its calibration dump sensor ID) at any of
+/// ABI 49. Sets the unit's calibration for a sensor (its calibration dump sensor ID) at any of
 /// its ranges, as a person types one: its offset (3 values), sensitivity (3) and alignment (9, by
 /// rows), as `write_calibration` takes them, dated `calib_time_ms` (milliseconds since 1970, by
 /// the host's clock). For the range in use the sensor's calibration block takes it; for another
@@ -721,7 +721,7 @@ pub unsafe extern "C" fn shimmer_host_core_logandstream_config_set_calibration_f
     })
 }
 
-/// ABI 48. The calibration dump to write to the unit's SD card as /Calibration/calib_<MAC> after
+/// ABI 49. The calibration dump to write to the unit's SD card as /Calibration/calib_<MAC> after
 /// a docked configuration write, `len` bytes, as `calibration_dump` gives a connection's: every
 /// sensor and range the device has, as the configuration now holds it. Null (and `len` 0) until a
 /// dump has been given (`config_apply_calibration_dump`): with no file on the card the unit

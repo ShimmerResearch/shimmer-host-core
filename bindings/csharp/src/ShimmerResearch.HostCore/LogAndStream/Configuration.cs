@@ -309,7 +309,7 @@ namespace ShimmerResearch.HostCore.LogAndStream
         }
 
         /// <summary>
-        /// Gives this configuration the unit's calibration dump (C ABI 48): a docked unit's card file,
+        /// Gives this configuration the unit's calibration dump (C ABI 49): a docked unit's card file,
         /// <c>/Calibration/calib_&lt;the last four hex digits of its MAC&gt;</c>, or a GET_CALIB_DUMP reply.
         /// A unit read through a dock or its USB port gives its configuration and no calibrations:
         /// they are on its card, which is a drive while it is docked. Each record for a sensor and range
@@ -329,7 +329,7 @@ namespace ShimmerResearch.HostCore.LogAndStream
         }
 
         /// <summary>
-        /// Sets a sensor's calibration (its dump sensor ID) at any of its ranges (C ABI 48), dated
+        /// Sets a sensor's calibration (its dump sensor ID) at any of its ranges (C ABI 49), dated
         /// <paramref name="calibTimeMs"/> (milliseconds since 1970, this host's clock): for the range in
         /// use the sensor's block takes it, for another a later change to that range writes it. A
         /// calibration dump given after it does not replace it. A Shimmer3 LSM303DLHC's mag block holds
@@ -351,7 +351,7 @@ namespace ShimmerResearch.HostCore.LogAndStream
 
         /// <summary>
         /// The calibration dump to write to the unit's card after a docked configuration write
-        /// (C ABI 48), to the file it was read from (<c>/Calibration/calib_&lt;the last four hex digits
+        /// (C ABI 49), to the file it was read from (<c>/Calibration/calib_&lt;the last four hex digits
         /// of its MAC&gt;</c>): at undock the unit reads it, and its calibrations follow the
         /// configuration. It holds every sensor and range as this configuration holds them: the
         /// records <see cref="ApplyCalibrationDump"/> took and the calibrations typed since. Null until

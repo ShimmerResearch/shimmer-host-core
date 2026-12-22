@@ -306,7 +306,7 @@ bytes in the edit, which keeps the unit's calibrations and the button mode it wa
 CRC a module image is checked against; `if820_unsupported_reason` gives why a module may not be
 updated as an `if820.Unsupported`; and `names_platform`, on the protocol and the dock, gives the
 `NamePlatform` that wrote the name record read.
-C ABI 48, a docked unit's calibrations given by the host: a unit read through a dock or its USB
+C ABI 49, a docked unit's calibrations given by the host: a unit read through a dock or its USB
 port gives its configuration and no calibrations, which are on its card, in
 `/Calibration/calib_<last four hex digits of the MAC>`, a calibration dump. Its
 `Configuration.apply_calibration_dump(data)` takes that file (or a GET_CALIB_DUMP reply) and
@@ -697,7 +697,7 @@ the same ones. There is no hex view of the image yet.
 **Calibration file…**, shown for a docked device (USB) only, gives the edit the unit's calibration
 file from its card, a drive on the computer while the unit is docked
 (`Calibration/calib_<the MAC's last four hex digits>`), so a range change writes the unit's own
-calibration for the new range, not the range's default (`apply_calibration_dump`, C ABI 48). A
+calibration for the new range, not the range's default (`apply_calibration_dump`, C ABI 49). A
 block for a range in use that the file changes shows as an edit, written by Write. The
 log says `Calibration file <name>: <n> records taken`, or that it is not this device's calibration
 dump and nothing was taken; a file not named for this unit is taken all the same, with a warning

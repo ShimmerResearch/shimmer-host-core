@@ -443,7 +443,7 @@ does it from hex, in place of `editExgBank`); `if820Crc32(lib, data)` is the CRC
 checked against; `p.if820UnsupportedReason()` gives why a module may not be updated as an
 `If820Unsupported`; and `namesPlatform`, on the protocol and the dock, gives the `NamePlatform` that
 wrote the name record read.
-C ABI 48: a docked unit gives its configuration and no calibrations, which are on its card, in
+C ABI 49: a docked unit gives its configuration and no calibrations, which are on its card, in
 `/Calibration/calib_<the last four hex digits of its MAC>`, a calibration dump byte for byte.
 `c.applyCalibrationDump(file)` gives that file to the configuration under edit (the records it
 took): the blocks of the ranges in use take the file's records, as Consensys's configuration does,
