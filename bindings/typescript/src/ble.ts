@@ -152,6 +152,9 @@ function service(s: WebService): GattService {
   return { characteristic: async (uuid) => characteristic(await s.getCharacteristic(uuid)) };
 }
 
+/** How long Windows is given to let a link go once Chrome has: it took 3.1 to 3.5 s, the 11 times it was timed. */
+const WINDOWS_LET_GO_MS = 5000;
+
 /** `device` as the shared link reaches it. Web Bluetooth gives no MTU, so writes are not cut. */
 function webGatt(device: BleDevice): GattDevice {
   const name = device.name || device.id;
@@ -186,7 +189,18 @@ function webGatt(device: BleDevice): GattDevice {
     maxWriteWithoutResponse: null,
     description: "BLE",
     firstStreamQuiet: onMac(),
+    // A device can miss the start of a connection, which then drops within 50 ms. Chrome on Windows
+    // keeps hold of it: Windows opens the link again by itself, `connect()` then resolves at once and
+    // `getPrimaryService` never settles, and `disconnect()` does nothing, as the page was told of the
+    // drop. Measured on Chrome 159; not seen, and not looked for, on another platform.
+    ...(onWindows() ? { letGoMs: WINDOWS_LET_GO_MS } : {}),
   };
+}
+
+/** Whether the browser runs on Windows, as far as it says. False where there is no navigator. */
+function onWindows(): boolean {
+  const n = (globalThis as { navigator?: { userAgentData?: { platform?: string }; platform?: string } }).navigator;
+  return /^win/i.test(n?.userAgentData?.platform ?? n?.platform ?? "");
 }
 
 /** Whether the browser runs on macOS, as far as it says: `navigator.userAgentData.platform` where

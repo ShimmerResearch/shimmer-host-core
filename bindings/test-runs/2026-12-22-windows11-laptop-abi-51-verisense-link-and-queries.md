@@ -23,7 +23,7 @@ a host over them, `VerisenseConnection`.
 | `cargo test --profile test-release` | 2,378 passed in 10 binaries |
 | `cargo clippy --all-targets --profile test-release` | clean |
 | The WebAssembly build: `node conformance/run_traces.mjs` | 417 of 417 traces, 16 of 16 staged traces and 9 of 9 Verisense vector files replayed identically, at ABI 51 |
-| TypeScript: `npm run typecheck`, `npm test` | clean; 794 passed |
+| TypeScript: `npm run typecheck`, `npm test` | clean; 798 passed, four of them the fix below |
 | React Native: `node scripts/generate-core.mjs --check`, `npm test` | the generated core is what the header makes, 711 functions; 72 passed, among them the link given a Verisense's services |
 | Python: `pytest` | 747 passed |
 | C#: `dotnet test` | the binding's 568, Capture's 55 and its headless window's 7 passed |
@@ -53,19 +53,63 @@ Nothing is written to the unit.
 | SR61-6 (CB9F) | 4, streaming 5 s each | **3 of 4.** The third failed: the GATT server disconnected, then the link did not open within 20 s, then it disconnected again |
 | SR61-6 (CB9F) | 14, streaming 1 s each, 3 s apart | 14 of 14, connecting in 0.6 to 1.1 s |
 
-- **The failed connection's cause is not known.** Another program on the laptop was using the same
-  units that afternoon, so these runs do not say how reliable the link is.
+- **Another program on the laptop was using the same units** during these runs, so they do not say how
+  reliable the link is. The next section does, for the SR61-6.
 - **Later runs are not counted.** Some connected to both units at once, and most of those connections
   opened, but the other program was changing the units' firmware by then.
-- **After some closes the unit could not be found for a time.** Windows held the link open, and a
-  unit that is connected does not advertise. The other program may have been why.
+- **After some closes the unit could not be found for a time.** Something held the link open, and a
+  unit that is connected does not advertise.
 - **A PPG sample's time jitters.** The library reports 49 to 50 gaps in 5 s of the SR68-10's PPG,
   about one sample to a data block. Its rule is the Java driver's, a gap where the rate between two
   blocks is out by more than 10%, and no sample was missing.
 
+## A connection that drops as it opens, and closing
+
+The SR61-6 again, with nothing else using it and the Bluetooth traffic traced (Windows' `BthPort`
+events). It streamed 1 s a connection, 4 s apart, unless the table says otherwise.
+
+| Build | Closing | Result |
+|---|---|---|
+| Before the fix | As built: the disconnect request, then the link closed | **7 of 8** |
+| With the fix | As built | 8 of 8. The third hit the same drop and connected in 6.4 s |
+| With the fix | No disconnect request | 8 of 8 |
+| With the fix | The request written, not waited for | 8 of 8 |
+| With the fix, as committed | As built; streaming 5 s, 3 s apart | 12 of 12, connecting in 1.0 to 2.9 s |
+
+- **The cause of the failed connection.** The link was up for 84 ms and ended with reason `0x3E`: the unit
+  had missed the start of the connection, which a radio link does now and then. Windows opened it
+  again 3 ms later, by itself, and kept it for 27 s. Chrome had told the page it was disconnected, and:
+  - `connect()` then resolved at once, on the link Windows had opened;
+  - `getPrimaryService()` never settled;
+  - `disconnect()` did nothing, because the page was already "disconnected".
+
+  So the link's next attempts, 3 s apart, all failed.
+- **The fix.** After such a drop the link connects, disconnects, and waits 5 s before its next attempt. The
+  disconnect then takes effect, and Windows let the link go 3.1 to 3.5 s later, the 11 times it was timed.
+- **Forced on the unit,** by asking it over its USB port to end the link as Chrome connected: the
+  attempts as they were did not recover within three, in 2 of 2; with the fix the second attempt
+  connected, in 5 of 5.
+- **Closing stays as it was.** With the disconnect request waited for, the unit ends the link at once.
+  Without it, or without waiting for it, Windows held the link for about 3 s more, and the unit
+  could not be found meanwhile.
+- **Two units on one computer.** In the last six of the twelve streams, about a quarter of the SR61-6's
+  data was missing (29 to 31 blocks of its 960 Hz sensor in 5 s, not 38 or 39), with the link's
+  parameters unchanged. The SR68-10 was streaming to another program over the same Bluetooth radio
+  by then: a trace just after shows it taking 2 KB/s, and the SR61-6 getting 12.5 KB/s of the 14.4 it makes.
+
+## Over USB, in Chrome
+
+The same script with `--usb`, a person picking the port in Chrome's chooser once. Closing leaves out the
+disconnect request.
+
+| Unit | Connections | Result |
+|---|---|---|
+| SR61-6 (CB9F) | 8, streaming 5 s each, 2 s apart | 8 of 8, connecting in 9 to 15 ms. 415 payloads, every one decoded, no gap in any stream |
+
 ## Not run
 
-- **USB** (`VerisenseUsbLink`, Web Serial): not on a unit yet.
+- **The SR68-10 with the fix:** another program was using it.
+
 - **Pairing from unpaired:** the unit with a passkey was already paired.
 - **The clock set** (`setTime`), and every request that writes to a unit.
 - **Any other browser or operating system.**

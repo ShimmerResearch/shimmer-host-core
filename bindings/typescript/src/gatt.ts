@@ -59,6 +59,10 @@ export interface GattDevice {
   /** Whether the host is a Mac, where a Shimmer3R's first command waits for the link's quiet spell
    * (`Link.firstStreamQuiet`); absent where the platform cannot say, which is taken as not. */
   readonly firstStreamQuiet?: boolean;
+  /** Set where the platform keeps hold of a connection that drops before its services are found, as
+   * Chrome on Windows does (`webGatt`): how long it takes to let go of the device, in ms. The link
+   * then has it let go before the next attempt. Absent where a failed attempt leaves nothing held. */
+  readonly letGoMs?: number;
 }
 
 export interface OpenOptions {
@@ -78,6 +82,10 @@ export interface OpenOptions {
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+/** How long the connection made to let go of a device may take (`GattDevice.letGoMs`): where the
+ * platform holds the link it is there at once. */
+const LET_GO_CONNECT_MS = 2000;
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
@@ -119,6 +127,8 @@ export class GattLink implements Link {
   private attemptNo = 0;
   /** Set once open() has given up: no later attempt will use the device, so one that connects late must let it go. */
   private gaveUp = false;
+  /** An attempt has connected and not yet found the device's service. */
+  private finding = false;
 
   constructor(gatt: GattDevice, options: OpenOptions = {}) {
     this.gatt = gatt;
@@ -155,18 +165,21 @@ export class GattLink implements Link {
         this.attemptNo++;
         this.teardown?.();
         this.teardown = null;
+        const dropped = this.finding && !this.gatt.connected && !this.closed;
+        this.finding = false;
         if (this.gatt.connected) this.gatt.disconnect();
-        if (attempt >= attempts || this.closed) {
-          this.gaveUp = true;
-          throw e;
-        }
+        const last = attempt >= attempts || this.closed;
+        if (last) this.gaveUp = true;
+        // On the last attempt too, not waited for: the device is out of reach while it is held.
+        const letGo = dropped && this.gatt.letGoMs !== undefined ? this.letGo(this.gatt.letGoMs) : undefined;
+        if (last) throw e;
         try {
           this.options.onRetry?.(e, attempt);
         } catch (retryError) {
           this.gaveUp = true;
           throw retryError;
         }
-        await sleep(retryMs);
+        await Promise.all([sleep(retryMs), letGo]);
         continue;
       }
       if (this.closed || !this.gatt.connected) {
@@ -216,6 +229,21 @@ export class GattLink implements Link {
     return new GattUpdateChannel(this.gatt);
   }
 
+  /** Has the platform let go of a connection that dropped before its services were found: it takes a
+   * disconnect only while connected, so connects first. Resolves once the device is free, `ms` after. */
+  private async letGo(ms: number): Promise<void> {
+    const { attemptNo } = this;
+    const connected = this.gatt.connect().then(
+      // One that connects late is let go too, unless a later attempt has come to use it.
+      () => {
+        if (attemptNo === this.attemptNo || this.closed || this.gaveUp) this.gatt.disconnect();
+      },
+      () => {},
+    );
+    await Promise.race([connected, sleep(LET_GO_CONNECT_MS)]);
+    await sleep(ms);
+  }
+
   private async openOnce(
     onBytes: (bytes: Uint8Array) => void,
     onLost: (reason: string) => void,
@@ -234,6 +262,7 @@ export class GattLink implements Link {
       if ((this.closed || this.gaveUp) && gatt.connected) gatt.disconnect();
       throw e;
     }
+    this.finding = true;
     let profile: GattProfile | null = null;
     let service: GattService | null = null;
     // Not this device's service: try the other. Anything else (a link still settling) is the
@@ -246,6 +275,7 @@ export class GattLink implements Link {
         break;
       }
     }
+    this.finding = false;
     if (!profile || !service) {
       const asked = this.options.profiles?.map((p) => p.service).join(" or ");
       throw new Error(
