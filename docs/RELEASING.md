@@ -191,13 +191,13 @@ checks.
 
 **Set up once, before the first upload:**
 
-1. **The project's owner on PyPI:** the company account `ShimmerResearch`
-   (https://pypi.org/user/ShimmerResearch/), not a person's (decided 2026-12-16, DEV-1753). PyPI
-   requires two-factor authentication on it. Once the project exists, add a second owner, so that
-   the project does not rest on one sign-in.
+1. **The project's owner on PyPI:** a maintainer's own account for now, and the company's later
+   (decided 2026-12-22, DEV-1753). PyPI requires two-factor authentication on it. Once the project
+   exists, add a second owner, so that the project does not rest on one sign-in. Then move it to
+   the company's account when that is ready.
 2. **A pending trusted publisher,** registered on PyPI (Account → Publishing) by that account:
    - PyPI project name `shimmer-host-core`;
-   - owner `ShimmerResearch`: the GitHub organisation, which has the same name as the PyPI account;
+   - owner `ShimmerResearch`: the GitHub organisation, whichever PyPI account registers it;
    - repository `shimmer-host-core`;
    - workflow `release-python.yml`;
    - environment `pypi`.
