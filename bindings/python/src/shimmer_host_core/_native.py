@@ -13,7 +13,7 @@ import sys
 from ctypes import POINTER, c_char_p, c_double, c_int32, c_int64, c_uint32, c_uint64, c_void_p
 from pathlib import Path
 
-ABI_VERSION = 48
+ABI_VERSION = 49
 
 OK = 0
 ERROR_ARGUMENT = -1
@@ -745,6 +745,13 @@ _SIGNATURES = {
     "shimmer_host_core_if820_crc32": (c_uint32, [c_char_p, c_uint32]),
     "shimmer_host_core_if820_module_version": (c_char_p, [_PROTOCOL, c_char_p]),
     "shimmer_host_core_if820_update_available": (c_int32, [c_char_p, c_char_p]),
+    # A test build's image, and the module's label (ABI 48).
+    "shimmer_host_core_if820_unsupported_reason_for": (c_int32, [_PROTOCOL, c_int32]),
+    "shimmer_host_core_if820_unsupported_for": (c_char_p, [_PROTOCOL, c_int32]),
+    "shimmer_host_core_if820_module_build": (c_char_p, [_PROTOCOL, c_char_p]),
+    "shimmer_host_core_if820_update_offered": (c_int32, [c_char_p, c_char_p, c_char_p, c_char_p]),
+    "shimmer_host_core_if820_update_installed": (c_int32, [c_char_p, c_char_p, c_char_p]),
+    "shimmer_host_core_logandstream_bluetooth_module_label": (c_char_p, [_PROTOCOL, c_char_p]),
     # A whole calibration dump, and the bytes the firmware rewrites on a write (ABI 34)
     "shimmer_host_core_logandstream_config_rewritten_range_count": (c_uint32, [_PROTOCOL]),
     "shimmer_host_core_logandstream_config_rewritten_range_start": (c_int32, [_PROTOCOL, c_uint32]),
@@ -791,6 +798,7 @@ _SIGNATURES = {
         [_DOCK, c_uint32, c_char_p, c_uint32, *_TIME],
     ),
     "shimmer_host_core_logandstream_dock_read_bluetooth_module_version": (c_int32, [_DOCK, *_TIME]),
+    "shimmer_host_core_logandstream_dock_bluetooth_module_label": (c_char_p, [_DOCK, c_char_p]),
     "shimmer_host_core_logandstream_dock_start_factory_test": (c_int32, [_DOCK, c_uint32, *_TIME]),
     "shimmer_host_core_logandstream_dock_read_clock_set_time": (c_int32, [_DOCK, *_TIME]),
     "shimmer_host_core_logandstream_dock_clock_set_time": (c_double, [_DOCK]),

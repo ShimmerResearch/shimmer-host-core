@@ -11,6 +11,11 @@
   - Dart 3.13.7, its build hook switched to the GNU toolchain for the run and restored after.
 - **Hardware:** none
 
+These calls were numbered C ABI 48 on the branch when this ran. `main` then took 48 for the
+Bluetooth module's label (DEV-1812), so they are C ABI 49, and this record says 49 throughout.
+The run after that merge is
+[the 22 December record](2026-12-22-windows11-laptop-abi-49-merged-with-main.md).
+
 Three calls are new, and no existing call changed:
 
 - `logandstream_config_apply_calibration_dump` gives a configuration a unit's calibration dump: the

@@ -164,6 +164,13 @@ C ABI 22 adds the event channel and audio recording:
   CRC a module image is checked against; `If820UnsupportedReason` gives why a module may not be
   updated as an `If820.Unsupported`; and `NamesPlatform`, on the protocol and the dock, gives the
   `NamePlatform` that wrote the name record read.
+- **C ABI 48:** `BluetoothModuleLabel(text)`, on the protocol and the dock, names the Bluetooth
+  module as every app shows it (`IF820 v1.4.18.18 test_249`); `If820ModuleBuild(banner)` reads the
+  Infineon test build the module runs; `If820Update.UpdateOffered(banner, version, build,
+  replaces)` and `UpdateInstalled(banner, version, build)` say whether an image is an update for the
+  module and when the module runs it; and `If820UnsupportedFor(testBuild)` and
+  `If820UnsupportedReasonFor(testBuild)` refuse a test build's image to a Shimmer3R before
+  LogAndStream v1.01.027 (`BuildNotReported`).
 - **C ABI 49:** a docked unit's calibrations, which the dock does not give: they are on its card, in
   `/Calibration/calib_<the last four hex digits of its MAC>`. `Configuration.ApplyCalibrationDump(dump)`
   takes that file, so a range change writes the unit's own calibration for the new range;

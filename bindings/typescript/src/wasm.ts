@@ -451,6 +451,12 @@ export interface Exports {
   shimmer_host_core_if820_crc32(data: Ptr, len: number): number;
   shimmer_host_core_if820_module_version(p: Handle, banner: Ptr): Ptr;
   shimmer_host_core_if820_update_available(banner: Ptr, latest: Ptr): number;
+  shimmer_host_core_if820_unsupported_reason_for(p: Handle, testBuild: number): number;
+  shimmer_host_core_if820_unsupported_for(p: Handle, testBuild: number): Ptr;
+  shimmer_host_core_if820_module_build(p: Handle, banner: Ptr): Ptr;
+  shimmer_host_core_if820_update_offered(banner: Ptr, version: Ptr, build: Ptr, replaces: Ptr): number;
+  shimmer_host_core_if820_update_installed(banner: Ptr, version: Ptr, build: Ptr): number;
+  shimmer_host_core_logandstream_bluetooth_module_label(p: Handle, text: Ptr): Ptr;
 
   shimmer_host_core_reconnector_new(now: Time): Handle;
   shimmer_host_core_reconnector_new_with_policy(
@@ -502,6 +508,7 @@ export interface Exports {
     wall: Time,
   ): number;
   shimmer_host_core_logandstream_dock_read_bluetooth_module_version(d: Handle, mono: Time, wall: Time): number;
+  shimmer_host_core_logandstream_dock_bluetooth_module_label(d: Handle, text: Ptr): Ptr;
   shimmer_host_core_logandstream_dock_start_factory_test(d: Handle, suite: number, mono: Time, wall: Time): number;
   shimmer_host_core_logandstream_dock_read_clock_set_time(d: Handle, mono: Time, wall: Time): number;
   shimmer_host_core_logandstream_dock_clock_set_time(d: Handle): number;
@@ -2545,6 +2552,40 @@ export class WasmCore implements Core {
     );
   }
 
+  if820UnsupportedReasonFor(p: Handle, testBuild: boolean): number {
+    return this.x.shimmer_host_core_if820_unsupported_reason_for(p, testBuild ? 1 : 0);
+  }
+
+  if820UnsupportedFor(p: Handle, testBuild: boolean): string | null {
+    return this.text(this.x.shimmer_host_core_if820_unsupported_for(p, testBuild ? 1 : 0));
+  }
+
+  if820ModuleBuild(p: Handle, banner: string): string | null {
+    return this.withText(banner, (b) => this.text(this.x.shimmer_host_core_if820_module_build(p, b)));
+  }
+
+  if820UpdateOffered(banner: string, version: string, build: string, replaces: string): number {
+    return this.withText(banner, (b) =>
+      this.withText(version, (v) =>
+        this.withText(build, (u) =>
+          this.withText(replaces, (r) => this.x.shimmer_host_core_if820_update_offered(b, v, u, r)),
+        ),
+      ),
+    );
+  }
+
+  if820UpdateInstalled(banner: string, version: string, build: string): number {
+    return this.withText(banner, (b) =>
+      this.withText(version, (v) =>
+        this.withText(build, (u) => this.x.shimmer_host_core_if820_update_installed(b, v, u)),
+      ),
+    );
+  }
+
+  logandstreamBluetoothModuleLabel(p: Handle, text: string): string | null {
+    return this.withText(text, (t) => this.text(this.x.shimmer_host_core_logandstream_bluetooth_module_label(p, t)));
+  }
+
   // --- Reconnecting after a lost link (ABI 33) ---------------------------------------------------
 
   reconnectorNew(nowMs: number): Handle {
@@ -2690,6 +2731,12 @@ export class WasmCore implements Core {
 
   logandstreamDockReadBluetoothModuleVersion(d: Handle, monotonicMs: number, wallMs: number): number {
     return this.x.shimmer_host_core_logandstream_dock_read_bluetooth_module_version(d, BigInt(monotonicMs), BigInt(wallMs));
+  }
+
+  logandstreamDockBluetoothModuleLabel(d: Handle, text: string): string | null {
+    return this.withText(text, (t) =>
+      this.text(this.x.shimmer_host_core_logandstream_dock_bluetooth_module_label(d, t)),
+    );
   }
 
   logandstreamDockStartFactoryTest(d: Handle, suite: number, monotonicMs: number, wallMs: number): number {

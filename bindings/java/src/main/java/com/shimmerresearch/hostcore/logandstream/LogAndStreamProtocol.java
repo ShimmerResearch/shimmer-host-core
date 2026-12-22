@@ -998,9 +998,44 @@ public final class LogAndStreamProtocol implements AutoCloseable {
 		return If820Unsupported.of(reason);
 	}
 
+	/**
+	 * Why this device's Bluetooth module may not take an image (C ABI 48), as
+	 * {@link #getIf820Unsupported()}, for an image that is a test build when {@code testBuild}: one
+	 * needs LogAndStream v1.01.027 or later, the first that names the build the module runs; any
+	 * other v1.01.022 or later. Null if it may.
+	 */
+	public String getIf820Unsupported(boolean testBuild) {
+		return text(mLib.shimmer_host_core_if820_unsupported_for(protocol(), testBuild ? 1 : 0));
+	}
+
+	/** {@link #getIf820Unsupported(boolean)}'s reason as a code (C ABI 48). */
+	public If820Unsupported getIf820UnsupportedReason(boolean testBuild) {
+		int reason = mLib.shimmer_host_core_if820_unsupported_reason_for(protocol(), testBuild ? 1 : 0);
+		check(reason);
+		return If820Unsupported.of(reason);
+	}
+
 	/** An IF820's version from its banner ({@code readBluetoothModuleVersion}'s text), e.g. "1.4.18.18"; null for another module. */
 	public String if820ModuleVersion(String banner) {
 		return text(mLib.shimmer_host_core_if820_module_version(protocol(), banner));
+	}
+
+	/**
+	 * The Infineon test build an IF820 runs, from its banner (C ABI 48): "test_249" for
+	 * {@code ..., build=test_249}, which LogAndStream v1.01.027 and later add. Null for a public
+	 * release and for another module.
+	 */
+	public String if820ModuleBuild(String banner) {
+		return text(mLib.shimmer_host_core_if820_module_build(protocol(), banner));
+	}
+
+	/**
+	 * The Bluetooth module's label, as every app shows it (C ABI 48), from
+	 * {@code readBluetoothModuleVersion}'s text: "IF820 v1.4.18.18 test_249", "RN4678 v1.23". A text
+	 * no rule knows comes back as it came, on one line; null for an empty text (no module read).
+	 */
+	public String bluetoothModuleLabel(String text) {
+		return text(mLib.shimmer_host_core_logandstream_bluetooth_module_label(protocol(), text));
 	}
 
 	/** The most characters of a name ({@link Names#BT_CLASSIC} and the others) this device carries. */

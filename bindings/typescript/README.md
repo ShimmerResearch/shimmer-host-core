@@ -443,6 +443,14 @@ does it from hex, in place of `editExgBank`); `if820Crc32(lib, data)` is the CRC
 checked against; `p.if820UnsupportedReason()` gives why a module may not be updated as an
 `If820Unsupported`; and `namesPlatform`, on the protocol and the dock, gives the `NamePlatform` that
 wrote the name record read.
+C ABI 48: `bluetoothModuleLabel(text)`, on the protocol and the dock, names the Bluetooth module as
+every app shows it (`IF820 v1.4.18.18 test_249`); `p.if820ModuleBuild(banner)` reads the Infineon
+test build the module runs; `if820UpdateOffered(lib, banner, version, build, replaces)` and
+`if820UpdateInstalled(lib, banner, version, build)` say whether an image is an update for the module
+and when the module runs it; and `p.if820UnsupportedFor(testBuild)` and
+`p.if820UnsupportedReasonFor(testBuild)` refuse a test build's image to a Shimmer3R before
+LogAndStream v1.01.027 (`BUILD_NOT_REPORTED`).
+
 C ABI 49: a docked unit gives its configuration and no calibrations, which are on its card, in
 `/Calibration/calib_<the last four hex digits of its MAC>`, a calibration dump byte for byte.
 `c.applyCalibrationDump(file)` gives that file to the configuration under edit (the records it

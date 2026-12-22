@@ -43,7 +43,7 @@ namespace ShimmerResearch.HostCore.Tests
         [Fact]
         public void TheBindingIsAtAbi47AndItsCodesAreTheHeaders()
         {
-            Assert.Equal(48u, Abi.Version);
+            Assert.Equal(49u, Abi.Version);
             Assert.Equal(Abi.Version, Library.AbiVersion);
             var header = File.ReadAllText(Path.Combine(TraceReplayTests.Root, "include", "shimmer_host_core.h"));
             int Defined(string name) => int.Parse(Regex.Match(header, $@"^#define {name} (\d+)", RegexOptions.Multiline).Groups[1].Value);
@@ -56,6 +56,7 @@ namespace ShimmerResearch.HostCore.Tests
             Assert.Equal((int)Unsupported.NotShimmer3R, Defined("SHIMMER_IF820_REASON_NOT_SHIMMER3R"));
             Assert.Equal((int)Unsupported.NotLogAndStream, Defined("SHIMMER_IF820_REASON_NOT_LOGANDSTREAM"));
             Assert.Equal((int)Unsupported.FirmwareTooOld, Defined("SHIMMER_IF820_REASON_FIRMWARE_TOO_OLD"));
+            Assert.Equal((int)Unsupported.BuildNotReported, Defined("SHIMMER_IF820_REASON_BUILD_NOT_REPORTED"));
         }
 
         [Fact]

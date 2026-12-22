@@ -252,7 +252,7 @@ use crate::verisense::{FirmwareVersion, HardwareVersion};
 /// (logandstream_config_apply_calibration_dump), a calibration typed for any range
 /// (logandstream_config_set_calibration_for_range), and the dump to write back to the card
 /// (logandstream_config_calibration_dump).
-pub const ABI_VERSION: u32 = 48;
+pub const ABI_VERSION: u32 = 49;
 
 pub const SHIMMER_OK: i32 = 0;
 /// A null handle or pointer.
@@ -640,6 +640,8 @@ pub struct ShimmerLogAndStream {
     current_name_text: CString,
     /// The text last asked of the Bluetooth module's update.
     current_if820_text: CString,
+    /// The Bluetooth module's label last asked for (ABI 48).
+    current_module_label: CString,
     /// The memory last read by address, as `memory_read` and `memory_read_values` gave it.
     current_memory_read: Vec<u8>,
     current_memory_values: [f64; 2],

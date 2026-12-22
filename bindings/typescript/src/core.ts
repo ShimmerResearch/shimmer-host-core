@@ -6,7 +6,7 @@
  */
 
 /** The ABI version this binding is written for: SHIMMER_HOST_CORE_ABI_VERSION. */
-export const ABI_VERSION = 48;
+export const ABI_VERSION = 49;
 
 /** What `device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to SHIMMER_LOGANDSTREAM_DEVICE_EXPANSION_BOARD_SPECIAL,
  * 1 to 8 in this order. */
@@ -614,6 +614,18 @@ export interface Core {
   if820ModuleVersion(p: Handle, banner: string): string | null;
   /** 1 or 0. */
   if820UpdateAvailable(banner: string, latest: string): number;
+  /** ABI 48: as `if820UnsupportedReason` and `if820Unsupported`, for an image that is a test build
+   * when `testBuild`. */
+  if820UnsupportedReasonFor(p: Handle, testBuild: boolean): number;
+  if820UnsupportedFor(p: Handle, testBuild: boolean): string | null;
+  /** ABI 48: the test build an IF820 runs ("test_249"); null for a public release or another module. */
+  if820ModuleBuild(p: Handle, banner: string): string | null;
+  /** ABI 48: 1 or 0. `build` "" for a public release; `replaces` comma-separated, "" for none. */
+  if820UpdateOffered(banner: string, version: string, build: string, replaces: string): number;
+  /** ABI 48: 1 or 0. `build` "" for a public release. */
+  if820UpdateInstalled(banner: string, version: string, build: string): number;
+  /** ABI 48: the Bluetooth module's label from `readBluetoothModuleVersion`'s text; null for none. */
+  logandstreamBluetoothModuleLabel(p: Handle, text: string): string | null;
 
   /** Reconnecting after a lost link (ABI 33): the default policy, the link lost at `nowMs`. */
   reconnectorNew(nowMs: number): Handle;
@@ -664,6 +676,8 @@ export interface Core {
   logandstreamDockReadExpansionBoardMemory(d: Handle, offset: number, length: number, monotonicMs: number, wallMs: number): number;
   logandstreamDockWriteExpansionBoardMemory(d: Handle, offset: number, data: Uint8Array, monotonicMs: number, wallMs: number): number;
   logandstreamDockReadBluetoothModuleVersion(d: Handle, monotonicMs: number, wallMs: number): number;
+  /** ABI 48: as `logandstreamBluetoothModuleLabel`. */
+  logandstreamDockBluetoothModuleLabel(d: Handle, text: string): string | null;
   logandstreamDockStartFactoryTest(d: Handle, suite: number, monotonicMs: number, wallMs: number): number;
   /** ABI 21. */
   logandstreamDockReadClockSetTime(d: Handle, monotonicMs: number, wallMs: number): number;

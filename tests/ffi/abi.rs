@@ -1340,6 +1340,63 @@ fn the_update_is_offered_through_the_c_abi_only_to_an_older_if820() {
     }
 }
 
+/// A test build's image through the C ABI: the build a module runs, which modules it is offered
+/// to, and when it has taken. The module's label, from a protocol and from a dock.
+#[test]
+fn a_test_build_and_the_module_label_through_the_c_abi() {
+    let c = |s: &str| CString::new(s).unwrap();
+    let v18 = c("CYW20820 app=v01.04.18.18, stack=0x00000233, protocol=0x0104, hardware=0x50");
+    let t254 = c("CYW20820 app=v01.04.18.18, stack=0x00000233, protocol=0x0104, hardware=0x50, build=test_254");
+    let t249 = c("CYW20820 app=v01.04.18.18, stack=0x00000233, protocol=0x0104, hardware=0x50, build=test_249");
+    let rn = c("RN4678 V1.23 06/30/2021 (c)Microchip Technology Inc");
+    let (version, build) = (c("1.4.18.18"), c("test_249"));
+    let replaces = c("release, test_254");
+    unsafe {
+        let p = shimmer_host_core_logandstream_new();
+        assert_eq!(text(shimmer_host_core_if820_module_build(p, t249.as_ptr())), "test_249");
+        assert!(shimmer_host_core_if820_module_build(p, v18.as_ptr()).is_null());
+        assert!(shimmer_host_core_if820_module_build(p, std::ptr::null()).is_null());
+
+        let offered = |banner: &CString, replaces: *const std::os::raw::c_char| {
+            shimmer_host_core_if820_update_offered(banner.as_ptr(), version.as_ptr(), build.as_ptr(), replaces)
+        };
+        assert_eq!(offered(&v18, replaces.as_ptr()), 1);
+        assert_eq!(offered(&t254, replaces.as_ptr()), 1);
+        assert_eq!(offered(&t249, replaces.as_ptr()), 0);
+        assert_eq!(offered(&rn, replaces.as_ptr()), 0);
+        assert_eq!(offered(&v18, std::ptr::null()), 0, "no list: same version not offered");
+        assert_eq!(
+            shimmer_host_core_if820_update_offered(std::ptr::null(), version.as_ptr(), build.as_ptr(), replaces.as_ptr()),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        // An empty build is a public release.
+        let none = c("");
+        assert_eq!(
+            shimmer_host_core_if820_update_offered(t254.as_ptr(), version.as_ptr(), none.as_ptr(), c("test_254").as_ptr()),
+            1
+        );
+
+        assert_eq!(shimmer_host_core_if820_update_installed(t249.as_ptr(), version.as_ptr(), build.as_ptr()), 1);
+        assert_eq!(shimmer_host_core_if820_update_installed(t254.as_ptr(), version.as_ptr(), build.as_ptr()), 0);
+        assert_eq!(shimmer_host_core_if820_update_installed(v18.as_ptr(), version.as_ptr(), std::ptr::null()), 1);
+        assert_eq!(
+            shimmer_host_core_if820_update_installed(v18.as_ptr(), std::ptr::null(), std::ptr::null()),
+            SHIMMER_ERROR_ARGUMENT
+        );
+
+        assert_eq!(text(shimmer_host_core_logandstream_bluetooth_module_label(p, t249.as_ptr())), "IF820 v1.4.18.18 test_249");
+        assert_eq!(text(shimmer_host_core_logandstream_bluetooth_module_label(p, rn.as_ptr())), "RN4678 v1.23");
+        assert!(shimmer_host_core_logandstream_bluetooth_module_label(p, c("").as_ptr()).is_null());
+        assert!(shimmer_host_core_logandstream_bluetooth_module_label(p, std::ptr::null()).is_null());
+        shimmer_host_core_logandstream_free(p);
+
+        let d = shimmer_host_core_logandstream_dock_new();
+        assert_eq!(text(shimmer_host_core_logandstream_dock_bluetooth_module_label(d, v18.as_ptr())), "IF820 v1.4.18.18");
+        assert!(shimmer_host_core_logandstream_dock_bluetooth_module_label(d, c("  \r\n").as_ptr()).is_null());
+        shimmer_host_core_logandstream_dock_free(d);
+    }
+}
+
 #[test]
 fn every_trace_replays_identically_through_the_c_abi() {
     let (mut protocol, mut sd, mut if820, mut docks, mut bases) = (0, 0, 0, 0, 0);
@@ -1451,7 +1508,7 @@ fn the_handshake_checksum_mode_is_set_and_a_mode_above_2_refused() {
 
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_host_core_abi_version(), 48);
+    assert_eq!(shimmer_host_core_abi_version(), 49);
     assert_eq!(
         text(shimmer_host_core_version()),
         env!("CARGO_PKG_VERSION")
@@ -9263,6 +9320,7 @@ fn the_header_gives_the_abi_47_codes_the_library_uses() {
         ("SHIMMER_IF820_REASON_NOT_SHIMMER3R", SHIMMER_IF820_REASON_NOT_SHIMMER3R),
         ("SHIMMER_IF820_REASON_NOT_LOGANDSTREAM", SHIMMER_IF820_REASON_NOT_LOGANDSTREAM),
         ("SHIMMER_IF820_REASON_FIRMWARE_TOO_OLD", SHIMMER_IF820_REASON_FIRMWARE_TOO_OLD),
+        ("SHIMMER_IF820_REASON_BUILD_NOT_REPORTED", SHIMMER_IF820_REASON_BUILD_NOT_REPORTED),
         (
             "SHIMMER_LOGANDSTREAM_NAME_PLATFORM_UNKNOWN",
             SHIMMER_LOGANDSTREAM_NAME_PLATFORM_UNKNOWN,
@@ -9282,7 +9340,7 @@ fn the_header_gives_the_abi_47_codes_the_library_uses() {
     ] {
         assert_eq!(number(name), i64::from(code), "{}", name);
     }
-    assert_eq!(number("SHIMMER_HOST_CORE_ABI_VERSION"), 48);
+    assert_eq!(number("SHIMMER_HOST_CORE_ABI_VERSION"), 49);
 }
 
 /// A host replaces an ExG register bank in the configuration handle it is editing, which keeps
@@ -9537,6 +9595,10 @@ fn a_host_checks_an_image_and_reads_why_a_module_is_not_updated_as_a_code() {
             shimmer_host_core_if820_unsupported_reason(std::ptr::null_mut()),
             SHIMMER_ERROR_ARGUMENT
         );
+        assert_eq!(
+            shimmer_host_core_if820_unsupported_reason_for(std::ptr::null_mut(), 1),
+            SHIMMER_ERROR_ARGUMENT
+        );
     }
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("conformance/traces");
     for (name, reason) in [
@@ -9554,6 +9616,22 @@ fn a_host_checks_an_image_and_reads_why_a_module_is_not_updated_as_a_code() {
                 assert_eq!(shimmer_host_core_if820_unsupported_reason(p), reason, "{}", name);
                 let why = shimmer_host_core_if820_unsupported(p);
                 assert_eq!(why.is_null(), reason == SHIMMER_IF820_REASON_NONE, "{}", name);
+                // A public release's image: as above. A test build's needs v1.01.027, which the
+                // v1.01.022 unit is not on.
+                assert_eq!(shimmer_host_core_if820_unsupported_reason_for(p, 0), reason, "{}", name);
+                let for_build = match reason {
+                    SHIMMER_IF820_REASON_NONE => SHIMMER_IF820_REASON_BUILD_NOT_REPORTED,
+                    other => other,
+                };
+                assert_eq!(shimmer_host_core_if820_unsupported_reason_for(p, 1), for_build, "{}", name);
+                assert_eq!(shimmer_host_core_if820_unsupported_for(p, 0).is_null(), why.is_null());
+                if reason == SHIMMER_IF820_REASON_NONE {
+                    assert_eq!(
+                        text(shimmer_host_core_if820_unsupported_for(p, 1)),
+                        "the module update needs LogAndStream v1.01.027 or later on the sensor, \
+                         the first that names the module's test build"
+                    );
+                }
                 break;
             }
             assert_eq!(make_call(p, &call), SHIMMER_OK, "{}", name);

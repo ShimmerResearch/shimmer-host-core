@@ -268,6 +268,14 @@ jsi::Value logandstreamReadBluetoothModuleVersion(jsi::Runtime& rt, Handles& h, 
   return number(shimmer_host_core_logandstream_read_bluetooth_module_version(protocol_, args.u64(1), args.u64(2)));
 }
 
+// const char *shimmer_host_core_logandstream_bluetooth_module_label(ShimmerLogAndStream *protocol, const char *text)
+jsi::Value logandstreamBluetoothModuleLabel(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "logandstreamBluetoothModuleLabel", a, n, 2);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  std::string text_ = args.text(1);
+  return text(rt, shimmer_host_core_logandstream_bluetooth_module_label(protocol_, text_.c_str()));
+}
+
 // int32_t shimmer_host_core_logandstream_toggle_led(ShimmerLogAndStream *protocol, uint64_t monotonic_ms, uint64_t wall_ms)
 jsi::Value logandstreamToggleLed(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "logandstreamToggleLed", a, n, 3);
@@ -2105,6 +2113,49 @@ jsi::Value if820UpdateAvailable(jsi::Runtime& rt, Handles& h, const jsi::Value* 
   return number(shimmer_host_core_if820_update_available(banner_.c_str(), latest_.c_str()));
 }
 
+// int32_t shimmer_host_core_if820_unsupported_reason_for(ShimmerLogAndStream *protocol, int32_t test_build)
+jsi::Value if820UnsupportedReasonFor(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "if820UnsupportedReasonFor", a, n, 2);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return number(shimmer_host_core_if820_unsupported_reason_for(protocol_, args.i32(1)));
+}
+
+// const char *shimmer_host_core_if820_unsupported_for(ShimmerLogAndStream *protocol, int32_t test_build)
+jsi::Value if820UnsupportedFor(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "if820UnsupportedFor", a, n, 2);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  return text(rt, shimmer_host_core_if820_unsupported_for(protocol_, args.i32(1)));
+}
+
+// const char *shimmer_host_core_if820_module_build(ShimmerLogAndStream *protocol, const char *banner)
+jsi::Value if820ModuleBuild(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "if820ModuleBuild", a, n, 2);
+  auto* protocol_ = static_cast<ShimmerLogAndStream*>(h.get(args, 0, Kind::Protocol));
+  std::string banner_ = args.text(1);
+  return text(rt, shimmer_host_core_if820_module_build(protocol_, banner_.c_str()));
+}
+
+// int32_t shimmer_host_core_if820_update_offered(const char *banner, const char *version, const char *build, const char *replaces)
+jsi::Value if820UpdateOffered(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "if820UpdateOffered", a, n, 4);
+  std::string banner_ = args.text(0);
+  std::string version_ = args.text(1);
+  std::string build_ = args.text(2);
+  std::string replaces_ = args.text(3);
+  (void)h;
+  return number(shimmer_host_core_if820_update_offered(banner_.c_str(), version_.c_str(), build_.c_str(), replaces_.c_str()));
+}
+
+// int32_t shimmer_host_core_if820_update_installed(const char *banner, const char *version, const char *build)
+jsi::Value if820UpdateInstalled(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "if820UpdateInstalled", a, n, 3);
+  std::string banner_ = args.text(0);
+  std::string version_ = args.text(1);
+  std::string build_ = args.text(2);
+  (void)h;
+  return number(shimmer_host_core_if820_update_installed(banner_.c_str(), version_.c_str(), build_.c_str()));
+}
+
 // ShimmerReconnector *shimmer_host_core_reconnector_new(uint64_t now_ms)
 jsi::Value reconnectorNew(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "reconnectorNew", a, n, 1);
@@ -2382,6 +2433,14 @@ jsi::Value logandstreamDockReadBluetoothModuleVersion(jsi::Runtime& rt, Handles&
   Args args(rt, "logandstreamDockReadBluetoothModuleVersion", a, n, 3);
   auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
   return number(shimmer_host_core_logandstream_dock_read_bluetooth_module_version(dock_, args.u64(1), args.u64(2)));
+}
+
+// const char *shimmer_host_core_logandstream_dock_bluetooth_module_label(ShimmerLogAndStreamDock *dock, const char *text)
+jsi::Value logandstreamDockBluetoothModuleLabel(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "logandstreamDockBluetoothModuleLabel", a, n, 2);
+  auto* dock_ = static_cast<ShimmerLogAndStreamDock*>(h.get(args, 0, Kind::Dock));
+  std::string text_ = args.text(1);
+  return text(rt, shimmer_host_core_logandstream_dock_bluetooth_module_label(dock_, text_.c_str()));
 }
 
 // int32_t shimmer_host_core_logandstream_dock_start_factory_test(ShimmerLogAndStreamDock *dock, uint32_t suite, uint64_t monotonic_ms, uint64_t wall_ms)
@@ -5302,6 +5361,7 @@ const CoreFunction kCoreFunctions[] = {
     {"logandstreamStopStreamingAndLogging", 3, logandstreamStopStreamingAndLogging},
     {"logandstreamStartFactoryTest", 4, logandstreamStartFactoryTest},
     {"logandstreamReadBluetoothModuleVersion", 3, logandstreamReadBluetoothModuleVersion},
+    {"logandstreamBluetoothModuleLabel", 2, logandstreamBluetoothModuleLabel},
     {"logandstreamToggleLed", 3, logandstreamToggleLed},
     {"logandstreamUpdateSdLogConfig", 3, logandstreamUpdateSdLogConfig},
     {"logandstreamSetCrcMode", 4, logandstreamSetCrcMode},
@@ -5547,6 +5607,11 @@ const CoreFunction kCoreFunctions[] = {
     {"if820Crc32", 1, if820Crc32},
     {"if820ModuleVersion", 2, if820ModuleVersion},
     {"if820UpdateAvailable", 2, if820UpdateAvailable},
+    {"if820UnsupportedReasonFor", 2, if820UnsupportedReasonFor},
+    {"if820UnsupportedFor", 2, if820UnsupportedFor},
+    {"if820ModuleBuild", 2, if820ModuleBuild},
+    {"if820UpdateOffered", 4, if820UpdateOffered},
+    {"if820UpdateInstalled", 3, if820UpdateInstalled},
     {"reconnectorNew", 1, reconnectorNew},
     {"reconnectorNewWithPolicy", 9, reconnectorNewWithPolicy},
     {"reconnectorFree", 1, reconnectorFree},
@@ -5585,6 +5650,7 @@ const CoreFunction kCoreFunctions[] = {
     {"logandstreamDockReadExpansionBoardMemory", 5, logandstreamDockReadExpansionBoardMemory},
     {"logandstreamDockWriteExpansionBoardMemory", 5, logandstreamDockWriteExpansionBoardMemory},
     {"logandstreamDockReadBluetoothModuleVersion", 3, logandstreamDockReadBluetoothModuleVersion},
+    {"logandstreamDockBluetoothModuleLabel", 2, logandstreamDockBluetoothModuleLabel},
     {"logandstreamDockStartFactoryTest", 4, logandstreamDockStartFactoryTest},
     {"logandstreamDockReadClockSetTime", 3, logandstreamDockReadClockSetTime},
     {"logandstreamDockWriteExpansionBoardId", 5, logandstreamDockWriteExpansionBoardId},
@@ -5974,7 +6040,7 @@ const CoreFunction kCoreFunctions[] = {
     {"neurolynqPortProbeStepText", 3, neurolynqPortProbeStepText},
 };
 
-const size_t kCoreFunctionCount = 706;
+const size_t kCoreFunctionCount = 713;
 
 void freeOwned(Kind kind, void* ptr) {
   switch (kind) {

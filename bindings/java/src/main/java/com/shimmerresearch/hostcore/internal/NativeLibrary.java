@@ -705,6 +705,22 @@ public interface NativeLibrary extends Library {
 
 	int shimmer_host_core_if820_update_available(String banner, String latest);
 
+	// A test build's image, and the module's label (ABI 48).
+
+	int shimmer_host_core_if820_unsupported_reason_for(Pointer protocol, int testBuild);
+
+	Pointer shimmer_host_core_if820_unsupported_for(Pointer protocol, int testBuild);
+
+	Pointer shimmer_host_core_if820_module_build(Pointer protocol, String banner);
+
+	int shimmer_host_core_if820_update_offered(String banner, String version, String build, String replaces);
+
+	int shimmer_host_core_if820_update_installed(String banner, String version, String build);
+
+	Pointer shimmer_host_core_logandstream_bluetooth_module_label(Pointer protocol, String text);
+
+	Pointer shimmer_host_core_logandstream_dock_bluetooth_module_label(Pointer dock, String text);
+
 	// The dock protocol (ABI 17): a handle per serial port.
 
 	Pointer shimmer_host_core_logandstream_dock_new();
@@ -1405,8 +1421,9 @@ public interface NativeLibrary extends Library {
 	// What a configuration's device does with bytes 232 and 233, its default names and whether its
 	// bytes were written (ABI 45).
 	// A Shimmer3's and Shimmer3R's calibrations apart from a device (ABI 46).
+	// An Infineon test build's image, and the Bluetooth module's label (ABI 48).
 	// A docked configuration given the card's calibration file, and a calibration typed for any range (ABI 49).
-	int ABI_VERSION = 48;
+	int ABI_VERSION = 49;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;

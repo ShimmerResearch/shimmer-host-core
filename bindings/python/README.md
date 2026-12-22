@@ -306,6 +306,13 @@ bytes in the edit, which keeps the unit's calibrations and the button mode it wa
 CRC a module image is checked against; `if820_unsupported_reason` gives why a module may not be
 updated as an `if820.Unsupported`; and `names_platform`, on the protocol and the dock, gives the
 `NamePlatform` that wrote the name record read.
+C ABI 48: `bluetooth_module_label(text)`, on the protocol and the dock, names the Bluetooth module
+as every app shows it (`IF820 v1.4.18.18 test_249`); `if820_module_build(banner)` reads the
+Infineon test build the module runs; `shimmer_host_core.if820.update_offered(banner, version, build,
+replaces)` and `update_installed(banner, version, build)` say whether an image is an update for the
+module and when the module runs it; and `if820_unsupported_for(test_build)` and
+`if820_unsupported_reason_for(test_build)` refuse a test build's image to a Shimmer3R before
+LogAndStream v1.01.027 (`BUILD_NOT_REPORTED`).
 C ABI 49, a docked unit's calibrations given by the host: a unit read through a dock or its USB
 port gives its configuration and no calibrations, which are on its card, in
 `/Calibration/calib_<last four hex digits of the MAC>`, a calibration dump. Its

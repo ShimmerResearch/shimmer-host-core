@@ -23,7 +23,13 @@ import {
   State,
   type HostCore,
 } from "../../src/index.ts";
-import { If820Unsupported, if820Crc32, if820UpdateAvailable } from "../../src/if820.ts";
+import {
+  If820Unsupported,
+  if820Crc32,
+  if820UpdateAvailable,
+  if820UpdateInstalled,
+  if820UpdateOffered,
+} from "../../src/if820.ts";
 import {
   VERISENSE_PAYLOAD_CRC_CHECK_MOST,
   VERISENSE_REPORT_QUIET_MIN_MS,
@@ -1041,7 +1047,56 @@ export function apiTests(lib: HostCore, traces: Traces, assert: Assert): SharedT
           assert.equal(p.if820Unsupported() === null, reason === If820Unsupported.NONE, name);
           p.close();
         }
-        assert.deepEqual(Object.values(If820Unsupported), [0, 1, 2, 3, 4]);
+        assert.deepEqual(Object.values(If820Unsupported), [0, 1, 2, 3, 4, 5]);
+      },
+    ],
+    [
+      "a test build's image and the module's label",
+      () => {
+        // C ABI 48.
+        const v16 = "CYW20820 app=v01.04.16.16, stack=0x00000000, protocol=0x0104, hardware=0xf1";
+        const v18 = "CYW20820 app=v01.04.18.18, stack=0x00000233, protocol=0x0104, hardware=0x50";
+        const t254 = `${v18}, build=test_254`;
+        const t249 = `${v18}, build=test_249`;
+        const rn = "RN4678 V1.23 06/30/2021 (c)Microchip Technology Inc";
+        const p = new LogAndStreamProtocol(lib);
+        assert.equal(p.bluetoothModuleLabel(t249), "IF820 v1.4.18.18 test_249");
+        assert.equal(p.bluetoothModuleLabel(v16), "IF820 v1.4.16.16");
+        assert.equal(p.bluetoothModuleLabel(rn), "RN4678 v1.23");
+        assert.equal(p.bluetoothModuleLabel("RN4678 V1.24\r\n(c)Someone\0\0"), "RN4678 V1.24 (c)Someone");
+        assert.equal(p.bluetoothModuleLabel(""), null);
+        assert.equal(p.if820ModuleBuild(t249), "test_249");
+        assert.equal(p.if820ModuleBuild(v18), null);
+        assert.equal(p.if820UnsupportedReasonFor(true), If820Unsupported.UNKNOWN, "before the handshake");
+        p.close();
+        const d = new DockProtocol(lib);
+        assert.equal(d.bluetoothModuleLabel(v18), "IF820 v1.4.18.18");
+        assert.equal(d.bluetoothModuleLabel("\0\0\0"), null);
+        d.close();
+
+        const replaces = ["release", "test_254"];
+        assert.equal(if820UpdateOffered(lib, v16, "1.4.18.18", "test_249", replaces), true, "older");
+        assert.equal(if820UpdateOffered(lib, v18, "1.4.18.18", "test_249", replaces), true, "the public release");
+        assert.equal(if820UpdateOffered(lib, t254, "1.4.18.18", "test_249", replaces), true, "test_254");
+        assert.equal(if820UpdateOffered(lib, t249, "1.4.18.18", "test_249", replaces), false, "its own build");
+        assert.equal(if820UpdateOffered(lib, v18, "1.4.18.18", "test_249"), false, "not listed");
+        assert.equal(if820UpdateOffered(lib, rn, "1.4.18.18", "test_249", replaces), false, "another module");
+        assert.equal(if820UpdateOffered(lib, t254, "1.4.18.18", null, ["test_254"]), true);
+        assert.equal(if820UpdateInstalled(lib, t249, "1.4.18.18", "test_249"), true);
+        assert.equal(if820UpdateInstalled(lib, t254, "1.4.18.18", "test_249"), false);
+        assert.equal(if820UpdateInstalled(lib, v18, "1.4.18.18"), true);
+        assert.equal(if820UpdateInstalled(lib, v16, "1.4.18.18"), false);
+
+        // The recorded Shimmer3R is on v1.01.022: a public release's image, not a test build's.
+        const s3r = afterProbes(lib, traces["if820_shimmer3r_v1_01_022.trace"]!);
+        assert.equal(s3r.if820UnsupportedReasonFor(false), If820Unsupported.NONE);
+        assert.equal(s3r.if820UnsupportedFor(false), null);
+        assert.equal(s3r.if820UnsupportedReasonFor(true), If820Unsupported.BUILD_NOT_REPORTED);
+        assert.equal(
+          s3r.if820UnsupportedFor(true),
+          "the module update needs LogAndStream v1.01.027 or later on the sensor, the first that names the module's test build",
+        );
+        s3r.close();
       },
     ],
     [

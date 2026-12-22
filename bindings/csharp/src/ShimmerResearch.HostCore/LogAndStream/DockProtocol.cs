@@ -189,6 +189,13 @@ namespace ShimmerResearch.HostCore.LogAndStream
             Call(Native.shimmer_host_core_logandstream_dock_read_bluetooth_module_version, monotonicMs, wallMs);
 
         /// <summary>
+        /// The Bluetooth module's label from <see cref="ReadBluetoothModuleVersion"/>'s text (C ABI 48),
+        /// as <see cref="LogAndStreamProtocol.BluetoothModuleLabel"/>: null for an empty text.
+        /// </summary>
+        public string? BluetoothModuleLabel(string text) =>
+            Utf8.Read(Native.shimmer_host_core_logandstream_dock_bluetooth_module_label(Handle, Utf8.Z(text)));
+
+        /// <summary>
         /// Runs the factory self-test's suite (0 everything, 1 the LEDs, 2 the chips, 3 the LED
         /// states), as over Bluetooth: FACTORY_TESTING, then one FactoryTestResult with the report,
         /// then READY. Calls made meanwhile wait.

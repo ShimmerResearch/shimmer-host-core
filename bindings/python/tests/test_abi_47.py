@@ -71,7 +71,7 @@ def test_why_a_module_may_not_be_updated_is_a_code(trace: str, reason: Unsupport
         replay(p, trace, "if820unsupported")
         assert p.if820_unsupported_reason is reason
         assert (p.if820_unsupported is None) == (reason is Unsupported.NONE)
-    assert [int(r) for r in Unsupported] == [0, 1, 2, 3, 4]
+    assert [int(r) for r in Unsupported] == [0, 1, 2, 3, 4, 5]
 
 
 def test_a_name_record_says_which_platform_wrote_it() -> None:

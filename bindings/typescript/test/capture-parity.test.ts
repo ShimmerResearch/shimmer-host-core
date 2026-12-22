@@ -728,8 +728,9 @@ test("stream figures over a window: the rate on the device's clock, whatever the
   let n = 0;
   for (let host = 0; host <= 5000; host += 100) for (let k = 0; k < 10; k++) f.sample([n++ * 10], host);
   assert.equal(f.deviceRateHz(5000), 100);
-  // The window's 21 bursts, 210 packets, arrive over 2 s: the 209 after the first, of 10 bytes each.
-  assert.equal(f.throughputBps(5000), (209 * 10 * 1000) / 2000);
+  // The window's 21 bursts, 210 packets, span 2 s. The first burst arrived when the span starts, so
+  // the bytes are the 200 packets after it, of 10 bytes each: 1,000 B/s, the stream's own rate.
+  assert.equal(f.throughputBps(5000), 1000);
   // A stream that stops: nothing for longer than the window reads 0, as a gap shorter does not.
   assert.equal(f.deviceRateHz(6900), 100);
   assert.equal(f.throughputBps(7001), 0);
@@ -746,6 +747,12 @@ test("stream figures over a window: the rate on the device's clock, whatever the
   for (let host = 0; host <= 1000; host += 10) h.sample([3000], host);
   assert.equal(h.deviceRateHz(1000), 0);
   assert.equal(h.throughputBps(1000), 400);
+  // A burst that opens the window counts none of its packets, however large; the packets after it
+  // count one by one: 5 at once, then one every 100 ms for 2 s, is 20 packets over 2 s.
+  const opened = new StreamFigures(channels, 100, 0, { packetBytes: 10 });
+  for (let k = 0; k < 5; k++) opened.sample([k * 10], 0);
+  for (let host = 100, k = 5; host <= 2000; host += 100) opened.sample([k++ * 10], host);
+  assert.equal(opened.throughputBps(2000), 100);
   // A long stream keeps only its window.
   const long = new StreamFigures(channels, 1000, 0, { packetBytes: 1 });
   for (let i = 0; i <= 600000; i++) long.sample([i], i);

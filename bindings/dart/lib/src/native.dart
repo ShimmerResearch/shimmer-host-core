@@ -92,6 +92,12 @@ external ffi.Pointer<ffi.Char> shimmer_host_core_file_records_refusal(ffi.Pointe
 external int shimmer_host_core_if820_crc32(ffi.Pointer<ffi.Uint8> data, int len);
 
 @ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Pointer<ffi.Char>)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_if820_module_build(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  ffi.Pointer<ffi.Char> banner,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Pointer<ffi.Char>)>()
 external ffi.Pointer<ffi.Char> shimmer_host_core_if820_module_version(
   ffi.Pointer<ShimmerLogAndStream> protocol,
   ffi.Pointer<ffi.Char> banner,
@@ -100,8 +106,17 @@ external ffi.Pointer<ffi.Char> shimmer_host_core_if820_module_version(
 @ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStream>)>()
 external ffi.Pointer<ffi.Char> shimmer_host_core_if820_unsupported(ffi.Pointer<ShimmerLogAndStream> protocol);
 
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Int32)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_if820_unsupported_for(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  int test_build,
+);
+
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>)>()
 external int shimmer_host_core_if820_unsupported_reason(ffi.Pointer<ShimmerLogAndStream> protocol);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Int32)>()
+external int shimmer_host_core_if820_unsupported_reason_for(ffi.Pointer<ShimmerLogAndStream> protocol, int test_build);
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Char>)>()
 external int shimmer_host_core_if820_update_available(ffi.Pointer<ffi.Char> banner, ffi.Pointer<ffi.Char> latest);
@@ -111,6 +126,13 @@ external int shimmer_host_core_if820_update_cancel(ffi.Pointer<ShimmerIf820Updat
 
 @ffi.Native<ffi.Void Function(ffi.Pointer<ShimmerIf820Update>)>()
 external void shimmer_host_core_if820_update_free(ffi.Pointer<ShimmerIf820Update> update);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Char>)>()
+external int shimmer_host_core_if820_update_installed(
+  ffi.Pointer<ffi.Char> banner,
+  ffi.Pointer<ffi.Char> version,
+  ffi.Pointer<ffi.Char> build,
+);
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerIf820Update>, ffi.Uint64)>()
 external int shimmer_host_core_if820_update_link_lost(ffi.Pointer<ShimmerIf820Update> update, int monotonic_ms);
@@ -127,6 +149,16 @@ external int shimmer_host_core_if820_update_next_deadline(ffi.Pointer<ShimmerIf8
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerIf820Update>)>()
 external int shimmer_host_core_if820_update_next_step(ffi.Pointer<ShimmerIf820Update> update);
+
+@ffi.Native<
+  ffi.Int32 Function(ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Char>)
+>()
+external int shimmer_host_core_if820_update_offered(
+  ffi.Pointer<ffi.Char> banner,
+  ffi.Pointer<ffi.Char> version,
+  ffi.Pointer<ffi.Char> build,
+  ffi.Pointer<ffi.Char> replaces,
+);
 
 @ffi.Native<
   ffi.Int32 Function(ffi.Pointer<ShimmerIf820Update>, ffi.Uint32, ffi.Pointer<ffi.Char>, ffi.Uint32, ffi.Uint64)
@@ -204,6 +236,12 @@ external ffi.Pointer<ShimmerFileRecords> shimmer_host_core_logandstream_audio_wa
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>)>()
 external int shimmer_host_core_logandstream_auto_clock(ffi.Pointer<ShimmerLogAndStream> protocol);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Pointer<ffi.Char>)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_bluetooth_module_label(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  ffi.Pointer<ffi.Char> text,
+);
 
 @ffi.Native<ffi.Uint32 Function()>()
 external int shimmer_host_core_logandstream_button_logging_option_count();
@@ -832,6 +870,12 @@ external int shimmer_host_core_logandstream_default_calibration_ranges(int imu, 
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Int32)>()
 external int shimmer_host_core_logandstream_device(ffi.Pointer<ShimmerLogAndStream> protocol, int item);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerLogAndStreamDock>, ffi.Pointer<ffi.Char>)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_dock_bluetooth_module_label(
+  ffi.Pointer<ShimmerLogAndStreamDock> dock,
+  ffi.Pointer<ffi.Char> text,
+);
 
 @ffi.Native<
   ffi.Pointer<ffi.Uint8> Function(
@@ -4284,7 +4328,7 @@ final class ShimmerVerisenseSession extends ffi.Opaque {}
 final class ShimmerVerisenseStream extends ffi.Opaque {}
 
 // The header's constants.
-const int SHIMMER_HOST_CORE_ABI_VERSION = 48;
+const int SHIMMER_HOST_CORE_ABI_VERSION = 49;
 const int SHIMMER_OK = 0;
 const int SHIMMER_ERROR_ARGUMENT = -1;
 const int SHIMMER_ERROR_INTERNAL = -2;
@@ -4407,6 +4451,7 @@ const int SHIMMER_IF820_REASON_UNKNOWN = 1;
 const int SHIMMER_IF820_REASON_NOT_SHIMMER3R = 2;
 const int SHIMMER_IF820_REASON_NOT_LOGANDSTREAM = 3;
 const int SHIMMER_IF820_REASON_FIRMWARE_TOO_OLD = 4;
+const int SHIMMER_IF820_REASON_BUILD_NOT_REPORTED = 5;
 const int SHIMMER_RECONNECT_ACTION_NONE = 0;
 const int SHIMMER_RECONNECT_ACTION_START_ATTEMPT = 1;
 const int SHIMMER_RECONNECT_ACTION_ABANDON_ATTEMPT = 2;

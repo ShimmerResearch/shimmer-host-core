@@ -19,12 +19,14 @@
 //! This part is apart from any link, as `SdDownload` is: a binding's BLE link finds the service,
 //! writes and reports each write's completion, passes the control point's notifications in, and
 //! drops and reopens the link when told; `If820Update` decides what is written when, and how the
-//! update ends. With `unsupported`, `module_version` and `update_available`, which say which sensor
-//! and which module may be updated.
+//! update ends. With `unsupported_for`, `module_version`, `module_build` and `update_offered`, which
+//! say which sensor and which module may take an image, and `update_installed`, which says when one
+//! has.
 
 use std::cmp::Ordering;
 use std::collections::VecDeque;
 
+use crate::logandstream::bluetooth_module;
 use crate::logandstream::model::{LOGANDSTREAM, SHIMMER_3R};
 
 /// The OTA firmware upgrade service (unsigned images), and its secure variant (signed images),
@@ -81,6 +83,17 @@ pub const ABORT_GRACE_MS: u64 = 500;
 /// version again), and the first to repair the SPP MTU an update to v1.4.18.x leaves broken.
 pub const MIN_SENSOR_FIRMWARE: (u16, u8, u8) = (1, 1, 22);
 
+/// The first Shimmer3R LogAndStream release that names the module's test build in its version
+/// reply (`, build=test_249`; `BT_generateCyw20820FirmwareVersionStr()` in shimmer3r-firmware's
+/// `CYW20820.c`). An image that is a test build is offered only from here: before it, a module on
+/// that build reads as the public release of its version, so the update would be offered again
+/// once it had run, and its end never confirmed.
+pub const MIN_SENSOR_FIRMWARE_FOR_BUILD: (u16, u8, u8) = (1, 1, 27);
+
+/// The name an image's `replaces` list gives the public release of its version, which has no
+/// build name of its own.
+pub const RELEASE: &str = "release";
+
 /// A status byte's meaning.
 pub fn status_text(status: u8) -> String {
     match status {
@@ -123,20 +136,29 @@ pub enum Unsupported {
     NotLogAndStream = 3,
     /// A Shimmer3R on LogAndStream before v1.01.022.
     FirmwareTooOld = 4,
+    /// The image is a test build, and the Shimmer3R's LogAndStream is before v1.01.027, which
+    /// would not name the build the module runs (`MIN_SENSOR_FIRMWARE_FOR_BUILD`).
+    BuildNotReported = 5,
 }
 
 impl Unsupported {
-    /// The reason in words. The two firmware reasons read alike: what the update needs.
+    /// The reason in words. The firmware reasons read alike: what the update needs.
     pub fn message(self) -> String {
-        let (min_major, min_minor, min_internal) = MIN_SENSOR_FIRMWARE;
+        let needs = |(major, minor, internal): (u16, u8, u8)| {
+            format!(
+                "the module update needs LogAndStream v{}.{:02}.{:03} or later on the sensor",
+                major, minor, internal
+            )
+        };
         match self {
             Unsupported::Unknown => {
                 "the sensor's hardware and firmware versions are not known".into()
             }
             Unsupported::NotShimmer3R => "the module update is for a Shimmer3R only".into(),
-            Unsupported::NotLogAndStream | Unsupported::FirmwareTooOld => format!(
-                "the module update needs LogAndStream v{}.{:02}.{:03} or later on the sensor",
-                min_major, min_minor, min_internal
+            Unsupported::NotLogAndStream | Unsupported::FirmwareTooOld => needs(MIN_SENSOR_FIRMWARE),
+            Unsupported::BuildNotReported => format!(
+                "{}, the first that names the module's test build",
+                needs(MIN_SENSOR_FIRMWARE_FOR_BUILD)
             ),
         }
     }
@@ -148,6 +170,18 @@ pub fn unsupported_reason(
     hardware: Option<u8>,
     firmware_identifier: Option<u16>,
     firmware: Option<(u16, u8, u8)>,
+) -> Option<Unsupported> {
+    unsupported_reason_for(hardware, firmware_identifier, firmware, false)
+}
+
+/// Why this sensor's module may not take an image, or None if it may. `test_build` says whether
+/// the image is a test build (its manifest names one): one needs LogAndStream v1.01.027 or later,
+/// any other v1.01.022 or later.
+pub fn unsupported_reason_for(
+    hardware: Option<u8>,
+    firmware_identifier: Option<u16>,
+    firmware: Option<(u16, u8, u8)>,
+    test_build: bool,
 ) -> Option<Unsupported> {
     let (Some(hardware), Some(identifier), Some(firmware)) = (hardware, firmware_identifier, firmware)
     else {
@@ -162,6 +196,9 @@ pub fn unsupported_reason(
     if firmware < MIN_SENSOR_FIRMWARE {
         return Some(Unsupported::FirmwareTooOld);
     }
+    if test_build && firmware < MIN_SENSOR_FIRMWARE_FOR_BUILD {
+        return Some(Unsupported::BuildNotReported);
+    }
     None
 }
 
@@ -174,19 +211,21 @@ pub fn unsupported(
     unsupported_reason(hardware, firmware_identifier, firmware).map(Unsupported::message)
 }
 
+/// `unsupported_reason_for` in words, or None if the module may take the image.
+pub fn unsupported_for(
+    hardware: Option<u8>,
+    firmware_identifier: Option<u16>,
+    firmware: Option<(u16, u8, u8)>,
+    test_build: bool,
+) -> Option<String> {
+    unsupported_reason_for(hardware, firmware_identifier, firmware, test_build)
+        .map(Unsupported::message)
+}
+
 /// An IF820's version, as its banner gives it (`CYW20820 app=v01.04.18.18, stack=…`, the fields
 /// printed `%02d`): "1.4.18.18". None for any other module, or a banner not read.
 pub fn module_version(banner: &str) -> Option<String> {
-    let at = banner.find("CYW20820")?;
-    let rest = banner[at + "CYW20820".len()..].trim_start();
-    let rest = rest.strip_prefix("app=v")?;
-    let fields: Vec<&str> = rest.split([',', ' ']).next()?.split('.').collect();
-    let number = |f: &&str| !f.is_empty() && f.bytes().all(|b| b.is_ascii_digit());
-    if fields.len() != 4 || !fields.iter().all(number) {
-        return None;
-    }
-    let numbers: Vec<String> = fields.iter().map(|f| f.trim_start_matches('0').to_string()).collect();
-    Some(numbers.iter().map(|n| if n.is_empty() { "0" } else { n }).collect::<Vec<_>>().join("."))
+    bluetooth_module::if820_version(banner)
 }
 
 /// Two dotted versions compared field by field as numbers, a missing field 0, a leading `v`
@@ -203,10 +242,67 @@ pub fn compare_versions(a: &str, b: &str) -> Ordering {
         .unwrap_or(Ordering::Equal)
 }
 
+/// The Infineon test build an IF820 runs, as its banner names it (`…, build=test_249`): "test_249".
+/// None for a public release, which the firmware gives no name, and for any other module.
+///
+/// Every build of one EZ-Serial version reports the same `app=` version, so this name is the only
+/// thing that tells them apart. A Shimmer3R adds it from LogAndStream v1.01.027
+/// (`MIN_SENSOR_FIRMWARE_FOR_BUILD`); earlier releases add nothing, so their module reads as a
+/// public release.
+pub fn module_build(banner: &str) -> Option<String> {
+    bluetooth_module::if820_build(banner)
+}
+
 /// Whether an image of version `latest` is an update for the module whose banner this is: only for
-/// an IF820 on an older version. Any other module, or one whose version was not read, never.
+/// an IF820 on an older version. Any other module, or one whose version was not read, never. An
+/// image that names a build takes `update_offered`.
 pub fn update_available(banner: &str, latest: &str) -> bool {
-    module_version(banner).is_some_and(|v| compare_versions(&v, latest).is_lt())
+    update_offered(banner, latest, None, &[])
+}
+
+/// Whether an image is an update for the module whose banner this is. The image is EZ-Serial
+/// `version`, and `build` is its test build's name (`module_build`), None for a public release.
+/// Only an IF820 is offered one:
+///
+/// - on an older version, always;
+/// - on the same version, when the build it runs is one of `replaces` and is not the image's own.
+///   The public release of that version is `RELEASE` ("release") there, as it has no name;
+/// - on a newer version, never.
+///
+/// Test builds can't be put in order by their names: Infineon numbered them downwards in 2026
+/// (test_255 in October, test_249 on 18 December). So the image says which builds of its own
+/// version it replaces, and a build not listed is left alone. An image of a test build is offered
+/// only where the sensor names the build its module runs (`unsupported_reason_for`).
+pub fn update_offered(banner: &str, version: &str, build: Option<&str>, replaces: &[&str]) -> bool {
+    let Some(current) = module_version(banner) else {
+        return false;
+    };
+    match compare_versions(&current, version) {
+        Ordering::Less => true,
+        Ordering::Greater => false,
+        Ordering::Equal => {
+            let running = module_build(banner);
+            if running.as_deref() == build {
+                return false;
+            }
+            let running = running.as_deref().unwrap_or(RELEASE);
+            replaces.iter().any(|r| r.trim() == running)
+        }
+    }
+}
+
+/// Whether the module whose banner this is now runs an image of `version` and `build`, for a host
+/// that waits for an update to take: a newer version also counts, and the same version only with
+/// the same build. A module on its old image, or one whose version was not read, has not.
+pub fn update_installed(banner: &str, version: &str, build: Option<&str>) -> bool {
+    let Some(current) = module_version(banner) else {
+        return false;
+    };
+    match compare_versions(&current, version) {
+        Ordering::Less => false,
+        Ordering::Greater => true,
+        Ordering::Equal => module_build(banner).as_deref() == build,
+    }
 }
 
 /// Which of the two services the link found.
