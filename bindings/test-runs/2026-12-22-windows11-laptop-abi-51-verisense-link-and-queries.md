@@ -23,7 +23,7 @@ a host over them, `VerisenseConnection`.
 | `cargo test --profile test-release` | 2,378 passed in 10 binaries |
 | `cargo clippy --all-targets --profile test-release` | clean |
 | The WebAssembly build: `node conformance/run_traces.mjs` | 417 of 417 traces, 16 of 16 staged traces and 9 of 9 Verisense vector files replayed identically, at ABI 51 |
-| TypeScript: `npm run typecheck`, `npm test` | clean; 793 passed |
+| TypeScript: `npm run typecheck`, `npm test` | clean; 794 passed |
 | React Native: `node scripts/generate-core.mjs --check`, `npm test` | the generated core is what the header makes, 711 functions; 72 passed, among them the link given a Verisense's services |
 | Python: `pytest` | 747 passed |
 | C#: `dotnet test` | the binding's 568, Capture's 55 and its headless window's 7 passed |

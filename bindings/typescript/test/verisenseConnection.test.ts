@@ -61,6 +61,8 @@ const READ_CALIBRATION = "1d0000";
 const START = "2a010001";
 const STOP = "2a010002";
 const DISCONNECT = "2b0000";
+/** The device's: no more logged data. */
+const END_OF_DATA = "420000";
 
 /** Each request of a recorded session, with the notifications that first answered it. */
 async function repliesOf(name: string): Promise<Map<string, string[]>> {
@@ -269,6 +271,33 @@ describe("a Verisense connected", { concurrency: true }, () => {
     await c.close();
     assert.deepEqual(links[0]!.written.slice(-2), [STOP, DISCONNECT]);
     assert.equal(links[0]!.closes, 1);
+  });
+
+  test("closed from inside an event, it stays closed, whatever came with that event", async () => {
+    // A transfer's end gives its result and then READY, in one call's output.
+    for (const at of ["ready", "syncResult"] as const) {
+      const link = new ScriptedVerisense();
+      const heard: string[] = [];
+      const it = new VerisenseConnection(lib, () => link, {
+        onEvent: (e, on) => {
+          heard.push(e.type);
+          if (e.type === at) void on.close();
+        },
+      });
+      const connecting = it.connect();
+      if (at === "ready") await assert.rejects(connecting, /the connection was closed/);
+      else {
+        await connecting;
+        const transfer = it.sync();
+        await sleep(5);
+        link.send(END_OF_DATA);
+        await transfer.catch(() => {});
+      }
+      await it.close();
+      assert.equal(it.state, State.DISCONNECTED, at);
+      assert.equal(heard.at(-1), at, "nothing is heard after it");
+      assert.equal(link.closes, 1);
+    }
   });
 
   test("an argument the library refuses rejects, and what follows runs", async () => {

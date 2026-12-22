@@ -250,7 +250,10 @@ export class VerisenseConnection {
       for (;;) {
         let failure: unknown;
         try {
-          return await this.attempt();
+          const ready = await this.attempt();
+          // Closed by a handler as it heard "ready": not connected, whatever the attempt did.
+          if (this.closed) throw new Error(CLOSED);
+          return ready;
         } catch (e) {
           failure = e;
         }
@@ -542,7 +545,8 @@ export class VerisenseConnection {
   }
 
   private show(state: State): void {
-    if (state === this.shown) return;
+    // Closed by a handler, with more of the same output to come: it stays DISCONNECTED.
+    if (this.closed || state === this.shown) return;
     this.shown = state;
     this.tell({ type: "state", state });
   }
