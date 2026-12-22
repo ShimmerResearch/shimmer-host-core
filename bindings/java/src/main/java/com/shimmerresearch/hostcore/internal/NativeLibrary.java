@@ -1423,7 +1423,7 @@ public interface NativeLibrary extends Library {
 	// A Shimmer3's and Shimmer3R's calibrations apart from a device (ABI 46).
 	// An Infineon test build's image, and the Bluetooth module's label (ABI 48).
 	// A docked configuration given the card's calibration file, and a calibration typed for any range (ABI 49).
-	int ABI_VERSION = 49;
+	int ABI_VERSION = 50;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;
