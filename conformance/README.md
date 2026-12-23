@@ -70,9 +70,10 @@ Each binding replays every folder's traces. `tests/library/trace_folders.rs` fai
 wrong folder, on a file outside the family folders, and on two traces with one name.
 
 `library-traces/` holds the traces of calls the library has and the C ABI does not carry yet, in
-the same formats. No binding replays them. They move to `traces/<family>/` with the C ABI that carries their
+the same formats. No binding replays the Verisense ones, and Python, Java and C# replay the LSL one. They move to `traces/<family>/` with the C ABI that carries their
 calls. The recorded sensor (`bindings/HOST.md`) answers from them as from any trace. Today they are
-the Verisense session's queries (`tests/verisense/session_queries.rs`):
+the Verisense session's queries (`tests/verisense/session_queries.rs`) and the LSL stream clock
+(`tests/library/stream_clock.rs`), whose C ABI calls (ABI 51) only Python, Java and C# wrap so far, and their `test_lsl.py`, `LslTest` and `LslTests` replay it. It moves to `traces/` when every binding does, because each one's replay asserts on a header it does not know:
 
 | Library trace | What it covers |
 |---|---|
@@ -81,6 +82,7 @@ the Verisense session's queries (`tests/verisense/session_queries.rs`):
 | `verisense_session_ble_link` | The BLE link's parameters read, its optimisation asked for (answered with the link as it still is, and what was asked for), and read again as the updates left it; then a unit on v1.04.022, neither sent |
 | `verisense_session_queries_not_complete` | STATUS2 refused (NACK), the clock read unanswered for 3 s, and the link lost with a BLE link read under way |
 | `verisense_session_host_view` | What a host does on connecting to a Verisense, in its order, for the recorded sensor to answer each request as often as a host asks it: the bootstrap; STATUS2, the clock, the BLE link and the calibration read; the link optimised twice and read until it settles; STATUS2 twice more, the battery a little lower each time; and the clock set and read back |
+| `lsl_stream_clock` | The LSL stream's clock (`StreamClock`, a stream clock trace, below; `tests/library/stream_clock.rs`, C ABI 51): a default clock on 70 s of a 16 Hz link that drifts 80 ppm slow, arrives in bursts of 4 and stalls for 3 s (1,120 stamps, the drift fitted once the blocks span 30 s, the first second of each stream not yet warmed up); a packet repeated (5 ms back: not a restart, the clock keeps its fit); the device restarting (its clock goes back by more than a second, which starts the clock afresh); a clock offset of 250 ms set (every stamp after it earlier, kept through a reset) and taken off again; a reset; then a clock with the host's own settings (`newparams`) on 30 s of a link 50 ppm fast. Every stamp, and the offset and drift after it, to the last bit. `tests/abi.rs` replays it through the C ABI, Python's `tests/test_lsl.py`, Java's `LslTest` and C#'s `LslTests` through `StreamClock` |
 
 | Trace | What it covers |
 |---|---|
@@ -247,7 +249,7 @@ for an SD trace (its first line says so, below), one SD data file reader; for a 
 trace, one update; for a dock trace, one dock; for a smart dock trace, one base, and a dock for
 its Shimmer's UART at each `uartconnect`; for an SD session trace, one session's reader; for a
 factory report trace, a report for each call; for a file records trace, a handle for each call;
-for a button mode trace, no handle (its calls are pure); for a Verisense session trace, a session (made afresh
+for a button mode trace, no handle (its calls are pure); for a stream clock trace, one clock (made afresh at each `new`); for a Verisense session trace, a session (made afresh
 at each `new`) and a connection's retries; for a Verisense DFU trace, an attempt or buttonless entry
 (each made afresh at its call) and a run of attempts; for a reconnect trace, one reconnect (made at
 the `new` line), and no handle for a plan.
@@ -771,6 +773,23 @@ before, 1 none, 2 a single press, 3 a double press. Numbers are decimal.
 | `call  canrecord  <logging>` | `can_record_presses_with` | `canrecord  <1 or 0>` |
 | `call  withrecording  <value>  <1 or 0>` | `with_press_recording`, with Start Logging On Button Press (byte 217 bit 5) | `withrecording  <value>` |
 | `call  options` | `button_logging_option_count`, then each `_value` and `_label` | `option  <logging>  <label>`, each |
+
+## Stream clock traces, version 1
+
+The LSL stream's clock (ABI 51): the map from a sample's time on the device's clock to the
+host's. The first line is `shimmer-host-core-stream-clock-trace<TAB>1`, and the file name starts
+with `lsl_stream_clock`. One clock serves the trace, made afresh at each `new` or `newparams`. Every
+float, in a call and in what it gave, is its IEEE 754 bits as 16 lowercase hex digits, so that a
+binding is held to the last bit; a NaN is `7ff8000000000000`. Non-finite times are not in a trace:
+the C ABI answers NaN for them and learns nothing.
+
+| Call | The call | What it gave |
+|---|---|---|
+| `call  new` | `shimmer_host_core_stream_clock_new`, the clock before it freed | Nothing |
+| `call  newparams  <window_s>  <block_s>  <min_baseline_s>  <fit_span_s>  <max_drift>  <slew>  <warmup_s>` | `shimmer_host_core_stream_clock_new_with_params` | Nothing |
+| `call  stamp  <device_s>  <arrival_s>` | `shimmer_host_core_stream_clock_stamp`, then `_offset`, `_drift_ppm` and `_warmed_up` | `stamp  <stamp>  <offset>  <drift_ppm>  <warmed_up: 0 or 1>` |
+| `call  latency  <offset_ms>` | `shimmer_host_core_stream_clock_set_latency` with the offset in seconds (a binding takes milliseconds, and divides by 1000), then `_latency`, times 1000 | `latency  <offset_ms read back>` |
+| `call  reset` | `shimmer_host_core_stream_clock_reset`, then `_offset`, `_drift_ppm` and `_warmed_up` | `reset  <offset>  <drift_ppm>  <warmed_up>` |
 
 ## Verisense DFU traces, version 1
 

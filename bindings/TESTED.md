@@ -125,15 +125,15 @@ has a Verisense link yet, and NeuroLynQ's Span has run over a link from TypeScri
 Windows only ([Verisense](#verisense), [NeuroLynQ](#neurolynq)).
 
 **Lab Streaming Layer (LSL), not on `main` yet.** The LSL stream, its clock and one outlet are on
-the open draft [#219](https://github.com/ShimmerResearch/shimmer-host-core/pull/219). The outlet is
-built on liblsl, LSL's own C++ library, and sits in the library, wrapped in Python, Java and C#. Its
-runs are recorded on its branch and land here with it. Its C ABI numbers are the branch's own: the
-LSL calls are C ABI 45 there, which `main` has since given to other calls, so they take a new number
-when it merges. There:
+the open draft [#219](https://github.com/ShimmerResearch/shimmer-host-core/pull/219), as C ABI 51. The
+outlet is built on liblsl, LSL's own C++ library, and sits in the library, wrapped in Python, Java and C#.
+Its runs are in `test-runs/` under `lsl`, and land in the matrix with it. On Windows, 2026-12-23, with
+rebased on `main` at `4a54e4dc`: the core 2,440 passed (and on Linux), Python 844,
+Java 599, C# 582, Dart 584 and TypeScript 778 ([run](test-runs/2026-12-23-windows11-laptop-lsl-abi-51.md)). There:
 
 | Binding | Run against a device | Not yet |
 |---|---|---|
-| Python | Windows, C ABI 45 on its branch: the outlet over BLE on a Shimmer3R (v1.01.027), every sample received by an inlet. Earlier, on its branch at C ABI 40: that unit over BLE and a Shimmer3 over Classic in one LabRecorder file | A Shimmer3 since the branch's C ABI 40. macOS and Linux against a device. The stamps against true time (the sync-pulse test), which the draft waits on |
+| Python | Windows, the outlet over BLE on a Shimmer3R (v1.01.027), every sample received by an inlet, 2026-12-17 at C ABI 45, before `main`'s C ABIs 46 to 50; earlier, at C ABI 40: that unit over BLE and a Shimmer3 over Classic in one LabRecorder file | A Shimmer3 since the branch's C ABI 40, and any device at C ABI 51. macOS and Linux against a device. The stamps against true time (the sync-pulse test), which the draft waits on |
 | Java, C# | Their tests and the stream clock trace only | Any run against a device |
 
 ## The matrix
