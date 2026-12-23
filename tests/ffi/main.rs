@@ -9,6 +9,7 @@ mod node_file;
 
 // The tests, a module per file.
 mod abi;
+mod clock_drift;
 mod neurolynq_files;
 mod neurolynq_plan;
 mod recorded;

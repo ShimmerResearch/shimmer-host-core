@@ -1,6 +1,6 @@
 //! How fast a device's clock runs against its host's (DEV-1833): readings of the device's clock
 //! over a live link, the least-squares fit of their offsets, and the steps that would spoil it.
-//! Not in the C ABI yet.
+//! In the C ABI from ABI 50 (`ffi::clock_drift`).
 //!
 //! A host reads the device's clock every so often and gives each reading here, with its own clock
 //! at the middle of the read's round trip. The fit is the slope of (device − host) against the
@@ -208,22 +208,35 @@ impl ClockDriftMonitor {
     pub fn csv_rows(&self, metadata: &[(&str, &str)]) -> Vec<String> {
         let mut rows = Vec::with_capacity(metadata.len() + 1 + self.readings.len());
         for (name, value) in metadata {
-            rows.push(format!("# {}: {}", name, one_line(value)));
+            rows.push(csv_metadata_row(name, value));
         }
-        rows.push(CSV_HEADER.to_string());
-        for r in &self.readings {
-            rows.push(format!(
-                "{},{},{},{},{},{}",
-                iso_utc(r.host_s * 1000.0),
-                fixed(r.host_s, 3),
-                fixed(r.device_s, 5),
-                fixed(r.offset_s(), 3),
-                r.round_trip_ms,
-                fixed(r.monotonic_ms / 1000.0, 3),
-            ));
-        }
+        rows.extend((0..=self.readings.len()).filter_map(|i| self.csv_row(i)));
         rows
     }
+
+    /// One row of the series under way as CSV, without the rows that open a file: row 0 is
+    /// [`CSV_HEADER`], then a row per reading, oldest first. None past the last reading.
+    pub fn csv_row(&self, index: usize) -> Option<String> {
+        if index == 0 {
+            return Some(CSV_HEADER.to_string());
+        }
+        let r = self.readings.get(index - 1)?;
+        Some(format!(
+            "{},{},{},{},{},{}",
+            iso_utc(r.host_s * 1000.0),
+            fixed(r.host_s, 3),
+            fixed(r.device_s, 5),
+            fixed(r.offset_s(), 3),
+            r.round_trip_ms,
+            fixed(r.monotonic_ms / 1000.0, 3),
+        ))
+    }
+}
+
+/// A row that says what a CSV file came from, `# name: value`, to go before [`CSV_HEADER`]. The
+/// value's line breaks become one space and its ends are trimmed, so it stays one row.
+pub fn csv_metadata_row(name: &str, value: &str) -> String {
+    format!("# {}: {}", name, one_line(value))
 }
 
 /// A value on one row: each run of line breaks one space, and the ends trimmed.

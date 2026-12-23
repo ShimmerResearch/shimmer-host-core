@@ -252,7 +252,11 @@ use crate::verisense::{FirmwareVersion, HardwareVersion};
 /// (logandstream_config_apply_calibration_dump), a calibration typed for any range
 /// (logandstream_config_set_calibration_for_range), and the dump to write back to the card
 /// (logandstream_config_calibration_dump).
-pub const ABI_VERSION: u32 = 49;
+/// 50: the clock-drift monitor, a handle of its own (clock_drift_*, SHIMMER_CLOCK_DRIFT_*;
+/// DEV-1833): readings of a device's clock against the host's, their fit in ppm, the host's and
+/// the device's clock steps told apart, a new baseline for when the device's clock is written, and
+/// the readings as CSV rows.
+pub const ABI_VERSION: u32 = 50;
 
 pub const SHIMMER_OK: i32 = 0;
 /// A null handle or pointer.

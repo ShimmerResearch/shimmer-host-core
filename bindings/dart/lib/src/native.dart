@@ -14,6 +14,70 @@ external ffi.Pointer<ffi.Uint8> shimmer_host_core_buffer_alloc(int len);
 @ffi.Native<ffi.Void Function(ffi.Pointer<ffi.Uint8>, ffi.Uint32)>()
 external void shimmer_host_core_buffer_free(ffi.Pointer<ffi.Uint8> buffer, int len);
 
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerClockDrift>, ffi.Double, ffi.Double, ffi.Double, ffi.Double)>()
+external int shimmer_host_core_clock_drift_add(
+  ffi.Pointer<ShimmerClockDrift> monitor,
+  double host_s,
+  double device_s,
+  double round_trip_ms,
+  double monotonic_ms,
+);
+
+@ffi.Native<
+  ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerClockDrift>, ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Char>)
+>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_clock_drift_csv_metadata_row(
+  ffi.Pointer<ShimmerClockDrift> monitor,
+  ffi.Pointer<ffi.Char> name,
+  ffi.Pointer<ffi.Char> value,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerClockDrift>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_clock_drift_csv_row(ffi.Pointer<ShimmerClockDrift> monitor, int index);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerClockDrift>)>()
+external int shimmer_host_core_clock_drift_device_steps(ffi.Pointer<ShimmerClockDrift> monitor);
+
+@ffi.Native<ffi.Double Function(ffi.Pointer<ShimmerClockDrift>)>()
+external double shimmer_host_core_clock_drift_elapsed_minutes(ffi.Pointer<ShimmerClockDrift> monitor);
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<ShimmerClockDrift>)>()
+external void shimmer_host_core_clock_drift_free(ffi.Pointer<ShimmerClockDrift> monitor);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerClockDrift>)>()
+external int shimmer_host_core_clock_drift_host_steps(ffi.Pointer<ShimmerClockDrift> monitor);
+
+@ffi.Native<ffi.Double Function(ffi.Pointer<ShimmerClockDrift>)>()
+external double shimmer_host_core_clock_drift_last_step_s(ffi.Pointer<ShimmerClockDrift> monitor);
+
+@ffi.Native<ffi.Pointer<ShimmerClockDrift> Function()>()
+external ffi.Pointer<ShimmerClockDrift> shimmer_host_core_clock_drift_new();
+
+@ffi.Native<ffi.Pointer<ShimmerClockDrift> Function(ffi.Double, ffi.Double)>()
+external ffi.Pointer<ShimmerClockDrift> shimmer_host_core_clock_drift_new_with_thresholds(
+  double device_step_s,
+  double host_step_s,
+);
+
+@ffi.Native<ffi.Double Function(ffi.Pointer<ShimmerClockDrift>)>()
+external double shimmer_host_core_clock_drift_ppm(ffi.Pointer<ShimmerClockDrift> monitor);
+
+@ffi.Native<ffi.Pointer<ffi.Double> Function(ffi.Pointer<ShimmerClockDrift>, ffi.Uint32, ffi.Pointer<ffi.Uint32>)>()
+external ffi.Pointer<ffi.Double> shimmer_host_core_clock_drift_reading(
+  ffi.Pointer<ShimmerClockDrift> monitor,
+  int index,
+  ffi.Pointer<ffi.Uint32> count,
+);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerClockDrift>)>()
+external int shimmer_host_core_clock_drift_reading_count(ffi.Pointer<ShimmerClockDrift> monitor);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerClockDrift>)>()
+external int shimmer_host_core_clock_drift_rebaseline(ffi.Pointer<ShimmerClockDrift> monitor);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerClockDrift>)>()
+external int shimmer_host_core_clock_drift_reset(ffi.Pointer<ShimmerClockDrift> monitor);
+
 @ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerFactoryTestReport>)>()
 external int shimmer_host_core_factory_test_report_failed_count(ffi.Pointer<ShimmerFactoryTestReport> report);
 
@@ -4267,6 +4331,8 @@ external int shimmer_host_core_verisense_usb_dfu_refused(int header);
 @ffi.Native<ffi.Pointer<ffi.Char> Function()>()
 external ffi.Pointer<ffi.Char> shimmer_host_core_version();
 
+final class ShimmerClockDrift extends ffi.Opaque {}
+
 final class ShimmerFactoryTestReport extends ffi.Opaque {}
 
 final class ShimmerFileRecords extends ffi.Opaque {}
@@ -4328,7 +4394,7 @@ final class ShimmerVerisenseSession extends ffi.Opaque {}
 final class ShimmerVerisenseStream extends ffi.Opaque {}
 
 // The header's constants.
-const int SHIMMER_HOST_CORE_ABI_VERSION = 49;
+const int SHIMMER_HOST_CORE_ABI_VERSION = 50;
 const int SHIMMER_OK = 0;
 const int SHIMMER_ERROR_ARGUMENT = -1;
 const int SHIMMER_ERROR_INTERNAL = -2;
@@ -4466,6 +4532,9 @@ const int SHIMMER_RECONNECT_OUTCOME_GAVE_UP = 3;
 const int SHIMMER_LOGANDSTREAM_STREAM_RESUME_NONE = 0;
 const int SHIMMER_LOGANDSTREAM_STREAM_RESUME_START_STREAMING = 1;
 const int SHIMMER_LOGANDSTREAM_STREAM_RESUME_START_STREAMING_AND_LOGGING = 2;
+const int SHIMMER_CLOCK_DRIFT_READING = 1;
+const int SHIMMER_CLOCK_DRIFT_HOST_STEP = 2;
+const int SHIMMER_CLOCK_DRIFT_DEVICE_STEP = 3;
 const int SHIMMER_EVENT_LOGANDSTREAM_EXPANSION_BOARD_MEMORY = 19;
 const int SHIMMER_EVENT_LOGANDSTREAM_DOCK_RESULT = 20;
 const int SHIMMER_LOGANDSTREAM_DOCK_REQUEST_READ_BATTERY = 0;
