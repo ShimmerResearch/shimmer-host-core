@@ -20,8 +20,9 @@ use shimmer_host_core::logandstream::calibration::{
 };
 use shimmer_host_core::logandstream::configure::Configuration;
 use shimmer_host_core::logandstream::model::{
-    DeviceModel, Imu, SENSOR_LIS2DW12_ACCEL_WR, SENSOR_LSM303_ACCEL, SENSOR_LSM303_MAG,
-    SENSOR_LSM6DSV_ACCEL_LN, SENSOR_LSM6DSV_GYRO, SENSOR_MPU9X50_GYRO,
+    DeviceModel, Imu, SENSOR_ADXL371_ACCEL_HIGHG, SENSOR_LIS2DW12_ACCEL_WR, SENSOR_LIS3MDL_MAG_ALT,
+    SENSOR_LSM303_ACCEL, SENSOR_LSM303_MAG, SENSOR_LSM6DSV_ACCEL_LN, SENSOR_LSM6DSV_GYRO,
+    SENSOR_MPU9X50_GYRO,
 };
 
 const START_MS: u64 = 1790960000000;
@@ -360,6 +361,131 @@ fn a_file_given_after_a_typed_calibration_leaves_the_typed_one() {
         assert!((0..=1).contains(&(TYPED_MS - ms)), "range {}: {} ms", range, ms);
     }
     assert_ne!(rtc_ticks_from_ms(TYPED_MS), [0; 8]);
+}
+
+/// The records of a dump that another does not hold as they are: sensor, range, time and bytes.
+fn missing(from: &[u8], given: &[u8]) -> Vec<(u16, u8)> {
+    let held = CalibrationFile::parse(from).records;
+    let records = CalibrationFile::parse(given).records.into_iter();
+    records.filter(|r| !held.contains(r)).map(|r| (r.sensor_id, r.range)).collect()
+}
+
+/// The dump to write back holds every record the card's file held, one for a sensor or range the
+/// configuration has no calibration for (DEV-1852) byte for byte as the file held it. The recorded
+/// Shimmer3's file has the LSM303 mag's ranges 1 to 6, and a Shimmer3's can hold its alternative
+/// accelerometer's and mag's (sensors 33 and 34), which the firmware files since DEV-996.
+#[test]
+fn the_dump_to_write_back_keeps_the_files_records_it_does_not_take() {
+    let (p, dump) = unit(SHIMMER3_SESSION);
+    let model = p.model();
+    let mut file = CalibrationFile::parse(&dump);
+    let own = mag_record([5, -10, 12], [448, 453, 398]);
+    // A time the driver's milliseconds would move, which a record kept as it is keeps.
+    let time = [0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x07, 0x00];
+    assert_ne!(rtc_ticks_from_ms(rtc_ms_from_ticks(time)), time);
+    for sensor_id in [33u16, 34] {
+        file.add(CalibrationFileRecord { sensor_id, range: 0, time, bytes: own.clone() }).unwrap();
+    }
+    let given = file.bytes();
+    let mut config = docked(model);
+    let taken = config.apply_calibration_dump(&given);
+    assert!(taken < file.records.len(), "the records kept are not counted as taken");
+    let not_taken: Vec<(u16, u8)> = CalibrationFile::parse(&given)
+        .records
+        .iter()
+        .map(|r| (r.sensor_id, r.range))
+        .filter(|&(sensor, range)| model.calibration(sensor, range).is_none())
+        .collect();
+    assert!(not_taken.contains(&(33, 0)) && not_taken.contains(&(SENSOR_LSM303_MAG, 1)));
+
+    let back = config.calibration_dump().unwrap().bytes();
+    let lost = missing(&back, &given);
+    assert!(
+        !not_taken.iter().any(|key| lost.contains(key)),
+        "{} of {} records taken; lost from the dump to write back (sensor, range): {:?}",
+        taken,
+        file.records.len(),
+        lost
+    );
+    // In the dump's order, by sensor then range, each once, and its stated length right.
+    let written = CalibrationFile::parse(&back);
+    let keys: Vec<(u16, u8)> = written.records.iter().map(|r| (r.sensor_id, r.range)).collect();
+    assert!(keys.windows(2).all(|k| k[0] < k[1]), "{:?}", keys);
+    assert_eq!(usize::from(written.stated_length), back.len() - 2);
+
+    // They stay through edits, and through the same file given again.
+    let (key, sensor, _) = ranges(model)[0];
+    for range in options(&config, key) {
+        config.set(key, i64::from(range)).unwrap();
+    }
+    config
+        .set_calibration_for_range(sensor, 0, [1.0, 2.0, 3.0], [70.0; 3], IDENTITY, TYPED_MS)
+        .unwrap();
+    config.apply_calibration_dump(&given);
+    let edited = config.calibration_dump().unwrap().bytes();
+    let lost = missing(&edited, &given);
+    assert!(!not_taken.iter().any(|key| lost.contains(key)), "{:?}", lost);
+    assert_eq!(edited.len(), back.len(), "none twice");
+
+    // One it has no calibration for is kept, not made editable.
+    let refused = config.set_calibration_for_range(33, 0, [0.0; 3], [1.0; 3], IDENTITY, TYPED_MS);
+    assert!(refused.is_err());
+}
+
+/// Of a record given twice, in one file and then in a later one, the later stands, and one the
+/// later file lacks stays, as for the records the configuration takes.
+#[test]
+fn a_later_files_record_replaces_the_one_kept_from_an_earlier() {
+    let (p, dump) = unit(SHIMMER3_SESSION);
+    let time = rtc_ticks_from_ms(START_MS as i64);
+    let with = |records: &[(u16, [i16; 3])]| {
+        let mut file = CalibrationFile::parse(&dump);
+        for &(sensor_id, offset) in records {
+            let bytes = mag_record(offset, [448, 453, 398]);
+            file.add(CalibrationFileRecord { sensor_id, range: 0, time, bytes }).unwrap();
+        }
+        file.bytes()
+    };
+    let mut config = docked(p.model());
+    config.apply_calibration_dump(&with(&[(33, [1, 1, 1]), (34, [2, 2, 2])]));
+    config.apply_calibration_dump(&with(&[(33, [3, 3, 3])]));
+    let back = config.calibration_dump().unwrap().bytes();
+    assert_eq!(record_of(&back, 33, 0), mag_record([3, 3, 3], [448, 453, 398]));
+    assert_eq!(record_of(&back, 34, 0), mag_record([2, 2, 2], [448, 453, 398]));
+    let kept = CalibrationFile::parse(&back).records;
+    assert_eq!(kept.iter().filter(|r| r.sensor_id == 33).count(), 1);
+}
+
+/// A Shimmer3R whose board the library takes not to carry the high-g accelerometer and the second
+/// mag keeps the file's records for them. The firmware sets both blocks from the file at undock,
+/// whatever the board, and a record the file lacks reads as zeros.
+#[test]
+fn a_shimmer3r_keeps_the_records_of_parts_its_board_is_taken_not_to_carry() {
+    let (p, dump) = unit(SHIMMER3R_SESSION);
+    let model = p.model();
+    let time = rtc_ticks_from_ms(START_MS as i64);
+    let mut file = CalibrationFile::parse(&dump);
+    file.records.retain(|r| r.sensor_id < SENSOR_ADXL371_ACCEL_HIGHG);
+    let parts = [
+        (SENSOR_ADXL371_ACCEL_HIGHG, 0),
+        (SENSOR_LIS3MDL_MAG_ALT, 0),
+        (SENSOR_LIS3MDL_MAG_ALT, 1),
+        (SENSOR_LIS3MDL_MAG_ALT, 2),
+        (SENSOR_LIS3MDL_MAG_ALT, 3),
+    ];
+    for (sensor_id, range) in parts {
+        let bytes = mag_record([7, 8, i16::from(range)], [6842, 6842, 6842]);
+        file.add(CalibrationFileRecord { sensor_id, range, time, bytes }).unwrap();
+    }
+    let given = file.bytes();
+    let blank_board = [0xFF; 3];
+    let mut config =
+        Configuration::for_device(10, model.firmware_version, blank_board, &model.config).unwrap();
+    assert!(config.device().calibration(SENSOR_LIS3MDL_MAG_ALT, 0).is_none());
+    assert!(config.apply_calibration_dump(&given) > 0);
+    let back = config.calibration_dump().unwrap().bytes();
+    let lost = missing(&back, &given);
+    assert!(!parts.iter().any(|key| lost.contains(key)), "{:?}", lost);
 }
 
 // --- A Shimmer3's LSM303DLHC mag ----------------------------------------------------------------

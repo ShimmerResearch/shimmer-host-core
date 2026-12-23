@@ -647,7 +647,8 @@ pub unsafe extern "C" fn shimmer_host_core_logandstream_config_set_exg_registers
 /// record for a sensor and range the device has replaces what the configuration held for it, so
 /// a range change then writes the unit's own calibration for the new range. A blank or short
 /// record, one for a sensor or range the device does not have, and one for a range a calibration
-/// was typed for (`config_set_calibration_for_range`) are passed over. The block for a range in
+/// was typed for (`config_set_calibration_for_range`) are passed over; one for a sensor or range
+/// the device does not have is kept as it is for `config_calibration_dump`. The block for a range in
 /// use takes the file's record where the two differ, as the unit sets it from the file at
 /// undock; no other byte changes. Gives how many records it took: 0 for bytes that are not this
 /// kind of device's dump, which change nothing and leave no dump to write back.
@@ -724,7 +725,8 @@ pub unsafe extern "C" fn shimmer_host_core_logandstream_config_set_calibration_f
 
 /// ABI 49. The calibration dump to write to the unit's SD card as /Calibration/calib_<MAC> after
 /// a docked configuration write, `len` bytes, as `calibration_dump` gives a connection's: every
-/// sensor and range the device has, as the configuration now holds it. Null (and `len` 0) until a
+/// sensor and range the device has, as the configuration now holds it, and the given dump's
+/// records for any other, unchanged. Null (and `len` 0) until a
 /// dump has been given (`config_apply_calibration_dump`): with no file on the card the unit
 /// writes one from its own dump at undock, and one written in its place would replace its
 /// records. Valid until the next call of this function, or the handle is freed.

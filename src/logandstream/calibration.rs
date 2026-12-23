@@ -223,8 +223,14 @@ fn no_calibration(sensor_id: u16, range: u8) -> String {
 ///
 /// The Java driver regenerates the whole dump from its model when it writes one
 /// (ShimmerDevice.calibByteDumpGenerate), and so does this: a calibration never read goes in at
-/// its defaults, a record for a sensor the device does not carry is left out, and each record's
-/// time goes through the driver's milliseconds, which can move it back by up to 32 ticks.
+/// its defaults, and each record's time goes through the driver's milliseconds, which can move it
+/// back by up to 32 ticks.
+///
+/// Unlike the driver's, it keeps the records the device's dump held for a sensor or range the
+/// device has no calibration for, byte for byte. The firmware takes a dump written whole, so a
+/// record left out would be gone from the unit: a Shimmer3's alternative accelerometer's and mag's
+/// (sensors 33 and 34), say, or a Shimmer3R's high-g accelerometer's and second mag's (40 and 41)
+/// where its board is taken not to carry them.
 #[derive(Debug, Clone)]
 pub struct CalibrationDump {
     /// ShimmerVerObject.generateVersionByteArrayNew: the hardware version, firmware identifier
@@ -232,16 +238,30 @@ pub struct CalibrationDump {
     version: [u8; 8],
     /// By sensor ID, then range, as the driver's TreeMaps order them.
     calibrations: Vec<((u16, u8), KinematicCalibration)>,
+    /// The records the device's dump held that are none of `calibrations`, as it held them.
+    kept: Vec<CalibrationFileRecord>,
+}
+
+/// Keeps a dump's record that the device has no calibration for, in place of one kept for the same
+/// sensor and range.
+pub(crate) fn keep_record(kept: &mut Vec<CalibrationFileRecord>, record: CalibrationFileRecord) {
+    kept.retain(|k| (k.sensor_id, k.range) != (record.sensor_id, record.range));
+    kept.push(record);
 }
 
 impl CalibrationDump {
-    /// The calibrations of a device's model, a connected device's as its handshake read them.
+    /// The calibrations of a device's model, a connected device's as its handshake read them, with
+    /// the records its dump held besides.
     pub fn of(model: &DeviceModel) -> Self {
-        Self::with(model, model.calibrations.clone())
+        Self::with(model, model.calibrations.clone(), model.kept_records.clone())
     }
 
-    /// A device's dump holding these calibrations.
-    fn with(device: &DeviceModel, mut calibrations: Vec<((u16, u8), KinematicCalibration)>) -> Self {
+    /// A device's dump holding these calibrations, and these records as they are.
+    fn with(
+        device: &DeviceModel,
+        mut calibrations: Vec<((u16, u8), KinematicCalibration)>,
+        kept: Vec<CalibrationFileRecord>,
+    ) -> Self {
         let [h0, h1] = u16::from(device.hardware_version).to_le_bytes();
         let [f0, f1] = device.firmware_identifier.to_le_bytes();
         let (major, minor, internal) = device.firmware_version;
@@ -250,6 +270,7 @@ impl CalibrationDump {
         CalibrationDump {
             version: [h0, h1, f0, f1, m0, m1, minor, internal],
             calibrations,
+            kept,
         }
     }
 
@@ -274,7 +295,8 @@ impl CalibrationDump {
     /// The dump, as calibByteDumpGenerate makes it: its length (2 bytes LSB first, not counting
     /// themselves) and the version, then for each sensor and range its sensor ID (2 bytes LSB
     /// first), range, record length and calibration time (8 bytes of 32768 Hz ticks, LSB first),
-    /// and its 21-byte record (CalibDetails.generateCalibDump).
+    /// and its 21-byte record (CalibDetails.generateCalibDump). The records kept as they are take
+    /// their places by sensor and range among them.
     pub fn bytes(&self) -> Vec<u8> {
         let v = self.version;
         let mut file = CalibrationFile::new(
@@ -293,7 +315,9 @@ impl CalibrationDump {
                 time: rtc_ticks_from_ms(calibration.calib_time_ms),
                 bytes: calibration.record().to_vec(),
             })
+            .chain(self.kept.iter().cloned())
             .collect();
+        file.records.sort_by_key(|r| (r.sensor_id, r.range));
         file.bytes()
     }
 }
@@ -448,9 +472,10 @@ impl Configuration {
     /// card's /Calibration/calib_<MAC>, or a GET_CALIB_DUMP reply. Each record for a sensor and
     /// range the device has replaces what the configuration held for it, with its time, as
     /// Consensys takes a card's file (AbstractDock.parseCalibDumpFile, calibByteDumpParse with
-    /// CALIB_READ_SOURCE.FILE_DUMP). A blank record, a short one, and one for a sensor or range
-    /// the device does not have are passed over, and so is a range a person typed a calibration
-    /// for (`set_calibration_for_range`), which the file is older than.
+    /// CALIB_READ_SOURCE.FILE_DUMP). A blank record and a short one are passed over, and so is one
+    /// for a range a person typed a calibration for (`set_calibration_for_range`), which the file
+    /// is older than. One for a sensor or range the device does not have is not taken, but is kept
+    /// as it is for `calibration_dump`.
     ///
     /// Docked, the card's file is the unit's calibration: at undock the unit sets each block for a
     /// range in use from it. So the block for a range in use takes the file's record now, where
@@ -461,9 +486,11 @@ impl Configuration {
     /// leaves no dump to write back.
     pub fn apply_calibration_dump(&mut self, dump: &[u8]) -> usize {
         let mut taken = Vec::new();
+        let mut kept = self.kept_records.clone();
         for r in CalibrationFile::parse(dump).records {
             let key = (r.java_sensor_id(), r.range);
             let Some((_, c)) = self.calibrations.iter_mut().find(|(k, _)| *k == key) else {
+                keep_record(&mut kept, r);
                 continue;
             };
             if c.source == USER_MODIFIED || decode_record(&r.bytes, c.sensitivity_scale()).is_none()
@@ -483,6 +510,7 @@ impl Configuration {
         }
         if !taken.is_empty() {
             self.dump_given = true;
+            self.kept_records = kept;
         }
         taken.len()
     }
@@ -528,12 +556,17 @@ impl Configuration {
     /// bytes held as read, else the default. Every block the configuration writes comes from what
     /// it holds (a range change, a typed calibration), so the blocks need no folding in. A block it
     /// did not write is the unit's, and at undock the file replaces it, so the file's record wins
-    /// there. The rest is as `CalibrationDump` generates a dump: a record the file holds for a
-    /// sensor or range the configuration has no calibration for is left out, as when the Java
-    /// driver regenerates one, so writing the dump removes it from the card (DEV-1852).
+    /// there. A record the file holds for a sensor or range the configuration has no calibration
+    /// for is in it as the file held it, where the Java driver leaves it out
+    /// (`CalibrationDump`), so writing the dump takes nothing off the card.
     pub fn calibration_dump(&self) -> Option<CalibrationDump> {
-        self.dump_given
-            .then(|| CalibrationDump::with(&self.device, self.calibrations.clone()))
+        self.dump_given.then(|| {
+            CalibrationDump::with(
+                &self.device,
+                self.calibrations.clone(),
+                self.kept_records.clone(),
+            )
+        })
     }
 }
 
