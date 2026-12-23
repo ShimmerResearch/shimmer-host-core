@@ -13,7 +13,7 @@ private let bank = Data([0x02, 0xA0, 0x10, 0x40, 0x40, 0x2D, 0x00, 0x00, 0x02, 0
 @Suite struct Abi47Tests {
     @Test func theBindingsCodesAreTheHeaders() throws {
         // SHIMMER_LOGANDSTREAM_NAME_PLATFORM_ and SHIMMER_IF820_REASON_, as the header numbers them.
-        #expect(libraryAbiVersion() == 50)
+        #expect(libraryAbiVersion() == 51)
         let text = try String(
             contentsOf: repository.appendingPathComponent("include/shimmer_host_core.h"), encoding: .utf8)
         func defined(_ name: String) -> Int32? {

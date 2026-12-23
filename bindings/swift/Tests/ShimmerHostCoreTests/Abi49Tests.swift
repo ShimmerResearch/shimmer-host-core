@@ -54,7 +54,7 @@ private func cardFile() throws -> Data {
 
 @Suite struct Abi49Tests {
     @Test func theBindingIsAtAbi49() {
-        #expect(libraryAbiVersion() == 50)
+        #expect(libraryAbiVersion() == 51)
     }
 
     @Test func aDockedConfigurationIsGivenTheCardsCalibrationFile() throws {

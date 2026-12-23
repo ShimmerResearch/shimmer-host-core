@@ -210,7 +210,7 @@ after that file, so the functions find the core without naming it. It was last g
 calls, by `dart run tool/ffigen.dart` on Windows with LLVM's libclang (`LIBCLANG`) and, where Visual Studio's headers
 are not installed, MinGW-w64 GCC's include folders on `CPATH` to find `stdint.h`; it changed nothing
 of the C ABI 47 file but those calls. The C ABI 48 calls were written by hand, in the form ffigen
-writes, and so were the C ABI 50 calls, after that generation. CI regenerates the file and fails on any difference. The clang options `-ffreestanding` and `-resource-dir`
+writes, and so were the C ABI 50 and 51 calls, after that generation. CI regenerates the file and fails on any difference. The clang options `-ffreestanding` and `-resource-dir`
 (LLVM's `lib/clang/<version>`) do the same from a scratch package
 (`test-runs/2026-12-11-windows11-laptop-dart-native-regenerated.md`).
 
