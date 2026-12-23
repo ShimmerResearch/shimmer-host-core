@@ -12,6 +12,7 @@ mod battery;
 mod calibration;
 mod calibration_codecs;
 mod calibration_dump;
+mod calibration_from_host;
 mod calibration_gyro_on_the_fly;
 mod calibration_kinematic;
 mod calibration_read;

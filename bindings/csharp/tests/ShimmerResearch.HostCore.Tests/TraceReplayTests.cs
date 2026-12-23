@@ -890,6 +890,7 @@ namespace ShimmerResearch.HostCore.Tests
                 case "calibrations":
                 case "calibrationwarnings":
                 case "rewrittenbytes":
+                case "hostcalibrations":
                     return null;
                 default: throw new InvalidOperationException($"unknown dock call {op}");
             }
@@ -928,6 +929,36 @@ namespace ShimmerResearch.HostCore.Tests
                 {
                     var ranges = string.Join(" ", d.ConfigRewrittenRanges.Select(r => $"{r.Start}+{r.Length}/{r.Mask:x2}"));
                     got.Add($"rewrittenbytes\t{(ranges.Length == 0 ? "none" : ranges)}");
+                    break;
+                }
+                // C ABI 49: a new configuration of the docked device given the card's calibration
+                // file ("-" gives nothing), then each edit in order: a setting's key and number, or a
+                // calibration typed for a range.
+                case "hostcalibrations":
+                {
+                    using var c = d.EditConfiguration() ?? throw new InvalidOperationException("a configuration once it is read");
+                    var taken = c.ApplyCalibrationDump(a[0] == "-" ? Array.Empty<byte>() : FromHex(a[0]));
+                    if (a[1] != "-")
+                    {
+                        foreach (var edit in a[1].Split(','))
+                        {
+                            var eq = edit.IndexOf('=');
+                            var (name, value) = (edit.Substring(0, eq), edit.Substring(eq + 1));
+                            if (name.StartsWith("calibration:", StringComparison.Ordinal))
+                            {
+                                var f = name.Substring("calibration:".Length).Split(':');
+                                var v = value.Split(';').Select(x => double.Parse(x, CultureInfo.InvariantCulture)).ToArray();
+                                c.SetCalibrationForRange(uint.Parse(f[0]), uint.Parse(f[1]), v.Take(3).ToArray(), v.Skip(3).Take(3).ToArray(),
+                                    v.Skip(6).ToArray(), long.Parse(f[2]));
+                            }
+                            else
+                            {
+                                c.Set(name, long.Parse(value));
+                            }
+                        }
+                    }
+                    var dump = c.CalibrationDump;
+                    got.Add($"hostcalibrations\t{taken}\t{Hex(c.Bytes)}\t{(dump == null ? "none" : Hex(dump))}");
                     break;
                 }
                 case "clocksettime":

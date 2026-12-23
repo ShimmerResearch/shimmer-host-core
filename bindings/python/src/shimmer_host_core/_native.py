@@ -13,7 +13,7 @@ import sys
 from ctypes import POINTER, c_char_p, c_double, c_int32, c_int64, c_uint32, c_uint64, c_void_p
 from pathlib import Path
 
-ABI_VERSION = 48
+ABI_VERSION = 49
 
 OK = 0
 ERROR_ARGUMENT = -1
@@ -765,6 +765,13 @@ _SIGNATURES = {
     "shimmer_host_core_logandstream_config_exg_mode": (c_int32, [_CONFIG]),
     "shimmer_host_core_logandstream_config_set_exg_mode": (c_int32, [_CONFIG, c_int32]),
     "shimmer_host_core_logandstream_config_set_exg_registers": (c_int32, [_CONFIG, c_uint32, c_char_p, c_uint32]),
+    # The unit's calibrations, given by the host (ABI 49)
+    "shimmer_host_core_logandstream_config_apply_calibration_dump": (c_int32, [_CONFIG, c_char_p, c_uint32]),
+    "shimmer_host_core_logandstream_config_set_calibration_for_range": (
+        c_int32,
+        [_CONFIG, c_uint32, c_uint32, POINTER(c_double), POINTER(c_double), POINTER(c_double), c_int64],
+    ),
+    "shimmer_host_core_logandstream_config_calibration_dump": (c_void_p, [_CONFIG, POINTER(c_uint32)]),
     "shimmer_host_core_logandstream_config_rate_row_count": (c_uint32, [_CONFIG]),
     "shimmer_host_core_logandstream_config_rate_row": (
         c_int32,

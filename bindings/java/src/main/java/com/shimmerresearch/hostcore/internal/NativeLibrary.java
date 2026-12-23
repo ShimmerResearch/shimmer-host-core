@@ -119,6 +119,15 @@ public interface NativeLibrary extends Library {
 
 	int shimmer_host_core_logandstream_config_set_exg_registers(Pointer config, int chip, byte[] data, int len);
 
+	// The unit's calibrations, given by the host (ABI 49)
+
+	int shimmer_host_core_logandstream_config_apply_calibration_dump(Pointer config, byte[] data, int len);
+
+	int shimmer_host_core_logandstream_config_set_calibration_for_range(Pointer config, int sensorId, int range,
+			double[] offset, double[] sensitivity, double[] alignment, long calibTimeMs);
+
+	Pointer shimmer_host_core_logandstream_config_calibration_dump(Pointer config, IntByReference len);
+
 	int shimmer_host_core_logandstream_config_rate_row_count(Pointer config);
 
 	int shimmer_host_core_logandstream_config_rate_row(Pointer config, int i, PointerByReference sensor,
@@ -1413,7 +1422,8 @@ public interface NativeLibrary extends Library {
 	// bytes were written (ABI 45).
 	// A Shimmer3's and Shimmer3R's calibrations apart from a device (ABI 46).
 	// An Infineon test build's image, and the Bluetooth module's label (ABI 48).
-	int ABI_VERSION = 48;
+	// A docked configuration given the card's calibration file, and a calibration typed for any range (ABI 49).
+	int ABI_VERSION = 49;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;

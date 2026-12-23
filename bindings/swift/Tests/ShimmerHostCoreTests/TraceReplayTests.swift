@@ -539,6 +539,28 @@ func dockAnswer(_ d: DockProtocol, _ op: String, _ args: [String]) throws -> [St
             "\(r.start)+\(r.length)/" + (r.mask < 16 ? "0" : "") + String(r.mask, radix: 16)
         }.joined(separator: " ")
         return ["rewrittenbytes\t\(ranges.isEmpty ? "none" : ranges)"]
+    // C ABI 49: a new configuration of the docked device given the card's calibration file ("-"
+    // gives nothing), then each edit in order: a setting's key and number, or a calibration typed
+    // for a range.
+    case "hostcalibrations":
+        let c = try #require(d.editConfiguration(), "a configuration once it is read")
+        let taken = try c.applyCalibrationDump(args[0] == "-" ? Data() : bytes(hex: args[0]))
+        if args[1] != "-" {
+            for edit in args[1].split(separator: ",").map(String.init) {
+                let eq = try #require(edit.firstIndex(of: "="), "name=value")
+                let name = String(edit[..<eq]), value = String(edit[edit.index(after: eq)...])
+                if name.hasPrefix("calibration:") {
+                    let f = name.dropFirst("calibration:".count).split(separator: ":").map(String.init)
+                    let v = value.split(separator: ";").map { Double($0)! }
+                    try c.setCalibrationForRange(
+                        sensorId: UInt32(f[0])!, range: UInt32(f[1])!, offset: Array(v[0..<3]),
+                        sensitivity: Array(v[3..<6]), alignment: Array(v[6...]), calibTimeMs: Int64(f[2])!)
+                } else {
+                    try c.set(name, to: Int64(value)!)
+                }
+            }
+        }
+        return ["hostcalibrations\t\(taken)\t\(hex(c.bytes))\t\(c.calibrationDump.map(hex) ?? "none")"]
     default:
         return []
     }

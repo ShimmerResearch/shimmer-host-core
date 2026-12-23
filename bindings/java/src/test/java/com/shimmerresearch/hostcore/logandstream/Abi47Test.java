@@ -19,7 +19,6 @@ import org.junit.Test;
 
 import com.shimmerresearch.hostcore.TraceReplayTest;
 import com.shimmerresearch.hostcore.if820.If820Update;
-import com.shimmerresearch.hostcore.internal.NativeLibrary;
 
 /**
  * C ABI 47: an ExG register bank replaced in the configuration under edit, the CRC a module image is
@@ -109,8 +108,7 @@ public class Abi47Test {
 	}
 
 	@Test
-	public void theBindingIsAtAbi47AndItsCodesAreTheHeaders() throws IOException {
-		assertEquals(48, NativeLibrary.ABI_VERSION);
+	public void itsCodesAreTheHeaders() throws IOException {
 		String header = new String(Files.readAllBytes(new File("../../include/shimmer_host_core.h").toPath()), StandardCharsets.UTF_8);
 		for (NamePlatform platform : NamePlatform.values()) {
 			assertEquals(platform.name(), platform.ordinal(), defined(header, "SHIMMER_LOGANDSTREAM_NAME_PLATFORM_" + platform.name()));

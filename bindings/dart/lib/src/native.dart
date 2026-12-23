@@ -493,6 +493,13 @@ external ffi.Pointer<ffi.Char> shimmer_host_core_logandstream_channel_units(
   int i,
 );
 
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>, ffi.Pointer<ffi.Uint8>, ffi.Uint32)>()
+external int shimmer_host_core_logandstream_config_apply_calibration_dump(
+  ffi.Pointer<ShimmerLogAndStreamConfiguration> config,
+  ffi.Pointer<ffi.Uint8> data,
+  int len,
+);
+
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>, ffi.Pointer<ShimmerLogAndStreamConfiguration>)>()
 external int shimmer_host_core_logandstream_config_apply_firmware_rules(
   ffi.Pointer<ShimmerLogAndStream> protocol,
@@ -512,6 +519,12 @@ external int shimmer_host_core_logandstream_config_button_log_mode_behaviour(
 
 @ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>, ffi.Pointer<ffi.Uint32>)>()
 external ffi.Pointer<ffi.Uint8> shimmer_host_core_logandstream_config_bytes(
+  ffi.Pointer<ShimmerLogAndStreamConfiguration> config,
+  ffi.Pointer<ffi.Uint32> len,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>, ffi.Pointer<ffi.Uint32>)>()
+external ffi.Pointer<ffi.Uint8> shimmer_host_core_logandstream_config_calibration_dump(
   ffi.Pointer<ShimmerLogAndStreamConfiguration> config,
   ffi.Pointer<ffi.Uint32> len,
 );
@@ -699,6 +712,27 @@ external int shimmer_host_core_logandstream_config_set(
 external int shimmer_host_core_logandstream_config_set_audio(
   ffi.Pointer<ShimmerLogAndStreamConfiguration> config,
   int on,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<ShimmerLogAndStreamConfiguration>,
+    ffi.Uint32,
+    ffi.Uint32,
+    ffi.Pointer<ffi.Double>,
+    ffi.Pointer<ffi.Double>,
+    ffi.Pointer<ffi.Double>,
+    ffi.Int64,
+  )
+>()
+external int shimmer_host_core_logandstream_config_set_calibration_for_range(
+  ffi.Pointer<ShimmerLogAndStreamConfiguration> config,
+  int sensor_id,
+  int range,
+  ffi.Pointer<ffi.Double> offset,
+  ffi.Pointer<ffi.Double> sensitivity,
+  ffi.Pointer<ffi.Double> alignment,
+  int calib_time_ms,
 );
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStreamConfiguration>, ffi.Uint32)>()
@@ -4294,7 +4328,7 @@ final class ShimmerVerisenseSession extends ffi.Opaque {}
 final class ShimmerVerisenseStream extends ffi.Opaque {}
 
 // The header's constants.
-const int SHIMMER_HOST_CORE_ABI_VERSION = 48;
+const int SHIMMER_HOST_CORE_ABI_VERSION = 49;
 const int SHIMMER_OK = 0;
 const int SHIMMER_ERROR_ARGUMENT = -1;
 const int SHIMMER_ERROR_INTERNAL = -2;

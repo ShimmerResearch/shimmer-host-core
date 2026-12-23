@@ -634,6 +634,122 @@ pub unsafe extern "C" fn shimmer_host_core_logandstream_config_set_exg_registers
     })
 }
 
+// --- The unit's calibrations, given by the host (ABI 49, DEV-1801) ------------------------------
+//
+// A unit read through a dock or its USB port gives its configuration and no calibration dump. Its
+// calibrations are in the file it keeps on its SD card, /Calibration/calib_<MAC>, a calibration
+// dump byte for byte. The host reads it and gives it to the configuration, may type a calibration
+// for any range, and after a docked configuration write writes the dump the configuration gives
+// back to that file. The library touches no file system.
+
+/// ABI 49. Takes the unit's calibrations from a calibration dump the host read: the bytes of its
+/// SD card's /Calibration/calib_<MAC>, or a GET_CALIB_DUMP reply (`calibration_dump`). Each
+/// record for a sensor and range the device has replaces what the configuration held for it, so
+/// a range change then writes the unit's own calibration for the new range. A blank or short
+/// record, one for a sensor or range the device does not have, and one for a range a calibration
+/// was typed for (`config_set_calibration_for_range`) are passed over. The block for a range in
+/// use takes the file's record where the two differ, as the unit sets it from the file at
+/// undock; no other byte changes. Gives how many records it took: 0 for bytes that are not this
+/// kind of device's dump, which change nothing and leave no dump to write back.
+/// SHIMMER_ERROR_ARGUMENT for a null handle, or null data with a length.
+///
+/// # Safety
+/// `data` must point at `len` readable bytes (it may be null if `len` is 0).
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_host_core_logandstream_config_apply_calibration_dump(
+    c: *mut ShimmerLogAndStreamConfiguration,
+    data: *const u8,
+    len: u32,
+) -> i32 {
+    if c.is_null() {
+        return SHIMMER_ERROR_ARGUMENT;
+    }
+    let Some(dump) = bytes(data, len) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    with(c, SHIMMER_ERROR_INTERNAL, |c| {
+        let taken = c.config.apply_calibration_dump(dump);
+        i32::try_from(taken).unwrap_or(i32::MAX)
+    })
+}
+
+/// ABI 49. Sets the unit's calibration for a sensor (its calibration dump sensor ID) at any of
+/// its ranges, as a person types one: its offset (3 values), sensitivity (3) and alignment (9, by
+/// rows), as `write_calibration` takes them, dated `calib_time_ms` (milliseconds since 1970, by
+/// the host's clock). For the range in use the sensor's calibration block takes it; for another
+/// range no byte changes, and a later change to that range writes it. A dump given later leaves it
+/// as typed. A Shimmer3 LSM303DLHC's mag block holds the calibration of the mag range set, as the
+/// firmware files it. SHIMMER_OK, or SHIMMER_ERROR_REFUSED (`config_message` says why) for a
+/// sensor or range the device has no calibration for, a value that is not a number, or a time
+/// before 1970.
+///
+/// # Safety
+/// `offset` and `sensitivity` must each point at 3 readable doubles, `alignment` at 9; they need
+/// not be aligned.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_host_core_logandstream_config_set_calibration_for_range(
+    c: *mut ShimmerLogAndStreamConfiguration,
+    sensor_id: u32,
+    range: u32,
+    offset: *const f64,
+    sensitivity: *const f64,
+    alignment: *const f64,
+    calib_time_ms: i64,
+) -> i32 {
+    if c.is_null() || offset.is_null() || sensitivity.is_null() || alignment.is_null() {
+        return SHIMMER_ERROR_ARGUMENT;
+    }
+    let offset: [f64; 3] = ptr::read_unaligned(offset as *const [f64; 3]);
+    let sensitivity: [f64; 3] = ptr::read_unaligned(sensitivity as *const [f64; 3]);
+    let a: [f64; 9] = ptr::read_unaligned(alignment as *const [f64; 9]);
+    let alignment = [[a[0], a[1], a[2]], [a[3], a[4], a[5]], [a[6], a[7], a[8]]];
+    with(c, SHIMMER_ERROR_INTERNAL, |c| {
+        let result = match (u16::try_from(sensor_id), u8::try_from(range)) {
+            (Ok(sensor_id), Ok(range)) => c.config.set_calibration_for_range(
+                sensor_id,
+                range,
+                offset,
+                sensitivity,
+                alignment,
+                calib_time_ms,
+            ),
+            _ => Err(format!(
+                "the device has no calibration for sensor {} at range {}",
+                sensor_id, range
+            )),
+        };
+        c.outcome(result)
+    })
+}
+
+/// ABI 49. The calibration dump to write to the unit's SD card as /Calibration/calib_<MAC> after
+/// a docked configuration write, `len` bytes, as `calibration_dump` gives a connection's: every
+/// sensor and range the device has, as the configuration now holds it. Null (and `len` 0) until a
+/// dump has been given (`config_apply_calibration_dump`): with no file on the card the unit
+/// writes one from its own dump at undock, and one written in its place would replace its
+/// records. Valid until the next call of this function, or the handle is freed.
+///
+/// # Safety
+/// `len` must point at a writable u32.
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_host_core_logandstream_config_calibration_dump(
+    c: *mut ShimmerLogAndStreamConfiguration,
+    len: *mut u32,
+) -> *const u8 {
+    let Some(len) = len.as_mut() else {
+        return ptr::null();
+    };
+    *len = 0;
+    with(c, ptr::null(), |c| match c.config.calibration_dump() {
+        Some(dump) => {
+            c.calibration_dump = dump.bytes();
+            *len = c.calibration_dump.len() as u32;
+            c.calibration_dump.as_ptr()
+        }
+        None => ptr::null(),
+    })
+}
+
 /// How many rows of rates there are: each enabled sensor that has a rate of its own, the gyroscope,
 /// the wide-range accelerometer and the magnetometer, against the sampling rate.
 #[no_mangle]

@@ -309,6 +309,65 @@ namespace ShimmerResearch.HostCore.LogAndStream
         }
 
         /// <summary>
+        /// Gives this configuration the unit's calibration dump (C ABI 49): a docked unit's card file,
+        /// <c>/Calibration/calib_&lt;the last four hex digits of its MAC&gt;</c>, or a GET_CALIB_DUMP reply.
+        /// A unit read through a dock or its USB port gives its configuration and no calibrations:
+        /// they are on its card, which is a drive while it is docked. Each record for a sensor and range
+        /// this device has replaces what the configuration held, except one for a range a calibration
+        /// was typed for (<see cref="SetCalibrationForRange"/>); a range change then writes the unit's
+        /// own calibration for the new range. Docked, the card's file is the unit's calibration, so the
+        /// block for a range in use takes the file's record where the two differ, as Consensys's
+        /// configuration does; no other byte changes.
+        /// </summary>
+        /// <returns>How many records it took: 0 for bytes that are not this kind of device's dump.</returns>
+        public int ApplyCalibrationDump(byte[] dump)
+        {
+            if (dump == null) throw new ArgumentNullException(nameof(dump));
+            var taken = Native.shimmer_host_core_logandstream_config_apply_calibration_dump(Handle, dump, (uint)dump.Length);
+            Library.Check(taken, "configuration");
+            return taken;
+        }
+
+        /// <summary>
+        /// Sets a sensor's calibration (its dump sensor ID) at any of its ranges (C ABI 49), dated
+        /// <paramref name="calibTimeMs"/> (milliseconds since 1970, this host's clock): for the range in
+        /// use the sensor's block takes it, for another a later change to that range writes it. A
+        /// calibration dump given after it does not replace it. A Shimmer3 LSM303DLHC's mag block holds
+        /// the calibration of the mag range set, as the firmware files it.
+        /// </summary>
+        /// <param name="offset">3 values.</param>
+        /// <param name="sensitivity">3 values.</param>
+        /// <param name="alignment">9 values, row by row.</param>
+        /// <exception cref="ArgumentException">The values are not 3, 3 and 9.</exception>
+        /// <exception cref="ShimmerRefusedException">A sensor or range the device has no calibration for, a value that is not a number, or a time before 1970; nothing is changed.</exception>
+        public void SetCalibrationForRange(uint sensorId, uint range, IReadOnlyList<double> offset, IReadOnlyList<double> sensitivity,
+            IReadOnlyList<double> alignment, long calibTimeMs)
+        {
+            var o = LogAndStreamProtocol.Doubles(offset, 3, nameof(offset));
+            var s = LogAndStreamProtocol.Doubles(sensitivity, 3, nameof(sensitivity));
+            var a = LogAndStreamProtocol.Doubles(alignment, 9, nameof(alignment));
+            Check(Native.shimmer_host_core_logandstream_config_set_calibration_for_range(Handle, sensorId, range, o, s, a, calibTimeMs));
+        }
+
+        /// <summary>
+        /// The calibration dump to write to the unit's card after a docked configuration write
+        /// (C ABI 49), to the file it was read from (<c>/Calibration/calib_&lt;the last four hex digits
+        /// of its MAC&gt;</c>): at undock the unit reads it, and its calibrations follow the
+        /// configuration. It holds every sensor and range as this configuration holds them: the
+        /// records <see cref="ApplyCalibrationDump"/> took and the calibrations typed since. Null until
+        /// a dump was given, since without one the ranges the unit has its own calibration for would be
+        /// written back as defaults.
+        /// </summary>
+        public unsafe byte[]? CalibrationDump
+        {
+            get
+            {
+                var p = Native.shimmer_host_core_logandstream_config_calibration_dump(Handle, out var n);
+                return p == null ? null : Utf8.Bytes(p, n);
+            }
+        }
+
+        /// <summary>
         /// Each enabled sensor's own rate against the sampling rate (C ABI 34): the gyroscope, the
         /// wide-range accelerometer and the magnetometer, in that order; one that is off or powered down has no row.
         /// </summary>

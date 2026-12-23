@@ -489,6 +489,67 @@ public final class Configuration implements AutoCloseable {
 	}
 
 	/**
+	 * Gives this configuration the unit's calibration dump (C ABI 49): the card's file
+	 * {@code /Calibration/calib_<the last four hex digits of the MAC>}, or a GET_CALIB_DUMP reply. A
+	 * unit read through a dock or its USB port gives its configuration and no calibrations, so until
+	 * it has the file a range change can write only the new range's default. Each record for a
+	 * sensor and range the device has replaces what this configuration held, except one for a range
+	 * a calibration was typed for ({@link #setCalibrationForRange}). Docked, the card's file is the
+	 * unit's calibration: the calibration block of each range in use takes the file's record where
+	 * the two differ, as Consensys's configuration does, and no other byte changes. A dump that gives
+	 * no record changes nothing.
+	 *
+	 * @return how many records it took; 0 for bytes that are not this kind of device's dump
+	 * @throws IllegalArgumentException for null
+	 */
+	public int applyCalibrationDump(byte[] dump) {
+		if (dump == null) {
+			throw new IllegalArgumentException("a calibration dump is bytes, not null");
+		}
+		int taken = mLib.shimmer_host_core_logandstream_config_apply_calibration_dump(config(), dump, dump.length);
+		check(taken);
+		return taken;
+	}
+
+	/**
+	 * Sets sensor {@code sensorId}'s (its calibration dump sensor ID) calibration at {@code range},
+	 * any of its ranges (C ABI 49): offset and sensitivity x, y, z and the alignment matrix by rows,
+	 * as the device takes them, dated {@code calibTimeMs} (milliseconds since 1970, this host's
+	 * clock). For the range in use the sensor's calibration block takes it; for another a later
+	 * change to that range writes it. A dump given after it does not replace it. A Shimmer3
+	 * LSM303DLHC's mag block holds the mag range set's calibration, as the firmware files it.
+	 *
+	 * @throws IllegalArgumentException with why, for a sensor or range the device has no calibration
+	 *         for, a value that is not a number, a time before 1970, or arrays of other lengths;
+	 *         nothing is changed
+	 */
+	public void setCalibrationForRange(int sensorId, int range, double[] offset, double[] sensitivity, double[] alignment,
+			long calibTimeMs) {
+		if (offset == null || offset.length != 3 || sensitivity == null || sensitivity.length != 3) {
+			throw new IllegalArgumentException("a calibration's offset and sensitivity are three values each");
+		}
+		if (alignment == null || alignment.length != 9) {
+			throw new IllegalArgumentException("a calibration's alignment is nine values, by rows");
+		}
+		check(mLib.shimmer_host_core_logandstream_config_set_calibration_for_range(config(), sensorId, range, offset,
+				sensitivity, alignment, calibTimeMs));
+	}
+
+	/**
+	 * The calibration dump to write to the unit's card after a docked configuration write (C ABI
+	 * 49), to {@code /Calibration/calib_<the last four hex digits of the MAC>}: every sensor and
+	 * range as this configuration holds them, the file's records and the calibrations typed since.
+	 * At undock the unit reads the file, and its calibration blocks follow it. Null until a dump was
+	 * given ({@link #applyCalibrationDump}): without one, the ranges the unit has its own calibration
+	 * for would be written back as defaults.
+	 */
+	public byte[] getCalibrationDump() {
+		IntByReference len = new IntByReference();
+		Pointer bytes = mLib.shimmer_host_core_logandstream_config_calibration_dump(config(), len);
+		return bytes == null ? null : bytes.getByteArray(0, len.getValue());
+	}
+
+	/**
 	 * Each enabled sensor's own rate against the sampling rate: the gyroscope, the wide-range
 	 * accelerometer and the magnetometer, as their settings hold them.
 	 */

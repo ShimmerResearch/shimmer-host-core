@@ -758,6 +758,8 @@
             <button id="btnCfgWrite" class="primary" type="button" data-requires="idle">Write</button>
             <button id="btnCfgRevert" type="button" data-requires="connected">Revert</button>
             <button id="btnCfgRead" type="button" data-requires="idle" title="Reads the configuration memory from the sensor again and marks, in the Configuration image, the bytes that differ from what this page holds">Read from device</button>
+            <button id="btnCfgCalFile" type="button" data-requires="connected" hidden title="Gives the configuration the unit's calibration file from its card (a drive on this computer while docked): Calibration/calib_ and the last four hex digits of its MAC. A range change then writes the unit's own calibration for the new range, not the range's default">Calibration file…</button>
+            <input id="fileCfgCalFile" type="file" hidden />
             <span class="pill" id="cfgChanges">–</span>
             <span class="pill" id="cfgChecks">not checked</span>
             <span class="pill" id="cfgResult">not written</span>

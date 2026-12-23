@@ -1670,6 +1670,33 @@ export function configurationImageProblem(fileBytes: number, deviceBytes: number
   return `this file holds ${fileBytes} byte(s), and this sensor's configuration is ${deviceBytes}: it is not a configuration image for this sensor`;
 }
 
+// A docked unit's calibration file (C ABI 49): the unit gives its configuration and no
+// calibrations over the dock, which are on its card, a calibration dump byte for byte. The page
+// gives the file to the configuration under edit (`Configuration.applyCalibrationDump`).
+
+/** The name a unit's firmware gives its calibration file on its card (C ABI 49): `calib_` and the
+ * last four hex digits of its MAC, in `/Calibration` (or `/calibration`). Null with no MAC. */
+export function cardCalibrationFileName(macAddress: string | null | undefined): string | null {
+  const hex = (macAddress ?? "").replace(/[^0-9a-fA-F]/g, "").toUpperCase();
+  return hex.length >= 4 ? `calib_${hex.slice(-4)}` : null;
+}
+
+/** Why a file given as a docked unit's calibration file is not named for it, or null if it is (or
+ * the unit's MAC is not known): the page warns, and still gives it. */
+export function cardCalibrationFileNameProblem(name: string, macAddress: string | null | undefined): string | null {
+  const own = cardCalibrationFileName(macAddress);
+  if (own === null || name.toLowerCase() === own.toLowerCase()) return null;
+  return `${name} is not named for this unit (${own})`;
+}
+
+/** What the page says of a calibration file given to a docked configuration: the records it took,
+ * or that the file is not this device's calibration dump and nothing was taken. */
+export function cardCalibrationFileText(name: string, taken: number): string {
+  return taken > 0
+    ? `Calibration file ${name}: ${taken} records taken`
+    : `Calibration file ${name} is not this device's calibration dump: nothing taken`;
+}
+
 export interface ReadBackVerdict {
   readonly tone: "ok" | "warn" | "err";
   readonly text: string;

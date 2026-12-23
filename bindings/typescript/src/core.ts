@@ -6,7 +6,7 @@
  */
 
 /** The ABI version this binding is written for: SHIMMER_HOST_CORE_ABI_VERSION. */
-export const ABI_VERSION = 48;
+export const ABI_VERSION = 49;
 
 /** What `device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to SHIMMER_LOGANDSTREAM_DEVICE_EXPANSION_BOARD_SPECIAL,
  * 1 to 8 in this order. */
@@ -364,6 +364,21 @@ export interface Core {
   logandstreamConfigSetExgMode(c: Handle, i: number): number;
   /** ABI 47: replaces ExG chip `chip`'s ten register bytes in the handle. */
   logandstreamConfigSetExgRegisters(c: Handle, chip: number, registers: Uint8Array): number;
+  /** ABI 49: gives the configuration a calibration dump (the card's file); the records taken. */
+  logandstreamConfigApplyCalibrationDump(c: Handle, data: Uint8Array): number;
+  /** ABI 49: a sensor's calibration at one of its ranges, dated `calibTimeMs` (ms since 1970); the
+   * offset (3), sensitivity (3) and alignment (9) as C takes them. */
+  logandstreamConfigSetCalibrationForRange(
+    c: Handle,
+    sensorId: number,
+    range: number,
+    offset: ArrayLike<number>,
+    sensitivity: ArrayLike<number>,
+    alignment: ArrayLike<number>,
+    calibTimeMs: number,
+  ): number;
+  /** ABI 49: the dump to write back to the card; null until one was given. */
+  logandstreamConfigCalibrationDump(c: Handle): Uint8Array<ArrayBuffer> | null;
   logandstreamConfigRateRowCount(c: Handle): number;
   /** The return code, the sensor's key, its rate in hertz and whether it covers the sampling rate (1) or not (0). */
   logandstreamConfigRateRow(c: Handle, i: number): [code: number, sensor: string | null, hz: number, covers: number];

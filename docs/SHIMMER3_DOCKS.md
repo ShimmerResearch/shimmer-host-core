@@ -87,6 +87,11 @@ drained as a protocol is. Every binding wraps it as `DockProtocol`, beside its
 - **From C ABI 36**: the docked device's calibrations, their warnings and the bytes its firmware
   rewrites, as a connection gives them (`dock_calibration_*`, `dock_config_rewritten_range_*`), from
   the configuration it read.
+- **From C ABI 49**: the card's calibration file, `/Calibration/calib_<XXXX>`, given to the
+  configuration (`config_apply_calibration_dump`), so a range change writes the unit's own
+  calibration, and the dump to write back once a calibration is typed
+  (`config_set_calibration_for_range`, `config_calibration_dump`). The dock reads no dump itself:
+  `SHIMMER3_CONFIGURATION.md`, the unit's calibrations given by the host, has the firmware's rules.
 
 `bindings/HOST.md` gives the USB link it runs over: 115200 8N1, no flow control, as Consensys opens a
 dock's port. The TypeScript, Python and Java Capture apps connect over USB, greying out what the
@@ -95,7 +100,7 @@ dock cannot do.
 *Added in C ABI 17 (DEV-1134), in every binding. Tests: `tests/logandstream/dock.rs` holds every
 frame to the bytes the Java driver writes and every reply to how it reads it, the C ABI 21 requests
 included. It runs them against a device scripted after the firmware's handlers
-(`Comms/shimmer_dock_usart.c`), with the recorded units' identity and configuration. 31 dock traces
+(`Comms/shimmer_dock_usart.c`), with the recorded units' identity and configuration. 32 dock traces
 carry it to every binding. Run on units through the TypeScript binding over USB, a Shimmer3R and a
 Shimmer3 docked and a Shimmer3R over its USB-C port ([bindings/TESTED.md](../bindings/TESTED.md) has
 the runs).*

@@ -4,7 +4,8 @@ the sensors' names, the same in every app, the Java driver's labels made plain, 
 sensor's range setting, and where a calibration was read; the editor's Write, with the
 firmware's own checks and the question asked before raw audio is recorded; Read from device,
 with what it asks first and what it says of the bytes it read; and the configuration image: a
-file's fitness to be one, what Write asks of one loaded, and what a write's read-back says."""
+file's fitness to be one, what Write asks of one loaded, and what a write's read-back says; and a
+docked unit's calibration file, from its card, given to the edit."""
 
 from __future__ import annotations
 
@@ -137,6 +138,32 @@ def configuration_read_verdict(held: bytes, read: bytes) -> Verdict:
 def read_failed_verdict(why: str) -> Verdict:
     """A read that did not end with the configuration read: the library's words for why."""
     return Verdict("err", f"Read from the device: {why}")
+
+
+# --- A docked unit's calibration file (C ABI 49) ---------------------------------------------------
+
+
+def calibration_file_name(mac: Optional[str]) -> Optional[str]:
+    """The name of the unit's calibration file on its card, ``calib_`` and the last four hex digits
+    of its MAC (the firmware's ``/Calibration/calib_<XXXX>``); None without a MAC."""
+    return f"calib_{mac[-4:].upper()}" if mac and len(mac) >= 4 else None
+
+
+def give_calibration_file(c: Configuration, name: str, data: bytes, mac: Optional[str]) -> tuple[int, list[str]]:
+    """A docked unit's calibration file, read from its card (a drive while docked), given to the
+    configuration under edit: a block for a range in use that the file changes is an edit, and a
+    range change then writes the unit's own calibration for the new range, not the range's
+    default. Returns the records taken and the log's lines: a warning first
+    where the file is not named for this unit (it is still taken), then how many records it gave,
+    or that it is not this device's calibration dump and gave nothing."""
+    lines = []
+    own = calibration_file_name(mac)
+    if own is not None and name.lower() != own.lower():
+        lines.append(f"WARN {name} is not named for this unit ({own})")
+    taken = c.apply_calibration_dump(data)
+    lines.append(f"Calibration file {name}: {taken} records taken" if taken
+                 else f"WARN Calibration file {name} is not this device's calibration dump: nothing taken")
+    return taken, lines
 
 
 # --- The configuration image: Save .bin, Load .bin, and a write's read-back ------------------------
