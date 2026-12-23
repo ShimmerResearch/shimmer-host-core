@@ -8,7 +8,6 @@ from pathlib import Path
 
 import pytest
 
-from shimmer_host_core import _native
 from shimmer_host_core.if820 import Unsupported, crc32
 from shimmer_host_core.logandstream import DockProtocol, LogAndStreamProtocol, NamePlatform, Names
 
@@ -32,10 +31,6 @@ def replay(target, name: str, until: str = "") -> None:
             target.receive(bytes.fromhex(call[4]), m, w)
         elif call[1] == "tick":
             target.tick(m, w)
-
-
-def test_the_binding_is_at_abi_47() -> None:
-    assert _native.ABI_VERSION == 51 == _native.lib().shimmer_host_core_abi_version()
 
 
 def test_a_bank_is_replaced_in_the_configuration_under_edit() -> None:

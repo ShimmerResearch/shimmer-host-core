@@ -20,10 +20,13 @@
 //! new sampling rate re-derives every sensor's rate, as setShimmerAndSensorsSamplingRate does
 //! (log-and-stream-common docs/SHIMMER3_CONFIGURATION_INFOMEM.md §10.6).
 
-use crate::common::kinematic::KinematicCalibration;
+use crate::common::kinematic::{KinematicCalibration, INFOMEM, RADIO_DUMP};
 use crate::logandstream::audio;
+use crate::logandstream::calibration::CalibrationFileRecord;
 use crate::logandstream::event_channel;
-use crate::logandstream::model::{DeviceModel, Feature, Imu, LOGANDSTREAM, SHIMMER_3R};
+use crate::logandstream::model::{
+    DeviceModel, Feature, Imu, LOGANDSTREAM, SENSOR_LSM303_MAG, SHIMMER_3R,
+};
 use crate::logandstream::settings::CALIBRATION_MAG;
 
 /// The sampling clock: the rate is 32768 Hz over the stored divider.
@@ -89,6 +92,46 @@ pub(crate) fn set_bits(config: &mut [u8], index: usize, mask: u8, shift: u32, va
     config[index] = (config[index] & !(mask << shift)) | ((value & mask) << shift);
 }
 
+/// A Shimmer3 LSM303DLHC's mag range as the bytes set it: config setup byte 2, bits 5 to 7.
+fn lsm303dlhc_mag_range(bytes: &[u8]) -> u8 {
+    (bytes[SETUP_2] >> 5) & 0x07
+}
+
+/// Files a Shimmer3 LSM303DLHC's mag block under the mag range the bytes set. The firmware files
+/// the block in its calibration dump under that range, and fills it from the dump's record for that
+/// range (ShimCalib_configBytesToCalibDump and ShimCalib_calibDumpToConfigBytesAndSdHeaderAll, both
+/// by `configBytes->magRange`). The model files the block under range 1, the range the Java driver
+/// decodes the mag with whatever range is set (`DeviceModel::calibration_blocks`). So calibrations
+/// taken from a model hold the block under range 1, unless a calibration dump gave range 1 its own
+/// record.
+///
+/// Here the range set takes the block, unless a calibration dump gave that range its own record or
+/// the block is blank. Range 1, when it is not the range set, goes back to its default unless a
+/// dump gave it a record.
+fn refile_lsm303dlhc_mag(
+    device: &DeviceModel,
+    bytes: &[u8],
+    calibrations: &mut [((u16, u8), KinematicCalibration)],
+) {
+    let set = lsm303dlhc_mag_range(bytes);
+    if set == 1 {
+        return;
+    }
+    let block = &bytes[CALIBRATION_MAG..CALIBRATION_MAG + 21];
+    for ((sensor_id, range), c) in calibrations.iter_mut() {
+        if *sensor_id != SENSOR_LSM303_MAG || c.source >= RADIO_DUMP {
+            continue;
+        }
+        if *range == 1 {
+            if let Some(default) = device.calibration(SENSOR_LSM303_MAG, 1) {
+                *c = default.clone();
+            }
+        } else if *range == set {
+            c.parse(block, INFOMEM);
+        }
+    }
+}
+
 /// A device's configuration bytes under edit (see the module's documentation).
 #[derive(Debug)]
 pub struct Configuration {
@@ -96,11 +139,22 @@ pub struct Configuration {
     /// expansion board decide which settings and sensors exist and how a change is made.
     pub(crate) device: DeviceModel,
     pub(crate) bytes: Vec<u8>,
-    /// The device's calibrations, by sensor ID and range, as they stood before any edit: a
-    /// connected device's as its handshake read them (its configuration's calibration blocks,
-    /// then its calibration dump), else the defaults with the blocks the bytes hold. A range
-    /// change writes the new range's into its block, as the Java driver's model does.
+    /// The device's calibrations, by sensor ID and range: a connected device's as its handshake
+    /// read them (its configuration's calibration blocks, then its calibration dump), else the
+    /// defaults with the blocks the bytes hold; then as the host gave them
+    /// (`apply_calibration_dump`, `set_calibration_for_range`). A range change writes the new
+    /// range's into its block, as the Java driver's model does.
+    ///
+    /// A Shimmer3 LSM303DLHC's mag block is held under the mag range the bytes set, where the
+    /// firmware files it (`refile_lsm303dlhc_mag`), not under range 1 as the model decodes it.
     pub(crate) calibrations: Vec<((u16, u8), KinematicCalibration)>,
+    /// The given dump's records for a sensor or range the device has no calibration for, as the
+    /// dump held them, for the dump to write back (`calibration_dump`).
+    pub(crate) kept_records: Vec<CalibrationFileRecord>,
+    /// Whether the host has given the unit's calibration dump (`apply_calibration_dump`) and it
+    /// held a record for this device: only then is there a dump to write back
+    /// (`calibration_dump`).
+    pub(crate) dump_given: bool,
     /// Whether the firmware has configuration byte 232 (the event channel, DEV-971), as the device
     /// answered: its settings exist only then (`set_event_channel`).
     pub(crate) event_channel: bool,
@@ -120,11 +174,6 @@ pub struct Configuration {
     /// before" carried the undock start into. Set back to "As before", those are cleared, as the
     /// firmware clears them; triggers a device or a host put there are left.
     pub(crate) triggers_carried: bool,
-    /// A Shimmer3 LSM303DLHC's mag range and calibration block as the bytes were read. The block
-    /// holds the device's calibration for that range, which the model files under range 1, the
-    /// range the driver decodes with (`DeviceModel::calibration_blocks`). A mag range change
-    /// needs it to find the device's calibration for the range read (`set_mag_range`).
-    pub(crate) mag_as_read: Option<(u8, [u8; 21])>,
 }
 
 impl Configuration {
@@ -194,15 +243,16 @@ impl Configuration {
         if bytes.len() < device.config_byte_length() || !device.is_supported_hardware() {
             return None;
         }
-        let mag_as_read = (device.imu == Imu::Shimmer3).then(|| {
-            let mut block = [0u8; 21];
-            block.copy_from_slice(&bytes[CALIBRATION_MAG..CALIBRATION_MAG + 21]);
-            ((bytes[SETUP_2] >> 5) & 0x07, block)
-        });
+        let mut calibrations = calibrations;
+        if device.imu == Imu::Shimmer3 {
+            refile_lsm303dlhc_mag(&device, bytes, &mut calibrations);
+        }
         Some(Configuration {
             device,
             bytes: bytes.to_vec(),
             calibrations,
+            kept_records: Vec::new(),
+            dump_given: false,
             event_channel: false,
             audio: false,
             log_triggers_set: false,
@@ -210,8 +260,13 @@ impl Configuration {
                 .get(event_channel::BUTTON_LOG_MODE_BYTE)
                 .is_none_or(|&b| event_channel::button_mode(b) == 0),
             triggers_carried: false,
-            mag_as_read,
         })
+    }
+
+    /// The mag range the bytes set: a Shimmer3 LSM303DLHC's, whose calibration block the firmware
+    /// files under it.
+    pub(crate) fn lsm303dlhc_mag_range(&self) -> u8 {
+        lsm303dlhc_mag_range(&self.bytes)
     }
 
     /// Whether the firmware has the event channel and configuration byte 232 (DEV-971), which

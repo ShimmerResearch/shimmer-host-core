@@ -9,6 +9,7 @@ import java.awt.Insets;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.util.ArrayList;
 import java.util.List;
 
 import javax.swing.BorderFactory;
@@ -53,6 +54,14 @@ import com.shimmerresearch.hostcore.logandstream.Configuration;
  * Save .bin and Load .bin keep the edit as a file and take one in its place; and after a write the
  * read-back is compared with what was written. Their rules and words are {@link ConfigImage}'s.
  * <p>
+ * A docked device (USB) gives its configuration and no calibrations: Calibration file… takes the
+ * card's {@code Calibration/calib_<MAC>} file (the docked unit's card is a drive on the computer) and
+ * gives it to the edit, so a range change writes the unit's own calibration for the new range, not
+ * the range's default; a block of a range in use that the file's record differs from takes it, and
+ * shows as an edit. The file is kept, and given again to each edit taken afresh, until another
+ * device is connected. Nothing is written back to the card: the app types no calibration while the
+ * device is docked, so the card's file already holds what the unit has.
+ * <p>
  * Write makes the firmware's own checks on the edit first and shows how many bytes they changed;
  * where the edit's Audio Recording keeps raw audio and the device's own does not, it asks first
  * ("Raw audio records speech"), and writes nothing if the answer is no. The settings of the event
@@ -71,6 +80,10 @@ final class ConfigureTab extends JPanel {
 	private final JButton read = new JButton("Read from device");
 	private final JButton saveImage = new JButton("Save .bin");
 	private final JButton loadImage = new JButton("Load .bin");
+	private final JButton calibrationFile = new JButton("Calibration file\u2026");
+	/** The docked unit's card calibration file, given to each edit taken afresh; null for none. */
+	private byte[] cardFile;
+	private String cardFileName;
 	/** The file the edit was loaded from, which Write asks about first; null for an edit of the device's own. */
 	private String loaded;
 	private Device device;
@@ -132,6 +145,11 @@ final class ConfigureTab extends JPanel {
 		loadImage.setToolTipText("Loads a .bin file in place of the edit; nothing is written until Write");
 		loadImage.addActionListener(e -> loadImage());
 		buttons.add(loadImage);
+		calibrationFile.setToolTipText("Gives the edit the card's Calibration/calib_<MAC> file, so a range change writes the unit's own "
+				+ "calibration for the new range; a docked device gives none");
+		calibrationFile.addActionListener(e -> giveCalibrationFile());
+		calibrationFile.setVisible(false);
+		buttons.add(calibrationFile);
 		top.add(buttons, BorderLayout.NORTH);
 		top.add(said, BorderLayout.CENTER);
 		add(top, BorderLayout.NORTH);
@@ -153,6 +171,8 @@ final class ConfigureTab extends JPanel {
 		read.setEnabled(edit != null && f != null && f.ready() && !commandRunning);
 		saveImage.setEnabled(edit != null);
 		loadImage.setEnabled(edit != null && !commandRunning);
+		calibrationFile.setVisible(device != null && device.usb());
+		calibrationFile.setEnabled(edit != null && !commandRunning);
 	}
 
 	/** The configuration afresh from the device: the one the handshake or the last write read. */
@@ -160,6 +180,10 @@ final class ConfigureTab extends JPanel {
 		if (edit != null) {
 			edit.close();
 			edit = null;
+		}
+		if (d != device) {
+			cardFile = null;
+			cardFileName = null;
 		}
 		device = d;
 		note = "";
@@ -173,7 +197,57 @@ final class ConfigureTab extends JPanel {
 				note = checksNote(f.firmwareChecks);
 			}
 			image = f.configurationImage == null ? "" : f.configurationImage;
+			giveHeldFile(edit);
 		}
+		render();
+	}
+
+	/** The card's calibration file held, given again to an edit taken afresh, and said in the note. */
+	private void giveHeldFile(Configuration c) {
+		if (c == null || cardFile == null) {
+			return;
+		}
+		List<String> lines = new ArrayList<String>();
+		Configure.giveCalibrationFile(c, cardFileName, cardFile, null, lines);
+		note = (note.isEmpty() ? "" : note + "\n") + lines.get(lines.size() - 1) + ", given again";
+	}
+
+	/**
+	 * Calibration file…: the docked unit's card file, given to the edit and kept for every edit taken
+	 * afresh; one that is not this device's dump is said and not kept.
+	 */
+	private void giveCalibrationFile() {
+		Device d = device;
+		Configuration c = edit;
+		if (d == null || c == null) {
+			return;
+		}
+		String own = Configure.calibrationFileName(d.figures().macAddress);
+		JFileChooser chooser = new JFileChooser();
+		chooser.setDialogTitle("The card's Calibration/" + (own == null ? "calib_<MAC>" : own));
+		if (chooser.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) {
+			return;
+		}
+		File file = chooser.getSelectedFile();
+		byte[] bytes;
+		try {
+			bytes = Files.readAllBytes(file.toPath());
+		} catch (IOException e) {
+			note = "Not read: " + file.getName() + ": " + e.getMessage();
+			d.note("ERROR " + note);
+			render();
+			return;
+		}
+		List<String> lines = new ArrayList<String>();
+		int taken = Configure.giveCalibrationFile(c, file.getName(), bytes, d.figures().macAddress, lines);
+		for (String line : lines) {
+			d.note(line);
+		}
+		if (taken > 0) {
+			cardFile = bytes;
+			cardFileName = file.getName();
+		}
+		note = String.join("\n", lines).replace("WARN ", "");
 		render();
 	}
 
@@ -254,6 +328,7 @@ final class ConfigureTab extends JPanel {
 			loaded = file.getName();
 			image = "";
 			note = "Loaded from " + loaded + ": nothing is written until Write";
+			giveHeldFile(next);
 		} catch (IOException e) {
 			note = "Not loaded: " + file.getName() + ": " + e.getMessage();
 			d.note("ERROR " + note);

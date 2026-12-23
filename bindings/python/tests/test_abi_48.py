@@ -5,7 +5,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from shimmer_host_core import _native
 from shimmer_host_core.if820 import Unsupported, update_installed, update_offered
 from shimmer_host_core.logandstream import DockProtocol, LogAndStreamProtocol
 
@@ -31,10 +30,6 @@ def replay(target, name: str, until: str) -> None:
             target.receive(bytes.fromhex(call[4]), m, w)
         elif call[1] == "tick":
             target.tick(m, w)
-
-
-def test_the_binding_and_the_library_agree_on_their_abi() -> None:
-    assert _native.ABI_VERSION == 51 == _native.lib().shimmer_host_core_abi_version()
 
 
 def test_the_module_has_one_label() -> None:

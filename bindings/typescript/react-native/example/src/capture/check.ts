@@ -267,6 +267,7 @@ export async function captureCheck(lib: HostCore): Promise<CheckStep[]> {
     const names = model.namesCard(d);
     const read = await names.read();
     ok(`names: ${read ?? NAME_FIELDS.map((x) => names.record?.[x.key]).join(', ')}`, read === null, read ?? '');
+    ok(`names: written by ${names.writtenBy ?? 'no platform'}`, names.writtenBy === 'Shimmer3R');
     if (read === null) {
       names.typed = { btClassic: 'Acme', ble: 'AcmeBLE', usbProduct: 'Acme', usbManufacturer: 'Acme Health Ltd.' };
       const previews = NAME_FIELDS.map((x) => names.check(x.key).preview).join('|');
@@ -362,7 +363,7 @@ export async function captureCheck(lib: HostCore): Promise<CheckStep[]> {
     }
 
     await d.readBluetoothModule();
-    ok(`Bluetooth module: ${d.f.bluetoothModule ?? 'no answer'}`, d.f.bluetoothModule !== null);
+    ok(`Bluetooth module: ${d.f.bluetoothModule ?? 'no answer'}`, /^IF820 v\d/.test(d.f.bluetoothModule ?? ''));
     ok(`MAC address: ${d.f.macAddress ?? 'none'}`, /^[0-9A-F]{12}$/i.test(d.f.macAddress ?? ''));
     await d.readClock();
     const clock = d.f.clock;
@@ -391,6 +392,8 @@ export async function captureCheck(lib: HostCore): Promise<CheckStep[]> {
     // The Bluetooth module's update: an image taken and verified; the module restarts, which ends
     // the session. Then connect again.
     const image = Uint8Array.from({ length: 1300 }, (_, i) => (i * 7 + 3) & 0xff);
+    const imageLine = d.moduleImageLine('if820.bin', image);
+    ok(`the module's image: ${imageLine}`, imageLine === 'if820.bin, 1.3 KB, CRC-32 5d8caf24');
     const blocked = d.moduleUpdateBlocked;
     const r = blocked === null ? await d.updateModule(image) : null;
     const ended = await eventually(5000, () => d.f.ended);
@@ -440,7 +443,7 @@ export async function captureCheck(lib: HostCore): Promise<CheckStep[]> {
     await u.setClock();
     ok('over USB, the clock read and set', usbClock !== null && u.f.clock !== null && u.f.clock !== usbClock);
     await u.readBluetoothModule();
-    ok(`over USB, the Bluetooth module: ${u.f.bluetoothModule ?? 'no answer'}`, /CYW20820/.test(u.f.bluetoothModule ?? ''));
+    ok(`over USB, the Bluetooth module: ${u.f.bluetoothModule ?? 'no answer'}`, u.f.bluetoothModule === 'IF820 v1.4.18.18');
     const uc = u.editConfiguration();
     if (!uc) step('over USB, the configuration', 'none to edit');
     else {

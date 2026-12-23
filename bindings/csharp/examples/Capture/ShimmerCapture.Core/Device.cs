@@ -478,7 +478,7 @@ namespace ShimmerCapture
         public async Task<bool> ToggleLedAsync() =>
             await Run("toggle the red LED", s => s.ToggleLedAsync()).ConfigureAwait(false) && await ReadStatusAsync().ConfigureAwait(false);
 
-        /// <summary>Reads the Bluetooth module's own version text (in the figures).</summary>
+        /// <summary>Reads the Bluetooth module's own version text (in the figures, with the library's label for it).</summary>
         public Task<bool> ReadBluetoothModuleAsync() => Run("read the Bluetooth module", s => s.ReadBluetoothModuleVersionAsync());
 
         // --- Event markers and audio recording (bindings/CAPTURE.md) -----------------------------------
@@ -629,7 +629,8 @@ namespace ShimmerCapture
                 if (_f.UpdatingModule) return "the Bluetooth module's update is running";
             }
             if (s.Link.ModuleUpdate() == null) return "only over BLE";
-            return s.If820Unsupported;
+            // The library's reason, which says so where a firmware update would mend it.
+            return s.If820Unsupported is { } why ? Text.ModuleRefusalLine(why, s.If820UnsupportedReason) : null;
         }
 
         /// <summary>
@@ -993,8 +994,19 @@ namespace ShimmerCapture
                         switch ((int)e.Values[1])
                         {
                             case 0xA1:
-                                if (complete) _f.BluetoothModule = (e.Message ?? "").Trim();
-                                logs.Add((level, "Bluetooth module: " + (_f.BluetoothModule is { } m ? (m.Length == 0 ? "not reported" : m) : e.Message)));
+                                if (complete)
+                                {
+                                    // Shown by the library's label; the log has the module's own text after it.
+                                    var text = (e.Message ?? "").Trim();
+                                    var label = s != null ? s.BluetoothModuleLabel(text) : text.Length == 0 ? null : text;
+                                    _f.BluetoothModule = text;
+                                    _f.BluetoothModuleLabel = Text.BluetoothModuleShown(label);
+                                    logs.Add((level, Text.BluetoothModuleLogLine(label, text)));
+                                }
+                                else
+                                {
+                                    logs.Add((level, "Bluetooth module: " + e.Message));
+                                }
                                 break;
                             default:
                                 logs.Add((level, e.Message ?? "a command ended"));

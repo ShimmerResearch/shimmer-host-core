@@ -78,6 +78,19 @@ public class CaptureCheckJvmTest {
 			assertTrue(step + " after " + steps.get(at), next > at);
 			at = next;
 		}
+		// The module shown by the library's label, its own text after it in the log's line; the
+		// platform that wrote the name record; and the module image named by its size and CRC-32.
+		String module = "Bluetooth module: IF820 v1.4.16.16 (CYW20820 app=v01.04.16.16, stack=0x00000000, protocol=0x0104, hardware=0xf1)";
+		assertEquals(module, steps.get(first(steps, "Bluetooth module: ")));
+		boolean logged = false;
+		for (String line : said) {
+			logged |= line.startsWith("  ") && line.endsWith(module);
+		}
+		assertTrue(String.join("\n", said), logged);
+		String names = steps.get(first(steps, "names: "));
+		assertTrue(names, names.endsWith(", Written by: Shimmer3R"));
+		int image = first(steps, "the module's image: if820.bin, 1.3 KB, CRC-32 5d8caf24");
+		assertTrue(String.join("\n", steps), image < first(steps, "update the Bluetooth module: "));
 	}
 
 	private static int first(List<String> steps, String start) {

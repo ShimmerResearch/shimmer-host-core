@@ -73,6 +73,10 @@ def test_every_command_works_against_the_recorded_sensor(tmp_path: Path) -> None
         ("data/000", 3000), ("data/001", 2500), ("events/000", 336), ("events/001", 336)]
     steps = [line[5:] for line in lines if line.startswith("ok   ")]
     assert "the SD card, Consensys backup layout off: down to data/Trial_00/Shimmer_2F31-000: ['000', '001']" in steps
+    # The Bluetooth module by the library's label; the log has the module's own text after it.
+    assert "Bluetooth module: IF820 v1.4.16.16" in steps
+    assert ("  Bluetooth module: IF820 v1.4.16.16 (CYW20820 app=v01.04.16.16, stack=0x00000000, protocol=0x0104, "
+            "hardware=0xf1)") in lines
 
 
 def test_every_usb_command_works_against_the_recorded_sensor_on_usb(tmp_path: Path) -> None:
@@ -81,6 +85,10 @@ def test_every_usb_command_works_against_the_recorded_sensor_on_usb(tmp_path: Pa
     problems = asyncio.run(check.run_usb(RECORDED_USB_TARGET, tmp_path, say=lines.append))
     assert not problems, "\n".join(lines)
     assert len(list(tmp_path.glob("shimmer-factory-test-Shimmer3R__recorded__USB_-*.txt"))) == 1
+    # The Bluetooth module by its label, as over Bluetooth; the log has the module's own text after it.
+    assert "ok   Bluetooth module: IF820 v1.4.18.18" in lines
+    assert ("  Bluetooth module: IF820 v1.4.18.18 (CYW20820 app=v01.04.18.18, stack=0x00000233, protocol=0x0104, "
+            "hardware=0x50)") in lines
 
 
 def test_what_the_dock_cannot_do_is_refused_saying_why() -> None:
@@ -976,3 +984,128 @@ def test_the_log_triggers_show_held_while_the_button_mode_is_as_before() -> None
         why = c.setting_gate("log_triggers")
         assert why is not None and "As before" in why
         assert ("log_triggers", "What else starts logging", why) in held_settings(c)
+
+
+# --- A docked unit's calibration file (C ABI 49) ---------------------------------------------------------
+
+
+def calibration_files() -> tuple[bytes, bytes]:
+    """The recorded Shimmer3R's calibration dump, as a GET_CALIB_DUMP read it, and the recorded
+    Shimmer3's card file, as the docked range change gives it."""
+    logandstream = TRACES / "logandstream"
+    read = (logandstream / "calibration_dump_read_again.trace").read_text(encoding="utf-8").splitlines()
+    shimmer3r = bytes.fromhex(next(l for l in read if l.startswith("calibdump\t")).split("\t")[1])
+    docked = (logandstream / "dock_range_change_with_the_cards_calibration_file.trace").read_text(encoding="utf-8")
+    line = next(l for l in docked.splitlines() if l.startswith("call\thostcalibrations") and "\t-\t" not in l)
+    return shimmer3r, bytes.fromhex(line.split("\t")[4])
+
+
+def test_a_docked_unit_s_calibration_file_is_given_to_the_edit_and_its_name_checked() -> None:
+    from configure import calibration_file_name, give_calibration_file
+
+    from shimmer_host_core.logandstream import DockProtocol
+
+    assert calibration_file_name("E747AA7D2F31") == "calib_2F31"
+    assert calibration_file_name(None) is None
+    shimmer3r, shimmer3 = calibration_files()
+    with DockProtocol() as d:
+        for line in (TRACES / "logandstream" / "dock_connect_shimmer3r.trace").read_text(encoding="utf-8").splitlines():
+            call = line.split("\t")
+            if call[0] != "call":
+                continue
+            m, w = int(call[2]), int(call[3])
+            if call[1] == "connect":
+                d.connect(m, w)
+            elif call[1] == "receive":
+                d.receive(bytes.fromhex(call[4]), m, w)
+            elif call[1] == "tick":
+                d.tick(m, w)
+        with d.edit_configuration() as c:
+            before = c.bytes
+            taken, lines = give_calibration_file(c, "calib_2f31", shimmer3r, d.mac_address)
+            assert taken > 0 and lines == [f"Calibration file calib_2f31: {taken} records taken"]
+            assert c.bytes == before and c.calibration_dump() is not None
+            # Another device's file, named for another unit: both said, nothing taken.
+            taken, lines = give_calibration_file(c, "calib_3E36", shimmer3, d.mac_address)
+            assert taken == 0 and lines == [
+                "WARN calib_3E36 is not named for this unit (calib_2F31)",
+                "WARN Calibration file calib_3E36 is not this device's calibration dump: nothing taken",
+            ]
+
+
+def test_the_window_gives_a_docked_unit_its_calibration_file_and_again_after_revert(monkeypatch, tmp_path: Path) -> None:
+    """The window, off-screen, on the recorded sensor on USB: Calibration file… shown for it; the
+    card's file given to the edit, said in the log, and given again to the edit Revert takes; a file
+    that is not the device's gives nothing and leaves the one given."""
+    pytest.importorskip("PySide6")
+    pytest.importorskip("pyqtgraph")
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.chdir(tmp_path)
+    from PySide6.QtCore import QItemSelectionModel, Qt
+    from PySide6.QtWidgets import QApplication
+
+    from links import RECORDED_USB
+    from window import CaptureWindow
+
+    app = QApplication.instance() or QApplication([])
+
+    def until(condition, seconds: float = 15) -> bool:
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            app.processEvents()
+            if condition():
+                return True
+            time.sleep(0.02)
+        return False
+
+    shimmer3r, shimmer3 = calibration_files()
+    (tmp_path / "calib_2F31").write_bytes(shimmer3r)
+    (tmp_path / "calib_3E36").write_bytes(shimmer3)
+    window = CaptureWindow()
+    logged: list[str] = []
+    log = window.log
+    monkeypatch.setattr(window, "log", lambda session, message: (logged.append(message), log(session, message)))
+    try:
+        usb = next(window.found.item(i) for i in range(window.found.count())
+                   if window.found.item(i).data(Qt.ItemDataRole.UserRole).transport == RECORDED_USB)
+        window.found.clearSelection()
+        usb.setSelected(True)
+        window.btn_connect.click()
+        assert until(lambda: window.sessions and window.sessions[-1].idle)
+        s = window.sessions[-1]
+        assert s.over_usb
+        window.table.selectionModel().select(
+            window.table.model().index(window.sessions.index(s), 0),
+            QItemSelectionModel.SelectionFlag.ClearAndSelect | QItemSelectionModel.SelectionFlag.Rows)
+        assert until(lambda: window._edit is not None and window._edit_session is s)
+        assert until(lambda: not window.btn_cfg_calibration_file.isHidden()
+                     and window.btn_cfg_calibration_file.isEnabled(), 5)
+        assert window._edit.calibration_dump() is None, "no file given"
+        before = window._edit.bytes
+
+        monkeypatch.setattr(window, "_ask_calibration_file", lambda: str(tmp_path / "calib_2F31"))
+        window.btn_cfg_calibration_file.click()
+        taken = [m for m in logged if m.startswith("Calibration file calib_2F31: ")]
+        assert len(taken) == 1 and taken[0].endswith(" records taken"), logged
+        assert "records taken" in window.lbl_cfg_said.text()
+        assert s.calibration_file == ("calib_2F31", shimmer3r)
+        assert window._edit.bytes == before and window._edit.calibration_dump() is not None
+
+        # Revert takes the edit afresh, and the file is given to it again.
+        edit = window._edit
+        window.btn_cfg_revert.click()
+        assert until(lambda: window._edit is not None and window._edit is not edit, 5)
+        assert window._edit.calibration_dump() is not None
+
+        # A Shimmer3's file: not named for this unit, not this device's; the file given stays.
+        del logged[:]
+        monkeypatch.setattr(window, "_ask_calibration_file", lambda: str(tmp_path / "calib_3E36"))
+        window.btn_cfg_calibration_file.click()
+        assert logged == ["WARN calib_3E36 is not named for this unit (calib_2F31)",
+                          "WARN Calibration file calib_3E36 is not this device's calibration dump: nothing taken"]
+        assert s.calibration_file == ("calib_2F31", shimmer3r)
+        assert window._edit.calibration_dump() is not None
+        assert s.errors == 0
+    finally:
+        window.close()
+        app.processEvents()

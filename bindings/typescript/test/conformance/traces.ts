@@ -800,6 +800,9 @@ function dockAnswer(d: DockProtocol, op: string, args: string[]): string[] {
       return calibrationWarningLines(d.calibrationWarnings);
     case "rewrittenbytes":
       return [rewrittenBytesLine(d.configRewrittenRanges)];
+    // C ABI 49: a configuration of the docked device given the card's calibration file, then edits.
+    case "hostcalibrations":
+      return [hostCalibrationsLine(d, args[0]!, args[1]!)];
     case "clocksettime": {
       const ms = d.clockSetTime;
       return [`clocksettime\t${ms === null ? "none" : bits(ms)}`];
@@ -821,6 +824,32 @@ function dockAnswer(d: DockProtocol, op: string, args: string[]): string[] {
     }
     default:
       return [];
+  }
+}
+
+/** A `hostcalibrations` query's answer (C ABI 49): a new configuration of the docked device,
+ * given the file (`-` for none), then each edit in order (`key=n`, or
+ * `calibration:<sensor>:<range>:<time ms>=<15 values joined by ;>`); the records taken, the bytes
+ * and the dump to write back. */
+function hostCalibrationsLine(d: DockProtocol, file: string, edits: string): string {
+  const c = d.editConfiguration();
+  if (c === null) throw new Error("hostcalibrations: a configuration once the dock has read it");
+  try {
+    const taken = c.applyCalibrationDump(file === "-" ? new Uint8Array(0) : unhex(file));
+    for (const edit of edits.split(",").filter((e) => e !== "-")) {
+      const [name = "", value = ""] = edit.split("=");
+      if (name.startsWith("calibration:")) {
+        const [sensor, range, time] = name.slice("calibration:".length).split(":");
+        const v = value.split(";").map(Number);
+        c.setCalibrationForRange(Number(sensor), Number(range), v.slice(0, 3), v.slice(3, 6), v.slice(6, 15), Number(time));
+      } else {
+        c.set(name, Number(value));
+      }
+    }
+    const dump = c.calibrationDump();
+    return `hostcalibrations\t${taken}\t${hex(c.bytes)}\t${dump === null ? "none" : hex(dump)}`;
+  } finally {
+    c.close();
   }
 }
 

@@ -14,6 +14,9 @@ public final class NamesCard: ObservableObject {
     @Published public var typed = Names(btClassic: "", ble: "", usbProduct: "", usbManufacturer: "")
     /// The record last read, or read back; nil before.
     @Published public private(set) var record: NameRecord?
+    /// "Written by: " and the platform that wrote the record read (`namePlatformName`), whether the
+    /// record is valid or not; nil before one is read.
+    @Published public private(set) var writtenBy: String?
     /// The last result's message, and whether it was done.
     @Published public private(set) var result: (message: String, complete: Bool)?
     @Published public private(set) var busy = false
@@ -71,7 +74,20 @@ public final class NamesCard: ObservableObject {
         let r = e?.names
         result = (r?.message ?? "the names call did not finish", r?.complete == true)
         record = session.names()
+        writtenBy = record == nil ? nil : namePlatformName(session.namesPlatform()).map { "Written by: \($0)" }
         if let record { typed = record.names }
         return r?.complete == true ? nil : result?.message
+    }
+}
+
+/// The platform that wrote a name record, as the Names card shows it (`namesPlatform`, C ABI 47):
+/// "Shimmer3", "Shimmer3R", "Shimmer4 SDK" or "unknown"; nil before a record is read.
+public func namePlatformName(_ platform: NamePlatform?) -> String? {
+    guard let platform else { return nil }
+    switch platform {
+    case .shimmer3: return "Shimmer3"
+    case .shimmer3R: return "Shimmer3R"
+    case .shimmer4Sdk: return "Shimmer4 SDK"
+    case .unknown: return "unknown"
     }
 }

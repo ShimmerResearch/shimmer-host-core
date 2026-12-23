@@ -72,11 +72,15 @@ export const RECONNECT_OUTCOME_GAVE_UP = 3;
 export const STREAM_RESUME_NONE = 0;
 export const STREAM_RESUME_START_STREAMING = 1;
 export const STREAM_RESUME_START_STREAMING_AND_LOGGING = 2;
+/** What `clockDriftAdd` returns (ABI 50): SHIMMER_CLOCK_DRIFT_. */
+export const CLOCK_DRIFT_READING = 1;
+export const CLOCK_DRIFT_HOST_STEP = 2;
+export const CLOCK_DRIFT_DEVICE_STEP = 3;
 
 /** A protocol, a configuration, an SD data file reader, a Verisense's messages, its operational
  * configuration, its data stream, its files, a data block of either, a module update, a dock, a base,
- * an SD session's reader, a factory test report, a file's records or a reconnect in the core; 0 is
- * none. */
+ * an SD session's reader, a factory test report, a file's records, a reconnect or a clock-drift
+ * monitor in the core; 0 is none. */
 export type Handle = number;
 
 /**
@@ -87,7 +91,7 @@ export type Handle = number;
  * `dock_*` are `dock*`, a base's `smart_dock_*` are `smartDock*`, an SD session's `sd_session_*`
  * are `sdSession*`, a factory test report's `factory_test_report_*` are `factoryTestReport*`, a
  * file's records' `file_records_*` are `fileRecords*`, a reconnect's `reconnector_*` are
- * `reconnector*`), and
+ * `reconnector*`, a clock-drift monitor's `clock_drift_*` are `clockDrift*`), and
  * returning what the C function does:
  * a return code, a handle or a number. Where C fills a buffer or an out-parameter, this returns the
  * value: bytes and doubles as copies, strings decoded, and null for C's NULL.
@@ -364,6 +368,21 @@ export interface Core {
   logandstreamConfigSetExgMode(c: Handle, i: number): number;
   /** ABI 47: replaces ExG chip `chip`'s ten register bytes in the handle. */
   logandstreamConfigSetExgRegisters(c: Handle, chip: number, registers: Uint8Array): number;
+  /** ABI 49: gives the configuration a calibration dump (the card's file); the records taken. */
+  logandstreamConfigApplyCalibrationDump(c: Handle, data: Uint8Array): number;
+  /** ABI 49: a sensor's calibration at one of its ranges, dated `calibTimeMs` (ms since 1970); the
+   * offset (3), sensitivity (3) and alignment (9) as C takes them. */
+  logandstreamConfigSetCalibrationForRange(
+    c: Handle,
+    sensorId: number,
+    range: number,
+    offset: ArrayLike<number>,
+    sensitivity: ArrayLike<number>,
+    alignment: ArrayLike<number>,
+    calibTimeMs: number,
+  ): number;
+  /** ABI 49: the dump to write back to the card; null until one was given. */
+  logandstreamConfigCalibrationDump(c: Handle): Uint8Array<ArrayBuffer> | null;
   logandstreamConfigRateRowCount(c: Handle): number;
   /** The return code, the sensor's key, its rate in hertz and whether it covers the sampling rate (1) or not (0). */
   logandstreamConfigRateRow(c: Handle, i: number): [code: number, sensor: string | null, hz: number, covers: number];
@@ -640,6 +659,33 @@ export interface Core {
   reconnectorActionValues(r: Handle): Float64Array;
   /** STREAM_RESUME_*: before, 0 or not; after, 1, 0, or -1 for unknown (both -1: no status). */
   logandstreamPlanStreamResume(streamingBefore: number, sdLoggingBefore: number, streamingAfter: number, sdLoggingAfter: number): number;
+
+  /** The clock drift (ABI 50): a monitor with the library's thresholds, 1 s for a step of the
+   * device's clock and 0.5 s for the host's clock being set. */
+  clockDriftNew(): Handle;
+  /** The host's thresholds, in seconds. */
+  clockDriftNewWithThresholds(deviceStepS: number, hostStepS: number): Handle;
+  clockDriftFree(m: Handle): void;
+  /** CLOCK_DRIFT_*: the two clocks in seconds since the Unix epoch, the round trip and the
+   * monotonic clock in ms, which need not be whole. */
+  clockDriftAdd(m: Handle, hostS: number, deviceS: number, roundTripMs: number, monotonicMs: number): number;
+  /** The step the last reading added showed, in seconds; 0 for none. */
+  clockDriftLastStepS(m: Handle): number;
+  clockDriftRebaseline(m: Handle): number;
+  clockDriftReset(m: Handle): number;
+  /** NaN until the series has two readings at different times. */
+  clockDriftPpm(m: Handle): number;
+  clockDriftElapsedMinutes(m: Handle): number;
+  clockDriftDeviceSteps(m: Handle): number;
+  clockDriftHostSteps(m: Handle): number;
+  clockDriftReadingCount(m: Handle): number;
+  /** Reading `index`'s 5 values: the host's clock and the device's in seconds, the round trip and
+   * the monotonic clock in ms, the offset in seconds. Empty past the last. */
+  clockDriftReading(m: Handle, index: number): Float64Array;
+  /** Row `index` of the CSV, 0 the names; null past the last reading. */
+  clockDriftCsvRow(m: Handle, index: number): string | null;
+  /** "# name: value", the value on one line. */
+  clockDriftCsvMetadataRow(m: Handle, name: string, value: string): string | null;
 
   /** The dock protocol (ABI 17): a handle per serial port, fed and drained as a protocol is. */
   logandstreamDockNew(): Handle;

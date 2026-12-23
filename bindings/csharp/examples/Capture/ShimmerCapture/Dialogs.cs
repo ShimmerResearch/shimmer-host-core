@@ -768,6 +768,7 @@ namespace ShimmerCapture
         private readonly TextBox[] _fields = NamesCard.Fields.Select(_ => new TextBox { Width = 260 }).ToArray();
         private readonly TextBlock[] _checks = NamesCard.Fields.Select(_ => Ui.Label("", 11, brush: Ui.Muted)).ToArray();
         private readonly TextBlock _state = Ui.Label("", 12, wrap: true);
+        private readonly TextBlock _writtenBy = Ui.Label("", 12, brush: Ui.Muted, wrap: true);
         private readonly TextBlock _result = Ui.Label("", 12, wrap: true);
         private readonly Button _write;
         private readonly Button[] _others;
@@ -789,7 +790,7 @@ namespace ShimmerCapture
                 Ui.Button("Restore the stock names", () => _ = Act(_card.RestoreStockAsync)),
                 Ui.Button("Reboot on disconnect", () => _ = Act(_card.ArmRebootAsync)),
             };
-            var body = Ui.Column(10, _state, rows, _result,
+            var body = Ui.Column(10, _state, _writtenBy, rows, _result,
                 Ui.Label("The names the device advertises over Bluetooth Classic and BLE and presents over USB. It takes new names at its next Bluetooth start: " +
                     "arm the reboot on disconnect to have it restart when the link drops. The device refuses a write while it is logging.", 11, brush: Ui.Muted, wrap: true));
             Frame(body, _others[0], _others[1], _others[2], Ui.Button("Close", Close), _write);
@@ -825,6 +826,9 @@ namespace ShimmerCapture
             var record = _card.Record;
             _state.Text = _card.Busy ? "Working..." : record == null ? "Not read yet." :
                 _card.Stock ? "The stock names." : record.Valid ? "The device's own names." : "Not valid: the device uses its stock names.";
+            // The platform that wrote the record, once one is read, valid or not.
+            _writtenBy.Text = _card.WrittenBy ?? "";
+            _writtenBy.IsVisible = _card.WrittenBy != null;
             _result.Text = _card.Result == null ? "" : _card.Result.Value.Message;
             Ui.Tint(_result, _card.Result?.Complete == false ? Ui.Warn : null);
         }
@@ -840,22 +844,24 @@ namespace ShimmerCapture
         private readonly Button _update;
         private readonly Button _cancel;
         private readonly Button _choose;
-        private string? _image;
+        private ModuleImage? _image;
 
         public ModuleWindow(Device device) : base(device, "Bluetooth module", 560, 380)
         {
             _choose = Ui.Button("Choose the image...", async () =>
             {
-                _image = await Ui.PickFile(this, "The IF820 image");
-                _file.Text = _image == null ? "No image chosen." : $"{Path.GetFileName(_image)}, {Text.Bytes(new FileInfo(_image).Length)}";
+                var path = await Ui.PickFile(this, "The IF820 image");
+                try { Choose(path == null ? null : ModuleImage.Read(path)); }
+                catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { await Ui.Ask(this, "Bluetooth module", e.Message); }
             });
             _update = Ui.Button("Update", async () =>
             {
-                if (_image == null) return;
-                if (!await Ui.Ask(this, "Update the Bluetooth module", $"Update {Device.Target.Name}'s Bluetooth module with {Path.GetFileName(_image)}? " +
+                var image = _image;
+                if (image == null) return;
+                if (!await Ui.Ask(this, "Update the Bluetooth module", $"Update {Device.Target.Name}'s Bluetooth module with {image.Name}? " +
                         "Once the module has taken it, it restarts, which ends the session: connect again to read its new version.", "Update", "Cancel"))
                     return;
-                try { await Device.UpdateModuleAsync(await File.ReadAllBytesAsync(_image)); }
+                try { await Device.UpdateModuleAsync(image.Bytes); }
                 catch (Exception e) { await Ui.Ask(this, "Bluetooth module", e.Message); }
             });
             _cancel = Ui.Button("Cancel the update", Device.CancelModuleUpdate);
@@ -865,11 +871,18 @@ namespace ShimmerCapture
             Frame(body, _cancel, Ui.Button("Close", Close), _update);
         }
 
+        /// <summary>Takes the image chosen, or none: its name, its size and its CRC-32 beside the button, and its bytes for the update.</summary>
+        internal void Choose(ModuleImage? image)
+        {
+            _image = image;
+            _file.Text = image == null ? "No image chosen." : image.Line;
+        }
+
         protected override void Tick()
         {
             var f = Device.Figures();
             var blocked = f.UpdatingModule ? null : Device.ModuleUpdateBlocked();
-            _module.Text = $"Module: {f.BluetoothModule ?? "not read (Read Bluetooth module)"}" + (blocked == null ? "" : $"\nNot now: {blocked}");
+            _module.Text = $"Module: {f.BluetoothModuleLabel ?? "not read (Read Bluetooth module)"}" + (blocked == null ? "" : $"\nNot now: {blocked}");
             _update.IsEnabled = _image != null && !f.UpdatingModule && blocked == null;
             _choose.IsEnabled = !f.UpdatingModule;
             _cancel.IsEnabled = f.UpdatingModule;

@@ -6,8 +6,9 @@ USB-C port, or a Shimmer3 in its dock), which speaks the dock protocol. It shows
 records to CSV, starts and stops logging to the SD card, writes the sampling rate, edits and writes
 the whole configuration (every sensor and setting the library lists, with its rules), shows and
 writes each sensor's calibration at each range, reads and sets the device's clock, toggles the red
-LED, reads the Bluetooth module's version, reads and writes the device's names (each previewed as
-the device will show it) and arms its reboot on disconnect, says whether the firmware has the event
+LED, reads the Bluetooth module and shows it by the library's label, reads and writes the device's
+names (each previewed as the device will show it, with the platform that wrote the record) and arms
+its reboot on disconnect, says whether the firmware has the event
 markers and records audio, turns the event markers on and lists them as they arrive and draws them
 on the plot, saves them as CSV, opens an event file, a WAV or a fingerprint file from disk, reads the
 event channel's and the audio recorder's status, browses a Shimmer3R's SD card and
@@ -30,12 +31,21 @@ the configuration image's calibration, read-only), the red LED,
 the reboot on disconnect, the event markers and the two statuses beside them, the module's update)
 is greyed out, its tooltip saying why.
 
-It is here to prove the library behind a real UI, and to replace the JavaScript pages (webBLEDemos,
-and shimmer-capture-web, the Shimmer Capture in use today), which are not replaced yet.
-`bindings/CAPTURE.md` lists what shimmer-capture-web does that this page does not do yet, row by
-row, and which of those differences block the swap.
+A docked unit gives its configuration and no calibrations; they are on its card, a drive on the
+computer while docked. **Calibration file…** (Configure, over USB only; C ABI 49) gives the card's
+`Calibration/calib_<the last four hex digits of the MAC>` to the configuration under edit
+(`applyCalibrationDump`): the blocks of the ranges in use take the file's records, shown as an edit
+like any other, and a range change then writes the unit's own calibration for the new range, not
+the range's default. The log says how many records it took, or that the file is not this device's
+calibration dump; a file not named for this unit is warned of, and taken all the same. The page
+keeps the file and gives it again to each configuration it takes afresh (Revert, Read from device,
+Load .bin); it writes nothing back to the card. Not yet run against a unit.
 
-Beyond that list, since DEV-1542 the page also: starts and stops the stream and the SD log together;
+It is here to prove the library behind a real UI, and to replace the webBLEDemos JavaScript pages,
+which are not replaced yet. shimmer-capture-web is a separate app, and this page does not have to
+match it (`bindings/CAPTURE.md`, "A new feature in the library").
+
+Since DEV-1542 the page also: starts and stops the stream and the SD log together;
 holds the clock's Set while the sensor streams, logs or is finishing a stop, saying why; says why the
 sensor would not log (docked, on USB power, no card, a card error, logging off in the configuration);
 shows the battery as volts and percent, with a Refresh for the battery, status and clock and a read
@@ -64,7 +74,11 @@ setting off.
 scrolled out of view, with the link pill, the sensor's name and battery, what it is doing (streaming,
 SD logging, recording) and the reconnect's line while one runs. The Bluetooth module's version is read
 as the sensor connects (over Bluetooth; over USB the dock has no such read), so the Sensor card shows
-it without the button; a sensor that does not answer costs a warning in the log.
+it without the button; a sensor that does not answer costs a warning in the log. It is shown by
+the library's label (`IF820 v1.4.18.18`), and the log's line has the module's own text after it.
+An image chosen for the module's update is shown with its size and its CRC-32, to check against the
+CRC its source gives. Where a firmware update would allow the module's update, the reason it is
+held ends `: update the firmware first`.
 
 **The raw byte log.** Tick **Log raw bytes** under the event log to list every chunk written to the
 sensor (TX) and read from it (RX) as lowercase hex, every byte, beside the log's other lines; the log's
@@ -189,8 +203,6 @@ driver's (`Accel_LN_X`). The CSV's layout is chosen on the Record card: `as shim
 
 ## Not here yet
 
-- **What shimmer-capture-web does besides:** see "Toward retiring shimmer-capture-web" in
-  `bindings/CAPTURE.md`.
 - **The SD card's files.** The library reads them (`SdDataFile`), but the page has no import yet.
 - **Seen drawn: a Shimmer3R's high-g accelerometer and second magnetometer.** Each has a panel of its own
   (`Accel_HighG_*`, `Mag_Alt_*`); the recorded sensor's board has neither, so only the channel-to-panel

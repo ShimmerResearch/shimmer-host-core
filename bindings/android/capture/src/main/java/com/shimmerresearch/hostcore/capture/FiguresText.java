@@ -59,7 +59,7 @@ final class FiguresText {
 			line(s, "Audio fault", f.status == null || f.status.audioFault == null ? "-" : f.status.audioFault ? "yes" : "no");
 		}
 		line(s, "MAC", f.macAddress == null ? "-" : f.macAddress);
-		line(s, "Bluetooth module", f.bluetoothModule == null ? "not read" : f.bluetoothModule.isEmpty() ? "not reported" : f.bluetoothModule);
+		line(s, "Bluetooth module", f.bluetoothModule == null ? "not read" : Text.bluetoothModuleShown(f.bluetoothModuleLabel));
 		line(s, "Clock", f.clock == null ? "not read" : clock(f.clock));
 		line(s, "Clock drift", f.drift == null ? "-" : f.drift + (f.measuringDrift ? ", measuring" : ""));
 		line(s, "Factory test", f.factoryTest == null ? "-" : Text.factoryTestSummary(f.factoryTest));

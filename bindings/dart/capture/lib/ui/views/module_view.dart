@@ -8,6 +8,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 
 import '../../kit/capture_model.dart';
+import '../../kit/cards.dart';
 import '../../kit/configure.dart';
 import '../../kit/device.dart';
 
@@ -23,6 +24,9 @@ class ModuleView extends StatefulWidget {
 class _ModuleViewState extends State<ModuleView> {
   String? path;
   List<int>? image;
+
+  /// The image chosen, as the view shows it: its name, its size and its CRC-32.
+  String? chosen;
   String? problem;
 
   Device get d => widget.device;
@@ -31,9 +35,11 @@ class _ModuleViewState extends State<ModuleView> {
     final file = await openFile();
     if (file == null) return;
     final bytes = await File(file.path).readAsBytes();
+    final String line = moduleImageChosen(File(file.path).uri.pathSegments.last, bytes);
     setState(() {
       path = file.path;
       image = bytes;
+      chosen = line;
       problem = null;
     });
   }
@@ -71,7 +77,7 @@ class _ModuleViewState extends State<ModuleView> {
         children: [
           Row(
             children: [
-              Expanded(child: Text('Module: ${f.bluetoothModule?.trim() ?? 'not read'}')),
+              Expanded(child: Text('Module: ${f.bluetoothModuleLabel ?? 'not read'}')),
               OutlinedButton(
                 onPressed: f.ready && !f.updatingModule ? () => unawaited(d.readBluetoothModule()) : null,
                 child: const Text('Read'),
@@ -85,7 +91,7 @@ class _ModuleViewState extends State<ModuleView> {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               OutlinedButton(onPressed: f.updatingModule ? null : _choose, child: const Text('Choose the image...')),
-              if (path != null) Text('${File(path!).uri.pathSegments.last}, ${byteCount(image!.length)}'),
+              if (chosen != null) Text(chosen!),
             ],
           ),
           const SizedBox(height: 12),

@@ -105,6 +105,11 @@ namespace ShimmerCapture.UiTests
 
             await device.FactoryTestAsync(2);
             await Run(0.5);
+            // The Bluetooth module by the library's label, in the device's details and beside its command.
+            var shown = window.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text ?? "").ToList();
+            Assert.Contains(shown, t => t.StartsWith("Module: IF820 v1.4.16.16", StringComparison.Ordinal));
+            Assert.Contains(shown, t => t.Contains(" \u00b7 Bluetooth module IF820 v1.4.16.16\n"));
+            Assert.DoesNotContain(shown, t => t.StartsWith("Module: CYW20820", StringComparison.Ordinal) || t.Contains("Bluetooth module CYW20820"));
             var views = new (string Name, Window View)[]
             {
                 ("7-configure", new ConfigureWindow(device)),
@@ -169,6 +174,21 @@ namespace ShimmerCapture.UiTests
                     save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     await Run(0.4);
                     Assert.Single(Directory.GetFiles(folder, "events_file_*.csv"));
+                }
+                if (view is NamesWindow)
+                {
+                    // The record read as the view opens: the platform that wrote it.
+                    Assert.Contains("Written by: Shimmer3R", view.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text ?? ""));
+                }
+                if (view is ModuleWindow module)
+                {
+                    // The module by its label, and an image chosen: its name, its size and its CRC-32.
+                    module.Choose(new ModuleImage("if820.bin", Enumerable.Range(0, 1300).Select(i => (byte)((i * 7 + 3) & 0xFF)).ToArray()));
+                    await Run(0.3);
+                    var texts = view.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text ?? "").ToList();
+                    Assert.Contains("Module: IF820 v1.4.16.16", texts);
+                    Assert.Contains("if820.bin, 1.3 KB, CRC-32 5d8caf24", texts);
+                    Assert.True(view.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "Update").IsEnabled, "Update, with an image chosen");
                 }
                 Save(view, name);
                 view.Close();

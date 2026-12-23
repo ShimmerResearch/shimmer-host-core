@@ -30,6 +30,7 @@ import {
   EventRecord,
   EventStreamResult,
   Format,
+  NamePlatform,
   TimelineSource,
   type Calibration,
   type CalibrationWarning,
@@ -44,6 +45,7 @@ import {
   type Timeline,
 } from "./logandstream/types.ts";
 import { FileRecords } from "./fileRecords.ts";
+import { If820Unsupported } from "./if820/update.ts";
 
 // --- Formatting ---------------------------------------------------------------------------------
 
@@ -1670,6 +1672,33 @@ export function configurationImageProblem(fileBytes: number, deviceBytes: number
   return `this file holds ${fileBytes} byte(s), and this sensor's configuration is ${deviceBytes}: it is not a configuration image for this sensor`;
 }
 
+// A docked unit's calibration file (C ABI 49): the unit gives its configuration and no
+// calibrations over the dock, which are on its card, a calibration dump byte for byte. The page
+// gives the file to the configuration under edit (`Configuration.applyCalibrationDump`).
+
+/** The name a unit's firmware gives its calibration file on its card (C ABI 49): `calib_` and the
+ * last four hex digits of its MAC, in `/Calibration` (or `/calibration`). Null with no MAC. */
+export function cardCalibrationFileName(macAddress: string | null | undefined): string | null {
+  const hex = (macAddress ?? "").replace(/[^0-9a-fA-F]/g, "").toUpperCase();
+  return hex.length >= 4 ? `calib_${hex.slice(-4)}` : null;
+}
+
+/** Why a file given as a docked unit's calibration file is not named for it, or null if it is (or
+ * the unit's MAC is not known): the page warns, and still gives it. */
+export function cardCalibrationFileNameProblem(name: string, macAddress: string | null | undefined): string | null {
+  const own = cardCalibrationFileName(macAddress);
+  if (own === null || name.toLowerCase() === own.toLowerCase()) return null;
+  return `${name} is not named for this unit (${own})`;
+}
+
+/** What the page says of a calibration file given to a docked configuration: the records it took,
+ * or that the file is not this device's calibration dump and nothing was taken. */
+export function cardCalibrationFileText(name: string, taken: number): string {
+  return taken > 0
+    ? `Calibration file ${name}: ${taken} records taken`
+    : `Calibration file ${name} is not this device's calibration dump: nothing taken`;
+}
+
 export interface ReadBackVerdict {
   readonly tone: "ok" | "warn" | "err";
   readonly text: string;
@@ -2001,6 +2030,46 @@ export function setExgBank(edit: Configuration, chip: number, text: string): voi
   edit.setExgRegisters(chip, parseExgBank(text));
 }
 
+// --- The Bluetooth module's label, the name record's platform, a module image and its refusal ---
+
+/** The Bluetooth module as the Device panel shows it (bindings/CAPTURE.md, "What each device
+ * shows"): the library's label for the text `readBluetoothModuleVersion` gave
+ * (`protocol.bluetoothModuleLabel`, C ABI 48), or "not reported" for a module that gave none. */
+export function bluetoothModuleShown(label: string | null): string {
+  return label ?? "not reported";
+}
+
+/** What the event log says of the module once read: its label, then the module's own text in
+ * brackets, left out where the module gave none or the label is that text. */
+export function bluetoothModuleLogLine(label: string | null, text: string): string {
+  const own = text.trim();
+  return label === null || own === "" || own === label ? `Bluetooth module: ${bluetoothModuleShown(label)}` : `Bluetooth module: ${label} (${own})`;
+}
+
+/** The platform that wrote a name record, as the Names card shows it (`protocol.namesPlatform`,
+ * C ABI 47): "Shimmer3", "Shimmer3R", "Shimmer4 SDK" or "unknown"; null before a record is read. */
+export function namePlatformName(platform: number | null): string | null {
+  if (platform === null) return null;
+  if (platform === NamePlatform.SHIMMER3) return "Shimmer3";
+  if (platform === NamePlatform.SHIMMER3R) return "Shimmer3R";
+  if (platform === NamePlatform.SHIMMER4_SDK) return "Shimmer4 SDK";
+  return "unknown";
+}
+
+/** A module image once chosen: its name, its size and its CRC-32 in eight hex digits
+ * (`if820Crc32`, C ABI 47), to check against the CRC the image's source gives. */
+export function moduleImageLine(name: string, size: number, crc32: number): string {
+  return `${name}, ${fmtBytes(size)}, CRC-32 ${(crc32 >>> 0).toString(16).padStart(8, "0")}`;
+}
+
+/** Why a module may not be updated, as the card shows it: the library's words
+ * (`protocol.if820Unsupported`), ending ": update the firmware first" where a firmware update
+ * would allow it (`protocol.if820UnsupportedReason`, C ABI 47: not LogAndStream, or too old). */
+export function moduleRefusalLine(why: string, reason: number): string {
+  const mended = reason === If820Unsupported.NOT_LOGANDSTREAM || reason === If820Unsupported.FIRMWARE_TOO_OLD;
+  return mended ? `${why}: update the firmware first` : why;
+}
+
 // --- The unit's identity over USB, its calibration from the configuration image, the read of it ---
 
 /** What Capture shows of a unit connected over USB (the dock protocol), each part read on its own. */
@@ -2009,6 +2078,8 @@ export interface UsbIdentity {
   readonly name: string | null;
   /** The Bluetooth module's version text; null if it was not read. */
   readonly bluetooth: string | null;
+  /** The module as the Device panel shows it (`bluetoothModuleShown`); null if it was not read. */
+  readonly bluetoothLabel: string | null;
   /** The battery as the Device panel shows it (`batteryText`); null if it was not read. */
   readonly battery: string | null;
   /** What did not read, each as "what: why". Never a failed connection. */
@@ -2038,8 +2109,9 @@ export async function readUsbIdentity(s: DockSession): Promise<UsbIdentity> {
     }
   });
   const bluetooth = await attempt("Bluetooth module", async () => (await s.readBluetoothModuleVersion()).trim() || "not reported");
+  const bluetoothLabel = bluetooth === null ? null : bluetoothModuleShown(bluetooth === "not reported" ? null : s.protocol.bluetoothModuleLabel(bluetooth));
   const battery = await attempt("battery", async () => batteryText(await s.readBattery()));
-  return { name, bluetooth, battery, problems };
+  return { name, bluetooth, bluetoothLabel, battery, problems };
 }
 
 /** What the Calibration tab says over USB, where the dock protocol has no calibration dump. */

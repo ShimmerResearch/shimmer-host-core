@@ -281,8 +281,10 @@ namespace ShimmerResearch.HostCore.Tests
             using var link = Sensor("shimmer3r_session", "names_view");
             await using var s = new ShimmerSession(link);
             await Within(s.OpenAsync());
+            Assert.Null(s.NamesPlatform);
             var read = await Within(s.ReadNamesAsync());
             Assert.True(read.Complete, read.Message);
+            Assert.Equal(NamePlatform.Shimmer3R, s.NamesPlatform);
             Assert.Equal(s.StockName(NameField.BtClassic), s.NameRecord!.Names.BtClassic);
             var acme = new Names("Acme", "AcmeBLE", "Acme", "Acme Health Ltd.");
             Assert.Equal("Acme-2F31-BT", s.NamePreview(NameField.BtClassic, acme.BtClassic));
@@ -512,6 +514,9 @@ namespace ShimmerResearch.HostCore.Tests
             s.Ended += why => ended = why;
             await Within(s.OpenAsync());
             Assert.Null(s.If820Unsupported);
+            Assert.Equal(Unsupported.None, s.If820UnsupportedReason);
+            Assert.Equal("IF820 v1.4.18.18", s.BluetoothModuleLabel("CYW20820 app=v01.04.18.18, stack=0x00000233, protocol=0x0104, hardware=0x50"));
+            Assert.Null(s.BluetoothModuleLabel(""));
             long sent = 0, total = 0;
             var statuses = new List<string>();
             var r = await Within(s.UpdateModuleAsync(Image(1300), new ModuleUpdateOptions

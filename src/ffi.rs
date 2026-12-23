@@ -247,9 +247,18 @@ use crate::verisense::{FirmwareVersion, HardwareVersion};
 /// 44: no new call. Every name says its product family (DEV-1737): `shimmer_host_core_logandstream_*`
 /// and `shimmer_host_core_smartdock_*` for what had no prefix or `smart_dock_`, with their types and
 /// constants. docs/C_ABI_RENAMES.md lists each old name beside its new one; nothing else changed.
+/// 49: the unit's calibrations given to a configuration by the host, for a unit read through a
+/// dock or its USB port (DEV-1801): its SD card's calibration file taken
+/// (logandstream_config_apply_calibration_dump), a calibration typed for any range
+/// (logandstream_config_set_calibration_for_range), and the dump to write back to the card
+/// (logandstream_config_calibration_dump).
+/// 50: the clock-drift monitor, a handle of its own (clock_drift_*, SHIMMER_CLOCK_DRIFT_*;
+/// DEV-1833): readings of a device's clock against the host's, their fit in ppm, the host's and
+/// the device's clock steps told apart, a new baseline for when the device's clock is written, and
+/// the readings as CSV rows.
 /// 51: a Verisense session's queries, its status, its clock read and set, and its BLE link's
 /// parameters read and its optimisation asked for (verisense_session_query,
-/// VERISENSE_QUERY_RESULT). 49 and 50 are other changes', under review when it was made.
+/// VERISENSE_QUERY_RESULT).
 pub const ABI_VERSION: u32 = 51;
 
 pub const SHIMMER_OK: i32 = 0;
@@ -694,6 +703,8 @@ pub struct ShimmerLogAndStreamConfiguration {
     default_text: CString,
     /// The reason last given by `config_sensor_unavailable`.
     reason: CString,
+    /// The dump last given by `config_calibration_dump` (ABI 49).
+    calibration_dump: Vec<u8>,
     poisoned: bool,
 }
 
@@ -714,6 +725,7 @@ impl ShimmerLogAndStreamConfiguration {
             text: CString::default(),
             default_text: CString::default(),
             reason: CString::default(),
+            calibration_dump: Vec::new(),
             poisoned: false,
         }))
     }

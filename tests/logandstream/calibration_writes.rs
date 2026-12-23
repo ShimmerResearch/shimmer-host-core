@@ -18,10 +18,10 @@ use common::{java_double, repo_text};
 use shimmer_host_core::common::kinematic::{KinematicCalibration, Matrix};
 use shimmer_host_core::common::time::rtc_bytes;
 use shimmer_host_core::common::time::{rtc_ms_from_ticks, rtc_ticks_from_ms};
-use shimmer_host_core::logandstream::calibration::CalibrationDump;
+use shimmer_host_core::logandstream::calibration::{CalibrationDump, CalibrationFile};
 use shimmer_host_core::logandstream::configure::Configuration;
 use shimmer_host_core::logandstream::model::{
-    DeviceModel, SENSOR_ADXL371_ACCEL_HIGHG, SENSOR_LIS2DW12_ACCEL_WR, SENSOR_LIS3MDL_MAG_ALT,
+    DeviceModel, Imu, SENSOR_ADXL371_ACCEL_HIGHG, SENSOR_LIS2DW12_ACCEL_WR, SENSOR_LIS3MDL_MAG_ALT,
     SENSOR_LSM303_MAG, SENSOR_LSM6DSV_ACCEL_LN, SENSOR_LSM6DSV_GYRO, SENSOR_MPU9X50_GYRO,
 };
 
@@ -186,18 +186,53 @@ fn records(dump: &[u8]) -> Vec<Record> {
     out
 }
 
+/// A dump split into the one the Java driver writes, which holds only the device's own sensors and
+/// ranges, and the records it holds besides.
+fn as_the_driver_writes_it(dump: &[u8], m: &DeviceModel) -> (Vec<u8>, Vec<Record>) {
+    let (own, besides): (Vec<Record>, Vec<Record>) = records(dump)
+        .into_iter()
+        .partition(|((sensor, range), _)| m.calibration(*sensor, *range).is_some());
+    let mut out = dump[..10].to_vec();
+    for ((sensor, range), (time, bytes)) in own {
+        out.extend(sensor.to_le_bytes());
+        out.extend([range, bytes.len() as u8]);
+        out.extend(time);
+        out.extend(bytes);
+    }
+    let length = (out.len() - 2) as u16;
+    out[..2].copy_from_slice(&length.to_le_bytes());
+    (out, besides)
+}
+
+/// The records of a dump the device sent that the driver drops: for a sensor or range the device
+/// has no calibration for.
+fn dropped_by_the_driver(sent: &[u8], m: &DeviceModel) -> Vec<Record> {
+    let mut dropped: Vec<Record> = records(sent)
+        .into_iter()
+        .filter(|((sensor, range), _)| m.calibration(*sensor, *range).is_none())
+        .collect();
+    dropped.sort_by_key(|(key, _)| *key);
+    dropped
+}
+
 // --- The dump -----------------------------------------------------------------------------------
 
+/// Byte for byte the driver's, but for the records the driver drops, which are kept as the device
+/// sent them (DEV-1852).
 #[test]
 fn a_device_s_calibrations_regenerate_into_the_dump_the_java_driver_writes() {
     let devices = devices();
     let r = reference();
     assert_eq!(r.base.len(), 9);
+    let mut kept = 0;
     for (name, (java, _)) in &r.base {
         let m = model(&devices[name], &r.dump_in[name]);
-        let ours = CalibrationDump::of(&m).bytes();
+        let (ours, besides) = as_the_driver_writes_it(&CalibrationDump::of(&m).bytes(), &m);
         assert_eq!(hex(&ours), hex(java), "{}", name);
+        assert_eq!(besides, dropped_by_the_driver(&r.dump_in[name], &m), "{}", name);
+        kept += besides.len();
     }
+    assert!(kept > 0, "no device's dump holds a record the driver drops");
 }
 
 /// The reference's dumps hold what the driver's do: one record per sensor and range, by sensor ID
@@ -242,8 +277,8 @@ fn the_regenerated_dump_holds_every_calibration_in_order_and_only_the_device_s()
 
 /// A dump the device sent comes back as the Java driver regenerates it: byte for byte where its
 /// records are the device's own and their times whole milliseconds; otherwise, as in the Java, a
-/// record for a sensor the device does not have is gone, and a time between milliseconds comes
-/// back up to 32 ticks earlier.
+/// time between milliseconds comes back up to 32 ticks earlier. A record for a sensor the device
+/// does not have, which the Java drops, comes back as it was, its time too.
 #[test]
 fn a_dump_read_from_the_device_comes_back_as_the_java_driver_regenerates_it() {
     let devices = devices();
@@ -274,6 +309,16 @@ fn a_dump_read_from_the_device_comes_back_as_the_java_driver_regenerates_it() {
     assert!(moved > 0, "some times move");
     assert!(records(dumped).iter().any(|((s, _), _)| *s == 99));
     assert!(!records(again).iter().any(|((s, _), _)| *s == 99));
+    let of_99 = |dump: &[u8]| -> Vec<Record> {
+        records(dump).into_iter().filter(|((s, _), _)| *s == 99).collect()
+    };
+    let m = model(d, dumped);
+    assert_eq!(of_99(&CalibrationDump::of(&m).bytes()), of_99(dumped));
+
+    // A dump read again replaces what was kept from the one before.
+    let mut m = m;
+    m.apply_calibration_dump(&first);
+    assert!(of_99(&CalibrationDump::of(&m).bytes()).is_empty());
 }
 
 #[test]
@@ -286,8 +331,10 @@ fn a_calibration_set_in_the_dump_gives_the_dump_the_java_driver_writes() {
         let mut dump = CalibrationDump::of(&m);
         let (o, k, a) = values(&s.values);
         dump.set(s.sensor, s.range, o, k, a).unwrap();
+        let (ours, besides) = as_the_driver_writes_it(&dump.bytes(), &m);
+        assert_eq!(besides, dropped_by_the_driver(&r.dump_in[&s.device], &m), "{}", s.device);
         assert_eq!(
-            hex(&dump.bytes()),
+            hex(&ours),
             hex(&s.dump),
             "{} {} {} {:?}",
             s.device,
@@ -301,11 +348,16 @@ fn a_calibration_set_in_the_dump_gives_the_dump_the_java_driver_writes() {
 /// Java sets the calibration of the range in use into that sensor's block, and only that range's:
 /// set for another range, every block is as it was. The library edits the one block and keeps
 /// every other byte the device's.
+///
+/// Except a Shimmer3 LSM303DLHC's mag at a range other than 1. Java takes range 1's calibration
+/// into its block whatever range is set, and the firmware then files it as the range set's. The
+/// library takes the range set's, as the firmware files it
+/// (`an_older_shimmer3_s_mag_block_holds_the_calibration_of_the_mag_range_set`).
 #[test]
 fn a_calibration_set_in_the_configuration_changes_its_block_as_the_java_driver_writes_it() {
     let devices = devices();
     let r = reference();
-    let (mut set, mut refused) = (0, 0);
+    let (mut set, mut refused, mut departed) = (0, 0, 0);
     for s in &r.sets {
         let d = &devices[&s.device];
         let what = format!("{} {} {}", s.device, s.sensor, s.range);
@@ -313,6 +365,35 @@ fn a_calibration_set_in_the_configuration_changes_its_block_as_the_java_driver_w
             .expect("a supported device");
         let (o, k, a) = values(&s.values);
         let java_base = &r.base[&s.device].1;
+        let mag_range = d.config[8] >> 5;
+        let dlhc_mag = config.device().imu == Imu::Shimmer3 && s.sensor == SENSOR_LSM303_MAG;
+        if dlhc_mag && mag_range != 1 && (s.range == 1 || s.range == mag_range) {
+            departed += 1;
+            let ours = config.set_calibration(s.sensor, s.range, o, k, a);
+            let at = 76 - BLOCKS_START;
+            let java_block = &s.blocks[at..at + 21];
+            if s.range == 1 {
+                // Java's: range 1's into the block. The library's: refused.
+                assert_ne!(java_block, &java_base[at..at + 21], "{}", what);
+                assert!(ours.is_err(), "{}", what);
+                assert_eq!(config.bytes(), &d.config[..], "{}", what);
+            } else {
+                // Java's: refused. The library's: the range set's into the block.
+                assert_eq!(java_block, &java_base[at..at + 21], "{}", what);
+                ours.unwrap();
+                set += 1;
+                // The Java's record for the range, as it puts it in the dump.
+                let dump = CalibrationFile::parse(&s.dump);
+                let key = (s.sensor, s.range);
+                let java = dump.records.iter().find(|r| (r.sensor_id, r.range) == key);
+                let java = &java.expect("the Java's record").bytes;
+                assert_eq!(hex(&config.bytes()[76..97]), hex(java), "{}", what);
+                for i in (0..d.config.len()).filter(|i| !(76..97).contains(i)) {
+                    assert_eq!(config.bytes()[i], d.config[i], "{}: byte {}", what, i);
+                }
+            }
+            continue;
+        }
         match config.set_calibration(s.sensor, s.range, o, k, a) {
             Ok(()) => {
                 set += 1;
@@ -340,6 +421,7 @@ fn a_calibration_set_in_the_configuration_changes_its_block_as_the_java_driver_w
     // Each device's four inertial blocks, and the board with the high-g accel and second mag
     // their two.
     assert_eq!(set, 9 * 4 + 2 * 2, "set {} refused {}", set, refused);
+    assert!(departed >= 2, "no LSM303DLHC mag at a range other than 1");
 }
 
 #[test]
@@ -503,21 +585,26 @@ fn the_configuration_takes_the_calibration_of_the_range_in_use_only() {
     }
 }
 
-/// An older Shimmer3's mag (LSM303DLHC) block holds its first range's calibration whatever range
-/// is set, as the Java's does (SensorLSM303DLHC.setLSM303MagRange updates the wide-range accel's
-/// calibration in use, not the mag's).
+/// An older Shimmer3's mag (LSM303DLHC) block holds the calibration of the mag range set, where
+/// the firmware files it (ShimCalib_configBytesToCalibDump, `configBytes->magRange`).
+///
+/// Not the driver's: it writes its first range's calibration there whatever range is set
+/// (SensorLSM303DLHC.setLSM303MagRange updates the wide-range accel's calibration in use, not the
+/// mag's), which the firmware then files and uses as the range set's.
 #[test]
-fn an_older_shimmer3_s_mag_block_holds_its_first_range_s_calibration_whatever_range_is_set() {
+fn an_older_shimmer3_s_mag_block_holds_the_calibration_of_the_mag_range_set() {
     let devices = devices();
     let d = &devices["shimmer3_older_ranges"];
     assert_eq!(d.config[8] >> 5, 3, "the mag at range 3");
     let identity = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
     let mut config = Configuration::for_device(d.hardware, d.firmware, d.board, &d.config).unwrap();
+    // What the driver takes into the block.
+    let java = 1;
     assert!(config
-        .set_calibration(SENSOR_LSM303_MAG, 3, [0.0; 3], [500.0; 3], identity)
+        .set_calibration(SENSOR_LSM303_MAG, java, [0.0; 3], [500.0; 3], identity)
         .is_err());
     config
-        .set_calibration(SENSOR_LSM303_MAG, 1, [0.0; 3], [500.0; 3], identity)
+        .set_calibration(SENSOR_LSM303_MAG, 3, [0.0; 3], [500.0; 3], identity)
         .unwrap();
     assert_eq!(
         &config.bytes()[82..88],

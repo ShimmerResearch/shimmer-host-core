@@ -217,6 +217,62 @@ public final class Configuration {
         try check(code)
     }
 
+    /// Gives this configuration the unit's calibration dump (C ABI 49): a docked unit's card file,
+    /// `/Calibration/calib_<the last four hex digits of its MAC>`, or a GET_CALIB_DUMP reply. A unit
+    /// read through a dock or its USB port gives its configuration and no calibrations: they are on
+    /// its card, which is a drive while it is docked. Each record for a sensor and range this device
+    /// has replaces what the configuration held, except one for a range a calibration was typed for
+    /// (`setCalibrationForRange`); a range change then writes the unit's own calibration for the new
+    /// range. Docked, the card's file is the unit's calibration, so the block for a range in use
+    /// takes the file's record where the two differ, as Consensys's configuration does; no other
+    /// byte changes. Returns how many records it took: 0 for bytes that are not this kind of
+    /// device's dump.
+    @discardableResult
+    public func applyCalibrationDump(_ dump: Data) throws -> Int {
+        let taken = withBytes(dump) { shimmer_host_core_logandstream_config_apply_calibration_dump(c, $0, $1) }
+        try check(taken)
+        return Int(taken)
+    }
+
+    /// Sets a sensor's calibration (its dump sensor ID) at any of its ranges (C ABI 49), dated
+    /// `calibTimeMs` (milliseconds since 1970, this host's clock): offset and sensitivity 3 values
+    /// each, alignment 9, row by row. For the range in use the sensor's block takes it, for another a
+    /// later change to that range writes it. A calibration dump given after it does not replace it. A
+    /// Shimmer3 LSM303DLHC's mag block holds the calibration of the mag range set, as the firmware
+    /// files it. Throws `ShimmerLibraryError.invalidArgument` for values that are not 3, 3 and 9, and
+    /// `ShimmerLibraryError.refused` for a sensor or range the device has no calibration for, a value
+    /// that is not a number or a time before 1970, changing nothing.
+    public func setCalibrationForRange(
+        sensorId: UInt32, range: UInt32, offset: [Double], sensitivity: [Double], alignment: [Double],
+        calibTimeMs: Int64
+    ) throws {
+        for (values, count, what) in [(offset, 3, "offset"), (sensitivity, 3, "sensitivity"), (alignment, 9, "alignment")]
+        where values.count != count {
+            throw ShimmerLibraryError.invalidArgument("a calibration's \(what) is \(count) values, not \(values.count)")
+        }
+        let code = offset.withUnsafeBufferPointer { o in
+            sensitivity.withUnsafeBufferPointer { s in
+                alignment.withUnsafeBufferPointer { a in
+                    shimmer_host_core_logandstream_config_set_calibration_for_range(
+                        c, sensorId, range, o.baseAddress, s.baseAddress, a.baseAddress, calibTimeMs)
+                }
+            }
+        }
+        try check(code)
+    }
+
+    /// The calibration dump to write to the unit's card after a docked configuration write (C ABI
+    /// 49), to the file it was read from (`/Calibration/calib_<the last four hex digits of its
+    /// MAC>`): at undock the unit reads it, and its calibrations follow the configuration. It holds
+    /// every sensor and range as this configuration holds them: the records `applyCalibrationDump`
+    /// took and the calibrations typed since. Nil until a dump was given, since without one the
+    /// ranges the unit has its own calibration for would be written back as defaults.
+    public var calibrationDump: Data? {
+        var count: UInt32 = 0
+        guard let bytes = shimmer_host_core_logandstream_config_calibration_dump(c, &count) else { return nil }
+        return data(bytes, count)
+    }
+
     /// Each enabled sensor's own rate against the sampling rate (C ABI 34): the gyroscope, the
     /// wide-range accelerometer and the magnetometer, in that order; one that is off or powered down
     /// has no row.

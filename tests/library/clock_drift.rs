@@ -2,7 +2,7 @@
 //! clock steps, a new baseline after the device's clock is written, and the readings as CSV.
 
 use shimmer_host_core::common::clock_drift::{
-    ClockDriftMonitor, DriftEvent, DriftReading, CSV_HEADER, DEVICE_STEP_THRESHOLD_S,
+    csv_metadata_row, ClockDriftMonitor, DriftEvent, DriftReading, CSV_HEADER, DEVICE_STEP_THRESHOLD_S,
     HOST_STEP_THRESHOLD_S,
 };
 
@@ -256,4 +256,12 @@ fn a_csv_opens_with_what_it_came_from() {
     // A value with line breaks in it stays one row, and with no readings the names still follow.
     let empty = ClockDriftMonitor::new();
     assert_eq!(empty.csv_rows(&[("note", "  line1\r\nline2  ")]), ["# note: line1 line2", CSV_HEADER]);
+
+    // The same rows one at a time: the opening rows by themselves, then the header and readings.
+    assert_eq!(csv_metadata_row("note", "  line1\r\nline2  "), "# note: line1 line2");
+    assert_eq!(empty.csv_row(0).as_deref(), Some(CSV_HEADER));
+    assert_eq!(empty.csv_row(1), None);
+    assert_eq!(monitor.csv_row(0).as_deref(), Some(CSV_HEADER));
+    assert_eq!(monitor.csv_row(2), Some(rows[5].clone()));
+    assert_eq!(monitor.csv_row(3), None);
 }

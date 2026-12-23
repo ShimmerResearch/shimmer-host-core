@@ -60,7 +60,7 @@ test("the package's entry points: what every family shares, a module per family,
     verisense: await import("../src/verisense.ts"),
     if820: await import("../src/if820.ts"),
   };
-  for (const name of ["HostCore", "Reconnector", "TraceSensor", "UpdateChannelError", "State", "FactoryTestReport", "FileRecords"]) {
+  for (const name of ["HostCore", "Reconnector", "ClockDriftMonitor", "TraceSensor", "UpdateChannelError", "State", "FactoryTestReport", "FileRecords"]) {
     assert.ok(name in shared, `${name} is shared`);
   }
   const owns: Record<string, string[]> = {
@@ -210,6 +210,8 @@ const traces = Object.fromEntries(
       "verisense_session_clock_read_and_set.trace",
       "if820_refused_on_shimmer3.trace",
       "if820_refused_before_v1_01_022.trace",
+      "dock_connect_shimmer3.trace",
+      "dock_range_change_with_the_cards_calibration_file.trace",
     ].map(async (name) => [
       name,
       await readFile(traceUrl(name), "utf8"),

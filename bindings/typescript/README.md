@@ -18,9 +18,10 @@ family shares is the package's root:
   `abiVersion`), `Core` and `ABI_VERSION`, `HOST.md`'s link (`src/link.ts`: `Link`, and its module
   update channel, `UpdateChannel` and `UpdateChannelError`), `Event` and the values every family's
   events carry (`State`, `EventType`, `Battery`, `Setting`, the factory test's verdicts), the
-  reconnect (`Reconnector`, `startAutoReconnect`), the factory test report and the files written
-  beside a data file, each read into records of named fields (`FactoryTestReport`, `FileRecords`,
-  `FieldRecord`), `TraceSensor` and `RecordedSensor`.
+  reconnect (`Reconnector`, `startAutoReconnect`), the clock drift (`ClockDriftMonitor`,
+  `ClockDriftEventKind`, `ClockDriftEvent`, `ClockDriftReading`), the factory test report and the
+  files written beside a data file, each read into records of named fields (`FactoryTestReport`,
+  `FileRecords`, `FieldRecord`), `TraceSensor` and `RecordedSensor`.
 - A module per product family, each with its protocols, its sessions and the functions that were
   the library object's methods, each taking the library first:
 
@@ -505,6 +506,16 @@ C ABI 51: `VerisenseSession`'s `query(query, t)` asks a Verisense for its status
 BLE link's parameters, or for a faster BLE link, and `setTime(timeMs, t)` sets its clock. Each ends
 with one "queryResult" event.
 
+C ABI 49: a docked unit gives its configuration and no calibrations, which are on its card, in
+`/Calibration/calib_<the last four hex digits of its MAC>`, a calibration dump byte for byte.
+`c.applyCalibrationDump(file)` gives that file to the configuration under edit (the records it
+took): the blocks of the ranges in use take the file's records, as Consensys's configuration does,
+and nothing else changes; a range change then writes the unit's own calibration for the new range,
+not the range's default; `c.setCalibrationForRange(sensorId, range, offset, sensitivity, alignment,
+calibTimeMs)` holds a calibration typed for any range, which a file given later leaves as typed; and
+`c.calibrationDump()`, null until a file was given, is the dump to write back to the card after the
+configuration is written through the dock, which the unit takes at undock. Not yet run on a device.
+
 ```ts
 await session.probeAudio();
 await session.probeEventChannel();
@@ -562,6 +573,29 @@ planStreamResume(lib, { streaming: true, sdLogging: true }, { streaming: false, 
 // "startStreamingAndLogging"
 r.close();
 ```
+
+**C ABI 50: the clock drift.** `new ClockDriftMonitor(lib, thresholds?)` measures how fast a
+device's clock runs against the host's over a live link: no I/O and no timers, driven as the
+protocol is. The host reads the device's clock every so often and gives each reading to
+`add(hostS, deviceS, roundTripMs, monotonicMs)`. `hostS` is its wall clock at the middle of the
+read's round trip and `deviceS` the device's clock, both in seconds since the Unix epoch;
+`roundTripMs` and `monotonicMs`, its monotonic clock, are in milliseconds. `add` returns a
+`ClockDriftEvent`, `{ kind, stepS }`, whose `kind` is one of `ClockDriftEventKind`'s. `READING` is
+one more reading in the series. `HOST_STEP` is the host's wall clock set by `stepS` seconds (NTP),
+seen as its wall and monotonic clocks disagreeing: the series starts again from this reading.
+`DEVICE_STEP` is the device's clock stepping by `stepS` seconds: it is counted, and the reading
+stays in the series. `ppm` is the drift in parts per million, the least-squares slope of device
+less host against the host's time: positive for a device that runs fast, null until the series has
+two readings at different times. `elapsedMinutes` is the time the series spans, and `deviceSteps`
+and `hostSteps` count the steps. `readings` gives the series, oldest first, each a
+`ClockDriftReading`: `hostS`, `deviceS`, `roundTripMs`, `monotonicMs` and `offsetS`, the device's
+clock less the host's. A host that writes the device's clock calls `rebaseline()`, which drops the
+readings and keeps the counts; `reset()` drops both. `thresholds` is
+`{ deviceStepS, hostStepS }`, both or neither: the library's are 1 s and 0.5 s, and one alone
+throws a `RangeError`. `csvRows(metadata?)` gives the series as a CSV file's rows: a
+`# name: value` row for each of `metadata`'s entries, the names, then a row per reading. `close()`
+frees the monitor, and a call after it throws.
+*Added in C ABI 50 (DEV-1833). Tests: `test/clockDrift.test.ts`. Not run on a device: it needs none.*
 
 **C ABI 32: each streamed sample's time on the device's clock.** `protocol.setSensorClockTime(true)`
 gives a Bluetooth stream the RealTime channel, last of the channels: each sample's time on the

@@ -425,7 +425,7 @@ fn a_shimmer3r_header_listing_more_channels_than_it_holds_is_an_error() {
 }
 
 /// SD sync (nodes synchronised while logging) is not supported: a file logged with it is refused,
-/// before any record is read, and pointed to Consensys.
+/// before any record is read, and pointed to Consensys PRO.
 #[test]
 fn a_file_logged_with_sd_sync_is_refused() {
     let mut bytes = file("shimmer3_gsr_ppg");
@@ -434,7 +434,7 @@ fn a_file_logged_with_sd_sync_is_refused() {
 
     assert!(samples.is_empty());
     assert!(matches!(&events[..], [Event::Error(m)] if m == SD_SYNC_NOT_SUPPORTED));
-    assert!(SD_SYNC_NOT_SUPPORTED.contains("import it with Consensys"));
+    assert!(SD_SYNC_NOT_SUPPORTED.contains("import it with Consensys PRO"));
 }
 
 /// The reference written by tools/consensys_db_reference.py from Consensys's database: the column

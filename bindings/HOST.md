@@ -240,6 +240,21 @@ a time); call `tick` when `next_deadline` is due (each request waits 500 ms, the
 `SERIAL_PORT_TIMEOUT`); and call `link_lost` when the port goes away (unplugged, undocked, a read or
 write that fails). The device answers nothing while it boots, and a docked device does not log.
 
+**The unit's calibrations** (C ABI 49). The dock reads no calibration dump: a docked unit's
+calibrations are in a file on its SD card, `/Calibration/calib_<XXXX>`, `XXXX` being the last four
+hex digits of its MAC, which is a calibration dump byte for byte. Docked, that file is the unit's
+calibration: at undock the unit sets the configuration's blocks from it. Once the card is a drive,
+the host reads the file and gives it to the configuration it edits
+(`config_apply_calibration_dump`), and gives it again to each configuration it takes afresh. The
+blocks for the ranges in use take the file's records, and a range change then writes the unit's own
+calibration for the new range, not the range's default. When a calibration was typed
+(`config_set_calibration_for_range`), the host writes `config_calibration_dump` to the same file
+after the configuration write, or the unit sets the block back from the file at undock. That dump
+keeps every record the file held for a sensor or range the configuration has no calibration for (C
+ABI 49, below). The library touches no file system. `docs/SHIMMER3_CONFIGURATION.md`, the unit's
+calibrations given by the host, has the firmware's rules, and the one case a host cannot see: a
+calibration written over Bluetooth while docked, which the unit writes over the file at undock.
+
 ### The base's link (Base6, Base15)
 
 A multi-slot base is an FTDI FT4232H (USB 0403:6011), so one USB cable carries four serial ports,
@@ -642,6 +657,33 @@ firmware clears on every write, always). Every binding has them:
   Shimmer3R before LogAndStream v1.01.027 (`SHIMMER_IF820_REASON_BUILD_NOT_REPORTED`), which a
   firmware update mends.
 
+### C ABI 49: a docked unit's calibrations, given by the host
+
+- **`logandstream_config_apply_calibration_dump`** gives a configuration the card's calibration
+  file, or a GET_CALIB_DUMP reply, and says how many records it took: 0 for bytes that are not this
+  kind of device's dump (`applyCalibrationDump`). The blocks for the ranges in use take the file's
+  records, as Consensys's configuration does; a range change then writes the unit's own
+  calibration for the new range.
+- **`logandstream_config_set_calibration_for_range`** holds a calibration typed for any range the
+  device has, dated with the host's clock in milliseconds since 1970 (`setCalibrationForRange`).
+  The range in use takes it at once; another range, when it is changed to. A file given later does
+  not replace it.
+- **`logandstream_config_calibration_dump`** gives the dump to write to the card after a docked
+  configuration write: the file's records, with the calibrations typed since in their place
+  (`calibrationDump`). None until a file was given. A record the file holds for a sensor or range the
+  configuration has no calibration for is in it unchanged, where the dump Consensys writes leaves
+  it out. `docs/SHIMMER3_CONFIGURATION.md` says which records those are and what the unit does
+  without them.
+- A Shimmer3's LSM303DLHC mag block holds the calibration of the mag range set, as the firmware
+  files it; the Java driver files range 1's there whatever the range. A calibration typed for this
+  mag goes to its own range, and a mag range change writes the new range's calibration into the
+  block.
+
+The USB link (above) says when a host calls them. Every binding has them, in its own naming:
+`applyCalibrationDump`, `setCalibrationForRange` and `calibrationDump` (Java's `getCalibrationDump`,
+C#'s `CalibrationDump` property, Python's `apply_calibration_dump`, `set_calibration_for_range` and
+`calibration_dump`). The Java, Python and TypeScript Capture apps use them (`CAPTURE.md`).
+
 ### Reconnecting after a lost link (C ABI 33)
 
 A link is not reopened, so a session that ends because its link was lost stays ended. Reconnecting
@@ -667,12 +709,36 @@ the application's factory (`bindings/typescript/README.md`). A session that offe
   file once the stream is back; one that cannot ask for a file without a click (a browser's picker)
   holds it and saves it at the end.
 
+### The clock drift (C ABI 50)
+
+How fast a device's clock runs against the host's, measured over one link. The core fits it
+(`src/common/clock_drift.rs`, DEV-1833), and from C ABI 50 the C ABI does too: a
+`ShimmerClockDrift` (`clock_drift_*`), in the header's "The clock drift (ABI 50)". Every binding
+wraps it as `ClockDriftMonitor`. A host that offers the measurement does this:
+
+- **It reads the device's clock on a timer** while the link is READY, and gives each reading to
+  `add`: its own wall clock at the middle of the read's round trip, the device's clock, the round
+  trip, and its monotonic clock. A read that fails, or that another command is in the way of, is
+  skipped, not given.
+- **It shows the fit** (`ppm`, none until two readings) with the time it spans
+  (`elapsedMinutes`), the number of readings, and both step counts.
+- **It says so when `add` reports a step.** A host step starts the fit again, so the figure goes
+  blank until the next reading. A device step stays in the fit and makes it wrong until the host
+  starts again; the count is the warning.
+- **It calls `rebaseline` whenever it writes the device's clock,** by a button or by the
+  library's own set in the handshake of a reconnect. `reset` starts a new measurement.
+- **It saves the readings from `csvRows`,** with rows that say what the file came from: the
+  device, the link, the firmware, the fit and the step counts.
+
+The Capture apps measure a drift with code of their own (`CAPTURE.md`), written before the core
+had the monitor.
+
 ## Where each binding stands
 
 | Binding | Link | Session |
 |---|---|---|
 | TypeScript | `Link` meets it: `BleLink` (Web Bluetooth, with the update channel), `SerialLink` (Web Serial), `UsbSerialLink` (Web Serial, the USB link, and both of a base's ports, `requestSmartDockPort`), `TraceSensor` (with a recorded update channel; on USB, the dock traces; as a base, the smart dock traces). A Verisense's: `VerisenseBleLink` (Web Bluetooth) and `VerisenseUsbLink` (Web Serial) | `ShimmerSession` meets it (opening is `start()`); over USB, `DockSession` runs `DockProtocol` the same way, and `SmartDockSession` a base's `SmartDockProtocol`. `ReconnectingSession` reconnects a lost link (C ABI 33), a new `ShimmerSession` on each try's link (`bleLinkFactory` over Web Bluetooth), tested against the recorded sensor, not yet on a device. `VerisenseConnection` runs `VerisenseSession` |
-| Python | `BleLink` meets it (with the update channel), as an informal shape: to be a named `typing.Protocol`. The Classic and USB links and the trace link are in the capture example and the tests: to move into the package | `Session` meets it, as blocking calls; the capture example's `DockDeviceSession` runs `DockProtocol` over USB |
+| Python | `BleLink` meets it (with the update channel), and `SerialLink` (Classic) and `UsbSerialLink` (the USB link) in `shimmer_host_core.serial`, through pyserial, as an informal shape: to be a named `typing.Protocol`. The trace link is in the tests, on the package's `TraceSensor` | `Session` meets it, as blocking calls (`Session.ble`, `Session.serial`); over USB, `DockSession` runs `DockProtocol` the same way (`DockSession.usb`), tested against the dock traces, not yet on a device; the capture example's `DockDeviceSession` runs it in the app |
 | Java | The update's handle (`If820Update`) and `DockProtocol`, but no link to run them over. `LogAndStreamSession.Transport` only writes: the application opens the link, passes bytes in (`onBytes`) and reports a loss (`onLinkLost`). To become a link with `open` and `close`. Java Shimmer Capture (`examples/capture`) has a `Link` with `open` and `close`: a serial port (Bluetooth Classic, or the USB link) over the shared `SerialLink`, and the recorded sensor (on USB, the dock traces): to move into the binding | Commands return nothing; results come only as events. To return futures with their results. Java Shimmer Capture's own `Session` waits for each command's result, and runs `DockProtocol` the same way over USB: the shape to move into the binding |
 | Android | `GattLink` is in the example app, not the AAR: to move into the AAR as its BLE link | Java's |
 | Swift | `BleLink` meets it (with the update channel), but the `Link` protocol is in the Capture example (`CaptureKit`): to move into the package, with the Classic link (macOS) and the recorded sensor. `DockProtocol` is in the package; the USB link is to come | None in the package; Capture's `DeviceSession` and the HIL's `Host` are two hosts. To be one `Session`, with async/await |

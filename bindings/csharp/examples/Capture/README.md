@@ -18,12 +18,18 @@ and draws each edge on the plot, saves the list as CSV, opens an event file, a W
 file from this computer and reads the event channel's and the audio recorder's status (Event markers
 and audio...), reads
 and sets the device's clock, toggles the red LED, reads the
-Bluetooth module's version, reads and writes the device's names (Names...) and arms its reboot on
+Bluetooth module's version and shows it by the library's label for it (`IF820 v1.4.18.18`, or
+`not reported`; the log's line has the module's own text after the label, in brackets), reads and
+writes the device's names (Names...: once the record is read, valid or not, `Written by:` gives the
+platform that wrote it, `Shimmer3`, `Shimmer3R`, `Shimmer4 SDK` or `unknown`) and arms its reboot on
 disconnect, browses a Shimmer3R's SD card and downloads its files (SD card...: verified, in the layout
 Consensys imports, then deleted from the card if asked; without that layout, each data file with the
 event file, WAV and fingerprint file written beside it), runs the data-rate test, the factory
 self-test (whose report it shows, copies and saves) and a clock-drift measurement, and updates the
-Bluetooth module (Module...). The protocol, the decoding and the calibration are the library's; the
+Bluetooth module (Module...: the image chosen is shown by its name, its size and its CRC-32, as
+`if820.bin, 1.3 KB, CRC-32 5d8caf24`, to check against the CRC its source gives; those bytes are
+what the update sends; where the library says the module may not be updated and a firmware update
+would allow it, the reason ends `: update the firmware first`). The protocol, the decoding and the calibration are the library's; the
 host is the binding's `ShimmerSession`.
 
 ## Running it
@@ -126,7 +132,7 @@ There is no hex view of the image yet. The rules are `Configure.ReadVerdict`, `U
 
 | Path | What it is |
 |---|---|
-| `ShimmerCapture.Core` | The devices, figures, files and the check, with no UI: `CaptureModel`, `Device` (over the binding's `ShimmerSession`), `Figures.cs`, `Files.cs` (the CSV, the file names, the configuration's words, and the verdicts of a read from the device and of a write's read-back), `Exg.cs` (the ExG card's modes, settings and register banks), `Reconnect.cs` (the automatic reconnect: its rules and words, and the run over the library's policy), `PlotAndClock.cs`, `Cards.cs` (the SD card, the names, the event markers, a file opened from this host), `CaptureCheck` |
+| `ShimmerCapture.Core` | The devices, figures, files and the check, with no UI: `CaptureModel`, `Device` (over the binding's `ShimmerSession`), `Figures.cs`, `Files.cs` (the CSV, the file names, the configuration's words, and the verdicts of a read from the device and of a write's read-back), `Exg.cs` (the ExG card's modes, settings and register banks), `Reconnect.cs` (the automatic reconnect: its rules and words, and the run over the library's policy), `PlotAndClock.cs`, `Cards.cs` (the SD card, the names, the event markers, a file opened from this host, the module's image once chosen), `CaptureCheck`. The words for the Bluetooth module's label, the platform that wrote a name record, a module image and a module's refusal are `Text`'s, in `Figures.cs` |
 | `ShimmerCapture` | The Avalonia app, its windows built in code: `MainWindow` (the devices, the table, the chosen device's commands, the plot, the Reception chart, the log), `Dialogs.cs`, `Charts.cs`; and `--check` |
 | `ShimmerCapture.Tests` | The check against the recorded sensor; the figures, files and panels as the spec defines them |
 | `ShimmerCapture.UiTests` | The window, headless, against the recorded sensor |
@@ -141,5 +147,3 @@ There is no hex view of the image yet. The rules are `Configure.ReadVerdict`, `U
   it in the window.
 - A multi-slot dock (a Base6 or a Base15): the binding has `SmartDockProtocol` (C ABI 18), but the app
   has no base view yet.
-- What shimmer-capture-web does that no Capture app does yet: see "Toward retiring
-  shimmer-capture-web" in the spec.

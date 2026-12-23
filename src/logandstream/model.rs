@@ -24,7 +24,9 @@
 use crate::common::battery::{battery_percentage, battery_volts, BATTERY_ERROR_VOLTS};
 use crate::common::kinematic::{KinematicCalibration, INFOMEM, RADIO_DUMP, SD_HEADER};
 use crate::logandstream::audio::{sound_level_db_a, SOUND_LEVEL_CHANNEL, SOUND_LEVEL_UNITS};
-use crate::logandstream::calibration::{CalibrationFile, GyroOnTheFly};
+use crate::logandstream::calibration::{
+    keep_record, CalibrationFile, CalibrationFileRecord, GyroOnTheFly,
+};
 use crate::logandstream::sensors::{
     adc_millivolts, bmp581, bridge_amp_millivolts, exg_millivolts_per_count, exg_mode, gsr,
     skin_temperature, Bmp180, Bmp280, Bmp390, ExgChip, ExgMode,
@@ -1021,10 +1023,10 @@ pub enum Source {
     SdDataFile,
 }
 
-/// Why a file logged with SD sync is refused. Synchronising several nodes' logs is not released in
-/// this library; Consensys imports these files.
+/// Why a file logged with SD sync is refused. Synchronising several nodes' logs is not in this
+/// library; Consensys PRO imports these files.
 pub const SD_SYNC_NOT_SUPPORTED: &str = "this SD data file was logged with SD sync (nodes \
-    synchronised while logging), which this library does not support; import it with Consensys";
+    synchronised while logging), which this library does not support; import it with Consensys PRO";
 
 /// SdTimestampAnchor.firstTsOffsetFromInitialTsTicks (DEV-1095): what to deduct from each record's
 /// unwrapped timestamp, with the header's initial timestamp added, so that the records land on
@@ -1275,6 +1277,9 @@ pub struct DeviceModel {
     /// or written, which the device then runs.
     running: Option<Vec<u8>>,
     pub(crate) calibrations: Vec<((u16, u8), KinematicCalibration)>,
+    /// The calibration dump's records for a sensor or range the device has no calibration for, as
+    /// the dump held them, so that a dump written back keeps them (`calibration::CalibrationDump`).
+    pub(crate) kept_records: Vec<CalibrationFileRecord>,
     /// A Shimmer3R's high-g accel and second mag where its board does not carry them, at their
     /// defaults. The Java decodes their channels anyway, with the sensor classes ShimmerObject
     /// starts with, which only an SD header calibrates: no configuration block or calibration dump
@@ -1660,6 +1665,7 @@ impl DeviceModel {
         self.imu = imu;
         let (high_g, alt_mag) = (self.has_high_g_accel(), self.has_alt_mag());
         self.calibrations = default_calibrations(imu, high_g, alt_mag);
+        self.kept_records.clear();
         self.unfitted = if imu == Imu::Shimmer3R {
             default_calibrations(Imu::Unknown, !high_g, !alt_mag)
         } else {
@@ -2022,15 +2028,15 @@ impl DeviceModel {
     /// ShimmerDevice.calibByteDumpParse: after the length (2 bytes) and version (8 bytes),
     /// records of [sensor ID u16 LE, range, length, 8-byte time, calibration bytes], each taken
     /// with its time. A later record for the same sensor and range replaces an earlier one; a
-    /// truncated one ends it.
+    /// truncated one ends it. A record for a sensor or range the device has no calibration for,
+    /// which the Java driver drops, is kept as it is for the dump written back, in place of those
+    /// kept from a dump read before.
     pub fn apply_calibration_dump(&mut self, dump: &[u8]) {
+        self.kept_records.clear();
         for r in CalibrationFile::parse(dump).records {
-            // The sensor ID as the Java computes it, sign extension and all: a low byte of 0x80
-            // or more fills the high byte.
-            let [lo, hi] = r.sensor_id.to_le_bytes();
-            let sensor_id = (((hi as i8 as i32) << 8 | lo as i8 as i32) & 0xFFFF) as u16;
-            if let Some(c) = self.calibration_mut(sensor_id, r.range) {
-                c.parse_dump_record(r.time, &r.bytes, RADIO_DUMP);
+            match self.calibration_mut(r.java_sensor_id(), r.range) {
+                Some(c) => c.parse_dump_record(r.time, &r.bytes, RADIO_DUMP),
+                None => keep_record(&mut self.kept_records, r),
             }
         }
     }

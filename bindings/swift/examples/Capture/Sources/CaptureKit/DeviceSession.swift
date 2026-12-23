@@ -344,6 +344,10 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
     /// not, the name it makes); and this hardware's stock name.
     public func names() -> NameRecord? { queue.sync { p?.names } }
 
+    /// The platform that wrote the name record last read (`namesPlatform`), whether the record is
+    /// valid or not; nil before one is read.
+    public func namesPlatform() -> NamePlatform? { queue.sync { p?.namesPlatform } }
+
     public func nameCheck(_ field: NameField, _ text: String) -> (limit: Int, problem: String?, preview: String) {
         queue.sync {
             guard let p else { return (0, "not connected", "") }
@@ -480,7 +484,21 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
             guard let p, let link, f.state == .ready, !f.ended else { return "not connected" }
             if moduleUpdate != nil { return "the Bluetooth module's update is running" }
             if link.moduleUpdate() == nil { return "only over BLE" }
-            return p.if820Unsupported
+            return moduleUnsupported(p)
+        }
+    }
+
+    /// Why the library says this device's module may not be updated, as the card shows it
+    /// (`moduleRefusalLine`: a refusal a firmware update would mend says so); nil if it may. On
+    /// `queue`.
+    private func moduleUnsupported(_ p: LogAndStreamProtocol) -> String? {
+        guard let why = p.if820Unsupported else { return nil }
+        do {
+            let reason: If820Unsupported = try p.if820UnsupportedReason
+            return moduleRefusalLine(why, reason)
+        } catch {
+            // No reason's code: the library's words as they are.
+            return why
         }
     }
 
@@ -495,7 +513,7 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
                 return "the update needs the device READY with nothing under way"
             }
             if moduleUpdate != nil { return "the Bluetooth module's update is running" }
-            if let why = p.if820Unsupported { return why }
+            if let why = moduleUnsupported(p) { return why }
             guard link.moduleUpdate() != nil else { return "this link has no Bluetooth module update channel" }
             return nil
         }
@@ -883,8 +901,16 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
             let complete = e.values.first == 1
             switch e.values.count > 1 ? Int(e.values[1]) : -1 {
             case 0xA1:
-                if complete { f.bluetoothModule = (e.message ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
-                say(complete ? .info : .warning, "Bluetooth module: \(f.bluetoothModule.map { $0.isEmpty ? "not reported" : $0 } ?? e.message ?? "")")
+                // The module's own text, and the library's label for it, which is what the app shows.
+                if complete {
+                    let text = e.message ?? ""
+                    let label = p.bluetoothModuleLabel(text)
+                    f.bluetoothModule = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    f.bluetoothModuleLabel = bluetoothModuleShown(label)
+                    say(.info, bluetoothModuleLogLine(label, text))
+                } else {
+                    say(.warning, "Bluetooth module: \(f.bluetoothModuleLabel ?? e.message ?? "")")
+                }
             case 0x06:
                 say(complete ? .info : .warning, e.message ?? "red LED toggle")
                 if complete { call { try $0.readStatus() } }

@@ -119,6 +119,10 @@ final class DeviceFigures {
 
   /// The Bluetooth module's own version text, once read.
   String? bluetoothModule;
+
+  /// The module as it is shown: the library's label for that text, or `not reported` for a module
+  /// that gave none; null before it is read.
+  String? bluetoothModuleLabel;
   ClockReading? clock;
   ClockDrift? drift;
   bool measuringDrift = false;

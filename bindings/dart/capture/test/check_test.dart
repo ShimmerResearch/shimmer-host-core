@@ -51,6 +51,18 @@ void main() {
     ];
     expect(steps.every((int i) => i >= 0), isTrue, reason: '$steps');
     expect(steps, orderedEquals([...steps]..sort()));
+    // The platform that wrote the name record; the module by the library's label, in the event log
+    // once, with its own text after it; the module image chosen, with its CRC-32.
+    for (final String start in [
+      'ok   names: Written by: Shimmer3R',
+      'ok   Bluetooth module: IF820 v',
+      'ok   the module image chosen: if820.bin, 1.3 KB, CRC-32 5d8caf24',
+    ]) {
+      expect(at(start), greaterThanOrEqualTo(0), reason: start);
+    }
+    final List<String> module = lines.where((String l) => l.contains('CYW20820')).toList();
+    expect(module, hasLength(1), reason: '$module');
+    expect(module.single, allOf(contains('Bluetooth module: IF820 v'), contains(' (CYW20820 ')));
     folder.deleteSync(recursive: true);
   }, timeout: const Timeout(Duration(minutes: 3)));
 }

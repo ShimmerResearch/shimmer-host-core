@@ -198,8 +198,8 @@ async def run(target: Target, folder: Path, stream_s: float = 3, changes: bool =
             step(f"save the report: {e}", False)
 
     s.read_bluetooth_module()
-    read = await eventually(5, lambda: s.bluetooth_module is not None and s.idle)
-    step(f"Bluetooth module: {s.bluetooth_module or 'no answer'}", read)
+    read = await eventually(5, lambda: s.bluetooth_module_label is not None and s.idle)
+    step(f"Bluetooth module: {s.bluetooth_module_label or 'no answer'}", read)
     step(f"MAC address: {s.mac_address or 'none'}", s.mac_address is not None)
 
     s.read_clock()
@@ -285,8 +285,8 @@ async def run_usb(target: Target, folder: Path, changes: bool = True, say: Calla
         clocked = await eventually(5, lambda: s.clock is not None and s._clock_asked is None and s.idle)
         step(f"set the clock: {clock_difference(s.clock.offset_ms) if s.clock else 'no answer'}", clocked)
     s.read_bluetooth_module()
-    read = await eventually(5, lambda: s.bluetooth_module is not None and s.idle)
-    step(f"Bluetooth module: {s.bluetooth_module or 'no answer'}", read)
+    read = await eventually(5, lambda: s.bluetooth_module_label is not None and s.idle)
+    step(f"Bluetooth module: {s.bluetooth_module_label or 'no answer'}", read)
     await configure(s, changes, step)
     if changes:
         s.start_factory_test(2)

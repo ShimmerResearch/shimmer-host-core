@@ -7,11 +7,14 @@ import java.util.Map;
 
 import com.shimmerresearch.hostcore.Event;
 import com.shimmerresearch.hostcore.logandstream.Calibration;
+import com.shimmerresearch.hostcore.logandstream.If820Unsupported;
+import com.shimmerresearch.hostcore.logandstream.NamePlatform;
 
 /**
  * Words and numbers as every Capture app shows them (bindings/CAPTURE.md), so that the apps compare:
- * the factory test's result, percentages, sizes, a clock's difference, and the configuration
- * editor's names for the library's sensors.
+ * the factory test's result, percentages, sizes, a clock's difference, the Bluetooth module's label,
+ * the platform that wrote a name record, a module image chosen and why a module may not be updated,
+ * and the configuration editor's names for the library's sensors.
  */
 final class Text {
 
@@ -79,6 +82,63 @@ final class Text {
 			return String.format(Locale.ROOT, "%.1f MB", d / 1024 / 1024);
 		}
 		return String.format(Locale.ROOT, "%.2f GB", d / 1024 / 1024 / 1024);
+	}
+
+	/**
+	 * The Bluetooth module as a device's figures show it (bindings/CAPTURE.md, What each device
+	 * shows): the library's label for the text the module gave ({@code bluetoothModuleLabel}, C ABI
+	 * 48), or "not reported" for a module that gave none.
+	 */
+	static String bluetoothModuleShown(String label) {
+		return label == null ? "not reported" : label;
+	}
+
+	/**
+	 * What the event log says of the module once read: its label, then the module's own text in
+	 * brackets, left out where the module gave none or the label is that text.
+	 */
+	static String bluetoothModuleLogLine(String label, String text) {
+		String own = text == null ? "" : text.trim();
+		return label == null || own.isEmpty() || own.equals(label) ? "Bluetooth module: " + bluetoothModuleShown(label)
+				: "Bluetooth module: " + label + " (" + own + ")";
+	}
+
+	/**
+	 * The platform that wrote a name record, as the names view shows it ({@code getNamesPlatform}, C
+	 * ABI 47): "Shimmer3", "Shimmer3R", "Shimmer4 SDK" or "unknown"; null before a record is read.
+	 */
+	static String namePlatformName(NamePlatform platform) {
+		if (platform == null) {
+			return null;
+		}
+		switch (platform) {
+		case SHIMMER3:
+			return "Shimmer3";
+		case SHIMMER3R:
+			return "Shimmer3R";
+		case SHIMMER4_SDK:
+			return "Shimmer4 SDK";
+		default:
+			return "unknown";
+		}
+	}
+
+	/**
+	 * A module image once chosen: its name, its size and its CRC-32 in eight hex digits
+	 * ({@code If820Update.crc32}, C ABI 47), to check against the CRC the image's source gives.
+	 */
+	static String moduleImageLine(String name, long size, long crc32) {
+		return name + ", " + bytes(size) + ", CRC-32 " + String.format(Locale.ROOT, "%08x", crc32 & 0xFFFFFFFFL);
+	}
+
+	/**
+	 * Why a module may not be updated, as the app shows it: the library's words
+	 * ({@code getIf820Unsupported}), ending ": update the firmware first" where a firmware update
+	 * would allow it ({@code getIf820UnsupportedReason}, C ABI 47: not LogAndStream, or too old).
+	 */
+	static String moduleRefusalLine(String why, If820Unsupported reason) {
+		boolean mended = reason == If820Unsupported.NOT_LOGANDSTREAM || reason == If820Unsupported.FIRMWARE_TOO_OLD;
+		return mended ? why + ": update the firmware first" : why;
 	}
 
 	/**

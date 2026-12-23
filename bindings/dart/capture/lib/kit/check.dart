@@ -9,6 +9,7 @@ import 'dart:typed_data';
 import 'package:shimmer_host_core/logandstream.dart';
 import 'package:shimmer_host_core/shimmer_host_core.dart';
 
+import 'cards.dart';
 import 'clock.dart';
 import 'configure.dart';
 import 'device.dart';
@@ -56,10 +57,10 @@ bool csvIsWhole(File file, int rows) {
 /// one, start and stop logging and update the SD configuration file, the names, the SD card (a
 /// session downloaded with its companion files left on the card, then another with Consensys backup
 /// layout off, each data file with its event file, WAV and fingerprint file), the data-rate test,
-/// the factory test and its report, the Bluetooth module's version, the MAC, the clock read and set,
-/// the red LED twice, the clock drift and its file, the module's update (the recorded sensor only),
-/// disconnect, connect again. Without [changes], what changes a unit is left out. What failed, in
-/// words; empty if nothing did.
+/// the factory test and its report, the Bluetooth module's version by its label, the MAC, the clock
+/// read and set, the red LED twice, the clock drift and its file, the module's image chosen and its
+/// update (the recorded sensor only), disconnect, connect again. Without [changes], what changes a
+/// unit is left out. What failed, in words; empty if nothing did.
 Future<List<String>> runCheck(
   Target target,
   Directory folder, {
@@ -281,6 +282,14 @@ Future<List<String>> runCheck(
     'names: ${readProblem ?? (record == null ? '-' : '${NameField.values.map((x) => record.names[x]).join(', ')}${record.valid ? '' : ' (not valid)'}')}',
     readProblem == null || (!changes && readProblem.contains('not sent')),
   );
+  if (readProblem == null) {
+    // The platform that wrote the record read; the recorded sensor's is a Shimmer3R's.
+    final String? writtenBy = names.writtenBy;
+    step(
+      'names: ${writtenBy ?? 'no platform for the record read'}',
+      target.transport == Transport.recorded ? writtenBy == 'Written by: Shimmer3R' : writtenBy != null,
+    );
+  }
   if (changes && readProblem == null) {
     names.typed = {
       NameField.btClassic: 'Acme',
@@ -406,8 +415,21 @@ Future<List<String>> runCheck(
     }
   }
 
+  // The module by the library's label, and in the event log with its own text after it; the
+  // recorded sensor's is an IF820.
   await d.readBluetoothModule();
-  step('Bluetooth module: ${d.f.bluetoothModule ?? 'no answer'}', d.f.bluetoothModule != null);
+  final String? module = d.f.bluetoothModuleLabel;
+  final String moduleLogged = last('Bluetooth module: ') ?? '';
+  final bool anIf820 =
+      module != null &&
+      module.startsWith('IF820 v') &&
+      moduleLogged.startsWith('Bluetooth module: $module (CYW20820 ');
+  step(
+    'Bluetooth module: ${module ?? 'no answer'}',
+    module != null &&
+        moduleLogged.startsWith('Bluetooth module: $module') &&
+        (target.transport != Transport.recorded || anIf820),
+  );
   step('MAC address: ${d.f.macAddress ?? 'none'}', d.f.macAddress != null);
   await d.readClock();
   final clock = d.f.clock;
@@ -447,10 +469,13 @@ Future<List<String>> runCheck(
   f = d.figures();
   step('no errors${f.errors > 0 ? ': ${f.errors}, the last ${f.lastError ?? ''}' : ''}', f.errors == 0);
 
-  // The Bluetooth module's update: an image taken and verified; the module restarts, which ends the
-  // session. Never on a real unit from here.
+  // The Bluetooth module's update: an image chosen, taken and verified; the module restarts, which
+  // ends the session. Never on a real unit from here.
   if (changes && target.transport == Transport.recorded) {
     final image = Uint8List.fromList(List.generate(1300, (i) => (i * 7 + 3) & 0xFF));
+    // Chosen, the image is shown by its name, its size and the library's CRC-32 of it.
+    final String chosen = moduleImageChosen('if820.bin', image);
+    step('the module image chosen: $chosen', chosen == 'if820.bin, 1.3 KB, CRC-32 5d8caf24');
     final r = await d.updateModule(image);
     final ended = await eventually(5, () => d.f.ended);
     step(

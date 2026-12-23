@@ -95,12 +95,19 @@ import {
   calibrationFileKind,
   calibrationFileName,
   calibrationFileText,
+  cardCalibrationFileNameProblem,
+  cardCalibrationFileText,
   configurationImageName,
   configurationImageProblem,
   configurationReadVerdict,
   hexRows,
   INFOMEM_CALIBRATION_NOTE,
   readUsbIdentity,
+  bluetoothModuleShown,
+  bluetoothModuleLogLine,
+  namePlatformName,
+  moduleImageLine,
+  moduleRefusalLine,
   parseCalibrationFile,
   readBackVerdict,
   sdParent,
@@ -121,6 +128,7 @@ import {
   writeChecked,
 } from "./vendor/host-core/capture.js";
 import { SlotAccess, SmartDockSession } from "./vendor/host-core/smartdock.js";
+import { if820Crc32 } from "./vendor/host-core/if820.js";
 import {
   Configuration,
   DataRate,
@@ -312,6 +320,9 @@ let edit = null;
  * the device's. */
 let editIdentity = null;
 let editNotes = [];
+/** The docked unit's calibration file from its card, as the person gave it ({ name, bytes }): given
+ * to each configuration the page takes of the unit (C ABI 49); null with none. */
+let cardCalFile = null;
 /** How many bytes of the edit the firmware's checks changed, at the last Write; null before one. */
 let firmwareChecks = null;
 /** The event markers and audio view of the sensor connected: what the probes said, the markers and
@@ -415,6 +426,8 @@ function render() {
   // A file is opened by the library, with or without a sensor.
   $("btnMarkersOpen").disabled = lib === null;
   renderBase();
+  // The card's calibration file is a docked unit's: over Bluetooth the dump is read from the sensor.
+  $("btnCfgCalFile").hidden = !overUsb(s);
   if (edit && changedBytes() === 0) $("btnCfgWrite").disabled = true;
   if (!sdCard?.selected.size) $("btnSdDownload").disabled = true;
   const moduleWhy = moduleBlocked();
@@ -1040,8 +1053,7 @@ async function establish(link, how, usb, quiet, attemptState = null) {
     // cannot otherwise see. A sensor that does not answer costs a warning, not the connection.
     if (!usb) {
       try {
-        btVersion = (await s.readBluetoothModuleVersion()).trim() || "not reported";
-        log.log(`Bluetooth module: ${btVersion}`);
+        log.log(await readBluetoothModule(s));
       } catch (e) {
         if (attemptState?.abandoned || s !== session || s.state !== State.READY) throw e;
         btVersion = "not read";
@@ -1100,9 +1112,9 @@ async function identifyOverUsb(s) {
   if (s !== session || s.state !== State.READY) throw new Error("the link was lost while the sensor was identified");
   // A base's slot keeps its own label: which slot it is matters more than the name the unit holds.
   usbName = /^base slot/.test(s.link.name) ? null : id.name;
-  btVersion = id.bluetooth ?? "not read";
+  btVersion = id.bluetoothLabel ?? "not read";
   if (id.name) log.log(`Shimmer name: ${id.name}`);
-  if (id.bluetooth) log.log(`Bluetooth module: ${id.bluetooth}`);
+  if (id.bluetooth) log.log(bluetoothModuleLogLine(id.bluetooth === "not reported" ? null : id.bluetoothLabel, id.bluetooth));
   if (id.battery) {
     $("idBatt").textContent = id.battery;
     $("idBatt").title = `Read at ${new Date().toLocaleTimeString()}`;
@@ -1252,6 +1264,7 @@ async function finish() {
   edit?.close();
   edit = null;
   editNotes = [];
+  cardCalFile = null;
   renderConfig();
   renderCalibration();
   showImageBanner(null);
@@ -2078,11 +2091,20 @@ function updateConnStrip() {
 
 $("btnBtVersion").addEventListener("click", () =>
   step("reading the Bluetooth module's version", async (s) => {
-    btVersion = (await s.readBluetoothModuleVersion()).trim() || "not reported";
+    const line = await readBluetoothModule(s);
     showSensor();
-    log.log(`Bluetooth module: ${btVersion}`);
+    log.log(line);
   }),
 );
+
+/** Reads the module's version text and keeps the library's label for it (bindings/CAPTURE.md,
+ * "What each device shows"). Returns the event log's line. */
+async function readBluetoothModule(s) {
+  const text = await s.readBluetoothModuleVersion();
+  const label = s.protocol.bluetoothModuleLabel(text);
+  btVersion = bluetoothModuleShown(label);
+  return bluetoothModuleLogLine(label, text);
+}
 
 // ---------------------------------------------------------------------------
 // The Bluetooth module's update (bindings/CAPTURE.md)
@@ -2094,7 +2116,7 @@ function moduleBlocked() {
   if (!s) return "not connected";
   if (overUsb(s) || !s.link.moduleUpdate) return "only over BLE";
   const why = s.identity ? s.protocol.if820Unsupported() : "not connected";
-  if (why !== null) return why;
+  if (why !== null) return s.identity ? moduleRefusalLine(why, s.protocol.if820UnsupportedReason()) : why;
   return moduleImage ? null : "pick the module's image first";
 }
 
@@ -2110,7 +2132,7 @@ function showModuleResult(r) {
 
 async function takeModuleImage(name, bytes) {
   moduleImage = { name, bytes };
-  $("modulePill").textContent = `${name}, ${fmtBytes(bytes.length)}`;
+  $("modulePill").textContent = moduleImageLine(name, bytes.length, if820Crc32(lib, bytes));
   $("modulePill").className = "pill";
   render();
 }
@@ -2653,6 +2675,8 @@ function takeNames() {
   const stock = r && session ? NAME_INPUTS.every(([field, , key]) => r[key] === session.protocol.stockName(field)) : false;
   $("namesPill").textContent = !r ? "not read" : !r.valid ? "not valid: the sensor uses its stock names" : stock ? "the stock names" : "the sensor's own names";
   $("namesPill").className = "pill" + (r ? (r.valid ? " on" : " warn") : "");
+  const writtenBy = r && session ? namePlatformName(session.protocol.namesPlatform) : null;
+  $("namesPlatform").textContent = writtenBy === null ? "" : `Written by: ${writtenBy}`;
   renderNames();
 }
 
@@ -2886,9 +2910,46 @@ function takeEdit() {
   edit = session?.identity ? session.editConfiguration() : null;
   editIdentity = null;
   editNotes = [];
+  giveCardCalibration(edit);
   renderConfig();
   takeCalibrations();
 }
+
+/** Gives a docked unit's configuration the calibration file the person gave from its card (C ABI
+ * 49), and logs what it took: so that a range change writes the unit's own calibration, not the
+ * range's default. The blocks of the ranges in use take the file's records, as an edit. */
+function giveCardCalibration(c) {
+  if (c === null || cardCalFile === null || !overUsb(session)) return;
+  const taken = c.applyCalibrationDump(cardCalFile.bytes);
+  const text = cardCalibrationFileText(cardCalFile.name, taken);
+  if (taken > 0) log.log(text);
+  else log.warn(text);
+}
+
+// The card's calibration file, for a docked unit: the unit's card is a drive on this computer, and
+// the file is /Calibration/calib_<the last four hex digits of its MAC>. It is kept, and given again
+// to each configuration taken afresh (Revert, Read from device, Load .bin). Nothing is written back.
+$("btnCfgCalFile").addEventListener("click", () => $("fileCfgCalFile").click());
+$("fileCfgCalFile").addEventListener("change", async (e) => {
+  const file = e.target.files?.[0];
+  e.target.value = "";
+  if (!file || !overUsb(session) || !edit) return;
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const named = cardCalibrationFileNameProblem(file.name, session.macAddress);
+  if (named !== null) {
+    log.warn(named);
+    showToast(named, "warn");
+  }
+  cardCalFile = { name: file.name, bytes };
+  const taken = edit.applyCalibrationDump(bytes);
+  const text = cardCalibrationFileText(file.name, taken);
+  if (taken > 0) log.log(text);
+  else {
+    log.warn(text);
+    showToast(text, "warn");
+  }
+  renderConfig();
+});
 
 /** A label of the Java driver's, some of which are HTML. */
 
@@ -3159,6 +3220,7 @@ function loadImage(name, bytes) {
   edit.close();
   edit = next;
   editNotes = [];
+  giveCardCalibration(edit);
   $("cfgStopped").hidden = true;
   showImageBanner(null);
   renderConfig();

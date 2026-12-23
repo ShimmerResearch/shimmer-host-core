@@ -23,6 +23,9 @@ Common to them, here:
 - A link that is lost (the device out of range or switched off) is reconnected by the host, a new
   link to the same device each try: a ``Reconnector``, made when it is lost, says when to start each
   try, when to release one that overran, and when to give up (``ReconnectPolicy``).
+- How fast a device's clock runs against this host's: a ``ClockDriftMonitor`` is given each reading
+  of the device's clock, fits the drift in ppm, and tells this host's clock being set from the
+  device's clock stepping (``ClockDriftEvent``, ``ClockDriftReading``).
 - A Shimmer, a dock, a base or a Verisense with no hardware: ``RecordedSensor``, the library's
   recorded sensor, answers from the conformance traces it is given, and keeps what a device keeps
   across the links (``TraceSensor``) a host opens to it; its test hooks hold, fail, push and drop.
@@ -34,6 +37,9 @@ Common to them, here:
 - Bluetooth LE through bleak (``pip install shimmer-host-core[ble]``): ``BleLink`` reaches a
   device by the serial services (``GattProfile``s) it is given, and ``matches_name`` and
   ``shown_name`` read the names a scan gives.
+- A serial port through pyserial (``pip install shimmer-host-core[serial]``): ``SerialLink`` is a
+  paired device's Bluetooth Classic port, and ``UsbSerialLink`` a USB port that speaks the dock
+  protocol (``shimmer_host_core.serial``).
 
 ``library_version()`` says which library is loaded; ``python -m shimmer_host_core`` says where from.
 """
@@ -41,6 +47,7 @@ Common to them, here:
 from . import _native
 from .ble import BleLink, GattProfile, matches_name, shown_name
 from .clock import monotonic_ms, wall_ms
+from .clock_drift import ClockDriftEvent, ClockDriftEventKind, ClockDriftMonitor, ClockDriftReading
 from .events import Battery, Event, EventType, Output, State
 from .factory_test_report import FactoryTestOutcome, FactoryTestReport, FactoryTestVerdict, FailedTest, TestResult
 from .file_records import FileRecords
@@ -53,6 +60,7 @@ from .reconnect import (
     Reconnector,
 )
 from .recorded_sensor import HeldReplies, RecordedSensor, RecordedUpdateChannel, TraceSensor
+from .serial import SerialLink, UsbSerialLink
 from .setting import Setting, SettingOption
 
 
@@ -65,6 +73,10 @@ __all__ = [
     "AbandonReason",
     "Battery",
     "BleLink",
+    "ClockDriftEvent",
+    "ClockDriftEventKind",
+    "ClockDriftMonitor",
+    "ClockDriftReading",
     "Event",
     "EventType",
     "FactoryTestOutcome",
@@ -82,11 +94,13 @@ __all__ = [
     "Reconnector",
     "RecordedSensor",
     "RecordedUpdateChannel",
+    "SerialLink",
     "Setting",
     "SettingOption",
     "State",
     "TestResult",
     "TraceSensor",
+    "UsbSerialLink",
     "library_version",
     "matches_name",
     "monotonic_ms",

@@ -34,6 +34,7 @@ export function NamesView(props: { device: Device | null; card: NamesCard | null
           <Button title="Restore the stock names" kind="plain" onPress={() => void card.restoreStock()} blocked={blocked} />
           <Button title="Reboot on disconnect" kind="plain" onPress={() => void card.armReboot()} blocked={d.usbBlocks('reboot') ?? blocked} />
         </Buttons>
+        {card.writtenBy !== null ? <Muted>Written by: {card.writtenBy}</Muted> : null}
         {r ? (
           <Text style={{ color: r.complete ? t.ok : t.err }}>
             {r.what}: {r.message}

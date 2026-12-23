@@ -26,7 +26,7 @@ export function ModuleView(props: { device: Device | null }) {
       if (copy.status !== 'success') throw new Error(copy.copyError);
       const bytes = await readBytes(decodeURIComponent(copy.localUri.replace(/^file:\/\//, '')));
       setImage({ name: file.name ?? 'image.bin', bytes });
-      d?.say(LogLevel.INFO, `the module's image: ${file.name}, ${fmtBytes(bytes.length)}`);
+      d?.say(LogLevel.INFO, `the module's image: ${d.moduleImageLine(file.name ?? 'image.bin', bytes)}`);
     } catch (e) {
       if (isErrorWithCode(e) && e.code === errorCodes.OPERATION_CANCELED) return;
       d?.say(LogLevel.ERROR, `the image was not read: ${errorText(e)}`);
@@ -54,7 +54,7 @@ export function ModuleView(props: { device: Device | null }) {
     <View>
       <Section
         title={`Bluetooth module: ${d.target.name}`}
-        right={<Pill text={f.updatingModule ? 'updating' : r ? (r.complete ? 'taken: the module restarts' : r.cancelled ? 'cancelled' : 'not updated') : image ? `${image.name}, ${fmtBytes(image.bytes.length)}` : 'no image'} tone={r ? (r.complete ? 'on' : r.cancelled ? '' : 'err') : ''} />}>
+        right={<Pill text={f.updatingModule ? 'updating' : r ? (r.complete ? 'taken: the module restarts' : r.cancelled ? 'cancelled' : 'not updated') : image ? d.moduleImageLine(image.name, image.bytes) : 'no image'} tone={r ? (r.complete ? 'on' : r.cancelled ? '' : 'err') : ''} />}>
         <Row label="Version" value={f.bluetoothModule ?? 'not read'} />
         <Buttons why={[why]}>
           <Button title="Read version" kind="plain" onPress={() => void d.readBluetoothModule()} blocked={d.ready ? null : `the device is ${f.state}`} />

@@ -283,8 +283,10 @@ public class DeviceJvmTest {
 	@Test
 	public void theNamesAreReadPreviewedWrittenAndTheStockOnesRestored() {
 		NamesCard names = new NamesCard(mDevice);
+		assertNull("before a record is read", names.writtenBy());
 		assertEquals(null, names.read());
 		assertEquals("the stock names", names.describe());
+		assertEquals("Written by: Shimmer3R", names.writtenBy());
 		names.typed = new Names("Acme", "AcmeBLE", "Acme", "Acme Health Ltd.");
 		assertEquals("Acme-2F31-BT", names.check(Names.BT_CLASSIC).preview);
 		assertEquals("Acme 2F31", names.check(Names.USB_PRODUCT).preview);
@@ -507,12 +509,57 @@ public class DeviceJvmTest {
 	}
 
 	@Test
+	public void theBluetoothModuleIsShownByTheLibrarysLabelAndLoggedWithItsOwnTextAfterIt() {
+		assertTrue(FiguresText.chosen(mDevice.figures()), FiguresText.chosen(mDevice.figures()).contains("Bluetooth module    not read"));
+		assertTrue(String.join("\n", mLog), mDevice.readBluetoothModule());
+		DeviceFigures f = mDevice.figures();
+		assertEquals("IF820 v1.4.16.16", f.bluetoothModuleLabel);
+		assertEquals("CYW20820 app=v01.04.16.16, stack=0x00000000, protocol=0x0104, hardware=0xf1", f.bluetoothModule);
+		assertTrue(FiguresText.chosen(f), FiguresText.chosen(f).contains("Bluetooth module    IF820 v1.4.16.16" + System.lineSeparator()));
+		String line = "Bluetooth module: IF820 v1.4.16.16 (CYW20820 app=v01.04.16.16, stack=0x00000000, protocol=0x0104, hardware=0xf1)";
+		boolean logged = false;
+		for (String entry : mLog) {
+			logged |= entry.endsWith(line);
+		}
+		assertTrue(String.join("\n", mLog), logged);
+	}
+
+	/** A Shimmer3R on LogAndStream before v1.01.022: the library's refusal, and that a firmware update would mend it. */
+	@Test
+	public void aModuleThatAFirmwareUpdateWouldAllowIsRefusedSayingSo() throws Exception {
+		File traces = new File(System.getProperty("shimmer.traces"));
+		String trace = new String(CsvFiles.readAll(new File(traces, "shimmer3r_session.trace")), StandardCharsets.UTF_8);
+		Device old = new Device(RecordedSensor.NAME, new RecordedSensor(Collections.singletonList(trace)), new Device.Listener() {
+			@Override
+			public void onLog(LogEntry entry) {
+				mLog.add(entry.line());
+			}
+
+			@Override
+			public void onSample(double[] values) {
+			}
+		});
+		try {
+			assertTrue(String.join("\n", mLog), old.connect());
+			assertEquals("the module update needs LogAndStream v1.01.022 or later on the sensor: update the firmware first",
+					old.moduleUpdateBlocked());
+			assertNull(old.updateModule(new byte[16]));
+		} finally {
+			old.disconnect();
+		}
+		// The app's own reasons stand as they are.
+		assertEquals("not connected and READY", old.moduleUpdateBlocked());
+	}
+
+	@Test
 	public void theBluetoothModuleTakesAnImageInWritesOf512BytesAndRestarts() {
 		assertEquals(null, mDevice.moduleUpdateBlocked());
 		byte[] image = new byte[1300];
 		for (int i = 0; i < image.length; i++) {
 			image[i] = (byte) (i * 7 + 3);
 		}
+		assertEquals("if820.bin, 1.3 KB, CRC-32 5d8caf24", ModuleUpdate.imageLine("if820.bin", image));
+		assertEquals("empty.bin, 0 B, CRC-32 00000000", ModuleUpdate.imageLine("empty.bin", new byte[0]));
 		ModuleUpdate.Result r = mDevice.updateModule(image);
 		assertNotNull(r);
 		assertTrue(r.describe(), r.complete);

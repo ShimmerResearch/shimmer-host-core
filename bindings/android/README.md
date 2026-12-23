@@ -15,7 +15,7 @@ imports):
 | Verisense | `com.shimmerresearch.hostcore.verisense` |
 | NeuroLynQ: the Span and its nodes | `com.shimmerresearch.hostcore.neurolynq` |
 | A Shimmer3R's Bluetooth module (IF820) | `com.shimmerresearch.hostcore.if820` |
-| What more than one family uses (`Event`, `State`, `Reconnector`, `RecordedDevice`, ...) | `com.shimmerresearch.hostcore` |
+| What more than one family uses (`Event`, `State`, `Reconnector`, `ClockDriftMonitor`, `RecordedDevice`, ...) | `com.shimmerresearch.hostcore` |
 
 An event's family value comes from that family's class: `DeviceStatus.of(event)` for a STATUS,
 `SdResult.of(event)` for an SD_RESULT, `SmartDockResult.of(event)`, `SpanResult.of(event)` and so on.
@@ -128,6 +128,17 @@ input's edges, each with its own time) and a Shimmer3R's audio recording:
   version, build)` say whether an image is an update for the module and when the module runs it;
   and `getIf820Unsupported(testBuild)` and `getIf820UnsupportedReason(testBuild)` refuse a test
   build's image to a Shimmer3R before LogAndStream v1.01.027 (`BUILD_NOT_REPORTED`).
+- **C ABI 49,** shared with the Java binding: `Configuration.applyCalibrationDump(bytes)` gives a
+  docked unit's configuration its card's calibration file (`Calibration/calib_<the MAC's last four
+  hex digits>`), so a range change writes the unit's own calibration for the new range, and returns
+  how many records it took; `setCalibrationForRange(sensorId, range, offset, sensitivity, alignment,
+  calibTimeMs)` types a sensor's calibration for any of its ranges; and `getCalibrationDump()` is the
+  dump to write back to the card after a docked write, null until one was given. Android has no USB
+  link yet, so it has no docked configuration to give one to.
+- **C ABI 50,** shared with the Java binding: `ClockDriftMonitor` measures how fast a device's
+  clock runs against the phone's. `add(hostS, deviceS, roundTripMs, monotonicMs)` takes each
+  reading of the device's clock and says whether it showed the phone's clock being set or the
+  device's clock stepping; the fit is in ppm. `bindings/java/README.md` has the rest.
 - **C ABI 51,** shared with the Java binding: `VerisenseSession.query(query, nowMs)` asks a Verisense
   for its status, its clock or its BLE link's parameters, or for a faster BLE link, and
   `setTime(timeMs, nowMs)` sets its clock. Each ends with one VERISENSE_QUERY_RESULT.
@@ -297,7 +308,9 @@ the app does.
   last sample and stalled, battery, link lost, errors, data rate, hardware and firmware), then the
   battery's volts, percent and charger, the status's flags, the red LED, whether the firmware has
   the event markers and audio recording (yes, no, or not asked yet), the status's two audio flags
-  (Recording audio, Audio fault) where it records audio, the MAC, the Bluetooth module's version,
+  (Recording audio, Audio fault) where it records audio, the MAC, the Bluetooth module by the
+  library's label for the text read (`bluetoothModuleLabel`: `IF820 v1.4.18.18`, or `not reported`
+  for a module that gave none; the log's line has the module's own text after it, in brackets),
   the clock with its difference from the phone's, the drift and the last factory test.
 - **Commands:** start and stop with the plot (each button or TTL edge and each loss of edges the
   device sends while it streams drawn on it as a dashed line in its input's colour, with the
@@ -312,7 +325,9 @@ the app does.
   (`Android/data/com.shimmerresearch.hostcore.capture/files/`, which a computer also reaches
   over USB), each file shared from the app.
 - **The configuration editor, calibration, the event markers and audio, the names and the SD
-  card**, each a section of the screen, as `CAPTURE.md` describes them. Write makes the firmware's
+  card**, each a section of the screen, as `CAPTURE.md` describes them. Once the names are read,
+  the names view says which platform wrote the record (`getNamesPlatform`: `Written by: Shimmer3R`),
+  whether the record is valid or not. Write makes the firmware's
   own checks on the edit first and shows how many bytes they changed, and asks before writing an
   Audio Recording that keeps raw audio where the device's does not already. The firmware is asked
   at READY whether it has the event markers and records audio; where it has them the markers are
@@ -374,16 +389,19 @@ the app does.
   link the tests drop; never on a phone, and never over BLE.
 - **The Bluetooth module's update** over the app's BLE link: `GattLink` reaches the IF820's OTA
   service on the same connection, and `ModuleUpdate` runs the binding's `If820Update` over it. The
-  image is picked with the system's file picker; nothing is bundled.
+  image is picked with the system's file picker; nothing is bundled. Once picked it is shown by its
+  name, its size and its CRC-32 (`If820Update.crc32`: `if820.bin, 1.3 KB, CRC-32 5d8caf24`), to
+  check against the CRC the image's source gives. Where the library says the module may not be
+  updated and a firmware update would allow it (`getIf820UnsupportedReason`: not LogAndStream, or
+  LogAndStream too old), its reason ends `: update the firmware first`.
 
 The app's `LogAndStreamSession` calls `query`, which asks the protocol on its own thread what the
-session keeps no copy of: the name record, a name's preview, an SD file's backup path, why the
-module may not be updated, a configuration to edit, the firmware's checks made on one.
+session keeps no copy of: the name record and the platform that wrote it, a name's preview, an SD
+file's backup path, the Bluetooth module's label, why the module may not be updated, a
+configuration to edit, the firmware's checks made on one.
 
 **Not here yet,** of what `CAPTURE.md` asks:
 
-- **Several devices at once:** the app connects one, as a phone's screen has room for one device's
-  figures; another is connected once the first is disconnected.
 - **Bluetooth Classic and USB, and a multi-slot base:** the AAR has the dock protocol
   (`DockProtocol`, C ABI 17) and the base's (`SmartDockProtocol`, C ABI 18), their traces replayed
   by the instrumented tests, but reaching a Shimmer3R's USB-C port or a base needs a USB serial

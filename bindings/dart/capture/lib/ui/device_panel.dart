@@ -322,7 +322,7 @@ class _Details extends StatelessWidget {
     if (audio != null) rows.add(('Audio', audio));
     rows.add(('Firmware has', 'event markers: ${asked(f.eventChannel)}; audio recording: ${asked(f.audio)}'));
     rows.add(('MAC address', f.macAddress ?? '-'));
-    if (f.bluetoothModule != null) rows.add(('Bluetooth module', f.bluetoothModule!.trim()));
+    if (f.bluetoothModuleLabel != null) rows.add(('Bluetooth module', f.bluetoothModuleLabel!));
     final c = f.clock;
     if (c != null) {
       final device = DateTime.fromMillisecondsSinceEpoch(c.deviceMs.round()).toLocal();
