@@ -1021,10 +1021,10 @@ pub enum Source {
     SdDataFile,
 }
 
-/// Why a file logged with SD sync is refused. Synchronising several nodes' logs is not released in
-/// this library; Consensys imports these files.
+/// Why a file logged with SD sync is refused. Synchronising several nodes' logs is not in this
+/// library; Consensys PRO imports these files.
 pub const SD_SYNC_NOT_SUPPORTED: &str = "this SD data file was logged with SD sync (nodes \
-    synchronised while logging), which this library does not support; import it with Consensys";
+    synchronised while logging), which this library does not support; import it with Consensys PRO";
 
 /// SdTimestampAnchor.firstTsOffsetFromInitialTsTicks (DEV-1095): what to deduct from each record's
 /// unwrapped timestamp, with the header's initial timestamp added, so that the records land on

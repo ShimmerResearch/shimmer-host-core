@@ -1277,9 +1277,9 @@
  * record the firmware never stamped, or bytes at the end that are not a whole record; and ERROR
  * for a file this library does not read: one from unsupported hardware or firmware, one whose
  * header is cut short, and one logged with SD sync (several nodes synchronised while logging),
- * which is not supported; Consensys imports those. After an ERROR the reader takes nothing more.
- * A SAMPLE's event_packet is the record as the file holds it. One reader per file: each file of
- * a session carries its own header and clocks.
+ * which is not supported; Consensys PRO imports those. After an ERROR the reader takes nothing
+ * more. A SAMPLE's event_packet is the record as the file holds it. One reader per file: each
+ * file of a session carries its own header and clocks.
  *
  * SD sessions (ABI 19). A ShimmerLogAndStreamSdSession reads the files of one logging session (000, 001, ...:
  * the firmware opens a new one every hour of sampling) one after another as one recording, as

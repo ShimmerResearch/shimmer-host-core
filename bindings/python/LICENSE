@@ -1,0 +1,51 @@
+Shimmer Hardware Licence (LicenseRef-Shimmer-Hardware)
+
+Copyright (c) 2026, Shimmer Research, Ltd. All rights reserved.
+
+In this licence:
+
+ * "Shimmer Device" means a hardware product designed or manufactured by or for Shimmer Research,
+   Ltd., including Shimmer3, Shimmer3R, Verisense, NeuroLynQ nodes and Spans, and Shimmer docks.
+ * "Software" means the source code, object code, libraries, language bindings and packages, header
+   files, interface definitions, build scripts, tools, examples, documentation and data files
+   distributed with this licence, and any part, copy or modified version of them.
+
+Redistribution and use of the Software in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+
+ 1. Redistributions of source code must retain the above copyright notice, this list of conditions
+    and the following disclaimer.
+
+ 2. Redistributions in binary form must reproduce the above copyright notice, this list of
+    conditions and the following disclaimer in the documentation and/or other materials provided
+    with the distribution.
+
+ 3. Neither the name of Shimmer Research, Ltd. nor the names of its contributors may be used to
+    endorse or promote products derived from the Software without specific prior written
+    permission.
+
+ 4. The Software, with or without modification, may be used only with a Shimmer Device. In
+    particular:
+    (a) it may be used to develop, build, test, simulate or evaluate software intended for use with
+        a Shimmer Device, with or without a device present;
+    (b) it may be used to read, convert or analyse data recorded by a Shimmer Device, on any
+        computer, without the device present;
+    (c) it must not be used, in whole or in part, to communicate with, configure or read data from
+        any device that is not a Shimmer Device, including a device that implements or imitates a
+        Shimmer Device's protocols.
+    This condition does not restrict other software distributed or used alongside the Software,
+    nor the data produced with it.
+
+ 5. Any part of the Software that is provided only in binary form must not be reverse engineered,
+    decompiled or disassembled, except to the extent that applicable law expressly permits.
+
+THE SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR
+IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND
+FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR
+CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER
+IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF
+THE USE OF THE SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+Third-party components distributed with the Software keep their own licences.
