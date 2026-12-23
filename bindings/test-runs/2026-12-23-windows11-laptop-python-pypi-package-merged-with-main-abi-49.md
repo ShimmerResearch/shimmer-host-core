@@ -31,3 +31,19 @@ The 18 skips are the ones that need pandas (10) or PySide6 (8). The suite holds 
   `tests/logandstream/sd_data_file.rs` asserts; CI runs the Rust suites on the merge.
 - **The wheel's build.** Nothing the wheel's build reads changed in the merge.
 - **`release-python.yml`.** GitHub cannot start it until it is on `main`.
+
+## Later the same day: merged with `main` again, at C ABI 50
+
+`main` moved to `259db671`, the clock-drift monitor in every binding (DEV-1833, C ABI 50), and
+conflicted in the same two cells of `bindings/TESTED.md`. Both sides' entries are kept again. At
+the merge, `b5ccb367`, on the same laptop and toolchains:
+
+| Check | Result |
+|---|---|
+| The core, `cargo build --release --lib` | built, no warnings |
+| Python `pytest`, the whole suite | 783 passed, 18 skipped |
+| `tools/check_docs.py` | 53 files, 0 errors |
+
+The skips are the same: pandas (10) and PySide6 (8). The suite now holds `main`'s
+`test_clock_drift.py` as well. `cargo test`, clippy and the wheel's build did not run, for the
+reasons above.
