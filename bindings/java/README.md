@@ -20,14 +20,42 @@ One package for each product family, and the root package for what more than one
 - **The root package:** `Event`, `Output`, `Channel`, `State` (a device's state), `Battery`,
   `FieldRecord` (a record of named fields), `Setting` and `SettingOption` (a setting and its
   choices), `FactoryTestReport`, `FileRecords`, `Reconnector` with `ReconnectPolicy` and
-  `ReconnectAction`, `RecordedDevice` (the recorded sensor) and `NativeLibraryCheck`. It imports no
-  family.
+  `ReconnectAction`, `ClockDriftMonitor` with `ClockDriftEvent`, `ClockDriftEventKind` and
+  `ClockDriftReading`, `RecordedDevice` (the recorded sensor) and `NativeLibraryCheck`. It imports
+  no family.
 - **`com.shimmerresearch.hostcore.internal`:** `NativeLibrary`, the JNA interface to the C ABI. It is
   public only so that each family's package reaches it. It is not the binding's API, and it changes
   with the C ABI.
 - **No family imports another.** A Shimmer in a Base6 is reached by a `SmartDockProtocol` on the
   base's command port and a `DockProtocol` on the port the base routes the slot to, each from its
   own package.
+
+C ABI 50 adds the clock drift: how fast a device's clock runs against the host's, measured over a
+live link. A `ClockDriftMonitor` has no I/O and no timers of its own: `new ClockDriftMonitor()`
+takes the library's thresholds, and `new ClockDriftMonitor(deviceStepS, hostStepS)` the host's, in
+seconds. The host reads the device's clock every so often and gives each reading to
+`add(hostS, deviceS, roundTripMs, monotonicMs)`. `hostS` is its wall clock at the middle of the
+read's round trip and `deviceS` the device's clock, both in seconds since the Unix epoch.
+`roundTripMs` is the read's round trip and `monotonicMs` its monotonic clock, both in milliseconds.
+`getPpm()` is the least-squares slope of device less host against the host's time, positive for a
+device that runs fast, and null until the series has two readings at different times.
+`getElapsedMinutes()` is the time the series spans. `add` returns a `ClockDriftEvent`: its `kind`,
+a `ClockDriftEventKind`, says what the reading showed, and its `stepS` by how many seconds, 0 for
+none. `READING` is one more reading in the series. `HOST_STEP` is the host's wall clock being set
+(NTP), seen as it and the monotonic clock disagreeing about the time since the last reading by more
+than 0.5 s. The series then starts again from that reading, and `getHostSteps()` counts it.
+`DEVICE_STEP` is the offset moving by more than 1 s between readings, so the device's clock
+stepped: `getDeviceSteps()` counts it, and the reading stays in the series. A host that writes the
+device's clock calls `rebaseline()`, which drops the readings and keeps the counts, as the write
+moves the offset; `reset()` drops both, for a new measurement. `getReadings()` is the series,
+oldest first, each a `ClockDriftReading` (`hostS`, `deviceS`, `roundTripMs`, `monotonicMs`, and
+`offsetS`, device less host). `csvRows(metadata)` gives it as the rows of a CSV file, without line
+endings: a `# name: value` row for each entry of the `metadata` map in its order, then the names,
+then a row per reading. `csvRows()`, or a null map, gives no metadata rows; a value is turned to
+text with `String.valueOf`, and its line breaks become one space. `close()` frees the monitor, and
+a call after it throws `IllegalStateException`.
+*Added in C ABI 50 (DEV-1833). Tests: `src/test/java/com/shimmerresearch/hostcore/Abi50Test.java`.
+Not run on a device: it needs none.*
 
 ## Imports
 

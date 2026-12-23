@@ -34,7 +34,8 @@ namespace's name.
   `State`, `Channel`, `Format` and `Battery`; `FactoryTestOutcome` and `FactoryTestVerdict`;
   `Setting` and `SettingOption`; the link (`ILink`, `IKeepAliveLink`, `SerialLink`) and its
   module update channel (`IUpdateChannel`, `UpdateChannelException`); `Reconnector`, its policy,
-  actions and outcomes; the recorded sensor (`RecordedDevice`, `RecordedSensor`);
+  actions and outcomes; `ClockDriftMonitor`, with `ClockDriftEvent`, `ClockDriftEventKind` and
+  `ClockDriftReading`; the recorded sensor (`RecordedDevice`, `RecordedSensor`);
   `FactoryTestReport` and `ReportFields`; `FileRecords`.
 - **`.LogAndStream`:** `LogAndStreamProtocol`; `ShimmerSession` and its results; `DockProtocol`;
   `Configuration`; `SdDataFile`, `SdSession` and `SdCompanionKind`; `StreamResume` and
@@ -76,6 +77,7 @@ it uses `.LogAndStream`.
 | `VerisenseCalibration` | A Verisense's calibration blob, read or seeded as the firmware seeds it: its header, blocks, each sensor's calibration at a range, its bytes and CRC |
 | `If820Update` | A Shimmer3R's IF820 update over BLE, as steps for the link to take |
 | `Reconnector`, `ReconnectPolicy` | Reconnecting after a lost link: when each try is due, when one has overrun, and when to give up, as actions for the host to take; and, once back, what to send to put back what was running (`StreamResume.Plan`, in `.LogAndStream`) |
+| `ClockDriftMonitor` | The clock drift (C ABI 50): how fast a device's clock runs against the host's over a live link, fitted from the readings of the device's clock the host gives it, with the host's clock being set and the device's clock stepping told apart; the readings, and their CSV rows |
 | `ShimmerSession` | The host (`bindings/HOST.md`'s session): one device on one link, every command a task that completes with its result |
 | `ILink`, `IUpdateChannel` | The link a session runs over, and the Bluetooth module's update channel beside it (`bindings/HOST.md`) |
 | `SerialLink` | Bluetooth Classic: the serial port the OS makes for a paired device (`System.IO.Ports`), or any byte stream |
@@ -261,6 +263,33 @@ leaves an SD log running, so a stream comes back as a stream, and as stream and 
 status read after the reconnect says the log ended too; the "after" values are null where unknown,
 and an overload takes the `DeviceStatus` read, null for none, when a second log is never started
 on a guess. `ShimmerSession` does not reconnect on its own yet.
+
+C ABI 50 adds the clock drift: how fast a device's clock runs against the host's, measured over a
+live link. A `ClockDriftMonitor` has no I/O and no timers of its own: `new ClockDriftMonitor()`
+takes the library's thresholds, and `new ClockDriftMonitor(deviceStepS, hostStepS)` the host's, in
+seconds. The host reads the device's clock every so often and gives each reading to
+`Add(hostS, deviceS, roundTripMs, monotonicMs)`. `hostS` is its wall clock at the middle of the
+read's round trip and `deviceS` the device's clock, both in seconds since the Unix epoch.
+`roundTripMs` is the read's round trip and `monotonicMs` its monotonic clock
+(`Library.MonotonicMs`), both in milliseconds. `Ppm` is the least-squares slope of device less host
+against the host's time, positive for a device that runs fast, and null until the series has two
+readings at different times. `ElapsedMinutes` is the time the series spans. `Add` returns a
+`ClockDriftEvent`: its `Kind`, a `ClockDriftEventKind`, says what the reading showed, and its
+`StepS` by how many seconds, 0 for none. `Reading` is one more reading in the series. `HostStep` is
+the host's wall clock being set (NTP), seen as it and the monotonic clock disagreeing about the
+time since the last reading by more than 0.5 s. The series then starts again from that reading, and
+`HostSteps` counts it. `DeviceStep` is the offset moving by more than 1 s between readings, so the
+device's clock stepped: `DeviceSteps` counts it, and the reading stays in the series. A host that
+writes the device's clock calls `Rebaseline`, which drops the readings and keeps the counts, as the
+write moves the offset; `Reset` drops both, for a new measurement. `Readings` is the series, oldest
+first, as `ClockDriftReading` records (`HostS`, `DeviceS`, `RoundTripMs`, `MonotonicMs`, and
+`OffsetS`, device less host). `CsvRows(metadata)` gives it as the rows of a CSV file, without line
+endings: a `# name: value` row for each pair of `metadata`, null for none, then the names, then a
+row per reading. A metadata value is turned to text in the invariant culture, and its line breaks
+become one space. `Dispose` frees the monitor, and a call after it throws
+`ObjectDisposedException`.
+*Added in C ABI 50 (DEV-1833). Tests: `tests/ShimmerResearch.HostCore.Tests/Abi50Tests.cs`. Not run
+on a device: it needs none.*
 
 C ABI 26 adds the bytes the protocol last read, for a host with its own device model:
 `LogAndStreamProtocol.CalibrationDump`, the device's calibration dump as the handshake or the

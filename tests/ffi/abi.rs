@@ -1508,7 +1508,7 @@ fn the_handshake_checksum_mode_is_set_and_a_mode_above_2_refused() {
 
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_host_core_abi_version(), 49);
+    assert_eq!(shimmer_host_core_abi_version(), 50);
     assert_eq!(
         text(shimmer_host_core_version()),
         env!("CARGO_PKG_VERSION")
@@ -9340,7 +9340,7 @@ fn the_header_gives_the_abi_47_codes_the_library_uses() {
     ] {
         assert_eq!(number(name), i64::from(code), "{}", name);
     }
-    assert_eq!(number("SHIMMER_HOST_CORE_ABI_VERSION"), 49);
+    assert_eq!(number("SHIMMER_HOST_CORE_ABI_VERSION"), 50);
 }
 
 /// A host replaces an ExG register bank in the configuration handle it is editing, which keeps

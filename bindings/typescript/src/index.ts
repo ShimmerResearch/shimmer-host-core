@@ -32,9 +32,10 @@
  * every protocol gives (`State`, `EventType`, `Event`, `Output`), whose own values each family
  * reads from an event (`DeviceStatus.of(event)`, from `/logandstream`); the reconnect a host runs
  * after a lost link, which the library times (`Reconnector`, C ABI 33), and `startAutoReconnect`,
- * which runs one over timers; the factory test report (`FactoryTestReport.parse`) and the files the
- * firmware writes beside a data file (`FileRecords`), read into records of named fields
- * (`FieldRecord`); and the recorded sensor.
+ * which runs one over timers; the drift of a device's clock against the host's, which the library
+ * fits (`ClockDriftMonitor`, C ABI 50); the factory test report (`FactoryTestReport.parse`) and
+ * the files the firmware writes beside a data file (`FileRecords`), read into records of named
+ * fields (`FieldRecord`); and the recorded sensor.
  */
 
 export { ABI_VERSION, type Core, type Handle } from "./core.ts";
@@ -51,6 +52,7 @@ export {
   type ReconnectPolicy,
 } from "./reconnect.ts";
 export { startAutoReconnect, type AutoReconnect, type AutoReconnectOptions, type AutoReconnectResult } from "./autoReconnect.ts";
+export { ClockDriftEventKind, ClockDriftMonitor, type ClockDriftEvent, type ClockDriftReading } from "./clockDrift.ts";
 export { UpdateChannelError, type Link, type UpdateChannel } from "./link.ts";
 export {
   RawByteLines,

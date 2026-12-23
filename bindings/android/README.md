@@ -15,7 +15,7 @@ imports):
 | Verisense | `com.shimmerresearch.hostcore.verisense` |
 | NeuroLynQ: the Span and its nodes | `com.shimmerresearch.hostcore.neurolynq` |
 | A Shimmer3R's Bluetooth module (IF820) | `com.shimmerresearch.hostcore.if820` |
-| What more than one family uses (`Event`, `State`, `Reconnector`, `RecordedDevice`, ...) | `com.shimmerresearch.hostcore` |
+| What more than one family uses (`Event`, `State`, `Reconnector`, `ClockDriftMonitor`, `RecordedDevice`, ...) | `com.shimmerresearch.hostcore` |
 
 An event's family value comes from that family's class: `DeviceStatus.of(event)` for a STATUS,
 `SdResult.of(event)` for an SD_RESULT, `SmartDockResult.of(event)`, `SpanResult.of(event)` and so on.
@@ -135,6 +135,10 @@ input's edges, each with its own time) and a Shimmer3R's audio recording:
   calibTimeMs)` types a sensor's calibration for any of its ranges; and `getCalibrationDump()` is the
   dump to write back to the card after a docked write, null until one was given. Android has no USB
   link yet, so it has no docked configuration to give one to.
+- **C ABI 50,** shared with the Java binding: `ClockDriftMonitor` measures how fast a device's
+  clock runs against the phone's. `add(hostS, deviceS, roundTripMs, monotonicMs)` takes each
+  reading of the device's clock and says whether it showed the phone's clock being set or the
+  device's clock stepping; the fit is in ppm. `bindings/java/README.md` has the rest.
 - **The files written beside a data file:** `FileRecords.parseEventFile`, `parseAudioWavHeader`
   (with the whole file's length, where it is known) and `parseAudioFingerprintFile` give a file's
   records with their fields by key, or `getRefusal()` for a file that does not read.

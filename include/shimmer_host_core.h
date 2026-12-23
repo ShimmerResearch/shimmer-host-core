@@ -21,7 +21,7 @@
  *     ..._if820_*: a Verisense, NeuroLynQ, and a Shimmer3R's Bluetooth module's update.
  *   Unprefixed: what more than one family shares, the version and buffers, the states,
  *     errors and device fields, the factory test report, file records, the reconnector, the
- *     recorded sensor, and the events every protocol gives.
+ *     clock-drift monitor, the recorded sensor, and the events every protocol gives.
  * docs/C_ABI_RENAMES.md lists each name ABI 44 changed; nothing else changed with them. Below,
  * a call is named without its shimmer_host_core_ prefix, and a LogAndStream call without its
  * logandstream_ too: dock_connect is shimmer_host_core_logandstream_dock_connect.
@@ -811,6 +811,29 @@
  * so a stream comes back as a stream, and as stream and log only when the status read after the
  * reconnect says the log ended too; with no status it never starts a second log
  * (SHIMMER_STREAM_RESUME_*).
+ *
+ * The clock drift (ABI 50): how fast a device's clock runs against its host's, measured over a
+ * live link. The host reads the device's clock every so often and gives each reading to a
+ * ShimmerClockDrift (clock_drift_new) with clock_drift_add: its own wall clock at the middle of
+ * the read's round trip and the device's clock, in seconds since the Unix epoch; the round trip
+ * in ms; and its monotonic clock in ms. clock_drift_ppm is the least-squares slope of (device
+ * less host) against the host's time, times 1e6: positive for a device that runs fast, NaN until
+ * two readings at different times. Two things would spoil the fit, and clock_drift_add says which
+ * a reading showed (SHIMMER_CLOCK_DRIFT_*), clock_drift_last_step_s by how much:
+ *   HOST_STEP: the host's wall clock was set (NTP), seen as the wall clock and the monotonic one
+ *     disagreeing about the time since the last reading by more than 0.5 s. The series starts
+ *     again from this reading, and clock_drift_host_steps counts it.
+ *   DEVICE_STEP: the offset moved by more than 1 s between readings, so the device's clock
+ *     stepped. clock_drift_device_steps counts it, and the reading stays in the series.
+ * clock_drift_new_with_thresholds takes other thresholds. A host that writes the device's clock
+ * calls clock_drift_rebaseline: the write moves the offset, so the readings are dropped and the
+ * counts kept. clock_drift_reset drops both, for a new measurement. clock_drift_reading_count and
+ * clock_drift_reading give the series; clock_drift_elapsed_minutes the time it spans.
+ * clock_drift_csv_row gives it as CSV, row 0 the names and then a row per reading: the host's
+ * time as ISO 8601 in UTC, the two clocks in seconds to 3 and 5 places, the offset to 3, the
+ * round trip, and the monotonic clock in seconds to 3. clock_drift_csv_metadata_row makes a
+ * "# name: value" row to go before them, so that a saved file says what it came from. No I/O and
+ * no clock: the host owns the timer, the read and both of its clocks.
  *
  * The dock protocol (ABI 17). A Shimmer3R's USB-C port, and a Shimmer3's dock through its UART,
  * speak a different protocol from the Bluetooth one, as log-and-stream-common's
@@ -1716,7 +1739,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_HOST_CORE_ABI_VERSION 49
+#define SHIMMER_HOST_CORE_ABI_VERSION 50
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -2696,6 +2719,45 @@ const double *shimmer_host_core_reconnector_action_values(ShimmerReconnector *re
 /* SHIMMER_STREAM_RESUME_*: before, 0 or not; after, 1, 0, or -1 unknown (both -1: no status) */
 int32_t shimmer_host_core_logandstream_plan_stream_resume(int32_t streaming_before, int32_t sd_logging_before,
                                                 int32_t streaming_after, int32_t sd_logging_after);
+
+/* ABI 50: the clock drift (above) */
+typedef struct ShimmerClockDrift ShimmerClockDrift;
+#define SHIMMER_CLOCK_DRIFT_READING 1     /* one more reading in the series */
+#define SHIMMER_CLOCK_DRIFT_HOST_STEP 2   /* the host's clock was set: the series starts again */
+#define SHIMMER_CLOCK_DRIFT_DEVICE_STEP 3 /* the device's clock stepped: counted, and kept */
+
+/* Thresholds of 1 s (a device step) and 0.5 s (a host step) */
+ShimmerClockDrift *shimmer_host_core_clock_drift_new(void);
+/* The host's thresholds, in seconds */
+ShimmerClockDrift *shimmer_host_core_clock_drift_new_with_thresholds(double device_step_s,
+                                                                      double host_step_s);
+void shimmer_host_core_clock_drift_free(ShimmerClockDrift *monitor);
+/* SHIMMER_CLOCK_DRIFT_*; SHIMMER_ERROR_ARGUMENT for a NULL handle */
+int32_t shimmer_host_core_clock_drift_add(ShimmerClockDrift *monitor, double host_s, double device_s,
+                                          double round_trip_ms, double monotonic_ms);
+/* The step the last reading showed, in seconds; 0 for none; NaN for a NULL handle */
+double shimmer_host_core_clock_drift_last_step_s(ShimmerClockDrift *monitor);
+/* Drops the readings, keeps the step counts: after the device's clock is written */
+int32_t shimmer_host_core_clock_drift_rebaseline(ShimmerClockDrift *monitor);
+/* Drops the readings and the step counts */
+int32_t shimmer_host_core_clock_drift_reset(ShimmerClockDrift *monitor);
+/* NaN until two readings at different times */
+double shimmer_host_core_clock_drift_ppm(ShimmerClockDrift *monitor);
+double shimmer_host_core_clock_drift_elapsed_minutes(ShimmerClockDrift *monitor);
+uint32_t shimmer_host_core_clock_drift_device_steps(ShimmerClockDrift *monitor);
+uint32_t shimmer_host_core_clock_drift_host_steps(ShimmerClockDrift *monitor);
+uint32_t shimmer_host_core_clock_drift_reading_count(ShimmerClockDrift *monitor);
+/* Reading index, oldest first: [host_s, device_s, round_trip_ms, monotonic_ms, offset_s]; count
+   gets 5. Valid until the next clock_drift_reading. NULL, and a count of 0, past the last */
+const double *shimmer_host_core_clock_drift_reading(ShimmerClockDrift *monitor, uint32_t index,
+                                                    uint32_t *count);
+/* Row index of the CSV: 0 the names, then a row per reading. Valid until the next call that gives
+   text on this handle. NULL past the last reading */
+const char *shimmer_host_core_clock_drift_csv_row(ShimmerClockDrift *monitor, uint32_t index);
+/* "# name: value", the value on one line. Valid until the next call that gives text on this
+   handle. NULL for a NULL name or value */
+const char *shimmer_host_core_clock_drift_csv_metadata_row(ShimmerClockDrift *monitor,
+                                                           const char *name, const char *value);
 
 /* A Verisense's data block (ABI 12), a stream's or files'. 0, NULL, NaN or -1 out of range */
 uint32_t shimmer_host_core_verisense_block_field_count(ShimmerVerisenseBlock *block);

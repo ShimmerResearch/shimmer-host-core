@@ -261,6 +261,66 @@ given time) and `tests/logandstream/sd_logging.rs` (the sets turned off), agains
 after the firmware; traces `clock_set_to_a_given_time` and `auto_clock_off`. Not yet run on a
 device.*
 
+## The clock drift
+
+A device's crystal runs a little fast or slow, so its clock drifts from the host's. Two
+connections days apart would show it; a host can measure it in an hour or two over one link, by
+reading the device's clock every so often and fitting the readings. `ClockDriftMonitor` does the
+fitting, and guards the fit against the two things that spoil it. It has no I/O and no timer: the
+host owns the reads and both of its clocks.
+
+**A reading** is the device's clock (`read_real_time_clock`, the REAL_TIME_CLOCK event's value)
+with three things from the host:
+
+- its wall clock at the middle of the read's round trip, which bounds the link's latency to half
+  the round trip either way;
+- the round trip itself, kept so that an outlier can be explained;
+- its monotonic clock, which is what tells a host step from a device step.
+
+Both clocks are in seconds since the Unix epoch. The device's resolves to 1/32768 s, so a
+reading's noise is the round trip's jitter, tens of milliseconds, which the fit averages out.
+
+**The fit** (`ppm`) is the least-squares slope of the offset, device less host, against the
+host's time. Both are seconds, so the slope times 1e6 is the crystal's error in ppm: positive for
+a device that runs fast. There is no fit until the series has two readings at different times.
+`elapsed_minutes` is the time the series spans.
+
+**What `add` says a reading showed:**
+
+| Event | When | What the monitor does |
+|---|---|---|
+| `Reading` | Neither of the below | Adds it to the series |
+| `HostStep` | The wall clock's time since the last reading and the monotonic clock's differ by more than 0.5 s: the host's clock was set (NTP) | Starts the series again from this reading, and counts it in `host_steps` |
+| `DeviceStep` | The offset moved by more than 1 s since the last reading | Counts it in `device_steps`; the reading stays in the series |
+
+A host step is looked for first, and the first reading of a series is never a step. Each step
+event gives its size in seconds. A step exactly at a threshold is not one, and
+`with_thresholds` takes other thresholds. A host's clock being set matters because the fit cannot
+tell it from drift: a correction of -1.4 s in a run of readings bent one fit from 1,020 ppm to
+1,077 (DEV-844).
+
+**After the host writes the device's clock**, it calls `rebaseline`: the write moves the offset,
+so no earlier reading belongs in the fit. The readings go and the step counts stay. `reset` drops
+both, for a new measurement.
+
+**The readings as CSV** (`csv_rows`, or `csv_row` a row at a time): a row of names,
+`host_iso,host_unix_s,device_unix_s,offset_s,rtt_ms,perf_monotonic_s`, then a row per reading.
+The columns are:
+
+- the host's time, as ISO 8601 in UTC to the millisecond;
+- the host's clock and the device's, in seconds, to 3 and 5 places;
+- the offset in seconds, to 3 places;
+- the round trip in milliseconds;
+- the monotonic clock in seconds, to 3 places.
+
+A figure rounds a half away from zero. `csv_metadata_row` makes a `# name: value`
+row to go before the names, so that a saved file says what it came from (the device, the link,
+the fit). A value's line breaks become one space.
+
+*Added in C ABI 50 (DEV-1833), in every binding (`ClockDriftMonitor`). Tests:
+`tests/library/clock_drift.rs` and `tests/ffi/clock_drift.rs`. Not run on a device: the monitor
+takes readings from the host and needs none.*
+
 ## Each streamed sample's time on the device's clock
 
 With `set_sensor_clock_time` on, a stream gets the `RealTime` channel: ms since 1970 on the device's

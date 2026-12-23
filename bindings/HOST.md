@@ -687,6 +687,30 @@ the application's factory (`bindings/typescript/README.md`). A session that offe
   file once the stream is back; one that cannot ask for a file without a click (a browser's picker)
   holds it and saves it at the end.
 
+### The clock drift (C ABI 50)
+
+How fast a device's clock runs against the host's, measured over one link. The core fits it
+(`src/common/clock_drift.rs`, DEV-1833), and from C ABI 50 the C ABI does too: a
+`ShimmerClockDrift` (`clock_drift_*`), in the header's "The clock drift (ABI 50)". Every binding
+wraps it as `ClockDriftMonitor`. A host that offers the measurement does this:
+
+- **It reads the device's clock on a timer** while the link is READY, and gives each reading to
+  `add`: its own wall clock at the middle of the read's round trip, the device's clock, the round
+  trip, and its monotonic clock. A read that fails, or that another command is in the way of, is
+  skipped, not given.
+- **It shows the fit** (`ppm`, none until two readings) with the time it spans
+  (`elapsedMinutes`), the number of readings, and both step counts.
+- **It says so when `add` reports a step.** A host step starts the fit again, so the figure goes
+  blank until the next reading. A device step stays in the fit and makes it wrong until the host
+  starts again; the count is the warning.
+- **It calls `rebaseline` whenever it writes the device's clock,** by a button or by the
+  library's own set in the handshake of a reconnect. `reset` starts a new measurement.
+- **It saves the readings from `csvRows`,** with rows that say what the file came from: the
+  device, the link, the firmware, the fit and the step counts.
+
+The Capture apps measure a drift with code of their own (`CAPTURE.md`), written before the core
+had the monitor.
+
 ## Where each binding stands
 
 | Binding | Link | Session |

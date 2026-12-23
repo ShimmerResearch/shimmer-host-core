@@ -60,7 +60,7 @@ test("the package's entry points: what every family shares, a module per family,
     verisense: await import("../src/verisense.ts"),
     if820: await import("../src/if820.ts"),
   };
-  for (const name of ["HostCore", "Reconnector", "TraceSensor", "UpdateChannelError", "State", "FactoryTestReport", "FileRecords"]) {
+  for (const name of ["HostCore", "Reconnector", "ClockDriftMonitor", "TraceSensor", "UpdateChannelError", "State", "FactoryTestReport", "FileRecords"]) {
     assert.ok(name in shared, `${name} is shared`);
   }
   const owns: Record<string, string[]> = {

@@ -18,8 +18,8 @@ import com.sun.jna.ptr.PointerByReference;
  * The C ABI, as declared in include/shimmer_host_core.h, mapped one to one. uint32_t is int,
  * uint64_t and int64_t are long; a protocol, an SD data file's reader, a configuration under edit, a
  * Verisense's messages, a Verisense's operational configuration, its data stream, its files, a
- * data block of either, a module update, a dock, a base, an SD session's reader, a factory test report, a file's records, a recorded sensor, a reconnector and a NeuroLynQ Span are each an opaque Pointer. Strings from the core are read as UTF-8 from
- * the returned pointers; the strings passed in (link_lost's reason, a configuration's keys and text, an SD path, an SD session's file names, a factory test report, a Verisense's IDs, names and folders, a recorded sensor's traces, version and drop reason) are encoded as UTF-8 by JNA.
+ * data block of either, a module update, a dock, a base, an SD session's reader, a factory test report, a file's records, a recorded sensor, a reconnector, a clock-drift monitor and a NeuroLynQ Span are each an opaque Pointer. Strings from the core are read as UTF-8 from
+ * the returned pointers; the strings passed in (link_lost's reason, a configuration's keys and text, an SD path, an SD session's file names, a factory test report, a Verisense's IDs, names and folders, a recorded sensor's traces, version and drop reason, a clock-drift CSV's metadata) are encoded as UTF-8 by JNA.
  * <p>
  * Public only so that each product family's package reaches it: it is not the binding's API, and it
  * changes with every C ABI version. Use the classes of {@code com.shimmerresearch.hostcore} and its
@@ -1335,6 +1335,40 @@ public interface NativeLibrary extends Library {
 	int shimmer_host_core_logandstream_plan_stream_resume(int streamingBefore, int sdLoggingBefore, int streamingAfter,
 			int sdLoggingAfter);
 
+	// The clock drift (ABI 50): a monitor given each reading of the device's clock, with the host's
+	// wall and monotonic clocks (ClockDriftMonitor). No I/O and no clock of its own.
+
+	Pointer shimmer_host_core_clock_drift_new();
+
+	Pointer shimmer_host_core_clock_drift_new_with_thresholds(double deviceStepS, double hostStepS);
+
+	void shimmer_host_core_clock_drift_free(Pointer monitor);
+
+	int shimmer_host_core_clock_drift_add(Pointer monitor, double hostS, double deviceS, double roundTripMs,
+			double monotonicMs);
+
+	double shimmer_host_core_clock_drift_last_step_s(Pointer monitor);
+
+	int shimmer_host_core_clock_drift_rebaseline(Pointer monitor);
+
+	int shimmer_host_core_clock_drift_reset(Pointer monitor);
+
+	double shimmer_host_core_clock_drift_ppm(Pointer monitor);
+
+	double shimmer_host_core_clock_drift_elapsed_minutes(Pointer monitor);
+
+	int shimmer_host_core_clock_drift_device_steps(Pointer monitor);
+
+	int shimmer_host_core_clock_drift_host_steps(Pointer monitor);
+
+	int shimmer_host_core_clock_drift_reading_count(Pointer monitor);
+
+	Pointer shimmer_host_core_clock_drift_reading(Pointer monitor, int index, IntByReference count);
+
+	Pointer shimmer_host_core_clock_drift_csv_row(Pointer monitor, int index);
+
+	Pointer shimmer_host_core_clock_drift_csv_metadata_row(Pointer monitor, String name, String value);
+
 	// The NeuroLynQ Span (ABI 41): a handle per Span's port (SpanProtocol).
 
 	Pointer shimmer_host_core_neurolynq_span_new();
@@ -1423,7 +1457,8 @@ public interface NativeLibrary extends Library {
 	// A Shimmer3's and Shimmer3R's calibrations apart from a device (ABI 46).
 	// An Infineon test build's image, and the Bluetooth module's label (ABI 48).
 	// A docked configuration given the card's calibration file, and a calibration typed for any range (ABI 49).
-	int ABI_VERSION = 49;
+	// The clock drift, a device's clock against the host's over a live link, on a handle of its own (ABI 50).
+	int ABI_VERSION = 50;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;
@@ -1555,6 +1590,11 @@ public interface NativeLibrary extends Library {
 	int STREAM_RESUME_NONE = 0;
 	int STREAM_RESUME_START_STREAMING = 1;
 	int STREAM_RESUME_START_STREAMING_AND_LOGGING = 2;
+
+	/** clock_drift_add (ABI 50): what a reading showed; clock_drift_last_step_s gives the step's size. */
+	int CLOCK_DRIFT_READING = 1;
+	int CLOCK_DRIFT_HOST_STEP = 2;
+	int CLOCK_DRIFT_DEVICE_STEP = 3;
 
 	/**
 	 * The library, loaded once, and always by its full path: never by name, which would let the

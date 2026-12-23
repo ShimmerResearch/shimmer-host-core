@@ -79,9 +79,9 @@ public class Abi49Test {
 
 	@Test
 	public void theBindingIsAtAbi49() throws IOException {
-		assertEquals(49, NativeLibrary.ABI_VERSION);
+		assertEquals(50, NativeLibrary.ABI_VERSION);
 		String header = new String(Files.readAllBytes(new File("../../include/shimmer_host_core.h").toPath()), StandardCharsets.UTF_8);
-		assertTrue(header.contains("#define SHIMMER_HOST_CORE_ABI_VERSION 49"));
+		assertTrue(header.contains("#define SHIMMER_HOST_CORE_ABI_VERSION 50"));
 	}
 
 	@Test

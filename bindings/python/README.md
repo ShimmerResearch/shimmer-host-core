@@ -44,6 +44,8 @@ change to a call it names fails there until the guide follows.
 events and output every protocol gives (`State`, `Event`, `EventType`, `Output`, `Battery`), the
 clocks (`monotonic_ms`, `wall_ms`), `library_version`, the reconnector (`Reconnector`,
 `ReconnectPolicy`, `ReconnectAction`, `ReconnectActionKind`, `ReconnectOutcome`, `AbandonReason`),
+the clock-drift monitor (`ClockDriftMonitor`, `ClockDriftEvent`, `ClockDriftEventKind`,
+`ClockDriftReading`),
 the recorded sensor (`RecordedSensor`, `TraceSensor`, `HeldReplies`, `RecordedUpdateChannel`), the
 factory test report (`FactoryTestReport`, `TestResult`, `FailedTest`, `FactoryTestOutcome`,
 `FactoryTestVerdict`), `FileRecords`, `Setting` and `SettingOption`, and Bluetooth LE (`BleLink`,
@@ -451,6 +453,42 @@ with Reconnector() as r:                             # when the link is lost
                 status = read_status()               # the host's, on the new link
                 send = plan_stream_resume(was_streaming, was_logging, status.streaming, status.sd_logging)
 ```
+
+**The clock drift** (C ABI 50): how fast a device's clock runs against this host's, measured over
+one link. `ClockDriftMonitor()` is given each reading of the device's clock with `add(host_s,
+device_s, round_trip_ms, monotonic_ms)`: this host's wall clock at the middle of the read's round
+trip and the device's clock, both in seconds since the Unix epoch, the round trip in ms, and this
+host's monotonic clock in ms. `ppm` is the fit, positive for a device that runs fast and None until
+two readings at different times; `elapsed_minutes` is the time the series spans. `add` returns a
+`ClockDriftEvent`, whose `kind` is a `ClockDriftEventKind` and whose `step_s` is the step's size:
+
+- `READING`: one more reading.
+- `HOST_STEP`: this host's wall clock was set, seen as it and the monotonic clock disagreeing by
+  more than 0.5 s. The series starts again from this reading, and `host_steps` counts it.
+- `DEVICE_STEP`: the offset moved by more than 1 s, so the device's clock stepped. `device_steps`
+  counts it, and the reading stays in the series.
+
+`ClockDriftMonitor(device_step_s, host_step_s)` takes other thresholds, both or neither. Call
+`rebaseline()` when the device's clock is written: the readings go and the counts stay. `reset()`
+drops both. `readings` is the series, each a `ClockDriftReading` with its `offset_s`.
+`csv_rows(metadata=None)` gives it as CSV rows without line endings: a `# name: value` row for each
+item of `metadata`, the names, then a row per reading. A monitor is a context manager, like the
+protocol.
+
+```python
+with ClockDriftMonitor() as drift:
+    while measuring:
+        sent = time.time()
+        device_s = read_device_clock()               # the host's: the REAL_TIME_CLOCK event's value
+        back = time.time()
+        event = drift.add((sent + back) / 2, device_s, (back - sent) * 1000, time.monotonic() * 1000)
+        if drift.ppm is not None:
+            print(f"{drift.ppm:+.1f} ppm over {drift.elapsed_minutes:.0f} min")
+    rows = drift.csv_rows({"device": name, "ppm_fit": drift.ppm})
+```
+
+*Added in C ABI 50 (DEV-1833). Tests: `tests/test_clock_drift.py`. Not run on a device: it needs
+none.*
 
 **The bytes the protocol last read** (C ABI 26), for a host with its own device model:
 `LogAndStreamProtocol.calibration_dump` is the device's calibration dump as the handshake, or the
