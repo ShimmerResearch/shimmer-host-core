@@ -31,3 +31,11 @@ device": the laptop's disk was full. With space freed, the same tree gave the re
 `main`. So the Linux and macOS wheels, the draft and the uploads are untried on a runner; a dry run
 (`gh workflow run "Release Python" --ref main`) is the first test of them. Nor `cargo test` and
 clippy, as no Rust source changed, nor the other bindings' suites.
+
+## Later the same day: the guide's examples name no bench unit
+
+At `acf6f9d7`, `MIGRATING.md`'s dock address and SD session folder are made up, and
+`test_migrating.py` makes the folder under the new name. With pandas 2.3.3 installed:
+`pytest tests/test_migrating.py tests/test_dataframe.py tests/test_package.py` gave 26 passed,
+none skipped, every example in the guide run against the recorded sensor; `tools/check_docs.py`
+0 errors. The rest of the suite was not run again: nothing else changed.
