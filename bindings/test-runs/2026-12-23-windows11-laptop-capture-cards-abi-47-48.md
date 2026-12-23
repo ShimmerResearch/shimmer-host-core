@@ -1,12 +1,13 @@
 # Shimmer Capture: the Bluetooth module's label, who wrote a name record, a module image's CRC and a refusal a firmware update mends (DEV-1134)
 
 - **When:** 2026-12-23
-- **Commit:** this change, from `main` at `f02fa98f`, C ABI 48
+- **Commit:** this change with `main` at `4a54e4dc` merged in, C ABI 50. The same suite passed
+  before the merge, from `main` at `f02fa98f` at C ABI 48
 - **Where:** a Windows 11 laptop, Windows 11 Pro 10.0.26200
 - **Toolchains:** Rust 1.99.0 (MSVC), the core built with `cargo build --release` and for
   `wasm32-unknown-unknown`; Node 24.16.0; Python 3.10.5; Temurin JDK 21.0.4 for Android and
-  Corretto 17 for Java; .NET SDK 10.0.301 (the tests on net8.0); the Android SDK, without the NDK
-  build
+  Corretto 17 for Java; .NET SDK 10.0.301 (the tests on net8.0); the Android SDK and NDK, with
+  cargo-ndk
 - **Hardware:** none. Every answer is the recorded sensor's.
 
 The Capture apps show four reads the library has had since C ABI 47 and 48, in the words
@@ -20,14 +21,14 @@ gains three members that pass to its protocol (`NamesPlatform`, `If820Unsupporte
 
 | What | Result |
 |---|---|
-| The WebAssembly build: `node conformance/run_traces.mjs` | 412 of 412 traces, 16 of 16 staged traces and 9 of 9 Verisense vector files replayed identically, at ABI 48 |
-| TypeScript: `npm run typecheck`, `npm run build`, `npm run example:build`, `npm test` | clean; 771 passed (5 new) |
-| The TypeScript Capture page in headless Chrome: `examples/capture/verify.mjs` | 49 of 49 checks: the label over Bluetooth and USB, its log line, `Written by: Shimmer3R`, and the image line `if820.bin, 1.3 KB, CRC-32 5d8caf24` |
-| React Native: `node scripts/generate-core.mjs --check`, `npm test`; the example's `npm run conformance` and `npm run typecheck` | the generated core is what the header makes; 71 passed; the example's conformance and typecheck passed |
-| Python: `pytest` | 734 passed (3 new), 7 skipped (the Capture window's tests: no PySide6 in this environment) |
-| C#: `dotnet test` | the binding's 559, Capture's 62 (7 new) and its headless window's 7 passed |
-| Java: `gradlew test checkJar captureTest` | `test` 578, `captureTest` 104 (3 new), `checkJar` passed |
-| Android: `gradlew :capture:testDebugUnitTest :capture:assembleDebug` | 144 run (7 new), 0 failed, 0 skipped; the app's debug APK built; no AAR (no NDK build) |
+| The WebAssembly build: `node conformance/run_traces.mjs` | 413 of 413 traces, 16 of 16 staged traces and 9 of 9 Verisense vector files replayed identically, at ABI 50 |
+| TypeScript: `npm run typecheck`, `npm run build`, `npm run example:build`, `npm test` | clean; 783 passed (5 new) |
+| The TypeScript Capture page in headless Chrome: `examples/capture/verify.mjs` | 50 of 50 checks: the label over Bluetooth and USB, its log line, `Written by: Shimmer3R`, and the image line `if820.bin, 1.3 KB, CRC-32 5d8caf24` among them |
+| React Native: `node scripts/generate-core.mjs --check`, `npm test`; the example's `npm run conformance` and `npm run typecheck` | the generated core is what the header makes; 79 passed; the example's conformance and typecheck passed |
+| Python: `pytest` | 786 passed (3 new), 18 skipped (no pandas or PySide6 in this environment) |
+| C#: `dotnet test` | the binding's 570, Capture's 62 (7 new) and its headless window's 7 passed |
+| Java: `gradlew test checkJar captureTest` | `test` 589, `captureTest` 106 (3 new), `checkJar` passed |
+| Android: `gradlew :capture:testDebugUnitTest assembleRelease :capture:assembleDebug` | 144 run (7 new), 0 failed, 0 skipped; the AAR and the app's debug APK built |
 
 `cargo test` and clippy were not run: no Rust file changed.
 
@@ -69,5 +70,6 @@ gains three members that pass to its protocol (`NamesPlatform`, `If820Unsupporte
 - **The C# and Python windows on a screen:** C#'s window ran headless; Python's window code did not
   run (no PySide6).
 - **A device:** none. The cards have not been seen against a real unit.
-- **The first Android run of this suite failed** when the disk filled (Gradle could not write its
-  cache). It passed when run again with space free; the figures above are that run's.
+- **Before the merge, the first Android run failed** when the disk filled (Gradle could not write
+  its cache), and passed when run again with space free. The run above, after the merge, passed
+  the first time.
