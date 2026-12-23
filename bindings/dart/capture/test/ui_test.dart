@@ -111,6 +111,8 @@ void main() {
       if (name == '8-names') {
         await tester.tap(find.widgetWithText(FilledButton, 'Read'));
         await wait(tester, 600);
+        // The platform that wrote the record read.
+        expect(find.text('Written by: Shimmer3R'), findsOneWidget);
       }
       if (name == '9-sd-card') {
         await tester.tap(find.widgetWithText(FilledButton, 'Read the card'));

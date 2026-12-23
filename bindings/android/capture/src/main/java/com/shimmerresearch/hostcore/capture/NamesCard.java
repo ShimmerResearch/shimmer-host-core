@@ -3,13 +3,15 @@ package com.shimmerresearch.hostcore.capture;
 import com.shimmerresearch.hostcore.Event;
 import com.shimmerresearch.hostcore.logandstream.LogAndStreamProtocol;
 import com.shimmerresearch.hostcore.logandstream.LogAndStreamSession;
+import com.shimmerresearch.hostcore.logandstream.NamePlatform;
 import com.shimmerresearch.hostcore.logandstream.Names;
 import com.shimmerresearch.hostcore.logandstream.NamesResult;
 
 /**
- * The names view's state (bindings/CAPTURE.md, The names): the record read, the four names edited
- * (each previewed as the device will show it), written and read back, the stock names restored, the
- * reboot on disconnect armed. The library does the work. Its calls block: off the main thread.
+ * The names view's state (bindings/CAPTURE.md, The names): the record read and the platform that
+ * wrote it, the four names edited (each previewed as the device will show it), written and read
+ * back, the stock names restored, the reboot on disconnect armed. The library does the work. Its
+ * calls block: off the main thread.
  */
 final class NamesCard {
 
@@ -39,6 +41,8 @@ final class NamesCard {
 	volatile Names record;
 	/** Whether that record is one the firmware takes (it uses its stock names otherwise). */
 	volatile Boolean valid;
+	/** The platform that wrote that record, as its flags give it, valid or not; null before one is read. */
+	volatile NamePlatform platform;
 	/** The last result's message. */
 	volatile String result;
 
@@ -92,6 +96,12 @@ final class NamesCard {
 		return stock() ? "the stock names" : "the device's own names";
 	}
 
+	/** Who wrote the record, once one is read: "Written by: Shimmer3R"; null before. */
+	String writtenBy() {
+		String name = Text.namePlatformName(platform);
+		return name == null ? null : "Written by: " + name;
+	}
+
 	/** Reads the record into the fields. What failed, or null. */
 	String read() {
 		return namesCall("read the names", LogAndStreamSession::readNames);
@@ -131,6 +141,7 @@ final class NamesCard {
 		if (read != null) {
 			record = read;
 			valid = device.query(LogAndStreamProtocol::getNamesValid);
+			platform = device.query(LogAndStreamProtocol::getNamesPlatform);
 			typed = read;
 		}
 		return NamesResult.of(e).complete ? null : (e.message == null ? "not done" : e.message);

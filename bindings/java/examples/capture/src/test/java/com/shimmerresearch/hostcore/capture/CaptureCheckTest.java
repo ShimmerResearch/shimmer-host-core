@@ -61,6 +61,22 @@ public class CaptureCheckTest {
 		assertEquals(String.join("\n", said), 1, saidStarting("ok   event status: inputs 0x03"));
 		assertEquals(String.join("\n", said), 1, saidStarting("ok   audio status: mode 1"));
 		assertEquals(String.join("\n", said), 1, saidStarting("ok   event markers off: event stream off: acknowledged"));
+		// The module by the library's label, and the platform that wrote the name record read.
+		assertTrue(String.join("\n", said), said.contains("ok   Bluetooth module: IF820 v1.4.16.16"));
+		assertEquals(String.join("\n", said), 1, saidEnding("; Written by: Shimmer3R"));
+	}
+
+	/** The check's own lines that passed and end so. */
+	private int saidEnding(String end) {
+		int n = 0;
+		synchronized (said) {
+			for (String line : said) {
+				if (line.startsWith("ok   ") && line.endsWith(end)) {
+					n++;
+				}
+			}
+		}
+		return n;
 	}
 
 	private int saidStarting(String start) {
@@ -82,6 +98,12 @@ public class CaptureCheckTest {
 		assertEquals(String.join("\n", said), Collections.emptyList(), problems);
 		assertEquals(String.join("\n", said), 19, steps());
 		assertTrue(String.join("\n", said), said.contains("ok   connect over USB: Shimmer3R GSR+ (SR48-8-1), LogAndStream v1.01.016, MAC E747AA7D2F31"));
+		// The module by the library's label, its own text after it in the event log, and the platform
+		// that wrote the name record read.
+		assertTrue(String.join("\n", said), said.contains("ok   Bluetooth module: IF820 v1.4.18.18"));
+		assertTrue(String.join("\n", said), said.contains(
+				"Bluetooth module: IF820 v1.4.18.18 (CYW20820 app=v01.04.18.18, stack=0x00000233, protocol=0x0104, hardware=0x50)"));
+		assertEquals(String.join("\n", said), 1, saidEnding("; Written by: Shimmer3R"));
 	}
 
 	@Test

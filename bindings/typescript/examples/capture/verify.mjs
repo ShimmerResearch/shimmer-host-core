@@ -114,7 +114,7 @@ const checks = [
       check(asked.eventChannel === true && asked.audio === true, `the probes: ${JSON.stringify(asked)}`);
       check((await text("idEvents")) === "yes" && (await text("idAudio")) === "yes", `the Sensor card: ${await text("idEvents")}, ${await text("idAudio")}`);
       // The module's version is read with the rest of the identity, with no button pressed.
-      check(/CYW20820/.test(await text("idBt")) && /Bluetooth module: .*CYW20820/.test(await text("log")), `the module, read on connect: ${await text("idBt")}`);
+      check(/^IF820 v\d/.test(await text("idBt")) && /Bluetooth module: IF820 v[\d.]+ \(CYW20820 /.test(await text("log")), `the module's label, read on connect: ${await text("idBt")}`);
       // The connection strip mirrors the link pill, the name and the battery.
       await waitFor(`capture.held.strip.link === "ready" && capture.held.strip.battery !== ""`, 5000, "the strip");
       const strip = await evaluate(`capture.held.strip`);
@@ -1008,6 +1008,7 @@ const checks = [
       const read = await evaluate(`capture.names`);
       check(read.record?.valid && read.typed.btClassic === "Shimmer3R" && read.typed.usbManufacturer === "Shimmer Research Ltd.", `the stock record: ${JSON.stringify(read.record)}`);
       check((await text("namesPill")) === "the stock names", `the pill: ${await text("namesPill")}`);
+      check((await text("namesPlatform")) === "Written by: Shimmer3R", `the platform that wrote the record: ${await text("namesPlatform")}`);
       const type = (id, value) =>
         evaluate(`(() => { const i = document.getElementById(${JSON.stringify(id)}); i.value = ${JSON.stringify(value)}; i.dispatchEvent(new Event("input")); })()`);
       await type("nameBtClassic", "A,B");
@@ -1029,6 +1030,7 @@ const checks = [
       await click("btnNamesStock");
       await waitFor(`capture.names.result?.command === 0x67 && capture.names.record?.btClassic === "Shimmer3R" && !capture.busy`, 10000, "the stock names restored");
       check((await text("namesPill")) === "the stock names", `the pill: ${await text("namesPill")}`);
+      check((await text("namesPlatform")) === "Written by: Shimmer3R", `the platform that wrote the record: ${await text("namesPlatform")}`);
       await waitFor(idle("READY"), 5000, "READY");
     },
   ],
@@ -1075,7 +1077,7 @@ const checks = [
       await click("btnBtVersion");
       await waitFor(`capture.bluetoothModule !== null`, 5000, "the Bluetooth module's version");
       const bt = await evaluate(`capture.bluetoothModule`);
-      check(/CYW20820/.test(bt), `the module: ${bt}`);
+      check(/^IF820 v\d/.test(bt), `the module's label: ${bt}`);
       check((await text("idBt")) === bt, "the Sensor card shows the module");
       const mac = await evaluate(`capture.macAddress`);
       check(/^[0-9A-F]{12}$/.test(mac ?? ""), `the MAC: ${mac}`);
@@ -1110,6 +1112,7 @@ const checks = [
     async () => {
       check((await evaluate(`document.getElementById("btnModuleUpdate").title`)) === "pick the module's image first", "Update held before an image is picked");
       await evaluate(`capture.chooseModuleImage(Array.from({ length: 1300 }, (_, i) => (i * 7 + 3) & 255))`);
+      check((await text("modulePill")) === "if820.bin, 1.3 KB, CRC-32 5d8caf24", `the image chosen, with its CRC-32: ${await text("modulePill")}`);
       await evaluate(`globalThis.confirm = () => true`);
       await click("btnModuleUpdate");
       await waitFor(`capture.module.result !== null && !capture.busy`, 20000, "the update's result");
@@ -1277,12 +1280,12 @@ const checks = [
       // the unit's own name for the Device, the module's version, the battery with its charging state,
       // the clock, and the status said to be none rather than a dash.
       check((await text("idName")) === "Shimmer_2F31" && (await evaluate(`capture.usbName`)) === "Shimmer_2F31", `the device name over USB: ${await text("idName")}`);
-      check(/^CYW20820 /.test(await text("idBt")), `the Bluetooth module, read on connect: ${await text("idBt")}`);
+      check((await text("idBt")) === "IF820 v1.4.18.18", `the Bluetooth module's label, read on connect: ${await text("idBt")}`);
       check(/^3[.]73 V, 33 %, fully charged$/.test(await text("idBatt")), `the battery, read on connect: ${await text("idBatt")}`);
       check(/round trip/.test(await text("clockDiff")) && (await text("clockDevice")) !== "–", `the clock, read on connect: ${await text("clockDiff")}`);
       check(/not over USB/.test(await text("idStatus")), `the status over USB: ${await text("idStatus")}`);
       const connectLog = await text("log");
-      check(/Shimmer name: Shimmer_2F31/.test(connectLog) && /Bluetooth module: CYW20820/.test(connectLog) && !/over USB, /.test(connectLog), "the log says what was read and has no warning");
+      check(/Shimmer name: Shimmer_2F31/.test(connectLog) && /Bluetooth module: IF820 v1\.4\.18\.18 \(CYW20820 /.test(connectLog) && !/over USB, /.test(connectLog), "the log says what was read and has no warning");
       for (const id of ["btnStreamStart", "btnStatus", "btnRateTest", "btnSdLogStart", "btnSdOpen", "btnLed", "btnCalWrite", "btnCalDumpSave", "btnCalDumpWrite", "btnCalRead", "btnNamesReboot", "btnMarkersOn", "btnEventStatus", "btnAudioStatus", "btnModuleUpdate"]) {
         const why = await evaluate(`(() => { const b = document.getElementById(${JSON.stringify(id)}); return b.disabled ? b.title : ""; })()`);
         check(/not over USB|only over BLE/.test(why), `${id} over USB: ${why || "enabled"}`);
@@ -1330,7 +1333,7 @@ const checks = [
       await click("btnClockSet");
       await waitFor(`/round trip/.test(document.getElementById("clockDiff").textContent) && !capture.busy`, 5000, "the clock set and read back");
       await click("btnBtVersion");
-      await waitFor(`/CYW20820/.test(document.getElementById("idBt").textContent) && !capture.busy`, 5000, "the Bluetooth module's version");
+      await waitFor(`/^IF820 v/.test(document.getElementById("idBt").textContent) && !capture.busy`, 5000, "the Bluetooth module's label");
       await waitFor(idle("READY"), 5000, "READY");
     },
   ],
@@ -1345,6 +1348,7 @@ const checks = [
       await click("btnNamesRead");
       await waitFor(`capture.names.result?.complete && !capture.busy`, 5000, "the names read");
       check((await evaluate(`capture.names.record?.btClassic`)) === "Shimmer3R", "the stock record");
+      check((await text("namesPlatform")) === "Written by: Shimmer3R", `over USB, the platform that wrote the record: ${await text("namesPlatform")}`);
       const type = (id, value) =>
         evaluate(`(() => { const i = document.getElementById(${JSON.stringify(id)}); i.value = ${JSON.stringify(value)}; i.dispatchEvent(new Event("input")); })()`);
       await type("nameBtClassic", "Acme");

@@ -34,6 +34,7 @@ import com.shimmerresearch.hostcore.logandstream.DockResult;
 import com.shimmerresearch.hostcore.logandstream.EventRecord;
 import com.shimmerresearch.hostcore.logandstream.EventStreamResult;
 import com.shimmerresearch.hostcore.logandstream.LogAndStreamProtocol;
+import com.shimmerresearch.hostcore.logandstream.NamePlatform;
 import com.shimmerresearch.hostcore.logandstream.Names;
 import com.shimmerresearch.hostcore.logandstream.NamesResult;
 import com.shimmerresearch.hostcore.logandstream.RewrittenRange;
@@ -842,7 +843,7 @@ final class Device {
 				"the red LED toggle") != null) && readStatus();
 	}
 
-	/** Reads the Bluetooth module's own version text (in the figures). */
+	/** Reads the Bluetooth module's own version text (in the figures, with the library's label for it). */
 	boolean readBluetoothModule() {
 		if (usb) {
 			return run("read the Bluetooth module", () -> dockResult(DockProtocol::readBluetoothModuleVersion,
@@ -1026,6 +1027,16 @@ final class Device {
 			return b.read(LogAndStreamProtocol::getNamesValid, null);
 		}
 		return d == null ? null : d.read(DockProtocol::getNamesValid, null);
+	}
+
+	/** The platform that wrote the record last read, valid or not; null before one is read. */
+	NamePlatform namesPlatform() {
+		Session<LogAndStreamProtocol> b = bluetooth;
+		Session<DockProtocol> d = dock;
+		if (b != null) {
+			return b.read(LogAndStreamProtocol::getNamesPlatform, null);
+		}
+		return d == null ? null : d.read(DockProtocol::getNamesPlatform, null);
 	}
 
 	/** The most characters of a name this device carries. */
@@ -1671,8 +1682,7 @@ final class Device {
 		int opcode = (int) e.values[1];
 		if (opcode == BT_VERSION) {
 			if (complete) {
-				f.bluetoothModule = e.message == null ? "" : e.message.trim();
-				lines.add("Bluetooth module: " + (f.bluetoothModule.isEmpty() ? "not reported" : f.bluetoothModule));
+				lines.add(bluetoothModuleRead(e.message));
 			} else {
 				lines.add("WARN Bluetooth module: " + e.message);
 			}
@@ -1682,6 +1692,19 @@ final class Device {
 			f.sdConfigResult = e.message;
 		}
 		lines.add((complete ? "" : "WARN ") + e.message);
+	}
+
+	/**
+	 * The Bluetooth module's text as read: kept in the figures with the library's label for it, which
+	 * is what the app shows. The event log's line. Under the device's lock, and the session's.
+	 */
+	private String bluetoothModuleRead(String message) {
+		String text = message == null ? "" : message;
+		String label = usb ? dock.read(p -> p.bluetoothModuleLabel(text), null)
+				: bluetooth.read(p -> p.bluetoothModuleLabel(text), null);
+		f.bluetoothModule = text.trim();
+		f.bluetoothModuleShown = Text.bluetoothModuleShown(label);
+		return Text.bluetoothModuleLogLine(label, text);
 	}
 
 	/** Under the device's lock. */
@@ -1712,8 +1735,7 @@ final class Device {
 		switch (r.request) {
 		case READ_BLUETOOTH_MODULE_VERSION:
 			if (r.isComplete()) {
-				f.bluetoothModule = r.message == null ? "" : r.message.trim();
-				lines.add("Bluetooth module: " + (f.bluetoothModule.isEmpty() ? "not reported" : f.bluetoothModule));
+				lines.add(bluetoothModuleRead(r.message));
 				return;
 			}
 			break;

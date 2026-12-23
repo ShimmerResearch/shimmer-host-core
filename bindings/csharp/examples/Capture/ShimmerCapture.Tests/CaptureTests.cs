@@ -61,6 +61,14 @@ namespace ShimmerCapture.Tests
             Assert.True(view[0] >= 0 && view.Zip(view.Skip(1), (a, b) => b == a + 1).All(next => next), string.Join(", ", view));
             Assert.EndsWith("written and read back: configuration: 1 configuration chunk(s) written and read back", steps[view[2]]);
             Assert.EndsWith("[0 Initial state, 1 Button pressed, 2 Button released], 0 lost on the link", steps[view[3]]);
+            // The Bluetooth module by the library's label, its own text after it in the log only; the
+            // platform that wrote the names; and the image the update is given, by its name, its size and
+            // its CRC-32.
+            Assert.Contains("Bluetooth module: IF820 v1.4.16.16", steps);
+            Assert.Equal(At("names: Shimmer3R, Shimmer3R, Shimmer, Shimmer Research Ltd.") + 1, At("names: Written by: Shimmer3R"));
+            Assert.Contains(lines, l => l.EndsWith("Bluetooth module: IF820 v1.4.16.16 (CYW20820 app=v01.04.16.16, stack=0x00000000, protocol=0x0104, hardware=0xf1)", StringComparison.Ordinal));
+            Assert.DoesNotContain(steps, s => s.Contains("CYW20820"));
+            Assert.Equal(At("the module's image chosen: if820.bin, 1.3 KB, CRC-32 5d8caf24") + 1, At("update the Bluetooth module: "));
             var files = Directory.GetFileSystemEntries(folder).Select(Path.GetFileName).OrderBy(n => n, StringComparer.Ordinal).ToList();
             Assert.Equal(4, files.Count);
             Assert.Contains("sd", files);
@@ -148,7 +156,8 @@ namespace ShimmerCapture.Tests
                 .Select(t => File.ReadAllText(Path.Combine(Target.TracesDirectory, t + ".trace")))));
             Assert.Equal(((bool?)true, (bool?)false), (old.Figures().EventChannel, old.Figures().Audio));
             await Assert.ThrowsAsync<ShimmerSessionException>(() => old.UpdateModuleAsync(image));
-            Assert.Equal("the module update needs LogAndStream v1.01.022 or later on the sensor", old.ModuleUpdateBlocked());
+            // A firmware update would mend it, and the reason says so.
+            Assert.Equal("the module update needs LogAndStream v1.01.022 or later on the sensor: update the firmware first", old.ModuleUpdateBlocked());
             await old.DisconnectAsync();
 
             // On v1.01.026: while it runs, a stream is refused; a cancel before VERIFY ends it, and the

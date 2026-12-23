@@ -1,11 +1,14 @@
 package com.shimmerresearch.hostcore.capture;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
 import com.shimmerresearch.hostcore.Event;
+import com.shimmerresearch.hostcore.logandstream.If820Unsupported;
+import com.shimmerresearch.hostcore.logandstream.NamePlatform;
 
 /** Words and numbers as every Capture app shows them. */
 public class TextTest {
@@ -27,6 +30,47 @@ public class TextTest {
 		assertEquals("Chips only: refused, the sensor is streaming or logging",
 				Text.factoryTestSummary(new double[] { 0, Event.FACTORY_TEST_REFUSED, 2, 0, 0 }));
 		assertEquals("Everything: the link was lost", Text.factoryTestSummary(new double[] { 0, Event.FACTORY_TEST_LINK_LOST, 0, 0, 0 }));
+	}
+
+	@Test
+	public void theModuleIsShownByItsLabelAndLoggedWithItsOwnTextAfterIt() {
+		String text = "CYW20820 app=v01.04.18.18, stack=0x00000233, protocol=0x0104, hardware=0x50";
+		assertEquals("IF820 v1.4.18.18", Text.bluetoothModuleShown("IF820 v1.4.18.18"));
+		assertEquals("Bluetooth module: IF820 v1.4.18.18 (" + text + ")", Text.bluetoothModuleLogLine("IF820 v1.4.18.18", text));
+	}
+
+	@Test
+	public void aModuleThatGaveNoTextIsNotReportedAndATextNoRuleKnowsIsLoggedOnce() {
+		assertEquals("not reported", Text.bluetoothModuleShown(null));
+		assertEquals("Bluetooth module: not reported", Text.bluetoothModuleLogLine(null, ""));
+		assertEquals("Bluetooth module: not reported", Text.bluetoothModuleLogLine(null, "\0\0"));
+		assertEquals("Bluetooth module: Some module 2", Text.bluetoothModuleLogLine("Some module 2", " Some module 2 "));
+	}
+
+	@Test
+	public void thePlatformThatWroteANameRecordInTheViewsWords() {
+		assertNull(Text.namePlatformName(null));
+		assertEquals("unknown", Text.namePlatformName(NamePlatform.UNKNOWN));
+		assertEquals("Shimmer3", Text.namePlatformName(NamePlatform.SHIMMER3));
+		assertEquals("Shimmer3R", Text.namePlatformName(NamePlatform.SHIMMER3R));
+		assertEquals("Shimmer4 SDK", Text.namePlatformName(NamePlatform.SHIMMER4_SDK));
+	}
+
+	@Test
+	public void aModuleImageChosenIsNamedWithItsSizeAndItsCrc32InEightHexDigits() {
+		assertEquals("if820.bin, 1.3 KB, CRC-32 5d8caf24", Text.moduleImageLine("if820.bin", 1300, 0x5d8caf24L));
+		assertEquals("empty.bin, 0 B, CRC-32 00000000", Text.moduleImageLine("empty.bin", 0, 0));
+		assertEquals("x, 9 B, CRC-32 cbf43926", Text.moduleImageLine("x", 9, 0xcbf43926L));
+	}
+
+	@Test
+	public void aRefusalAFirmwareUpdateWouldMendSaysSoAndTheOthersStandAsTheLibraryGivesThem() {
+		assertEquals("some firmware: update the firmware first", Text.moduleRefusalLine("some firmware", If820Unsupported.NOT_LOGANDSTREAM));
+		assertEquals("the module update needs LogAndStream v1.01.022 or later on the sensor: update the firmware first", Text.moduleRefusalLine(
+				"the module update needs LogAndStream v1.01.022 or later on the sensor", If820Unsupported.FIRMWARE_TOO_OLD));
+		assertEquals("the module update is for a Shimmer3R only",
+				Text.moduleRefusalLine("the module update is for a Shimmer3R only", If820Unsupported.NOT_SHIMMER3R));
+		assertEquals("not known yet", Text.moduleRefusalLine("not known yet", If820Unsupported.UNKNOWN));
 	}
 
 	@Test

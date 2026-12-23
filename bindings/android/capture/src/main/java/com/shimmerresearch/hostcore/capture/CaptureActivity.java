@@ -134,6 +134,8 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 	static final int LOAD_CONFIGURATION_IMAGE = 4;
 	private volatile byte[] mImage;
 	private volatile String mImageName;
+	/** The image chosen, as the card shows it: its name, its size and its CRC-32. */
+	private volatile String mImageLine;
 	private TextView mModuleText;
 	/** The recorded sensor: one device, kept across connections (bindings/CAPTURE.md). Made at the first, on the worker. */
 	private RecordedDevice mRecorded;
@@ -842,8 +844,9 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 
 	/**
 	 * The Bluetooth module's update (bindings/CAPTURE.md): a Shimmer3R's IF820 updated over this BLE
-	 * link with an image the person picks, after asking; its progress, what it is doing, Cancel
-	 * (before VERIFY), and its result. Every other command waits behind it on the worker.
+	 * link with an image the person picks (shown by its name, its size and its CRC-32), after asking;
+	 * its progress, what it is doing, Cancel (before VERIFY), and its result. Every other command
+	 * waits behind it on the worker.
 	 */
 	private void makeModuleUpdate(LinearLayout into) {
 		Ui ui = mUiViews;
@@ -882,9 +885,12 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 			for (int n = in.read(buffer); n >= 0; n = in.read(buffer)) {
 				bytes.write(buffer, 0, n);
 			}
-			mImage = bytes.toByteArray();
-			mImageName = uri.getLastPathSegment();
-			say("The module's image: " + mImageName + ", " + mImage.length + " bytes");
+			byte[] image = bytes.toByteArray();
+			String name = uri.getLastPathSegment();
+			mImageLine = ModuleUpdate.imageLine(name, image);
+			mImage = image;
+			mImageName = name;
+			say("The module's image: " + mImageLine);
 		} catch (IOException | NullPointerException e) {
 			say("Could not read the image: " + e.getMessage());
 		}
@@ -1065,10 +1071,11 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 		mCalibration.refresh(mDevice, f);
 		mEvents.refresh(mDevice, f);
 		mSdCard.refresh();
+		String image = mImageLine;
 		mModuleText.setText(f.updatingModule
 				? "Updating: " + f.moduleSent + " of " + f.moduleTotal + " bytes taken" + (f.moduleStatus == null ? "" : ", " + f.moduleStatus)
-				: f.moduleResult != null ? "The last update: " + f.moduleResult
-						: mImage == null ? "Choose an image: nothing is bundled" : "The image: " + mImageName + ", " + mImage.length + " bytes");
+				: f.moduleResult != null ? "The last update: " + f.moduleResult + (image == null ? "" : "\n" + image)
+						: image == null ? "Choose an image: nothing is bundled" : image);
 		mDeviceInfo.setText(FiguresText.figures(f));
 		mDeviceMore.setText(FiguresText.chosen(f));
 		mRecordingText.setText(f.recording == null ? "Not recorded yet"

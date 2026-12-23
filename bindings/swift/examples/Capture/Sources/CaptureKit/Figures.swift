@@ -108,6 +108,9 @@ public struct DeviceFigures: Sendable {
     public var macAddress: String?
     /// The Bluetooth module's own version text, once read.
     public var bluetoothModule: String?
+    /// The module as the app shows it (`bluetoothModuleShown`): the library's label for that text;
+    /// nil until it is read.
+    public var bluetoothModuleLabel: String?
     /// The device's clock, as last read.
     public var clock: ClockReading?
     /// The clock drift measured, and whether it is being measured.

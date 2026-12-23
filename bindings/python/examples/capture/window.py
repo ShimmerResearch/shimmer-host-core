@@ -1825,7 +1825,7 @@ class CaptureWindow(QMainWindow):
             self._show_report(None)
             return
         lines = [f"{s.name}: MAC address {s.mac_address or '-'}; Bluetooth module "
-                 f"{s.bluetooth_module or 'not read'}"]
+                 f"{s.bluetooth_module_label or 'not read'}"]
         if s.clock is not None:
             c = s.clock
             lines.append(f"Clock: {_local_time(c.device_ms)}, {clock_difference(c.offset_ms)} from this computer's "
@@ -2039,8 +2039,9 @@ class CaptureWindow(QMainWindow):
                 lines.append(f"    streamed {s.reception_summary()}")
             if s.data_rate_text:
                 lines.append(f"    data-rate test: {s.data_rate_text}")
-            if s.mac_address or s.bluetooth_module:
-                lines.append(f"    MAC {s.mac_address or '-'}, Bluetooth module {s.bluetooth_module or 'not read'}")
+            if s.mac_address or s.bluetooth_module_label:
+                lines.append(f"    MAC {s.mac_address or '-'}, "
+                             f"Bluetooth module {s.bluetooth_module_label or 'not read'}")
             if s.factory_test is not None:
                 lines.append(f"    factory test: {factory_test_summary(s.factory_test)}")
             if s.link_losses or s.errors:

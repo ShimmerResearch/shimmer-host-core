@@ -14,14 +14,16 @@ public enum CaptureCheck {
     /// listed, both statuses read, the markers off; before any other configuration write), write the
     /// sampling rate, edit the configuration (a sensor turned on, a range
     /// changed) and write it, read the calibrations and write one, start and stop logging to the SD
-    /// card and update its configuration file, read the names, write, preview and restore them and
+    /// card and update its configuration file, read the names (and say which platform wrote the
+    /// record), write, preview and restore them and
     /// arm the reboot on disconnect, read the SD card and go down to a session, download its files
     /// (its companion files left on the card) and delete them, then with Consensys backup layout off
     /// download another session's files with their event files, WAVs and fingerprint files and
     /// delete them, run the data-rate test, run the factory test's chips suite and save its
-    /// report, read the Bluetooth module's version and the clock, set the clock,
-    /// toggle the red LED twice, measure the clock drift and save it, update the Bluetooth module
-    /// (the recorded sensor only), disconnect, connect again.
+    /// report, read the Bluetooth module's version (shown by its label) and the clock, set the clock,
+    /// toggle the red LED twice, measure the clock drift and save it, name the module's image with
+    /// its CRC-32 and update the Bluetooth module with it (the recorded sensor only), disconnect,
+    /// connect again.
     /// Without `changes`, what changes a unit is left out: the sampling rate, the configuration's
     /// write (it is only listed), the calibration's write (they are only read), SD logging, the
     /// names past their read, the event markers and audio view past its probes and its two status
@@ -243,6 +245,12 @@ public enum CaptureCheck {
         let record = await names.record
         step("names: \(readProblem ?? record.map { "\($0.names.btClassic), \($0.names.ble), \($0.names.usbProduct), \($0.names.usbManufacturer)\($0.valid ? "" : " (not valid)")" } ?? "-")",
              readProblem == nil || (!changes && readProblem?.contains("not sent") == true))
+        // Once a record is read, the platform that wrote it: the recorded sensor's is a Shimmer3R's.
+        if record != nil {
+            let writtenBy = await names.writtenBy
+            step("names: \(writtenBy ?? "the platform that wrote the record is not shown")",
+                 target.transport == .recorded ? writtenBy == "Written by: Shimmer3R" : writtenBy != nil)
+        }
         if changes && readProblem == nil {
             await MainActor.run {
                 names.typed = Names(btClassic: "Acme", ble: "AcmeBLE", usbProduct: "Acme", usbManufacturer: "Acme Health Ltd.")
@@ -347,8 +355,14 @@ public enum CaptureCheck {
         }
 
         session.readBluetoothModule()
-        let read = await session.wait(seconds: 5) { $0.bluetoothModule != nil && $0.ready }
-        step("Bluetooth module: \(session.figures().bluetoothModule ?? "no answer")", read)
+        let read = await session.wait(seconds: 5) { $0.bluetoothModuleLabel != nil && $0.ready }
+        let module = session.figures().bluetoothModuleLabel
+        // Shown by the library's label; the recorded sensor's module is an IF820, and the log's line
+        // has the module's own text in brackets after the label.
+        let line = logged.last("Bluetooth module: IF820 v")
+        let labelled = target.transport != .recorded
+            || (module?.hasPrefix("IF820 v") == true && line?.contains(" (CYW20820 ") == true)
+        step("Bluetooth module: \(module ?? "no answer")", read && labelled)
         step("MAC address: \(session.figures().macAddress ?? "none")", session.figures().macAddress != nil)
 
         session.readClock()
@@ -391,6 +405,9 @@ public enum CaptureCheck {
         // the session. Never on a real unit from here.
         if changes && target.transport == .recorded {
             let image = Data((0..<1300).map { UInt8(($0 * 7 + 3) & 0xFF) })
+            // The image as the card names it once chosen, with the library's CRC-32 of it.
+            let chosen = moduleImageLine("if820.bin", image)
+            step("the module's image chosen: \(chosen)", chosen == "if820.bin, 1.3 KB, CRC-32 5d8caf24")
             do {
                 let r = try await session.updateModule(image: image)
                 let ended = await session.wait(seconds: 5) { $0.ended }

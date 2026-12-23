@@ -6,8 +6,9 @@ USB-C port, or a Shimmer3 in its dock), which speaks the dock protocol. It shows
 records to CSV, starts and stops logging to the SD card, writes the sampling rate, edits and writes
 the whole configuration (every sensor and setting the library lists, with its rules), shows and
 writes each sensor's calibration at each range, reads and sets the device's clock, toggles the red
-LED, reads the Bluetooth module's version, reads and writes the device's names (each previewed as
-the device will show it) and arms its reboot on disconnect, says whether the firmware has the event
+LED, reads the Bluetooth module and shows it by the library's label, reads and writes the device's
+names (each previewed as the device will show it, with the platform that wrote the record) and arms
+its reboot on disconnect, says whether the firmware has the event
 markers and records audio, turns the event markers on and lists them as they arrive and draws them
 on the plot, saves them as CSV, opens an event file, a WAV or a fingerprint file from disk, reads the
 event channel's and the audio recorder's status, browses a Shimmer3R's SD card and
@@ -63,7 +64,11 @@ setting off.
 scrolled out of view, with the link pill, the sensor's name and battery, what it is doing (streaming,
 SD logging, recording) and the reconnect's line while one runs. The Bluetooth module's version is read
 as the sensor connects (over Bluetooth; over USB the dock has no such read), so the Sensor card shows
-it without the button; a sensor that does not answer costs a warning in the log.
+it without the button; a sensor that does not answer costs a warning in the log. It is shown by
+the library's label (`IF820 v1.4.18.18`), and the log's line has the module's own text after it.
+An image chosen for the module's update is shown with its size and its CRC-32, to check against the
+CRC its source gives. Where a firmware update would allow the module's update, the reason it is
+held ends `: update the firmware first`.
 
 **The raw byte log.** Tick **Log raw bytes** under the event log to list every chunk written to the
 sensor (TX) and read from it (RX) as lowercase hex, every byte, beside the log's other lines; the log's

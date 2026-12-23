@@ -44,6 +44,7 @@ test("over USB the unit's name, module version and battery are read, each on its
     const id = await readUsbIdentity(s);
     assert.equal(id.name, "Shimmer_2F31");
     assert.match(id.bluetooth ?? "", /^CYW20820 /);
+    assert.equal(id.bluetoothLabel, "IF820 v1.4.18.18");
     assert.match(id.battery ?? "", /^3\.73 V, 33 %, fully charged$/);
     assert.deepEqual(id.problems, []);
   } finally {

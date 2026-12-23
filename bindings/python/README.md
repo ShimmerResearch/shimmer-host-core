@@ -586,6 +586,9 @@ paired device: a COM port on Windows, `/dev/cu.<name>` on macOS, `/dev/rfcomm<n>
 bound), and the library's recorded sensor (the package's `TraceSensor`), which answers from the
 conformance traces, for trying it with no hardware. The protocol is the same on all of them; only the transport differs. Not here yet, of what
 `bindings/CAPTURE.md` asks: the Bluetooth module's update, which the binding's `Session` runs.
+`examples/capture/cards.py` has the words for the module's label and its log line, with no window:
+the Device tab and the log show them. The app has no names view, so it does not show which
+platform wrote a name record.
 
 ```
 pip install -e .[capture]
@@ -612,7 +615,9 @@ The **Device** tab acts on the chosen device and shows what it last reported:
   differences fitted by least squares (ppm, and seconds a day), a new fit when this computer's own
   clock steps, saved as CSV;
 - **the red LED** toggled, then the status read, whose flag says whether it is on; **the Bluetooth
-  module's version**; **the MAC address**;
+  module,** once read, by the library's label for its version (`bluetooth_module_label`: `IF820
+  v1.4.18.18`, or `not reported`), with the module's own text after it in the log; **the MAC
+  address**;
 - **SD logging** started (the device's clock set first, unless it logs already) and stopped, then
   the status read for its SD logging flag; **the SD configuration file** updated;
 - **the factory self-test,** any of its four suites. It holds the device until its report ends:
@@ -790,7 +795,7 @@ It writes these files in the working folder:
    `data/`, `events/` and `audio/`, and the trial's under `data/`;
 9. run the data-rate test;
 10. run the factory test's chips suite and save its report;
-11. read the Bluetooth module's version and the MAC address;
+11. read the Bluetooth module's version, shown by its label, and the MAC address;
 12. read the clock, set it, toggle the red LED twice;
 13. measure the clock drift over 3 readings and save it;
 14. disconnect, connect again.
@@ -873,7 +878,7 @@ Write, the defaults put in, Revert), start and stop logging, the SD configuratio
 event files said to be left on the card, then deleted with their folders, the confirmation
 accepted; the layout unticked, the second session's files downloaded with their companions and
 deleted, the layout ticked again), the data-rate test, the factory test (said to hold the device, every other command waiting, then the
-report saved), the Bluetooth module and the MAC, the clock read and set, the red LED twice, the
+report saved), the Bluetooth module by its label and the MAC, the clock read and set, the red LED twice, the
 clock drift (3 readings, saved), the automatic reconnect (the link dropped while it streams and the
 next try refused: the banner, Disconnect reading Cancel, the second try's session streaming again
 in the same row), Read from device on that session, Save .bin, Load .bin (a file of another length

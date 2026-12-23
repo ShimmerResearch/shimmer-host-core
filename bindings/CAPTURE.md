@@ -142,8 +142,11 @@ The chosen device also shows:
   which the device pushes whenever either changes; and whether its firmware has the event markers
   and audio recording at all (yes, no, or not asked yet), from the probes (`Event markers and audio
   recording`, below);
-- its MAC address (`mac_address`, from its configuration), and its Bluetooth module's version once
-  read;
+- its MAC address (`mac_address`, from its configuration);
+- its Bluetooth module once read, by the library's label for it (`bluetooth_module_label`, C ABI
+  48: `IF820 v1.4.18.18 test_249`, `RN4678 v1.23`), or `not reported` for a module that gave no
+  text. The event log's line has the label, then the module's own text in brackets
+  (`Bluetooth module: IF820 v1.4.18.18 (CYW20820 app=v01.04.18.18, ...)`);
 - its clock once read, in this host's local time, and the difference from this host's clock (the
   device's less this host's at the middle of the round trip, with the round trip);
 - its last factory test: the suite and how it ended (PASS, FAIL with its mask, no verdict for the
@@ -407,6 +410,10 @@ saying why.
 - **Read** (`read_names`): the four names fill the fields: Bluetooth Classic, BLE, USB product, and
   USB manufacturer. The view says whether they are the stock names (`stock_name`), the device's own,
   or not valid, when the device uses its stock names.
+- **Written by** (`names_platform`, C ABI 47): the platform that wrote the record read, as the
+  record's flags give it: `Shimmer3`, `Shimmer3R`, `Shimmer4 SDK` or `unknown`. It is shown once
+  the names are read, whether the record is valid or not, so that a record another platform wrote
+  can be told.
 - **Each field** shows the most characters this device carries (`name_limit`: 16, the BLE prefix
   10 on a Shimmer3R and 8 on a Shimmer3, the manufacturer 24), and under it, as typed, the name it
   makes on this device (`name_preview`: `Acme-2F31-BT`, `AcmeBLE-2F31-BLE`, `Acme 2F31`, the
@@ -525,9 +532,14 @@ A Shimmer3R's IF820 updated over BLE with an image the user picks: nothing is bu
 (bindings/HOST.md, the update channel; the library's update, C ABI 16). On the Bluetooth module's
 card or sheet, beside its version:
 
-- **Choose the image** (a file). **Update** once one is chosen, and only where the library and the
-  link allow it: a Shimmer3R on LogAndStream v1.01.022 or later (`if820_unsupported` says why not),
-  over BLE. It asks first, naming the device and the file.
+- **Choose the image** (a file). Once chosen, the card shows its name, its size and its CRC-32
+  (`if820_crc32`, C ABI 47, eight hex digits: `if820.bin, 1.3 KB, CRC-32 5d8caf24`), to check
+  against the CRC the image's source gives.
+- **Update** once an image is chosen, and only where the library and the link allow it: a
+  Shimmer3R on LogAndStream v1.01.022 or later (`if820_unsupported` says why not), over BLE. Where
+  a firmware update would allow it (`if820_unsupported_reason`, C ABI 47: not LogAndStream, or
+  LogAndStream too old), the reason ends `: update the firmware first`. It asks first, naming the
+  device and the file.
 - **While it runs:** the bytes the module has taken, of the whole, and what the update is doing
   (opening the service, preparing the module, sending, verifying, a stalled link reconnected); every
   other command waits. **Cancel** stops it before the image is verified, and the module keeps its
@@ -565,7 +577,7 @@ and Classic devices, in a row of its own, and does what the dock protocol does:
   Bluetooth start.
 - **The factory self-test:** each suite, its report saved as over Bluetooth. A docked Shimmer3 does
   not test its ExG chips, and says so with a FAIL line.
-- **The Bluetooth module's version.**
+- **The Bluetooth module,** by its label as over Bluetooth (`dock_bluetooth_module_label`).
 - **The calibration, read-only,** from the configuration image the app holds: the dock has no
   calibration dump, so each inertial sensor's offset, sensitivity and alignment come from the image's
   calibration blocks for the range the image configures, as the library reads them
@@ -699,7 +711,7 @@ answers, the three settings written and read back, the markers on, the records l
 statuses read, the markers off), write
 the sampling rate, edit the configuration (a sensor turned on, the gyro's range changed) and write
 it, read the calibrations and write one (the gyro's, its offset changed), start logging and stop it,
-update the SD configuration file, read the names, type the Acme names (each previewed with the
+update the SD configuration file, read the names (written by a Shimmer3R), type the Acme names (each previewed with the
 recorded unit's `2F31`) and write them, arm the reboot on disconnect, restore the stock names, read
 the SD card, go down to `data/DefaultTrial_1790927000/Shimmer_2F31-000`, download both its files
 (verified, under `<stamp>/e747aa7d2f31/`; the view saying it left the session's 2 event files on
@@ -709,12 +721,12 @@ fingerprint files (eight, in that order, each verified, at its path on the card)
 the session's folders under `data/`, `events/` and `audio/`, and the trial's under `data/`, and
 turn the layout on again, run the data-rate test, run the factory test's chips suite and save its
 report,
-read the Bluetooth module's version and the MAC address, read the clock, set it, toggle the red LED
-twice, measure the clock drift over 3 samples and save it, update the Bluetooth module with an image
-of 1300 bytes (taken in 512-byte writes; the session ends as the module restarts) and connect again,
+read the Bluetooth module (shown by its label, `IF820 v...`) and the MAC address, read the clock, set it, toggle the red LED
+twice, measure the clock drift over 3 samples and save it, choose an image of 1300 bytes (shown with its CRC-32, `5d8caf24`),
+update the Bluetooth module with it (taken in 512-byte writes; the session ends as the module restarts) and connect again,
 disconnect, connect again. Then over USB, against the recorded sensor on USB: connect (the MAC, the
 firmware, the board), check that what the dock protocol cannot do is greyed out saying why, read the
-battery, read the clock, set it, read the Bluetooth module's version, edit the configuration (a
+battery, read the clock, set it, read the Bluetooth module (`IF820 v1.4.18.18`), edit the configuration (a
 sensor turned on, the gyro's range) and write it, read the names, write the Acme names (each
 previewed) and restore the stock names (where the app has the names view), run the chips suite and
 save its report, measure the clock drift, disconnect. Then against the recorded base (where the

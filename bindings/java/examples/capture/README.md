@@ -42,10 +42,14 @@ port has a USB vendor. Connect, then the tabs:
 - **Device:** the commands, the chosen device's details (its battery, the nine status flags and,
   where the firmware records audio, Recording audio and Audio fault, MAC, Bluetooth module, whether
   the firmware has the event markers and audio recording, clock, drift and last factory test) and
-  the factory test's report, PASS, FAIL and WARNING picked out.
-- **Configure**, **Calibration**, **Names**, **SD card:** the views of `CAPTURE.md`. Configure's
-  Write makes the firmware's own checks on the edit first and shows how many bytes they changed;
-  before an Audio Recording that keeps raw audio it asks ("Raw audio records speech"), and writes
+  the factory test's report, PASS, FAIL and WARNING picked out. The Bluetooth module is shown by
+  the library's label for the text read (`IF820 v1.4.18.18`, `RN4678 v1.23`), over Bluetooth and
+  over USB, or `not reported` for a module that gave no text; the event log's line has the label,
+  then the module's own text in brackets.
+- **Configure**, **Calibration**, **Names**, **SD card:** the views of `CAPTURE.md`. Once the name
+  record is read, valid or not, Names shows the platform that wrote it (`Written by: Shimmer3R`).
+  Configure's Write makes the firmware's own checks on the edit first and shows how many bytes they
+  changed; before an Audio Recording that keeps raw audio it asks ("Raw audio records speech"), and writes
   nothing if the answer is no. On an ExG board Configure shows the ExG card (`CAPTURE.md`, "The ExG
   card") in place of the ExG sensors: Off and each of the board's modes as radio buttons (custom
   only while the chips hold it), what the chips hold, the gain and
@@ -169,8 +173,9 @@ go to `Shimmer Capture/check`.
 `./gradlew captureTest` (part of `./gradlew check`) opens no window (`java.awt.headless=true`) and no
 port: the channels' panels, row by row as `CAPTURE.md`'s table has them; the figures' arithmetic
 (missing samples from gaps in the device's timestamps, reception, delay, Rx /s, Last sample); the
-recording's numbers, cells, file name and two header rows; the words and file names; each command
-against the recorded sensor; the configuration edited and written (the ExG registers first when
+recording's numbers, cells, file name and two header rows; the words and file names (the Bluetooth
+module as shown and as logged, the platform that wrote a name record); each command against the
+recorded sensor, the Bluetooth module by its label over Bluetooth and over USB; the configuration edited and written (the ExG registers first when
 they changed); the ExG card's logic (`ExgCard`) and the held rows (`FormRows`) on the recorded
 sensor's configuration taken as an SR47 board's: the modes offered, the gain and resolution up front
 and the rest under Advanced, the test signal's banks at gain 1, a bank edited to gain 6, and a bank
@@ -225,7 +230,8 @@ where a download goes), and the same for the dock protocol, for which the bindin
 
 What `CAPTURE.md` asks for that this app does not do yet:
 
-- **BLE,** and so the Bluetooth module's update (over BLE only). Desktop Java has no Bluetooth LE of
+- **BLE,** and so the Bluetooth module's update (over BLE only), with the chosen image's name, size
+  and CRC-32 and the refusal that a firmware update would mend. Desktop Java has no Bluetooth LE of
   its own; it needs a third-party library.
 - **The multi-slot base** (Base6, Base15) view.
 - **The configuration image's hex view,** with the bytes that differ from the sensor's marked.

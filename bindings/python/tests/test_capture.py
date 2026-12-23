@@ -73,6 +73,10 @@ def test_every_command_works_against_the_recorded_sensor(tmp_path: Path) -> None
         ("data/000", 3000), ("data/001", 2500), ("events/000", 336), ("events/001", 336)]
     steps = [line[5:] for line in lines if line.startswith("ok   ")]
     assert "the SD card, Consensys backup layout off: down to data/Trial_00/Shimmer_2F31-000: ['000', '001']" in steps
+    # The Bluetooth module by the library's label; the log has the module's own text after it.
+    assert "Bluetooth module: IF820 v1.4.16.16" in steps
+    assert ("  Bluetooth module: IF820 v1.4.16.16 (CYW20820 app=v01.04.16.16, stack=0x00000000, protocol=0x0104, "
+            "hardware=0xf1)") in lines
 
 
 def test_every_usb_command_works_against_the_recorded_sensor_on_usb(tmp_path: Path) -> None:
@@ -81,6 +85,10 @@ def test_every_usb_command_works_against_the_recorded_sensor_on_usb(tmp_path: Pa
     problems = asyncio.run(check.run_usb(RECORDED_USB_TARGET, tmp_path, say=lines.append))
     assert not problems, "\n".join(lines)
     assert len(list(tmp_path.glob("shimmer-factory-test-Shimmer3R__recorded__USB_-*.txt"))) == 1
+    # The Bluetooth module by its label, as over Bluetooth; the log has the module's own text after it.
+    assert "ok   Bluetooth module: IF820 v1.4.18.18" in lines
+    assert ("  Bluetooth module: IF820 v1.4.18.18 (CYW20820 app=v01.04.18.18, stack=0x00000233, protocol=0x0104, "
+            "hardware=0x50)") in lines
 
 
 def test_what_the_dock_cannot_do_is_refused_saying_why() -> None:

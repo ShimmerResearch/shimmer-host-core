@@ -6,6 +6,7 @@ import java.util.Locale;
 import java.util.TimeZone;
 
 import com.shimmerresearch.hostcore.Event;
+import com.shimmerresearch.hostcore.logandstream.NamePlatform;
 
 /** Words and numbers as every Capture app shows them, and the names of the app's files. */
 final class Text {
@@ -38,6 +39,44 @@ final class Text {
 			return number(d / 1024 / 1024, 1) + " MB";
 		}
 		return number(d / 1024 / 1024 / 1024, 2) + " GB";
+	}
+
+	/**
+	 * The Bluetooth module as the app shows it: the library's label for the text read
+	 * ({@code bluetoothModuleLabel}, C ABI 48), or "not reported" for a module that gave no text.
+	 */
+	static String bluetoothModuleShown(String label) {
+		return label == null ? "not reported" : label;
+	}
+
+	/**
+	 * What the event log says of the module once read: its label, then the module's own text in
+	 * brackets, left out where the module gave none or the label is that text.
+	 */
+	static String bluetoothModuleLogLine(String label, String text) {
+		String own = text == null ? "" : text.trim();
+		return label == null || own.isEmpty() || own.equals(label) ? "Bluetooth module: " + bluetoothModuleShown(label)
+				: "Bluetooth module: " + label + " (" + own + ")";
+	}
+
+	/**
+	 * The platform that wrote a name record, as the names view shows it ({@code getNamesPlatform},
+	 * C ABI 47): "Shimmer3", "Shimmer3R", "Shimmer4 SDK" or "unknown"; null before a record is read.
+	 */
+	static String namePlatformName(NamePlatform platform) {
+		if (platform == null) {
+			return null;
+		}
+		switch (platform) {
+		case SHIMMER3:
+			return "Shimmer3";
+		case SHIMMER3R:
+			return "Shimmer3R";
+		case SHIMMER4_SDK:
+			return "Shimmer4 SDK";
+		default:
+			return "unknown";
+		}
 	}
 
 	/**

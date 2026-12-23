@@ -15,7 +15,7 @@ import android.widget.TextView;
 /**
  * The names view (bindings/CAPTURE.md, The names), a section of the screen: the names the device
  * advertises, read into four fields, each previewed as typed as the name it makes on this device or
- * why the device would not take it; written and read back; the stock names restored; the reboot on
+ * why the device would not take it; the platform that wrote the record; written and read back; the stock names restored; the reboot on
  * disconnect armed. The library does the work ({@link NamesCard}); its calls run on the app's
  * worker.
  */
@@ -91,9 +91,11 @@ final class NamesView {
 		mWorker.execute(() -> {
 			String problem = call.apply(card);
 			String described = card.describe();
+			String writtenBy = card.writtenBy();
 			mActivity.runOnUiThread(() -> {
 				fill(card.typed);
-				mStatus.setText((problem == null ? card.result : "Not done: " + problem) + "\nThe record: " + described);
+				mStatus.setText((problem == null ? card.result : "Not done: " + problem) + "\nThe record: " + described
+						+ (writtenBy == null ? "" : "\n" + writtenBy));
 				typed();
 			});
 		});

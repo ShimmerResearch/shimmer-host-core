@@ -31,6 +31,11 @@ final class ModuleUpdate {
 		void onStatus(String text);
 	}
 
+	/** An image once chosen, as the app shows it: its name, its size and the library's CRC-32 of it. */
+	static String imageLine(String name, byte[] image) {
+		return Text.moduleImageLine(name, image.length, If820Update.crc32(image));
+	}
+
 	/** How it ended: the library's result, or one of its own where the library could not be asked. */
 	static final class Result {
 		final boolean complete;

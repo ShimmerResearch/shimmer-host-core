@@ -9,6 +9,7 @@ import 'package:shimmer_host_core/if820.dart';
 import 'package:shimmer_host_core/logandstream.dart';
 import 'package:shimmer_host_core/shimmer_host_core.dart';
 
+import 'cards.dart';
 import 'clock.dart';
 import 'event_log.dart';
 import 'figures.dart';
@@ -74,6 +75,10 @@ final class Device {
   Recording? _recording;
   Timer? _driftTimer;
   bool _clockBusy = false;
+
+  /// While the module's version is read: its result is the module's own text, which the event log
+  /// has once, after the label ([readBluetoothModule]).
+  bool _readingModule = false;
   ({int bytes, int elapsedMs})? _steadyFrom;
   ({int? timestamp, int? arrival, int? prr, int? battery}) _index = (
     timestamp: null,
@@ -230,7 +235,10 @@ final class Device {
       case EventType.loggingResult:
         say(e.values[0] != 0 ? LogLevel.info : LogLevel.warning, e.message ?? '');
       case EventType.commandResult:
-        say(e.values[0] != 0 ? LogLevel.info : LogLevel.warning, e.message ?? '');
+        // The module's own text is logged after its label, by the read itself.
+        if (!(_readingModule && e.values[0] != 0)) {
+          say(e.values[0] != 0 ? LogLevel.info : LogLevel.warning, e.message ?? '');
+        }
       case EventType.factoryTestResult:
         f
           ..factoryTest = e.factoryTest
@@ -632,8 +640,21 @@ final class Device {
     await s.readStatus();
   });
 
+  /// Reads the Bluetooth module's version text and keeps the library's label for it
+  /// (bindings/CAPTURE.md, "What each device shows"): the label is what is shown, and the event log
+  /// has it with the module's own text after it.
   Future<void> readBluetoothModule() => _run('Bluetooth module', (s) async {
-    f.bluetoothModule = await s.readBluetoothModuleVersion();
+    _readingModule = true;
+    try {
+      final String text = await s.readBluetoothModuleVersion();
+      final String? label = s.protocol.bluetoothModuleLabel(text);
+      f
+        ..bluetoothModule = text
+        ..bluetoothModuleLabel = bluetoothModuleShown(label);
+      say(LogLevel.info, bluetoothModuleLogLine(label, text));
+    } finally {
+      _readingModule = false;
+    }
   });
 
   /// Reads the device's clock every [seconds] while it is READY, and fits its drift; a new
@@ -710,13 +731,15 @@ final class Device {
     onChange();
   }
 
-  /// Why this device's module cannot be updated now; null if it can.
+  /// Why this device's module cannot be updated now; null if it can. The library's own reason says
+  /// so where a firmware update would allow it ([moduleRefusalLine]).
   String? get moduleUpdateBlocked {
     final s = session;
     if (s == null || f.ended || s.state != State.ready) return 'not connected, or not READY';
     if (f.updatingModule) return "the Bluetooth module's update is running";
     if (s.link.moduleUpdate() == null) return 'only over BLE';
-    return s.protocol.if820Unsupported;
+    final String? why = s.protocol.if820Unsupported;
+    return why == null ? null : moduleRefusalLine(why, s.protocol.if820UnsupportedReason);
   }
 
   /// Updates the Bluetooth module with [image]; the result, or null if refused before anything was

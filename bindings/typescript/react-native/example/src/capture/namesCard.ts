@@ -7,6 +7,7 @@
 
 import { NOT_OVER_USB, type Device, type Session } from './device';
 
+import { namePlatformName } from '@shimmerresearch/host-core/capture';
 import {
   NameField,
   ShimmerSession,
@@ -80,6 +81,13 @@ export class NamesCard {
     if (!r) return 'not read';
     if (!r.valid) return 'not valid: the sensor uses its stock names';
     return this.stock ? 'the stock names' : "the sensor's own names";
+  }
+
+  /** The platform that wrote the record read, as the view says it ("Shimmer3R"); null before a
+   * record is read. */
+  get writtenBy(): string | null {
+    const p = this.protocol;
+    return this.record !== null && p !== null ? namePlatformName(p.namesPlatform) : null;
   }
 
   /** Reads the record into the fields. What failed, or null. */

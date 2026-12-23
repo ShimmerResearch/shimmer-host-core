@@ -8,7 +8,9 @@ hardware. The protocol, the decoding and the calibration are the library's, thro
 
 It shows each device's figures and the chosen device's battery, status (with its two audio flags
 where the firmware records audio), whether its firmware has the event markers and audio recording,
-MAC, Bluetooth module, clock, factory test and clock drift. It also does the following:
+MAC, Bluetooth module, clock, factory test and clock drift. The Bluetooth module is shown by the
+library's label for it (`IF820 v1.4.18.18`), or `not reported`; the event log has the label, then
+the module's own text in brackets. It also does the following:
 
 - streams, plots and records to CSV;
 - reads the battery and the status;
@@ -22,7 +24,8 @@ MAC, Bluetooth module, clock, factory test and clock drift. It also does the fol
   sensor's rate against the stream's;
 - shows and writes each sensor's calibration (Calibration...), with the library's calibration
   warning where it has one;
-- reads and writes the device's names (Names...) and arms its reboot on disconnect;
+- reads and writes the device's names (Names...), says which platform wrote the record read
+  (`Written by: Shimmer3R`), and arms its reboot on disconnect;
 - turns a Shimmer3R's event markers on and off and lists them as they arrive, with the records the
   link lost, draws each button and TTL edge on the plot while it streams, saves the list as CSV,
   opens an event file, a WAV or a fingerprint file from disk and shows what the library read of it,
@@ -36,6 +39,9 @@ MAC, Bluetooth module, clock, factory test and clock drift. It also does the fol
 - reads and sets the clock, and toggles the red LED;
 - runs the data-rate test, the factory self-test and a clock-drift measurement;
 - updates a Shimmer3R's Bluetooth module with an image you choose (Bluetooth module update...).
+  Once chosen, the image is shown by its name, its size and its CRC-32
+  (`if820.bin, 1.3 KB, CRC-32 5d8caf24`). Where the library says the module may not be updated and a
+  firmware update would allow it, the reason ends `: update the firmware first`.
 
 ## Running it
 
@@ -77,7 +83,10 @@ hex and edited by hand, and a bank that is not hex refused. `test/markers_test.d
 event markers and audio view with no window: the list and its count of records lost, where each
 marker is drawn on the plot, the CSV, each kind of file opened, the view as the recorded sensor
 holds it, and the question before raw audio. `test/sd_card_test.dart` checks the SD card's companion
-files against the recorded sensor, with Consensys backup layout on and off. `test/ui_test.dart`
+files against the recorded sensor, with Consensys backup layout on and off. `test/cards_test.dart`
+checks what the cards say of the Bluetooth module's label, the platform that wrote a name record, a
+module image chosen and a module that may not be updated, with the library's answers from the
+recorded traces. `test/ui_test.dart`
 drives the window itself: it connects, streams, records, and opens each view, failing on any layout
 error. Set
 `SHIMMER_CAPTURE_SHOTS` to a folder to save a screenshot of each step there.
@@ -86,10 +95,10 @@ error. Set
 
 | Path | What it is |
 |---|---|
-| `lib/kit` | The devices, figures, files and the check, with no UI: `CaptureModel`, `Device` (one device over a `ShimmerSession`), `SdCard`, `NamesCard`, `figures.dart`, `markers.dart` (the event markers), `exg_card.dart` (the configuration editor's ExG card, held sensors and settings, and rate rows), `recording.dart`, `plot.dart`, `clock.dart`, `check.dart` |
+| `lib/kit` | The devices, figures, files and the check, with no UI: `CaptureModel`, `Device` (one device over a `ShimmerSession`), `SdCard`, `NamesCard`, `figures.dart`, `cards.dart` (what the cards say of the Bluetooth module's label, a name record's platform, a module image and a module that may not be updated), `markers.dart` (the event markers), `exg_card.dart` (the configuration editor's ExG card, held sensors and settings, and rate rows), `recording.dart`, `plot.dart`, `clock.dart`, `check.dart` |
 | `lib/ui` | The window: the devices, the device table, the chosen device and its commands, the plot, the Reception chart and the log (`home.dart`, `device_panel.dart`, `charts.dart`, `log_view.dart`), and the views (`views/`) |
 | `assets/traces` | The recorded sensor's traces |
-| `test` | The check, the traces' copies, the event markers, the SD card's companion files, the ExG card, and the window |
+| `test` | The check, the traces' copies, the event markers, the SD card's companion files, the ExG card, the cards' words, and the window |
 
 ## Not here yet
 
@@ -105,8 +114,11 @@ error. Set
   this binding.
 - **Link options.** The Link figure shows the transport and the MTU, but not the connection
   interval or the PHY.
-- **The ExG card not yet run.** The ExG card, the held sensors and settings, the rate rows and the
-  calibration warning were written on Windows and have not yet been analysed, compiled or run; the
-  card has never been used on a real ExG board.
+- **The ExG card and the cards' newer lines not yet run.** The ExG card, the held sensors and
+  settings, the rate rows and the calibration warning were written on Windows and have not yet been
+  analysed, compiled or run; the card has never been used on a real ExG board. The same holds for
+  the Bluetooth module's label, the names' `Written by`, the module image's CRC-32 line and the
+  refusal a firmware update would mend (`lib/kit/cards.dart`, `test/cards_test.dart`), none of
+  which has been seen on a real unit.
 - **Checked by hand on macOS only.** The app has been run by hand only as a macOS app. It builds
   for the other platforms Flutter targets, but none of them has been checked.

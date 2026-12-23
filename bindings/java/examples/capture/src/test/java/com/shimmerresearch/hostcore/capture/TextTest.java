@@ -1,9 +1,12 @@
 package com.shimmerresearch.hostcore.capture;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
+
+import com.shimmerresearch.hostcore.logandstream.NamePlatform;
 
 /** The words, numbers and file names every Capture app shows and writes, and the clock drift's fit. */
 public class TextTest {
@@ -22,6 +25,27 @@ public class TextTest {
 		assertEquals("2.9 KB", Text.bytes(3000));
 		assertEquals("1.4 MB", Text.bytes(1_500_000));
 		assertEquals("14.84 GB", Text.bytes(15_934_000_000L));
+	}
+
+	@Test
+	public void aModuleThatGaveNoTextIsNotReportedAndATextNoRuleKnowsIsLoggedOnce() {
+		assertEquals("not reported", Text.bluetoothModuleShown(null));
+		assertEquals("IF820 v1.4.18.18", Text.bluetoothModuleShown("IF820 v1.4.18.18"));
+		assertEquals("Bluetooth module: not reported", Text.bluetoothModuleLogLine(null, ""));
+		assertEquals("Bluetooth module: not reported", Text.bluetoothModuleLogLine(null, null));
+		assertEquals("Bluetooth module: not reported", Text.bluetoothModuleLogLine(null, "\0\0"));
+		assertEquals("Bluetooth module: Some module 2", Text.bluetoothModuleLogLine("Some module 2", " Some module 2 "));
+		assertEquals("Bluetooth module: RN4678 v1.23 (RN4678 V1.23 12/01/2017)",
+				Text.bluetoothModuleLogLine("RN4678 v1.23", "RN4678 V1.23 12/01/2017\r\n"));
+	}
+
+	@Test
+	public void thePlatformThatWroteANameRecordInTheViewsWords() {
+		assertNull(Text.namePlatformName(null));
+		assertEquals("unknown", Text.namePlatformName(NamePlatform.UNKNOWN));
+		assertEquals("Shimmer3", Text.namePlatformName(NamePlatform.SHIMMER3));
+		assertEquals("Shimmer3R", Text.namePlatformName(NamePlatform.SHIMMER3R));
+		assertEquals("Shimmer4 SDK", Text.namePlatformName(NamePlatform.SHIMMER4_SDK));
 	}
 
 	@Test

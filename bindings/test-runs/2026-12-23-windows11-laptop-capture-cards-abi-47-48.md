@@ -1,0 +1,73 @@
+# Shimmer Capture: the Bluetooth module's label, who wrote a name record, a module image's CRC and a refusal a firmware update mends (DEV-1134)
+
+- **When:** 2026-12-23
+- **Commit:** this change, from `main` at `f02fa98f`, C ABI 48
+- **Where:** a Windows 11 laptop, Windows 11 Pro 10.0.26200
+- **Toolchains:** Rust 1.99.0 (MSVC), the core built with `cargo build --release` and for
+  `wasm32-unknown-unknown`; Node 24.16.0; Python 3.10.5; Temurin JDK 21.0.4 for Android and
+  Corretto 17 for Java; .NET SDK 10.0.301 (the tests on net8.0); the Android SDK, without the NDK
+  build
+- **Hardware:** none. Every answer is the recorded sensor's.
+
+The Capture apps show four reads the library has had since C ABI 47 and 48, in the words
+`bindings/CAPTURE.md` now gives: the Bluetooth module by its label, the platform that wrote a name
+record, a chosen module image with its CRC-32, and `: update the firmware first` after a refusal a
+firmware update would mend. No Rust changed, and the C ABI is as it was. C#'s `ShimmerSession`
+gains three members that pass to its protocol (`NamesPlatform`, `If820UnsupportedReason`,
+`BluetoothModuleLabel`), which its app needed.
+
+## What ran
+
+| What | Result |
+|---|---|
+| The WebAssembly build: `node conformance/run_traces.mjs` | 412 of 412 traces, 16 of 16 staged traces and 9 of 9 Verisense vector files replayed identically, at ABI 48 |
+| TypeScript: `npm run typecheck`, `npm run build`, `npm run example:build`, `npm test` | clean; 771 passed (5 new) |
+| The TypeScript Capture page in headless Chrome: `examples/capture/verify.mjs` | 49 of 49 checks: the label over Bluetooth and USB, its log line, `Written by: Shimmer3R`, and the image line `if820.bin, 1.3 KB, CRC-32 5d8caf24` |
+| React Native: `node scripts/generate-core.mjs --check`, `npm test`; the example's `npm run conformance` and `npm run typecheck` | the generated core is what the header makes; 71 passed; the example's conformance and typecheck passed |
+| Python: `pytest` | 734 passed (3 new), 7 skipped (the Capture window's tests: no PySide6 in this environment) |
+| C#: `dotnet test` | the binding's 559, Capture's 62 (7 new) and its headless window's 7 passed |
+| Java: `gradlew test checkJar captureTest` | `test` 578, `captureTest` 104 (3 new), `checkJar` passed |
+| Android: `gradlew :capture:testDebugUnitTest :capture:assembleDebug` | 144 run (7 new), 0 failed, 0 skipped; the app's debug APK built; no AAR (no NDK build) |
+
+`cargo test` and clippy were not run: no Rust file changed.
+
+## What each app shows
+
+| App | The module's label | Written by | The image's CRC and the firmware hint |
+|---|---|---|---|
+| TypeScript (the web page) | yes | yes | yes |
+| React Native | yes | yes | yes |
+| Android | yes | yes | yes |
+| C# | yes, over Bluetooth (it has no USB link) | yes | yes |
+| Swift | yes | yes | yes |
+| Dart (Flutter) | yes | yes | yes |
+| Java | yes | yes | no: it has no module update card |
+| Python | yes | no: it has no names view | no: it has no module update card |
+
+## Findings
+
+- **Android, as it was before this change:** on a refused module update the card's
+  "Cannot update: ..." text is replaced by the figures' refresh about 250 ms later, and nothing is
+  logged, so on a phone the reason only flashes. Not fixed here.
+- **TypeScript, as it was before this change:** `ShimmerSession.readBluetoothModuleVersion()`
+  resolves with the command result's message when the command did not finish, so a failure's text
+  can be taken for the module's. Seen with a trace that does not answer the command. Not fixed here.
+- **Java trims more than the others:** `String.trim()` also removes control characters from the
+  module's own text, where the other apps remove white space only. The lines differ only for a
+  text that ends in NUL bytes.
+- **`: update the firmware first` covers the two C ABI 47 reasons** (not LogAndStream, firmware too
+  old). C ABI 48's reason for a build the firmware does not report is not given the ending.
+
+## Not run
+
+- **Swift and Dart:** no toolchain here, so neither app's new code has been compiled or analysed.
+  CI builds and tests both.
+- **React Native on a phone:** the app's own check (`check.ts`) runs only there. The new code was
+  type-checked.
+- **Android on a phone or an emulator:** the views were compiled only. The instrumented check and
+  the HIL sources were not built.
+- **The C# and Python windows on a screen:** C#'s window ran headless; Python's window code did not
+  run (no PySide6).
+- **A device:** none. The cards have not been seen against a real unit.
+- **The first Android run of this suite failed** when the disk filled (Gradle could not write its
+  cache). It passed when run again with space free; the figures above are that run's.

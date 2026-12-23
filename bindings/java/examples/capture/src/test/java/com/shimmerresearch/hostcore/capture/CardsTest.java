@@ -77,8 +77,10 @@ public class CardsTest {
 	public void theNamesAreReadPreviewedWrittenTheRebootArmedAndTheStockNamesRestored() {
 		NamesCard names = new NamesCard(device);
 		assertFalse(names.writable());
+		assertNull("before a record is read", names.writtenBy());
 		assertNull(names.read());
 		assertEquals("the stock names", names.kind());
+		assertEquals("Written by: Shimmer3R", names.writtenBy());
 		names.typed = new Names("Acme", "AcmeBLE", "Acme", "Acme Health Ltd.");
 		List<String> previews = new ArrayList<String>();
 		for (int field : NamesCard.FIELDS) {
@@ -91,6 +93,7 @@ public class CardsTest {
 		assertNull(names.write());
 		assertEquals("Acme", names.record().btClassic);
 		assertEquals("the device's own", names.kind());
+		assertEquals("Written by: Shimmer3R", names.writtenBy());
 		assertNull(names.armReboot());
 		assertNull(names.restoreStock());
 		assertTrue(names.stock());
