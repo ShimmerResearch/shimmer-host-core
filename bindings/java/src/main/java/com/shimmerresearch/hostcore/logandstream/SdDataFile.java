@@ -24,7 +24,7 @@ import com.shimmerresearch.hostcore.internal.NativeLibrary;
  * firmware never stamped, or bytes at the end that are not a whole record. A file this library
  * does not read throws {@link SdDataFileException}: one from unsupported hardware or firmware, one
  * whose header is cut short, and one logged with SD sync, which is not supported; Consensys
- * imports those.
+ * PRO imports those.
  * <p>
  * Not thread-safe: one thread at a time. One object reads one file, since each file of a session
  * carries its own header and clocks; {@link #close()} it when done.

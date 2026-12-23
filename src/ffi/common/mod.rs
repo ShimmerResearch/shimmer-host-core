@@ -1,5 +1,7 @@
 //! The C ABI's handles that more than one family returns.
 
+pub mod clock_drift;
+pub use clock_drift::*;
 mod factory_test_report;
 pub use factory_test_report::*;
 pub mod reconnect;

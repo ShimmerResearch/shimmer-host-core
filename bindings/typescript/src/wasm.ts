@@ -222,6 +222,17 @@ export interface Exports {
   shimmer_host_core_logandstream_config_exg_mode(c: Handle): number;
   shimmer_host_core_logandstream_config_set_exg_mode(c: Handle, i: number): number;
   shimmer_host_core_logandstream_config_set_exg_registers(c: Handle, chip: number, data: Ptr, len: number): number;
+  shimmer_host_core_logandstream_config_apply_calibration_dump(c: Handle, data: Ptr, len: number): number;
+  shimmer_host_core_logandstream_config_set_calibration_for_range(
+    c: Handle,
+    sensorId: number,
+    range: number,
+    offset: Ptr,
+    sensitivity: Ptr,
+    alignment: Ptr,
+    calibTimeMs: Time,
+  ): number;
+  shimmer_host_core_logandstream_config_calibration_dump(c: Handle, len: Ptr): Ptr;
   shimmer_host_core_logandstream_config_rate_row_count(c: Handle): number;
   shimmer_host_core_logandstream_config_rate_row(c: Handle, i: number, sensor: Ptr, hz: Ptr, covers: Ptr): number;
   shimmer_host_core_logandstream_config_setting_gate(c: Handle, key: Ptr): Ptr;
@@ -473,6 +484,22 @@ export interface Exports {
     streamingAfter: number,
     sdLoggingAfter: number,
   ): number;
+
+  shimmer_host_core_clock_drift_new(): Handle;
+  shimmer_host_core_clock_drift_new_with_thresholds(deviceStepS: number, hostStepS: number): Handle;
+  shimmer_host_core_clock_drift_free(m: Handle): void;
+  shimmer_host_core_clock_drift_add(m: Handle, hostS: number, deviceS: number, roundTripMs: number, monotonicMs: number): number;
+  shimmer_host_core_clock_drift_last_step_s(m: Handle): number;
+  shimmer_host_core_clock_drift_rebaseline(m: Handle): number;
+  shimmer_host_core_clock_drift_reset(m: Handle): number;
+  shimmer_host_core_clock_drift_ppm(m: Handle): number;
+  shimmer_host_core_clock_drift_elapsed_minutes(m: Handle): number;
+  shimmer_host_core_clock_drift_device_steps(m: Handle): number;
+  shimmer_host_core_clock_drift_host_steps(m: Handle): number;
+  shimmer_host_core_clock_drift_reading_count(m: Handle): number;
+  shimmer_host_core_clock_drift_reading(m: Handle, index: number, count: Ptr): Ptr;
+  shimmer_host_core_clock_drift_csv_row(m: Handle, index: number): Ptr;
+  shimmer_host_core_clock_drift_csv_metadata_row(m: Handle, name: Ptr, value: Ptr): Ptr;
 
   shimmer_host_core_logandstream_dock_new(): Handle;
   shimmer_host_core_logandstream_dock_free(d: Handle): void;
@@ -1761,6 +1788,38 @@ export class WasmCore implements Core {
     );
   }
 
+  logandstreamConfigApplyCalibrationDump(c: Handle, data: Uint8Array): number {
+    return this.withBytes(data, (ptr, len) => this.x.shimmer_host_core_logandstream_config_apply_calibration_dump(c, ptr, len));
+  }
+
+  logandstreamConfigSetCalibrationForRange(
+    c: Handle,
+    sensorId: number,
+    range: number,
+    offset: ArrayLike<number>,
+    sensitivity: ArrayLike<number>,
+    alignment: ArrayLike<number>,
+    calibTimeMs: number,
+  ): number {
+    const values = [...Array.from(offset), ...Array.from(sensitivity), ...Array.from(alignment)];
+    const [s, a] = [8 * offset.length, 8 * (offset.length + sensitivity.length)];
+    return this.withDoubles(values, (ptr) =>
+      this.x.shimmer_host_core_logandstream_config_set_calibration_for_range(
+        c,
+        sensorId,
+        range,
+        ptr,
+        ptr + s,
+        ptr + a,
+        BigInt(calibTimeMs),
+      ),
+    );
+  }
+
+  logandstreamConfigCalibrationDump(c: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_host_core_logandstream_config_calibration_dump(c, this.scratch));
+  }
+
   logandstreamConfigRateRowCount(c: Handle): number {
     return this.x.shimmer_host_core_logandstream_config_rate_row_count(c);
   }
@@ -2608,6 +2667,71 @@ export class WasmCore implements Core {
 
   logandstreamPlanStreamResume(streamingBefore: number, sdLoggingBefore: number, streamingAfter: number, sdLoggingAfter: number): number {
     return this.x.shimmer_host_core_logandstream_plan_stream_resume(streamingBefore, sdLoggingBefore, streamingAfter, sdLoggingAfter);
+  }
+
+  // --- The clock drift (ABI 50) ----------------------------------------------------------------
+
+  clockDriftNew(): Handle {
+    return this.x.shimmer_host_core_clock_drift_new();
+  }
+
+  clockDriftNewWithThresholds(deviceStepS: number, hostStepS: number): Handle {
+    return this.x.shimmer_host_core_clock_drift_new_with_thresholds(deviceStepS, hostStepS);
+  }
+
+  clockDriftFree(m: Handle): void {
+    this.x.shimmer_host_core_clock_drift_free(m);
+  }
+
+  clockDriftAdd(m: Handle, hostS: number, deviceS: number, roundTripMs: number, monotonicMs: number): number {
+    return this.x.shimmer_host_core_clock_drift_add(m, hostS, deviceS, roundTripMs, monotonicMs);
+  }
+
+  clockDriftLastStepS(m: Handle): number {
+    return this.x.shimmer_host_core_clock_drift_last_step_s(m);
+  }
+
+  clockDriftRebaseline(m: Handle): number {
+    return this.x.shimmer_host_core_clock_drift_rebaseline(m);
+  }
+
+  clockDriftReset(m: Handle): number {
+    return this.x.shimmer_host_core_clock_drift_reset(m);
+  }
+
+  clockDriftPpm(m: Handle): number {
+    return this.x.shimmer_host_core_clock_drift_ppm(m);
+  }
+
+  clockDriftElapsedMinutes(m: Handle): number {
+    return this.x.shimmer_host_core_clock_drift_elapsed_minutes(m);
+  }
+
+  clockDriftDeviceSteps(m: Handle): number {
+    return this.x.shimmer_host_core_clock_drift_device_steps(m) >>> 0;
+  }
+
+  clockDriftHostSteps(m: Handle): number {
+    return this.x.shimmer_host_core_clock_drift_host_steps(m) >>> 0;
+  }
+
+  clockDriftReadingCount(m: Handle): number {
+    return this.x.shimmer_host_core_clock_drift_reading_count(m) >>> 0;
+  }
+
+  clockDriftReading(m: Handle, index: number): Float64Array {
+    const ptr = this.x.shimmer_host_core_clock_drift_reading(m, index, this.scratch);
+    return ptr ? this.doublesOut(ptr) : new Float64Array(0);
+  }
+
+  clockDriftCsvRow(m: Handle, index: number): string | null {
+    return this.text(this.x.shimmer_host_core_clock_drift_csv_row(m, index));
+  }
+
+  clockDriftCsvMetadataRow(m: Handle, name: string, value: string): string | null {
+    return this.withText(name, (n) =>
+      this.withText(value, (v) => this.text(this.x.shimmer_host_core_clock_drift_csv_metadata_row(m, n, v))),
+    );
   }
 
   // --- The dock protocol -----------------------------------------------------------------------

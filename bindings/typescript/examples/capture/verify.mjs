@@ -543,6 +543,7 @@ const checks = [
       check(groups.length >= 4 && groups[0].startsWith("inertial:") && /^inertial:[0-9]+:[0-9]+ of [0-9]+ on$/.test(groups[0]), `the groups: ${groups.join(" | ")}`);
       check((await evaluate(`document.querySelectorAll("#cfgSensors input").length === document.querySelectorAll("#cfgSensors [data-group] input").length`)) === true, "every sensor in a group");
       check(await evaluate(`document.getElementById("cfgProblems").hidden`), "no problem banner for the recording's own configuration");
+      check(await evaluate(`document.getElementById("btnCfgCalFile").hidden`), "no card calibration file over Bluetooth: the dump is the sensor's");
       const envBefore = groups.find((g) => g.startsWith("environment:"));
       // Each enabled sensor's own rate against the stream's (the recording has the gyroscope, magnetometer on).
       const rates = await evaluate(`[...document.querySelectorAll("#cfgRates [data-rate]")].map((r) => r.textContent)`);
@@ -1377,6 +1378,52 @@ const checks = [
       // bytes may differ: the page says which, and now holds the dock's copy.
       check(/^Read from the device: /.test(await text("imBanner")), `the dock's read: ${await text("imBanner")}`);
       check(await evaluate(`document.getElementById("btnCalRead").disabled`), "Read from sensor is usable over USB");
+    },
+  ],
+  [
+    "over USB: the card's calibration file is given to the configuration, and again after Revert",
+    async () => {
+      // C ABI 49. The button is a docked device's alone; Bluetooth reads the dump from the sensor.
+      check(await evaluate(`!document.getElementById("btnCfgCalFile").hidden`), "Calibration file… is shown over USB");
+      await click("btnCfgRevert");
+      check((await evaluate(`capture.configuration.changed`)) === 0, "reverted before the file");
+      const give = (name, bytes) =>
+        evaluate(`(() => {
+          const dt = new DataTransfer();
+          dt.items.add(new File([Uint8Array.from(${JSON.stringify(bytes)})], ${JSON.stringify(name)}));
+          const input = document.getElementById("fileCfgCalFile");
+          input.files = dt.files;
+          input.dispatchEvent(new Event("change"));
+        })()`);
+      const logged = (re) => evaluate(`(${re}).test(document.getElementById("log").textContent)`);
+      // A Shimmer3's file, from the docked range change trace: no record is a Shimmer3R's sensor's.
+      const trace = await evaluate(`fetch("/traces/dock_range_change_with_the_cards_calibration_file.trace").then((r) => r.text())`);
+      const fields = trace.split("\n").map((l) => l.split("\t")).find((f) => f[0] === "call" && f[1] === "hostcalibrations" && f[4] !== "-");
+      const shimmer3 = fields[4].match(/../g).map((h) => parseInt(h, 16));
+      await give("calib_3E36", shimmer3);
+      await waitFor(`/Calibration file calib_3E36 is not this device's calibration dump: nothing taken/.test(document.getElementById("log").textContent)`, 5000, "a Shimmer3's file refused");
+      check(await logged(`/calib_3E36 is not named for this unit \\(calib_2F31\\)/`), "a file not named for the unit is warned of");
+      check((await evaluate(`capture.configuration.changed`)) === 0, "a file that gave nothing changed nothing");
+      // A Shimmer3R's, built with the library: the LSM6DSV gyro (38) at each of its four ranges, its
+      // offsets 1, -2 and 3. The block of the range in use takes it, as an edit.
+      const shimmer3r = await evaluate(`(async () => {
+        const { loadWasm } = await import("/vendor/host-core/wasm.js");
+        const { calibrationDumpBytes, calibrationRecord } = await import("/vendor/host-core/logandstream.js");
+        const lib = await loadWasm(fetch("/vendor/host-core/shimmer_host_core.wasm"));
+        const bytes = calibrationRecord(lib, { offset: [1, -2, 3], sensitivity: [14.5, 14.5, 14.5], alignment: [-1, 0, 0, 0, 1, 0, 0, 0, -1] }, 100);
+        const time = Uint8Array.of(0, 0, 0, 0, 1, 0, 0, 0);
+        const records = [0, 1, 2, 3].map((range) => ({ sensorId: 38, range, time, bytes }));
+        const version = { hardwareVersion: 10, firmwareIdentifier: 3, firmwareMajor: 1, firmwareMinor: 1, firmwareInternal: 16 };
+        return [...calibrationDumpBytes(lib, version, records)];
+      })()`);
+      await give("calib_2F31", shimmer3r);
+      await waitFor(`/Calibration file calib_2F31: 4 records taken/.test(document.getElementById("log").textContent)`, 5000, "the unit's file taken");
+      check(!(await logged(`/calib_2F31 is not named for this unit/`)), "the unit's own name is not warned of");
+      const changed = await evaluate(`capture.configuration.changed`);
+      check(changed > 0, `the gyro's block took the file's record, as an edit: ${changed} byte(s)`);
+      await click("btnCfgRevert");
+      await waitFor(`(document.getElementById("log").textContent.match(/Calibration file calib_2F31: 4 records taken/g) ?? []).length === 2`, 5000, "the file given again after Revert");
+      check((await evaluate(`capture.configuration.changed`)) === changed, "Revert takes the configuration afresh, with the file");
     },
   ],
   [

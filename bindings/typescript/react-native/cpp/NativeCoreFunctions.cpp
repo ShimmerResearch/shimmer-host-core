@@ -1117,6 +1117,33 @@ jsi::Value logandstreamConfigSetExgRegisters(jsi::Runtime& rt, Handles& h, const
   return number(shimmer_host_core_logandstream_config_set_exg_registers(config_, args.u32(1), data_.data(), data_.size()));
 }
 
+// int32_t shimmer_host_core_logandstream_config_apply_calibration_dump(ShimmerLogAndStreamConfiguration *config, const uint8_t *data, uint32_t len)
+jsi::Value logandstreamConfigApplyCalibrationDump(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "logandstreamConfigApplyCalibrationDump", a, n, 2);
+  auto* config_ = static_cast<ShimmerLogAndStreamConfiguration*>(h.get(args, 0, Kind::Configuration));
+  Bytes data_(args, 1);
+  return number(shimmer_host_core_logandstream_config_apply_calibration_dump(config_, data_.data(), data_.size()));
+}
+
+// int32_t shimmer_host_core_logandstream_config_set_calibration_for_range( ShimmerLogAndStreamConfiguration *config, uint32_t sensor_id, uint32_t range, const double *offset, const double *sensitivity, const double *alignment, int64_t calib_time_ms)
+jsi::Value logandstreamConfigSetCalibrationForRange(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "logandstreamConfigSetCalibrationForRange", a, n, 7);
+  auto* config_ = static_cast<ShimmerLogAndStreamConfiguration*>(h.get(args, 0, Kind::Configuration));
+  Doubles offset_(args, 3, 3);
+  Doubles sensitivity_(args, 4, 3);
+  Doubles alignment_(args, 5, 9);
+  return number(shimmer_host_core_logandstream_config_set_calibration_for_range(config_, args.u32(1), args.u32(2), offset_.data(), sensitivity_.data(), alignment_.data(), args.i64(6)));
+}
+
+// const uint8_t *shimmer_host_core_logandstream_config_calibration_dump(ShimmerLogAndStreamConfiguration *config, uint32_t *len)
+jsi::Value logandstreamConfigCalibrationDump(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "logandstreamConfigCalibrationDump", a, n, 1);
+  auto* config_ = static_cast<ShimmerLogAndStreamConfiguration*>(h.get(args, 0, Kind::Configuration));
+  uint32_t outLen = 0;
+  const uint8_t* out = shimmer_host_core_logandstream_config_calibration_dump(config_, &outLen);
+  return bytes(rt, out, outLen);
+}
+
 // uint32_t shimmer_host_core_logandstream_config_rate_row_count(ShimmerLogAndStreamConfiguration *config)
 jsi::Value logandstreamConfigRateRowCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "logandstreamConfigRateRowCount", a, n, 1);
@@ -2206,6 +2233,115 @@ jsi::Value logandstreamPlanStreamResume(jsi::Runtime& rt, Handles& h, const jsi:
   Args args(rt, "logandstreamPlanStreamResume", a, n, 4);
   (void)h;
   return number(shimmer_host_core_logandstream_plan_stream_resume(args.i32(0), args.i32(1), args.i32(2), args.i32(3)));
+}
+
+// ShimmerClockDrift *shimmer_host_core_clock_drift_new(void)
+jsi::Value clockDriftNew(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "clockDriftNew", a, n, 0);
+  return h.own(Kind::ClockDrift, shimmer_host_core_clock_drift_new());
+}
+
+// ShimmerClockDrift *shimmer_host_core_clock_drift_new_with_thresholds(double device_step_s, double host_step_s)
+jsi::Value clockDriftNewWithThresholds(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "clockDriftNewWithThresholds", a, n, 2);
+  return h.own(Kind::ClockDrift, shimmer_host_core_clock_drift_new_with_thresholds(args.f64(0), args.f64(1)));
+}
+
+// void shimmer_host_core_clock_drift_free(ShimmerClockDrift *monitor)
+jsi::Value clockDriftFree(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "clockDriftFree", a, n, 1);
+  auto* monitor_ = static_cast<ShimmerClockDrift*>(h.get(args, 0, Kind::ClockDrift));
+  shimmer_host_core_clock_drift_free(monitor_);
+  h.remove(args.handle(0));
+  return jsi::Value::undefined();
+}
+
+// int32_t shimmer_host_core_clock_drift_add(ShimmerClockDrift *monitor, double host_s, double device_s, double round_trip_ms, double monotonic_ms)
+jsi::Value clockDriftAdd(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "clockDriftAdd", a, n, 5);
+  auto* monitor_ = static_cast<ShimmerClockDrift*>(h.get(args, 0, Kind::ClockDrift));
+  return number(shimmer_host_core_clock_drift_add(monitor_, args.f64(1), args.f64(2), args.f64(3), args.f64(4)));
+}
+
+// double shimmer_host_core_clock_drift_last_step_s(ShimmerClockDrift *monitor)
+jsi::Value clockDriftLastStepS(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "clockDriftLastStepS", a, n, 1);
+  auto* monitor_ = static_cast<ShimmerClockDrift*>(h.get(args, 0, Kind::ClockDrift));
+  return number(shimmer_host_core_clock_drift_last_step_s(monitor_));
+}
+
+// int32_t shimmer_host_core_clock_drift_rebaseline(ShimmerClockDrift *monitor)
+jsi::Value clockDriftRebaseline(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "clockDriftRebaseline", a, n, 1);
+  auto* monitor_ = static_cast<ShimmerClockDrift*>(h.get(args, 0, Kind::ClockDrift));
+  return number(shimmer_host_core_clock_drift_rebaseline(monitor_));
+}
+
+// int32_t shimmer_host_core_clock_drift_reset(ShimmerClockDrift *monitor)
+jsi::Value clockDriftReset(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "clockDriftReset", a, n, 1);
+  auto* monitor_ = static_cast<ShimmerClockDrift*>(h.get(args, 0, Kind::ClockDrift));
+  return number(shimmer_host_core_clock_drift_reset(monitor_));
+}
+
+// double shimmer_host_core_clock_drift_ppm(ShimmerClockDrift *monitor)
+jsi::Value clockDriftPpm(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "clockDriftPpm", a, n, 1);
+  auto* monitor_ = static_cast<ShimmerClockDrift*>(h.get(args, 0, Kind::ClockDrift));
+  return number(shimmer_host_core_clock_drift_ppm(monitor_));
+}
+
+// double shimmer_host_core_clock_drift_elapsed_minutes(ShimmerClockDrift *monitor)
+jsi::Value clockDriftElapsedMinutes(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "clockDriftElapsedMinutes", a, n, 1);
+  auto* monitor_ = static_cast<ShimmerClockDrift*>(h.get(args, 0, Kind::ClockDrift));
+  return number(shimmer_host_core_clock_drift_elapsed_minutes(monitor_));
+}
+
+// uint32_t shimmer_host_core_clock_drift_device_steps(ShimmerClockDrift *monitor)
+jsi::Value clockDriftDeviceSteps(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "clockDriftDeviceSteps", a, n, 1);
+  auto* monitor_ = static_cast<ShimmerClockDrift*>(h.get(args, 0, Kind::ClockDrift));
+  return number(shimmer_host_core_clock_drift_device_steps(monitor_));
+}
+
+// uint32_t shimmer_host_core_clock_drift_host_steps(ShimmerClockDrift *monitor)
+jsi::Value clockDriftHostSteps(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "clockDriftHostSteps", a, n, 1);
+  auto* monitor_ = static_cast<ShimmerClockDrift*>(h.get(args, 0, Kind::ClockDrift));
+  return number(shimmer_host_core_clock_drift_host_steps(monitor_));
+}
+
+// uint32_t shimmer_host_core_clock_drift_reading_count(ShimmerClockDrift *monitor)
+jsi::Value clockDriftReadingCount(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "clockDriftReadingCount", a, n, 1);
+  auto* monitor_ = static_cast<ShimmerClockDrift*>(h.get(args, 0, Kind::ClockDrift));
+  return number(shimmer_host_core_clock_drift_reading_count(monitor_));
+}
+
+// const double *shimmer_host_core_clock_drift_reading(ShimmerClockDrift *monitor, uint32_t index, uint32_t *count)
+jsi::Value clockDriftReading(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "clockDriftReading", a, n, 2);
+  auto* monitor_ = static_cast<ShimmerClockDrift*>(h.get(args, 0, Kind::ClockDrift));
+  uint32_t outLen = 0;
+  const double* out = shimmer_host_core_clock_drift_reading(monitor_, args.u32(1), &outLen);
+  return doubles(rt, out, outLen);
+}
+
+// const char *shimmer_host_core_clock_drift_csv_row(ShimmerClockDrift *monitor, uint32_t index)
+jsi::Value clockDriftCsvRow(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "clockDriftCsvRow", a, n, 2);
+  auto* monitor_ = static_cast<ShimmerClockDrift*>(h.get(args, 0, Kind::ClockDrift));
+  return text(rt, shimmer_host_core_clock_drift_csv_row(monitor_, args.u32(1)));
+}
+
+// const char *shimmer_host_core_clock_drift_csv_metadata_row(ShimmerClockDrift *monitor, const char *name, const char *value)
+jsi::Value clockDriftCsvMetadataRow(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "clockDriftCsvMetadataRow", a, n, 3);
+  auto* monitor_ = static_cast<ShimmerClockDrift*>(h.get(args, 0, Kind::ClockDrift));
+  std::string name_ = args.text(1);
+  std::string value_ = args.text(2);
+  return text(rt, shimmer_host_core_clock_drift_csv_metadata_row(monitor_, name_.c_str(), value_.c_str()));
 }
 
 // uint32_t shimmer_host_core_verisense_block_field_count(ShimmerVerisenseBlock *block)
@@ -5447,6 +5583,9 @@ const CoreFunction kCoreFunctions[] = {
     {"logandstreamConfigExgMode", 1, logandstreamConfigExgMode},
     {"logandstreamConfigSetExgMode", 2, logandstreamConfigSetExgMode},
     {"logandstreamConfigSetExgRegisters", 3, logandstreamConfigSetExgRegisters},
+    {"logandstreamConfigApplyCalibrationDump", 2, logandstreamConfigApplyCalibrationDump},
+    {"logandstreamConfigSetCalibrationForRange", 7, logandstreamConfigSetCalibrationForRange},
+    {"logandstreamConfigCalibrationDump", 1, logandstreamConfigCalibrationDump},
     {"logandstreamConfigRateRowCount", 1, logandstreamConfigRateRowCount},
     {"logandstreamConfigRateRow", 2, logandstreamConfigRateRow},
     {"logandstreamConfigSettingGate", 2, logandstreamConfigSettingGate},
@@ -5593,6 +5732,21 @@ const CoreFunction kCoreFunctions[] = {
     {"reconnectorNextAction", 1, reconnectorNextAction},
     {"reconnectorActionValues", 1, reconnectorActionValues},
     {"logandstreamPlanStreamResume", 4, logandstreamPlanStreamResume},
+    {"clockDriftNew", 0, clockDriftNew},
+    {"clockDriftNewWithThresholds", 2, clockDriftNewWithThresholds},
+    {"clockDriftFree", 1, clockDriftFree},
+    {"clockDriftAdd", 5, clockDriftAdd},
+    {"clockDriftLastStepS", 1, clockDriftLastStepS},
+    {"clockDriftRebaseline", 1, clockDriftRebaseline},
+    {"clockDriftReset", 1, clockDriftReset},
+    {"clockDriftPpm", 1, clockDriftPpm},
+    {"clockDriftElapsedMinutes", 1, clockDriftElapsedMinutes},
+    {"clockDriftDeviceSteps", 1, clockDriftDeviceSteps},
+    {"clockDriftHostSteps", 1, clockDriftHostSteps},
+    {"clockDriftReadingCount", 1, clockDriftReadingCount},
+    {"clockDriftReading", 2, clockDriftReading},
+    {"clockDriftCsvRow", 2, clockDriftCsvRow},
+    {"clockDriftCsvMetadataRow", 3, clockDriftCsvMetadataRow},
     {"verisenseBlockFieldCount", 1, verisenseBlockFieldCount},
     {"verisenseBlockFieldKey", 2, verisenseBlockFieldKey},
     {"verisenseBlockFieldNumber", 2, verisenseBlockFieldNumber},
@@ -6010,7 +6164,7 @@ const CoreFunction kCoreFunctions[] = {
     {"neurolynqPortProbeStepText", 3, neurolynqPortProbeStepText},
 };
 
-const size_t kCoreFunctionCount = 710;
+const size_t kCoreFunctionCount = 728;
 
 void freeOwned(Kind kind, void* ptr) {
   switch (kind) {
@@ -6102,6 +6256,9 @@ void freeOwned(Kind kind, void* ptr) {
       return;
     case Kind::CalibrationCodec:
       shimmer_host_core_logandstream_calibration_codec_free(static_cast<ShimmerLogAndStreamCalibrationCodec*>(ptr));
+      return;
+    case Kind::ClockDrift:
+      shimmer_host_core_clock_drift_free(static_cast<ShimmerClockDrift*>(ptr));
       return;
   }
 }

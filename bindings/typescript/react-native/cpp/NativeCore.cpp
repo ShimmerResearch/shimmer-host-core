@@ -104,6 +104,8 @@ const char* kindName(Kind kind) {
       return "port probe";
     case Kind::CalibrationCodec:
       return "calibration codec";
+    case Kind::ClockDrift:
+      return "clock-drift monitor";
   }
   return "handle";
 }

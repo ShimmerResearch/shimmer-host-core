@@ -11,17 +11,20 @@ device model behind it, its dock protocol and the files its firmware logs.
 
 The transport is the host's. Over BLE, ``shimmer_host_core.BleLink`` is one, through bleak
 (``pip install shimmer-host-core[ble]``), given this family's serial services (``GATT_PROFILES``);
-``is_shimmer`` tells a Shimmer in a scan. ``Session`` runs the whole host on a link for code that is
-not asyncio: the handshake, streaming, configuration writes, SD logging, each a call that returns
-once done.
+``is_shimmer`` tells a Shimmer in a scan. Over Bluetooth Classic, ``shimmer_host_core.serial.SerialLink``
+is one, through pyserial (``pip install shimmer-host-core[serial]``), on the port of a paired device.
+``Session`` runs the whole host on a link for code that is not asyncio: the handshake, streaming,
+configuration writes, SD logging, each a call that returns once done.
 
     from shimmer_host_core.logandstream import Session
 
-    with Session.ble("E8:CB:ED:5A:2F:31") as s:
+    with Session.ble("00:00:5E:00:53:01") as s:   # or Session.serial("COM7")
         samples = s.stream(5)
 
 The files the same firmware logs to its SD card are read by ``SdDataFile``, as Consensys imports
 them; a file it does not read (one logged with SD sync, for one) raises ``SdDataFileError``.
+``sd_file_dataframe`` reads one into a pandas DataFrame, ``sd_session_dataframe`` a whole logging
+session, and ``Session.stream_dataframe`` a stream (``pip install shimmer-host-core[pandas]``).
 ``SdSession`` reads a logging session's files (``000``, ``001``, ...) one after another as one
 recording. The files the firmware writes beside a data file (an event file, an audio WAV's header,
 an audio fingerprint file) are found by ``sd_companion_kinds`` and
@@ -35,6 +38,8 @@ recording, and what a press does to logging) by ``split_button_mode`` and joined
 
 A Shimmer3R's USB-C port, and a Shimmer3 in its dock, speak the dock protocol: ``DockProtocol``
 drives it over a serial port the host opens, as ``LogAndStreamProtocol`` drives a Bluetooth link.
+``DockSession`` runs it on a port for code that is not asyncio (``DockSession.usb("COM5")``, through
+``shimmer_host_core.serial.UsbSerialLink``).
 
 Once a lost link is back (``shimmer_host_core.Reconnector``), ``plan_stream_resume`` says what to
 send to put back what was running.
@@ -111,7 +116,9 @@ from .protocol import (
     sd_companion_kinds,
     sr_boards,
 )
+from .dataframe import samples_dataframe, sd_file_dataframe, sd_session_dataframe
 from .sd_data_file import SdDataFile, SdDataFileError
+from .dock_session import DockSession
 from .sd_session import SdSession
 from .session import (
     CommandResult,
@@ -152,6 +159,7 @@ __all__ = [
     "DeviceStatus",
     "DockOutcome",
     "DockProtocol",
+    "DockSession",
     "DockRequest",
     "DockResult",
     "EventChannelStatus",
@@ -201,7 +209,10 @@ __all__ = [
     "parse_calibration_dump",
     "parse_calibration_record",
     "plan_stream_resume",
+    "samples_dataframe",
     "sd_companion_kinds",
+    "sd_file_dataframe",
+    "sd_session_dataframe",
     "sound_level_supported_by_readback",
     "split_button_mode",
     "sr_boards",

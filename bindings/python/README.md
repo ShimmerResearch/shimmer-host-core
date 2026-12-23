@@ -26,6 +26,10 @@ Every call takes the time on two clocks, `monotonic_ms` (timeouts) and `wall_ms`
 clock, the samples' PC timestamps), and both default to now. A protocol serves one link and is not
 thread-safe; in asyncio, call it from the event loop.
 
+**Coming from pyshimmer?** [MIGRATING.md](MIGRATING.md) maps pyshimmer 1.0's calls to this package's,
+for customers. Its examples run against the recorded sensor in `tests/test_migrating.py`, so a
+change to a call it names fails there until the guide follows.
+
 ## Packages by product family
 
 | Product | Package |
@@ -40,6 +44,8 @@ thread-safe; in asyncio, call it from the event loop.
 events and output every protocol gives (`State`, `Event`, `EventType`, `Output`, `Battery`), the
 clocks (`monotonic_ms`, `wall_ms`), `library_version`, the reconnector (`Reconnector`,
 `ReconnectPolicy`, `ReconnectAction`, `ReconnectActionKind`, `ReconnectOutcome`, `AbandonReason`),
+the clock-drift monitor (`ClockDriftMonitor`, `ClockDriftEvent`, `ClockDriftEventKind`,
+`ClockDriftReading`),
 the recorded sensor (`RecordedSensor`, `TraceSensor`, `HeldReplies`, `RecordedUpdateChannel`), the
 factory test report (`FactoryTestReport`, `TestResult`, `FailedTest`, `FactoryTestOutcome`,
 `FactoryTestVerdict`), `FileRecords`, `Setting` and `SettingOption`, and Bluetooth LE (`BleLink`,
@@ -160,7 +166,25 @@ with SdDataFile() as f, open("000", "rb") as file:
 ```
 
 A file it does not read raises `SdDataFileError`: unsupported hardware or firmware, a header cut
-short, or a file logged with SD sync, which is not supported (Consensys imports those).
+short, or a file logged with SD sync, which is not supported (Consensys PRO imports those).
+
+**As a pandas DataFrame** (`pip install shimmer-host-core[pandas]`): `sd_file_dataframe(path)` reads
+one data file whole, `sd_session_dataframe(folder)` every data file of a session as one recording,
+and `Session.stream_dataframe(seconds)` a stream. `samples_dataframe(samples, channels)` makes one of
+any samples, `Session.stream`'s or SAMPLE events' values. A row per sample, a column per channel in
+the library's order, each named as Shimmer Capture's recordings name them: the channel's name with
+`_CAL` or `_RAW` (`Accel_LN_X_CAL`, `Timestamp_RAW`). `attrs` holds the `units` of each column, the
+`sampling_rate`, the `device` and, for SD, the `dropped_records`. Every value is the library's,
+unchanged, a float64: nothing is resampled or filled in. A session's refused file raises
+`SdDataFileError`, naming it, unless `skip_refused=True`, which warns and lists it in
+`attrs["refused"]`.
+
+```python
+from shimmer_host_core.logandstream import sd_session_dataframe
+
+df = sd_session_dataframe("2026-12-16_10.00.00")   # the session's folder
+df.plot(x="Timestamp_CAL", y="Accel_LN_X_CAL")
+```
 
 **SD sessions, the factory test report, and streaming and logging together** (C ABI 19). `SdSession`
 reads a logging session's files (`000`, `001`, ...: a new one every hour of sampling) one after
@@ -312,7 +336,20 @@ Infineon test build the module runs; `shimmer_host_core.if820.update_offered(ban
 replaces)` and `update_installed(banner, version, build)` say whether an image is an update for the
 module and when the module runs it; and `if820_unsupported_for(test_build)` and
 `if820_unsupported_reason_for(test_build)` refuse a test build's image to a Shimmer3R before
-LogAndStream v1.01.027 (`BUILD_NOT_REPORTED`). `FileRecords.parse_event_file(data)`,
+LogAndStream v1.01.027 (`BUILD_NOT_REPORTED`).
+C ABI 49, a docked unit's calibrations given by the host: a unit read through a dock or its USB
+port gives its configuration and no calibrations, which are on its card, in
+`/Calibration/calib_<last four hex digits of the MAC>`, a calibration dump. Its
+`Configuration.apply_calibration_dump(data)` takes that file (or a GET_CALIB_DUMP reply) and
+returns how many records it took, 0 for bytes that are not this device's dump, which change
+nothing. The blocks for the ranges in use take the file's records where the two differ, as
+Consensys's configuration does, and nothing else changes; a range change then writes the unit's
+own calibration for the new range.
+`set_calibration_for_range(sensor_id, range, offset, sensitivity, alignment, calib_time_ms)` holds
+a calibration typed for any range (the alignment 9 values by rows, or 3 rows), dated by this
+host's clock, which a file given after it leaves as typed; `calibration_dump()` is the dump to
+write back to that file after a docked configuration write, or None until a dump was given.
+`FileRecords.parse_event_file(data)`,
 `parse_audio_wav_header(data, file_length)` and `parse_audio_fingerprint_file(data)` read the
 files the firmware writes beside a data file into a `header` and `records`, each a dict of numbers
 and text by key, or raise `ValueError` saying why a file does not read. `sd_companion_kinds()` lists
@@ -417,6 +454,42 @@ with Reconnector() as r:                             # when the link is lost
                 send = plan_stream_resume(was_streaming, was_logging, status.streaming, status.sd_logging)
 ```
 
+**The clock drift** (C ABI 50): how fast a device's clock runs against this host's, measured over
+one link. `ClockDriftMonitor()` is given each reading of the device's clock with `add(host_s,
+device_s, round_trip_ms, monotonic_ms)`: this host's wall clock at the middle of the read's round
+trip and the device's clock, both in seconds since the Unix epoch, the round trip in ms, and this
+host's monotonic clock in ms. `ppm` is the fit, positive for a device that runs fast and None until
+two readings at different times; `elapsed_minutes` is the time the series spans. `add` returns a
+`ClockDriftEvent`, whose `kind` is a `ClockDriftEventKind` and whose `step_s` is the step's size:
+
+- `READING`: one more reading.
+- `HOST_STEP`: this host's wall clock was set, seen as it and the monotonic clock disagreeing by
+  more than 0.5 s. The series starts again from this reading, and `host_steps` counts it.
+- `DEVICE_STEP`: the offset moved by more than 1 s, so the device's clock stepped. `device_steps`
+  counts it, and the reading stays in the series.
+
+`ClockDriftMonitor(device_step_s, host_step_s)` takes other thresholds, both or neither. Call
+`rebaseline()` when the device's clock is written: the readings go and the counts stay. `reset()`
+drops both. `readings` is the series, each a `ClockDriftReading` with its `offset_s`.
+`csv_rows(metadata=None)` gives it as CSV rows without line endings: a `# name: value` row for each
+item of `metadata`, the names, then a row per reading. A monitor is a context manager, like the
+protocol.
+
+```python
+with ClockDriftMonitor() as drift:
+    while measuring:
+        sent = time.time()
+        device_s = read_device_clock()               # the host's: the REAL_TIME_CLOCK event's value
+        back = time.time()
+        event = drift.add((sent + back) / 2, device_s, (back - sent) * 1000, time.monotonic() * 1000)
+        if drift.ppm is not None:
+            print(f"{drift.ppm:+.1f} ppm over {drift.elapsed_minutes:.0f} min")
+    rows = drift.csv_rows({"device": name, "ppm_fit": drift.ppm})
+```
+
+*Added in C ABI 50 (DEV-1833). Tests: `tests/test_clock_drift.py`. Not run on a device: it needs
+none.*
+
 **The bytes the protocol last read** (C ABI 26), for a host with its own device model:
 `LogAndStreamProtocol.calibration_dump` is the device's calibration dump as the handshake, or the
 read-back after a configuration or dump write, read it (its two length bytes, then as many bytes as
@@ -504,7 +577,18 @@ Bluetooth module's version, or an event channel or audio call's result), or rais
 the link dropped, the protocol
 failed, or the step took too long. `on_sample` and `on_event` hear every sample and event as it
 comes, on the session's own thread. A `Session` runs any link with `BleLink`'s coroutines (`open`,
-`write`, `close`), so a Bluetooth Classic serial port serves too (see `examples/capture/links.py`).
+`write`, `close`). `Session.serial("COM7")` runs it over Bluetooth Classic, on the serial port the
+operating system made for the paired device (`/dev/cu.<name>` on macOS, the `/dev/rfcommN` that
+rfcomm binds on Linux), through `SerialLink`.
+
+**The serial links** (`shimmer_host_core.serial`, `pip install shimmer-host-core[serial]` for
+pyserial): `SerialLink(port)` is a paired device's Bluetooth Classic port, where opening the port is
+what connects; it keeps a READY link awake (`keep_alive`), as a Classic link needs. `UsbSerialLink(port)`
+is a USB serial port that speaks the dock protocol, opened as `bindings/HOST.md`'s USB link says
+(115200 8N1, no flow control, RTS asserted, DTR as Consensys sets it from the port's USB vendor:
+`dock_data_terminal_ready`, or `data_terminal_ready=` to say). Each reads its port on a thread of its
+own and writes on another, in order. A port name may be a pyserial URL: the tests run both over
+`loop://`. Shimmer Capture's links (`examples/capture/links.py`) are these, and the HIL's too.
 
 `BleLink` finds the device's serial service among the services it offers, not from its name, by the
 `profiles` it is given: `GATT_PROFILES` (in `shimmer_host_core.logandstream`, which `Session.ble`
@@ -532,6 +616,18 @@ what it read, and `read_names(record)` and `build_names(names)` read and build t
 the expansion board's memory. Shimmer Capture connects over USB (`DockDeviceSession` in
 `examples/capture/device.py`, `UsbSerialLink` in `links.py`), and greys out what the dock cannot do.
 The capture example has no names view yet, over Bluetooth or USB.
+
+`DockSession` runs the dock protocol on a port for code that is not asyncio, as `Session` runs
+LogAndStream: `DockSession.usb("COM5")` opens the port (`UsbSerialLink`) and returns once the device
+is identified and its configuration read. Each call returns once done: `read_battery()`,
+`read_real_time_clock()`, `set_real_time_clock()`, `read_clock_set_time()`,
+`read_bluetooth_module_version()`, `read_configuration()`, `write_configuration(data, set_clock=)`
+(the clock set first by default, as Consensys does; `clock_with_configuration` for every write),
+`read_expansion_board_memory`, `write_expansion_board_memory`, `read_names`, `write_names`,
+`restore_stock_names`, `write_expansion_board` (factory work) and `factory_test(suite)`. A read that
+does not complete raises `SessionError` with its result's message, and the session goes on; a write
+returns its result. `tests/test_dock_session.py` runs it against the dock traces; it has not run on
+a device yet.
 
 **A multi-slot dock** (C ABI 18): `SmartDockProtocol` drives a Base6's or a Base15's command port,
 as `DockProtocol` drives a Shimmer's: `connect()` (its `smartdock_version` and `slot_count`),
@@ -693,6 +789,16 @@ bytes read back differently and the first one's offset, as a warning, since the 
 corrected them. The recorded sensor on USB answers a write's read-back from its recording, not from
 what was written, so there the verdict always names bytes; the dock protocol's own result counts
 the same ones. There is no hex view of the image yet.
+**Calibration file…**, shown for a docked device (USB) only, gives the edit the unit's calibration
+file from its card, a drive on the computer while the unit is docked
+(`Calibration/calib_<the MAC's last four hex digits>`), so a range change writes the unit's own
+calibration for the new range, not the range's default (`apply_calibration_dump`, C ABI 49). A
+block for a range in use that the file changes shows as an edit, written by Write. The
+log says `Calibration file <name>: <n> records taken`, or that it is not this device's calibration
+dump and nothing was taken; a file not named for this unit is taken all the same, with a warning
+first. The app keeps the file for the device and gives it again to each edit taken afresh (Revert,
+Read from device, a write's read-back, an image loaded). Nothing is written to the card: the app
+types no calibration while docked, so the card's file already holds the dump.
 Beside them it shows what the library holds back: each sensor the board does not carry, greyed,
 with `sensor_unavailable`'s reason (the boards that carry it named); the event channel's, audio's
 and the TCXO's settings, where `setting_gate` says why they are held; and each enabled sensor's own
@@ -909,10 +1015,39 @@ by name; `tests/test_recorded_sensor.py` holds this binding's side of the record
 the state it keeps across links, its module update channel), and `BleLink`'s tests run it against a
 stand-in for bleak's client. None needs a device.
 
-A wheel is one platform's: copy that platform's library into `src/shimmer_host_core/lib/`, then
-`python -m pip wheel . -w dist --no-deps` (tagged `py3-none-<platform>`). CI builds one per OS and
-loads each from a clean environment (`python -m shimmer_host_core` prints which library it
-loaded).
+**A wheel** carries one platform's library, so it is tagged for that platform
+(`py3-none-<platform>`) and serves every Python 3 from 3.9. `build_wheel.py` builds one and checks
+it:
+
+```
+python build_wheel.py                                    # this machine's, from target/release
+python build_wheel.py --target x86_64-unknown-linux-gnu  # builds the library first, then the wheel
+```
+
+- **Without `--target`** it takes the library in `target/release` (or `--library`) and this
+  machine's tag, as CI's wheel does. PyPI refuses that tag on Linux (`linux_*`).
+- **With `--target`** it builds the library for that Rust target, and gives the wheel the tag PyPI
+  takes:
+  - Windows: `win_amd64` or `win_arm64`.
+  - macOS, on a Mac: `macosx_11_0_arm64` or `macosx_10_12_x86_64`, the library built for that
+    macOS.
+  - Linux, from any OS: `manylinux_2_17_x86_64` or `manylinux_2_17_aarch64`, the library built
+    against glibc 2.17 with cargo-zigbuild.
+- **The checks:** the tag; one library, the right one; the licence; and `twine check --strict`,
+  which also checks that PyPI can show the package's page. A Linux library must need no glibc newer
+  than its tag's.
+
+The script needs twine. A Linux target also needs ziglang and cargo-zigbuild
+(`pip install twine ziglang cargo-zigbuild`), and the target's standard library
+(`rustup target add <target>`). It gives `setup.py` the tag in `SHIMMER_WHEEL_PLATFORM`.
+
+The package's page on PyPI is `PYPI.md`. Its licence is `LICENSE`, a copy of the repository's,
+which `tests/test_package.py` keeps the same. CI builds a wheel on each OS and loads it from a clean
+environment (`python -m shimmer_host_core` prints which library it loaded).
+
+A release builds its wheels the same way, with `build_wheel.py --target`, in
+`.github/workflows/release-python.yml`. Publishing the release uploads them to PyPI: see
+`docs/RELEASING.md`, "Python on PyPI".
 
 **The streaming keep-alive** (C ABI 39): `set_stream_keep_alive(True)` has the library write to the device every 2 s while streaming (DUMMY_COMMAND where the firmware takes it unanswered, otherwise a status read), and `stream_keep_alive` says whether it does; off by default. A host turns it on for an Android Bluetooth Classic link, which Android puts into sniff mode once the phone has written nothing for 5 s; a PC does not sniff a streaming link, and BLE has no sniff mode.
 

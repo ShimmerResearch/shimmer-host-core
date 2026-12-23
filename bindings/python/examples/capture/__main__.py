@@ -459,6 +459,8 @@ def drive_window(window, folder: Path) -> list:
         window._tick()
         wait("what the read found", lambda: "Read from the device:" in window.lbl_cfg_said.text()
              and window._edit_changed == 0, 5)
+        # A docked unit's calibration file is a USB device's alone (tests/test_capture.py drives it).
+        wait("Calibration file… hidden over Bluetooth", lambda: window.btn_cfg_calibration_file.isHidden(), 1)
 
         # The configuration image: Save .bin writes the editor's bytes; Load .bin puts a file's in
         # place of the edit, a file of another length refused; nothing is written by either.

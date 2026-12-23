@@ -1,14 +1,21 @@
 package com.shimmerresearch.hostcore.capture;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 
 import org.junit.After;
 import org.junit.Test;
@@ -50,6 +57,64 @@ public class ConfigureTest {
 		assertEquals(0, Configure.changedBytes(new byte[] { 1, 2, 3 }, new byte[] { 1, 2, 3 }));
 		assertEquals(2, Configure.changedBytes(new byte[] { 9, 2, 9 }, new byte[] { 1, 2, 3 }));
 		assertEquals(3, Configure.changedBytes(new byte[] { 1, 9 }, new byte[] { 1, 2, 3, 4 }));
+	}
+
+	/** The first field after {@code prefix}'s fields in the first line of a trace that starts with them, as bytes. */
+	private static byte[] traceBytes(String trace, int field, String... prefix) throws IOException {
+		File file = new File(RecordingTest.TRACES, "logandstream/" + trace + ".trace");
+		for (String line : Files.readAllLines(file.toPath(), StandardCharsets.UTF_8)) {
+			String[] f = line.split("\t", -1);
+			if (f.length > field && Arrays.asList(f).subList(0, prefix.length).equals(Arrays.asList(prefix)) && !f[field].equals("-")) {
+				byte[] bytes = new byte[f[field].length() / 2];
+				for (int i = 0; i < bytes.length; i++) {
+					bytes[i] = (byte) Integer.parseInt(f[field].substring(2 * i, 2 * i + 2), 16);
+				}
+				return bytes;
+			}
+		}
+		throw new AssertionError("nothing in " + file);
+	}
+
+	@Test
+	public void theCardsCalibrationFileIsNamedForTheUnitsMac() {
+		assertEquals("calib_2F31", Configure.calibrationFileName("E747AA7D2F31"));
+		assertEquals("calib_2F31", Configure.calibrationFileName("e7:47:aa:7d:2f:31"));
+		assertNull(Configure.calibrationFileName(null));
+		assertNull(Configure.calibrationFileName("2F3"));
+	}
+
+	@Test
+	public void aDockedUnitsCardCalibrationFileIsGivenToTheEdit() throws Exception {
+		device = new Device(RecordedSensor.USB_NAME, RecordedSensor.forUsb(RecordingTest.TRACES), true, log::add);
+		assertTrue("connected: " + log, device.connect());
+		String mac = device.figures().macAddress;
+		String own = Configure.calibrationFileName(mac);
+		assertNotNull(mac, own);
+		// A recorded Shimmer3R's dump, as its card's file holds it, and a Shimmer3's.
+		byte[] shimmer3r = traceBytes("calibration_dump_read_again", 1, "calibdump");
+		byte[] shimmer3 = traceBytes("dock_range_change_with_the_cards_calibration_file", 4, "call", "hostcalibrations");
+		try (Configuration c = device.editConfiguration()) {
+			assertNotNull(log.toString(), c);
+			byte[] before = c.getBytes();
+			List<String> lines = new ArrayList<String>();
+			assertEquals(0, Configure.giveCalibrationFile(c, own, shimmer3, mac, lines));
+			assertEquals(Arrays.asList("Calibration file " + own + " is not this device's calibration dump: nothing taken"), lines);
+			assertNull("nothing taken", c.getCalibrationDump());
+
+			lines.clear();
+			String lower = own.toLowerCase(Locale.ROOT);
+			int taken = Configure.giveCalibrationFile(c, lower, shimmer3r, mac, lines);
+			assertTrue(taken + " records", taken > 0);
+			assertEquals("its name, whatever its case: no warning", Arrays.asList("Calibration file " + lower + ": " + taken + " records taken"),
+					lines);
+
+			lines.clear();
+			assertEquals(taken, Configure.giveCalibrationFile(c, "calib_0000", shimmer3r, mac, lines));
+			assertEquals(Arrays.asList("WARN calib_0000 is not named for this unit (" + own + ")",
+					"Calibration file calib_0000: " + taken + " records taken"), lines);
+			assertArrayEquals("the file changes no byte", before, c.getBytes());
+			assertNotNull(c.getCalibrationDump());
+		}
 	}
 
 	@Test

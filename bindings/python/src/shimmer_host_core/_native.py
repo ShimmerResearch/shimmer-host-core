@@ -13,7 +13,7 @@ import sys
 from ctypes import POINTER, c_char_p, c_double, c_int32, c_int64, c_uint32, c_uint64, c_void_p
 from pathlib import Path
 
-ABI_VERSION = 48
+ABI_VERSION = 50
 
 OK = 0
 ERROR_ARGUMENT = -1
@@ -205,6 +205,11 @@ STREAM_RESUME_NONE = 0
 STREAM_RESUME_START_STREAMING = 1
 STREAM_RESUME_START_STREAMING_AND_LOGGING = 2
 
+# The clock drift (ABI 50): what clock_drift_add returns.
+CLOCK_DRIFT_READING = 1  # one more reading in the series
+CLOCK_DRIFT_HOST_STEP = 2  # the host's clock was set: the series starts again
+CLOCK_DRIFT_DEVICE_STEP = 3  # the device's clock stepped: counted, and kept
+
 if sys.platform == "win32":
     LIBRARY = "shimmer_host_core.dll"
 elif sys.platform == "darwin":
@@ -235,6 +240,7 @@ _CODEC = c_void_p  # a Shimmer3's or Shimmer3R's calibrations apart from a devic
 _RECORDS = c_void_p  # a file written beside a data file, read
 _RECORDED = c_void_p  # the recorded sensor
 _RECONNECTOR = c_void_p  # a reconnect after a lost link
+_DRIFT = c_void_p  # a clock-drift monitor
 _TIME = [c_uint64, c_uint64]  # monotonic_ms, wall_ms
 
 # name: (restype, argtypes)
@@ -765,6 +771,13 @@ _SIGNATURES = {
     "shimmer_host_core_logandstream_config_exg_mode": (c_int32, [_CONFIG]),
     "shimmer_host_core_logandstream_config_set_exg_mode": (c_int32, [_CONFIG, c_int32]),
     "shimmer_host_core_logandstream_config_set_exg_registers": (c_int32, [_CONFIG, c_uint32, c_char_p, c_uint32]),
+    # The unit's calibrations, given by the host (ABI 49)
+    "shimmer_host_core_logandstream_config_apply_calibration_dump": (c_int32, [_CONFIG, c_char_p, c_uint32]),
+    "shimmer_host_core_logandstream_config_set_calibration_for_range": (
+        c_int32,
+        [_CONFIG, c_uint32, c_uint32, POINTER(c_double), POINTER(c_double), POINTER(c_double), c_int64],
+    ),
+    "shimmer_host_core_logandstream_config_calibration_dump": (c_void_p, [_CONFIG, POINTER(c_uint32)]),
     "shimmer_host_core_logandstream_config_rate_row_count": (c_uint32, [_CONFIG]),
     "shimmer_host_core_logandstream_config_rate_row": (
         c_int32,
@@ -955,6 +968,21 @@ _SIGNATURES = {
     "shimmer_host_core_reconnector_cancel": (c_int32, [_RECONNECTOR]),
     "shimmer_host_core_reconnector_next_action": (c_int32, [_RECONNECTOR]),
     "shimmer_host_core_reconnector_action_values": (POINTER(c_double), [_RECONNECTOR, POINTER(c_uint32)]),
+    "shimmer_host_core_clock_drift_new": (_DRIFT, []),
+    "shimmer_host_core_clock_drift_new_with_thresholds": (_DRIFT, [c_double, c_double]),
+    "shimmer_host_core_clock_drift_free": (None, [_DRIFT]),
+    "shimmer_host_core_clock_drift_add": (c_int32, [_DRIFT, c_double, c_double, c_double, c_double]),
+    "shimmer_host_core_clock_drift_last_step_s": (c_double, [_DRIFT]),
+    "shimmer_host_core_clock_drift_rebaseline": (c_int32, [_DRIFT]),
+    "shimmer_host_core_clock_drift_reset": (c_int32, [_DRIFT]),
+    "shimmer_host_core_clock_drift_ppm": (c_double, [_DRIFT]),
+    "shimmer_host_core_clock_drift_elapsed_minutes": (c_double, [_DRIFT]),
+    "shimmer_host_core_clock_drift_device_steps": (c_uint32, [_DRIFT]),
+    "shimmer_host_core_clock_drift_host_steps": (c_uint32, [_DRIFT]),
+    "shimmer_host_core_clock_drift_reading_count": (c_uint32, [_DRIFT]),
+    "shimmer_host_core_clock_drift_reading": (POINTER(c_double), [_DRIFT, c_uint32, POINTER(c_uint32)]),
+    "shimmer_host_core_clock_drift_csv_row": (c_char_p, [_DRIFT, c_uint32]),
+    "shimmer_host_core_clock_drift_csv_metadata_row": (c_char_p, [_DRIFT, c_char_p, c_char_p]),
     "shimmer_host_core_logandstream_plan_stream_resume": (c_int32, [c_int32, c_int32, c_int32, c_int32]),
 }
 

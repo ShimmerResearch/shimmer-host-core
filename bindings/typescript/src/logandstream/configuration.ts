@@ -252,6 +252,68 @@ export class Configuration {
     this.check(this.core.logandstreamConfigSetExgRegisters(this.handle(), chip, bytes));
   }
 
+  /** Gives this configuration a calibration dump (C ABI 49): a docked unit's card file,
+   * `/Calibration/calib_<the last four hex digits of its MAC>` (the folder may be lower-case), or a
+   * calibration dump read over Bluetooth. A unit read through a dock or its USB port
+   * (`DockProtocol.editConfiguration()`, `Configuration.fromBytes`) gives its configuration and no
+   * calibrations; with the file given, a range change writes the unit's own calibration for the new
+   * range, not the range's default. Each record for a sensor and range the device has replaces
+   * what this configuration held, except one for a range `setCalibrationForRange` typed. The card's
+   * file is the unit's calibrations, as Consensys takes it: the calibration blocks of the ranges in
+   * use take the file's records where they differ, and nothing else changes. Returns how many
+   * records it took: 0, changing nothing, for bytes that are not this kind of device's dump. */
+  applyCalibrationDump(dump: Uint8Array | readonly number[]): number {
+    const bytes = dump instanceof Uint8Array ? dump : Uint8Array.from(dump);
+    const taken = this.core.logandstreamConfigApplyCalibrationDump(this.handle(), bytes);
+    this.check(taken);
+    return taken;
+  }
+
+  /** Sets a sensor's calibration (its dump sensor ID, as `LogAndStreamProtocol.writeCalibration`
+   * takes it) at any of its ranges, as a person types one (C ABI 49): its offset (3 values),
+   * sensitivity (3) and alignment (9, by rows), dated `calibTimeMs` (milliseconds since 1970, by
+   * this host's clock).
+   * For the range in use the sensor's calibration block takes it; for another range no byte
+   * changes, and a later change to that range writes it. A dump given later
+   * (`applyCalibrationDump`) leaves it as typed. A Shimmer3 LSM303DLHC's mag block holds the
+   * calibration of the mag range set, as the firmware files it. Throws a RangeError with why for a
+   * sensor or range the device has no calibration for, values that are not 3, 3 and 9 or not
+   * numbers, or a time before 1970, changing nothing. */
+  setCalibrationForRange(
+    sensorId: number,
+    range: number,
+    offset: ArrayLike<number>,
+    sensitivity: ArrayLike<number>,
+    alignment: ArrayLike<number>,
+    calibTimeMs: number,
+  ): void {
+    if (offset.length !== 3 || sensitivity.length !== 3 || alignment.length !== 9) {
+      throw new RangeError(
+        `a calibration is 3 offsets, 3 sensitivities and 9 alignment values, not ${offset.length}, ${sensitivity.length} and ${alignment.length}`,
+      );
+    }
+    const id = (n: number) => Number.isInteger(n) && n >= 0 && n <= 0xffffffff;
+    if (!id(sensorId) || !id(range)) {
+      throw new RangeError(`the device has no calibration for sensor ${sensorId} at range ${range}`);
+    }
+    if (!Number.isSafeInteger(calibTimeMs)) {
+      throw new RangeError(`a calibration time is whole milliseconds since 1970, not ${calibTimeMs}`);
+    }
+    this.check(
+      this.core.logandstreamConfigSetCalibrationForRange(this.handle(), sensorId, range, offset, sensitivity, alignment, calibTimeMs),
+    );
+  }
+
+  /** The calibration dump to write back to the docked unit's card (C ABI 49), to
+   * `/Calibration/calib_<the last four hex digits of its MAC>`, after the configuration is written
+   * through the dock: at undock the unit reads the file and takes its calibrations. It holds every
+   * sensor and range this configuration holds, the file's records and the calibrations typed
+   * since. Null until a dump was given (`applyCalibrationDump`): without one, the unit's ranges
+   * the host never saw would be written back as defaults. */
+  calibrationDump(): Uint8Array<ArrayBuffer> | null {
+    return this.core.logandstreamConfigCalibrationDump(this.handle());
+  }
+
   /** Each enabled sensor's own rate against the sampling rate (C ABI 34): the gyroscope, the
    * wide-range accelerometer and the magnetometer, in that order; a sensor that is off or powered
    * down has no row. Whether a slower sensor is a fault is `problems`'s. */

@@ -2093,6 +2093,57 @@ impl TracedDock {
         ranges
     }
 
+    /// The unit's calibrations given to its configuration by the host (C ABI 49), as a host gives
+    /// them: a configuration made of the docked device's (`config_new_from_dock`), the card's
+    /// calibration file given (`config_apply_calibration_dump`; `-` gives no bytes), then `edits`
+    /// in order. `edits` is `-` or comma-separated: a setting's key and number (`config_set`), or
+    /// `calibration:<sensor ID>:<range>:<time ms>=<15 values joined by ;>`, a calibration typed
+    /// for a range (`config_set_calibration_for_range`: offset, sensitivity, alignment by rows).
+    /// A query: the answer is `hostcalibrations  <records taken>  <bytes>  <dump, or none>`, the
+    /// configuration's bytes after the edits and `config_calibration_dump`, hex.
+    pub fn host_calibrations(&mut self, dump: &[u8], edits: &str, t: u64) -> (usize, Vec<u8>, Option<Vec<u8>>) {
+        let mut c = shimmer_host_core::logandstream::configure::Configuration::of(self.p.model())
+            .expect("a configuration once it is read");
+        let taken = c.apply_calibration_dump(dump);
+        if edits != "-" {
+            for edit in edits.split(',') {
+                let (name, value) = edit.split_once('=').expect("name=value");
+                if let Some(at) = name.strip_prefix("calibration:") {
+                    let f: Vec<&str> = at.split(':').collect();
+                    let v: Vec<f64> = value.split(';').map(|v| v.parse().expect("a value")).collect();
+                    assert_eq!((f.len(), v.len()), (3, 15), "{}", edit);
+                    let alignment = [[v[6], v[7], v[8]], [v[9], v[10], v[11]], [v[12], v[13], v[14]]];
+                    c.set_calibration_for_range(
+                        f[0].parse().expect("a sensor ID"),
+                        f[1].parse().expect("a range"),
+                        [v[0], v[1], v[2]],
+                        [v[3], v[4], v[5]],
+                        alignment,
+                        f[2].parse().expect("a time"),
+                    )
+                    .unwrap();
+                } else {
+                    c.set(name, value.parse().expect("a number")).unwrap();
+                }
+            }
+        }
+        let back = c.calibration_dump().map(|d| d.bytes());
+        let call = format!(
+            "{}\t{}\t{}",
+            Self::call_line("hostcalibrations", t),
+            if dump.is_empty() { "-".to_string() } else { hex(dump) },
+            edits
+        );
+        let answer = vec![format!(
+            "hostcalibrations\t{}\t{}\t{}",
+            taken,
+            hex(c.bytes()),
+            back.as_deref().map_or_else(|| "none".to_string(), hex)
+        )];
+        self.answer(call, answer);
+        (taken, c.bytes().to_vec(), back)
+    }
+
     fn known_hardware(&self) -> Option<u8> {
         let hw = self.p.model().hardware_version;
         (hw == SHIMMER_3 || hw == SHIMMER_3R).then_some(hw)

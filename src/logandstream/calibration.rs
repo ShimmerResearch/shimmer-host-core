@@ -8,10 +8,12 @@
 //! (ShimmerDevice.calibByteDumpGenerate, `CalibrationDump`), and a calibration set into the
 //! configuration bytes' calibration block (`Configuration::set_calibration`).
 
-use crate::common::kinematic::{decode_record, encode_record, KinematicCalibration, Matrix};
+use crate::common::kinematic::{
+    decode_record, encode_record, KinematicCalibration, Matrix, FILE_DUMP, USER_MODIFIED,
+};
 use crate::common::time::rtc_ticks_from_ms;
 use crate::logandstream::configure::{self, Configuration};
-use crate::logandstream::model::{default_calibrations, DeviceModel, Imu};
+use crate::logandstream::model::{default_calibrations, DeviceModel, Imu, SENSOR_LSM303_MAG};
 
 /// One of a device's calibrations as a host shows it (ABI 13): what `KinematicCalibration` holds,
 /// with the sensor and range named as the configuration names them.
@@ -235,11 +237,15 @@ pub struct CalibrationDump {
 impl CalibrationDump {
     /// The calibrations of a device's model, a connected device's as its handshake read them.
     pub fn of(model: &DeviceModel) -> Self {
-        let [h0, h1] = u16::from(model.hardware_version).to_le_bytes();
-        let [f0, f1] = model.firmware_identifier.to_le_bytes();
-        let (major, minor, internal) = model.firmware_version;
+        Self::with(model, model.calibrations.clone())
+    }
+
+    /// A device's dump holding these calibrations.
+    fn with(device: &DeviceModel, mut calibrations: Vec<((u16, u8), KinematicCalibration)>) -> Self {
+        let [h0, h1] = u16::from(device.hardware_version).to_le_bytes();
+        let [f0, f1] = device.firmware_identifier.to_le_bytes();
+        let (major, minor, internal) = device.firmware_version;
         let [m0, m1] = major.to_le_bytes();
-        let mut calibrations = model.calibrations.clone();
         calibrations.sort_by_key(|(key, _)| *key);
         CalibrationDump {
             version: [h0, h1, f0, f1, m0, m1, minor, internal],
@@ -298,8 +304,12 @@ impl Configuration {
     /// sensor class's configBytesGenerate), so that range's is the only one the bytes can take;
     /// the others are the calibration dump's alone (`CalibrationDump`). The calibration is set as
     /// `KinematicCalibration::set_current` sets it, and the 21 bytes of its block are all that
-    /// change. Refused for a sensor or range the device has no calibration for, or a range not
-    /// in use.
+    /// change. It keeps the time it was calibrated, as the Java's setCurrentValues does. Refused
+    /// for a sensor or range the device has no calibration for, or a range not in use.
+    ///
+    /// A Shimmer3 LSM303DLHC's mag block takes the calibration of the mag range set, where the
+    /// firmware files it (`filed_blocks`). The Java driver writes range 1's there whatever range
+    /// is set, which the firmware then files as the range set's.
     ///
     /// The firmware keeps the two in step: a configuration written from its start makes it
     /// rebuild its calibration dump from the configuration, and a dump written makes it set the
@@ -312,20 +322,11 @@ impl Configuration {
         sensitivity: [f64; 3],
         alignment: Matrix,
     ) -> Result<(), String> {
-        let d = &self.device;
-        let mut model = configure::device(
-            d.hardware_version,
-            d.firmware_identifier,
-            d.firmware_version,
-            d.expansion_board,
-        );
-        model.apply_config_bytes(&self.bytes);
-        let mut calibration = model
-            .calibration(sensor_id, range)
-            .cloned()
-            .ok_or_else(|| no_calibration(sensor_id, range))?;
-        let blocks = model.calibration_blocks();
-        let Some(&(at, _, in_use)) = blocks.iter().find(|&&(_, id, _)| id == sensor_id) else {
+        if self.held(sensor_id, range).is_none() {
+            return Err(no_calibration(sensor_id, range));
+        }
+        let blocks = self.filed_blocks();
+        let Some(&(_, _, in_use)) = blocks.iter().find(|&&(_, id, _)| id == sensor_id) else {
             return Err(format!(
                 "the configuration bytes hold no calibration for sensor {}",
                 sensor_id
@@ -338,9 +339,201 @@ impl Configuration {
                 sensor_id, in_use, range
             ));
         }
-        calibration.set_current(offset, sensitivity, alignment)?;
-        self.bytes[at..at + 21].copy_from_slice(&calibration.record());
+        self.type_calibration(sensor_id, range, offset, sensitivity, alignment, None)
+    }
+
+    /// A model of the device as the edited bytes set it up: its ranges in use, and so which
+    /// sensor and range each calibration block holds.
+    fn model_of_the_bytes(&self) -> DeviceModel {
+        let d = &self.device;
+        let mut model = configure::device(
+            d.hardware_version,
+            d.firmware_identifier,
+            d.firmware_version,
+            d.expansion_board,
+        );
+        model.apply_config_bytes(&self.bytes);
+        model
+    }
+
+    /// The configuration bytes' calibration blocks as the firmware files them: each one's offset,
+    /// and the sensor and range whose calibration it holds, the range in use as the edited bytes
+    /// set it. As the model's (`DeviceModel::calibration_blocks`), except a Shimmer3 LSM303DLHC's
+    /// mag block. The model files that one under range 1, the range the Java driver decodes the
+    /// mag with. The firmware files it under the mag range set (ShimCalib_configBytesToCalibDump,
+    /// `configBytes->magRange`).
+    pub(crate) fn filed_blocks(&self) -> Vec<(usize, u16, u8)> {
+        let mut blocks = self.model_of_the_bytes().calibration_blocks();
+        if self.device.imu == Imu::Shimmer3 {
+            let set = self.lsm303dlhc_mag_range();
+            for block in blocks.iter_mut().filter(|b| b.1 == SENSOR_LSM303_MAG) {
+                block.2 = set;
+            }
+        }
+        blocks
+    }
+
+    fn held(&self, sensor_id: u16, range: u8) -> Option<&KinematicCalibration> {
+        self.calibrations
+            .iter()
+            .find(|(key, _)| *key == (sensor_id, range))
+            .map(|(_, c)| c)
+    }
+
+    /// A calibration a person typed: held for its range as `USER_MODIFIED`, dated `time_ms` where
+    /// given, and written into the sensor's block where that range is in use.
+    fn type_calibration(
+        &mut self,
+        sensor_id: u16,
+        range: u8,
+        offset: [f64; 3],
+        sensitivity: [f64; 3],
+        alignment: Matrix,
+        time_ms: Option<i64>,
+    ) -> Result<(), String> {
+        if time_ms.is_some_and(|t| t < 0) {
+            return Err("a calibration time before 1970".into());
+        }
+        let block = self
+            .filed_blocks()
+            .into_iter()
+            .find(|&(_, id, in_use)| id == sensor_id && in_use == range);
+        let (_, held) = self
+            .calibrations
+            .iter_mut()
+            .find(|(key, _)| *key == (sensor_id, range))
+            .ok_or_else(|| no_calibration(sensor_id, range))?;
+        held.set_current(offset, sensitivity, alignment)?;
+        held.source = USER_MODIFIED;
+        if let Some(t) = time_ms {
+            held.calib_time_ms = t;
+        }
+        let record = held.record();
+        if let Some((at, _, _)) = block {
+            self.bytes[at..at + 21].copy_from_slice(&record);
+        }
         Ok(())
+    }
+}
+
+// --- The unit's calibrations, given by the host (DEV-1801) --------------------------------------
+//
+// A unit read over Bluetooth gives its calibration dump, and its configuration is edited with
+// every range's calibration to hand (`Configuration::of`). A unit read through a dock or its USB
+// port gives only its configuration bytes: the dock protocol has no calibration read. Its
+// calibrations are in the file it keeps on its SD card, /Calibration/calib_<MAC>, a calibration
+// dump byte for byte, which the host can read once the card is a drive (as Consensys does:
+// AbstractDock.parseCalibDumpFile). These give that file's calibrations, or one a person typed, to
+// the configuration, and give back the dump to write to the card.
+//
+// The firmware's rules they follow (log-and-stream-common, both platforms):
+// - A configuration written through a dock is stored as it is; the calibration dump is not
+//   touched (shimmer_dock_usart.c, UART_PROP_INFOMEM).
+// - At undock, while not sensing, the card's file is read into the dump, and each sensor's
+//   calibration for its range in use is then written from the dump into the configuration and the
+//   SD header (LogAndStream_syncConfigAndCalibOnSd, ShimCalib_calibDumpToConfigBytesAndSdHeaderAll).
+//   With no file, the file is written from the dump, which holds the unit's own records.
+// - Unless a calibration was written over Bluetooth while the unit was docked
+//   (ShimBt_updateCalibDumpFile sets the RAM calibration flag). Then undock writes the dump to the
+//   file instead, and does not set the configuration from it.
+// So, docked, the card's file is the unit's calibration: a calibration block written through a
+// dock lasts only until undock, unless the file holds it too. Consensys reads the file at dock
+// (AbstractDock.parseCalibDumpFile, FILE_DUMP, which outranks INFOMEM), so the configuration it
+// writes carries the file's records in its blocks, and it writes the file after the configuration
+// (AbstractDock.writeCalibFile). The library does the same: a file given puts its records in the
+// blocks for the ranges in use, and the dump to write holds the file's records.
+
+impl Configuration {
+    /// Takes the unit's calibrations from a calibration dump the host read: the bytes of the SD
+    /// card's /Calibration/calib_<MAC>, or a GET_CALIB_DUMP reply. Each record for a sensor and
+    /// range the device has replaces what the configuration held for it, with its time, as
+    /// Consensys takes a card's file (AbstractDock.parseCalibDumpFile, calibByteDumpParse with
+    /// CALIB_READ_SOURCE.FILE_DUMP). A blank record, a short one, and one for a sensor or range
+    /// the device does not have are passed over, and so is a range a person typed a calibration
+    /// for (`set_calibration_for_range`), which the file is older than.
+    ///
+    /// Docked, the card's file is the unit's calibration: at undock the unit sets each block for a
+    /// range in use from it. So the block for a range in use takes the file's record now, where
+    /// the two differ (a block an earlier docked range change set to the range's default, say), as
+    /// the configuration Consensys writes does; the bytes change nowhere else. A range change then
+    /// writes the unit's own calibration for the new range. Gives how many records were taken: 0
+    /// means the bytes were not this kind of device's calibration dump, changes nothing, and
+    /// leaves no dump to write back.
+    pub fn apply_calibration_dump(&mut self, dump: &[u8]) -> usize {
+        let mut taken = Vec::new();
+        for r in CalibrationFile::parse(dump).records {
+            let key = (r.java_sensor_id(), r.range);
+            let Some((_, c)) = self.calibrations.iter_mut().find(|(k, _)| *k == key) else {
+                continue;
+            };
+            if c.source == USER_MODIFIED || decode_record(&r.bytes, c.sensitivity_scale()).is_none()
+            {
+                continue;
+            }
+            c.parse_dump_record(r.time, &r.bytes, FILE_DUMP);
+            taken.push(key);
+        }
+        for (at, sensor_id, range) in self.filed_blocks() {
+            if !taken.contains(&(sensor_id, range)) {
+                continue;
+            }
+            if let Some(record) = self.held(sensor_id, range).map(|c| c.record()) {
+                self.bytes[at..at + 21].copy_from_slice(&record);
+            }
+        }
+        if !taken.is_empty() {
+            self.dump_given = true;
+        }
+        taken.len()
+    }
+
+    /// Sets the unit's calibration for a sensor at any of its ranges, as a person types one: set
+    /// as `KinematicCalibration::set_current` sets it, dated `calib_time_ms` (milliseconds since
+    /// 1970, the host's clock, as the firmware dates a calibration by its own when it files one),
+    /// and held for the range. For the range in use the sensor's calibration block takes it too;
+    /// for another range the bytes do not change, and a later change to that range writes it. A
+    /// dump given later (`apply_calibration_dump`) leaves it as typed, and it is in
+    /// `calibration_dump`.
+    ///
+    /// A Shimmer3 LSM303DLHC's mag block holds the mag range set's calibration, as the firmware
+    /// files it. Refused for a sensor or range the device has no calibration for, a value that is
+    /// not a number, or a time before 1970.
+    pub fn set_calibration_for_range(
+        &mut self,
+        sensor_id: u16,
+        range: u8,
+        offset: [f64; 3],
+        sensitivity: [f64; 3],
+        alignment: Matrix,
+        calib_time_ms: i64,
+    ) -> Result<(), String> {
+        self.type_calibration(
+            sensor_id,
+            range,
+            offset,
+            sensitivity,
+            alignment,
+            Some(calib_time_ms),
+        )
+    }
+
+    /// The unit's calibration dump as the configuration now has it, for the host to write to the
+    /// SD card's /Calibration/calib_<MAC> after a docked configuration write (the library touches
+    /// no file system). None until the host has given the card's file (`apply_calibration_dump`):
+    /// with no file, the unit writes one from its own dump at undock, and a dump of defaults
+    /// written in its place would replace every record the file then left out.
+    ///
+    /// It holds every sensor and range the device has, as the configuration holds them: the
+    /// file's records, the calibrations typed since, and for a record the file lacks, what the
+    /// bytes held as read, else the default. Every block the configuration writes comes from what
+    /// it holds (a range change, a typed calibration), so the blocks need no folding in. A block it
+    /// did not write is the unit's, and at undock the file replaces it, so the file's record wins
+    /// there. The rest is as `CalibrationDump` generates a dump: a record the file holds for a
+    /// sensor or range the configuration has no calibration for is left out, as when the Java
+    /// driver regenerates one, so writing the dump removes it from the card (DEV-1852).
+    pub fn calibration_dump(&self) -> Option<CalibrationDump> {
+        self.dump_given
+            .then(|| CalibrationDump::with(&self.device, self.calibrations.clone()))
     }
 }
 
@@ -366,6 +559,13 @@ impl CalibrationFileRecord {
     /// Whether it is undated: its time all zero.
     pub fn is_default(&self) -> bool {
         self.time == [0; 8]
+    }
+
+    /// The sensor ID as the Java driver computes it (ShimmerDevice.calibByteDumpParse), sign
+    /// extension and all: a low byte of 0x80 or more fills the high byte.
+    pub(crate) fn java_sensor_id(&self) -> u16 {
+        let [lo, hi] = self.sensor_id.to_le_bytes();
+        (((hi as i8 as i32) << 8 | lo as i8 as i32) & 0xFFFF) as u16
     }
 }
 

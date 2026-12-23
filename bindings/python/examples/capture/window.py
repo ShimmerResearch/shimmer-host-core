@@ -63,7 +63,8 @@ from shimmer_host_core.logandstream import CalibrationValues, Configuration, For
 import autoreconnect
 from autoreconnect import Reconnection
 from configure import (CALIBRATION_SOURCES, EXG_FRONT, EXG_SENSORS, changed_bytes, configuration_image_problem,
-                       configuration_of, exg_bank_hex, exg_card_shown, exg_choices, exg_holds, held_sensors,
+                       configuration_of, exg_bank_hex, exg_card_shown, exg_choices, exg_holds,
+                       give_calibration_file, held_sensors,
                        held_settings, loaded_question, loaded_text, plain_label, rate_lines, read_question,
                        sensor_name, set_exg_bank, stale_ln_accel_warning, write_edit)
 from device import (
@@ -473,6 +474,14 @@ class CaptureWindow(QMainWindow):
         self.btn_cfg_load.setToolTip("Loads a configuration image from a file in place of the edit. A file of "
                                      "another length than the device's configuration is refused. Nothing reaches "
                                      "the device until Write, which asks first")
+        # A docked unit's calibration file, from its card (C ABI 49): shown for a docked device only.
+        self.btn_cfg_calibration_file = QPushButton("Calibration file…")
+        self.btn_cfg_calibration_file.setToolTip(
+            "A docked unit gives its configuration and no calibrations: they are on its card, a drive while "
+            "it is docked, in Calibration/calib_<the MAC's last four hex digits>. Give that file here, and a "
+            "range change writes the unit's own calibration for the new range, not the range's default. "
+            "Nothing is written to the card")
+        self.btn_cfg_calibration_file.setVisible(False)
         self.cfg_scroll = QScrollArea()
         self.cfg_scroll.setWidgetResizable(True)
         self.cfg_sensor_boxes: dict[str, QCheckBox] = {}
@@ -492,6 +501,7 @@ class CaptureWindow(QMainWindow):
         layout = QVBoxLayout(tab)
         top = QHBoxLayout()
         top.addWidget(self.lbl_cfg, 1)
+        top.addWidget(self.btn_cfg_calibration_file)
         top.addWidget(self.btn_cfg_save)
         top.addWidget(self.btn_cfg_load)
         top.addWidget(self.btn_cfg_read)
@@ -755,6 +765,7 @@ class CaptureWindow(QMainWindow):
         self.btn_cfg_read.clicked.connect(self._read_configuration)
         self.btn_cfg_save.clicked.connect(self._save_configuration_image)
         self.btn_cfg_load.clicked.connect(self._load_configuration_image)
+        self.btn_cfg_calibration_file.clicked.connect(self._give_calibration_file)
         self.combo_cal_sensor.currentIndexChanged.connect(lambda _: self._fill_ranges(keep=False))
         self.combo_cal_range.currentIndexChanged.connect(lambda _: self._render_calibration())
         self.btn_cal_write.clicked.connect(self._write_calibration)
@@ -1129,6 +1140,7 @@ class CaptureWindow(QMainWindow):
         self._edit_identity = None
         self._edit_read = s.configuration_read if s is not None else None
         self._edit_loaded = None
+        self._give_card_file(s, self._edit)
         self._render_config()
 
     def use_exg_board_for_test(self) -> bool:
@@ -1141,6 +1153,7 @@ class CaptureWindow(QMainWindow):
         identity = dataclasses.replace(s.identity, expansion_board_id=47, expansion_board_revision=8,
                                        expansion_board_special=1)
         nxt = configuration_of(self._edit_device, identity, s.event_channel, s.audio)
+        self._give_card_file(s, nxt)
         self._edit.close()
         self._edit, self._edit_identity, self._edit_said = nxt, identity, ""
         self._render_config()
@@ -1422,10 +1435,51 @@ class CaptureWindow(QMainWindow):
             self.log(s, f"WARN configuration: {file}: not loaded: {e}")
             self._render_config()
             return
+        self._give_card_file(s, loaded)
         self._edit.close()
         self._edit, self._edit_loaded = loaded, file
         self._edit_said = loaded_text(file, changed_bytes(loaded.bytes, self._edit_device))
         self.log(s, f"configuration: {self._edit_said}")
+        self._render_config()
+
+    @staticmethod
+    def _give_card_file(s: Optional[DeviceSession], c: Optional[Configuration]) -> None:
+        """The docked unit's calibration file, read from its card once, given again to each edit taken
+        afresh (Revert, Read from device, a write's read-back, an image loaded), quietly."""
+        if s is not None and c is not None and s.calibration_file is not None:
+            c.apply_calibration_dump(s.calibration_file[1])
+
+    def _ask_calibration_file(self) -> str:
+        """The docked unit's calibration file, chosen from its card (a drive while docked); empty if
+        none."""
+        return QFileDialog.getOpenFileName(self, "The unit's calibration file, Calibration/calib_<MAC> on its card",
+                                           str(Path.cwd()), "Calibration files (calib_*);;All files (*)")[0]
+
+    def _give_calibration_file(self) -> None:
+        """Calibration file… (a docked device's; bindings/CAPTURE.md): the card's calibration file given
+        to the edit (configure.py's give_calibration_file), and kept for each edit taken afresh. A file
+        that gives nothing leaves the edit, and the file kept, as they were. Nothing is written to the
+        card: the app types no calibration while docked, so the card's file already holds the dump."""
+        s, c = self._edit_session, self._edit
+        if s is None or c is None or not s.over_usb:
+            return
+        name = self._ask_calibration_file()
+        if not name:
+            return
+        file = Path(name).name
+        try:
+            data = Path(name).read_bytes()
+        except OSError as e:
+            self._edit_said = f"Calibration file {file}: not read: {e}"
+            self.log(s, f"WARN {self._edit_said}")
+            self._render_config()
+            return
+        taken, lines = give_calibration_file(c, file, data, s.mac_address)
+        for line in lines:
+            self.log(s, line)
+        if taken:
+            s.calibration_file = (file, data)
+        self._edit_said = lines[-1].removeprefix("WARN ")
         self._render_config()
 
     def _revert_configuration(self) -> None:
@@ -1940,6 +1994,8 @@ class CaptureWindow(QMainWindow):
         self.btn_cfg_read.setEnabled(editing and ready)
         self.btn_cfg_save.setEnabled(editing)
         self.btn_cfg_load.setEnabled(editing)
+        self.btn_cfg_calibration_file.setVisible(c is not None and c.over_usb)
+        self.btn_cfg_calibration_file.setEnabled(editing and c.over_usb)
         shown = self._cal_session is c and self._chosen_calibration() is not None
         self.btn_cal_write.setEnabled(shown and ready and self._cal_writing is None)
         self.btn_cal_defaults.setEnabled(shown)

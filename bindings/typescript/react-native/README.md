@@ -84,6 +84,7 @@ does, so the classes see the same values:
 | `test/capture.*`, `test/stubs/` | The example app's Shimmer Capture model and its check on the recorded sensor, its files in memory |
 | `test/configImage.test.ts` | The example app's configuration image on the recorded sensor: Read from device, the bytes that differ, and unsaved edits asked about first; Save .bin and Load .bin, and a write's read-back verdict |
 | `test/reconnect.test.ts` | The example app's automatic reconnect on the recorded sensor: which drop is reconnected, the banner, the tries, Cancel, and what is put back |
+| `test/clockDrift.test.ts` | The clock drift (C ABI 50) as an app imports it, on the WebAssembly core, and the native core's function for each of its calls |
 | `example/` | The example app: for now, its test mode (below); Shimmer Capture is to come here |
 
 ## How it is checked
@@ -101,7 +102,8 @@ does, so the classes see the same values:
   recording put back. And its Read from device (`test/configImage.test.ts`): the configuration read
   again over Bluetooth and over the dock, a byte the device changed found, and unsaved edits asked
   about first; and its configuration image: saved, a file of another length refused, a loaded file
-  written only by Write, and the read-back compared with what was written.
+  written only by Write, and the read-back compared with what was written. And the clock drift as
+  an app imports it (`test/clockDrift.test.ts`): the fit, each clock's step, and the CSV rows.
 - **On a device** (`example/`, `npm run replay:android`): the example app, built for release (its
   JavaScript compiled to Hermes bytecode, as an app ships), runs at start what the Node tests run on
   the WebAssembly core, from the same source (`bindings/typescript/test/conformance`): every
@@ -171,13 +173,33 @@ may not be updated as a code, and the platform that wrote a name record
 `logandstream_names_platform`, `logandstream_dock_names_platform`): 703 functions; C ABI 48 an Infineon
 test build's image and the module's label (`if820_unsupported_reason_for`, `if820_unsupported_for`,
 `if820_module_build`, `if820_update_offered`, `if820_update_installed`,
-`logandstream_bluetooth_module_label`, `logandstream_dock_bluetooth_module_label`): 710 functions; each regenerated with `node scripts/generate-core.mjs`
+`logandstream_bluetooth_module_label`, `logandstream_dock_bluetooth_module_label`): 710 functions; C ABI 49 a
+configuration given a docked unit's calibration file, a calibration typed for a range, and the dump
+to write back (`logandstream_config_apply_calibration_dump`, `_set_calibration_for_range`,
+`_calibration_dump`): 713 functions; C ABI 50 the clock drift (`clock_drift_*`, Kind::ClockDrift;
+the binding's `ClockDriftMonitor`): 728 functions; each regenerated with `node scripts/generate-core.mjs`
 and checked by `npm test` against the header and `Core`; likewise called on the WebAssembly core only, not yet on a device. On
 React Native a `ReconnectingSession` takes a factory of `BlePlxLink`s to the same device, each made
 once `whenModuleUpdateIdle(device)` has resolved.
 On the iOS 26.5 Simulator (arm64), at C ABI 17, every file replays identically, every shared test,
 check and Capture step holds, and every one of the 232 functions is called (`npm run replay:ios`,
 2026-11-05); ABI 18's to 24's functions have not run there yet. It does not run in CI, which is off for now.
+
+**C ABI 50: the clock drift.** `ClockDriftMonitor`, from `@shimmerresearch/host-core`, is the same
+class here, over the native core's `clockDrift*` functions; `new ClockDriftMonitor(lib, thresholds?)`
+takes `loadNative()`'s library. It measures how fast a device's clock runs against the phone's:
+no I/O and no timers, so the app owns the timer, the read and both of its clocks.
+`add(hostS, deviceS, roundTripMs, monotonicMs)` takes each reading and returns a `ClockDriftEvent`,
+`{ kind, stepS }`. Its `kind` is a `ClockDriftEventKind`: `READING`, `HOST_STEP` (the phone's clock
+was set, and the series starts again) or `DEVICE_STEP` (the device's clock stepped, counted and
+kept). `ppm` is the fit, null until two readings at different times; `elapsedMinutes`,
+`deviceSteps` and `hostSteps` say what the series spans and how many steps it saw. `readings` gives
+each `ClockDriftReading` (`hostS`, `deviceS`, `roundTripMs`, `monotonicMs`, `offsetS`), and
+`csvRows(metadata?)` the series as a CSV file's rows. `rebaseline()` follows a write of the
+device's clock, `reset()` starts a new measurement, and `close()` frees the monitor.
+`thresholds` is `{ deviceStepS, hostStepS }`, both or neither. `../README.md` has each in full.
+*Added in C ABI 50 (DEV-1833). Tests: `test/clockDrift.test.ts`, on the WebAssembly core; the native
+core's functions are not yet built or called on a phone. Not run on a device: it needs none.*
 
 ## Building and running the example
 

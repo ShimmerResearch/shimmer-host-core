@@ -28,7 +28,7 @@ Files from every Shimmer3 LogAndStream release are read:
 - **before v0.6.13**, with no board in the header.
 
 A file logged with SD sync (nodes synchronised while logging) is refused. SD sync is not supported,
-and Consensys imports those files.
+and Consensys PRO imports those files.
 
 In Java and Python the class is `SdDataFile`. A file it does not read is thrown as
 `SdDataFileException` in Java, and raised as `SdDataFileError` in Python.

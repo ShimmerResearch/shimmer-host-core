@@ -43,7 +43,7 @@ namespace ShimmerResearch.HostCore.Tests
         [Fact]
         public void TheBindingIsAtAbi47AndItsCodesAreTheHeaders()
         {
-            Assert.Equal(48u, Abi.Version);
+            Assert.Equal(50u, Abi.Version);
             Assert.Equal(Abi.Version, Library.AbiVersion);
             var header = File.ReadAllText(Path.Combine(TraceReplayTests.Root, "include", "shimmer_host_core.h"));
             int Defined(string name) => int.Parse(Regex.Match(header, $@"^#define {name} (\d+)", RegexOptions.Multiline).Groups[1].Value);

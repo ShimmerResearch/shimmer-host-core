@@ -35,7 +35,8 @@ family. A host depends on and imports `ShimmerHostCore` and the families of the 
 
 `ShimmerHostCore` holds what they share: `Event`, `EventType`, `State`, `Output`,
 `ShimmerLibraryError`, the clocks (`monotonicMs()`, `wallMs()`), the library's version, `Setting`,
-`FieldRecord`, `FactoryTestReport`, `FileRecords`, `SdEntry`, `Reconnector` and `RecordedSensor`.
+`FieldRecord`, `FactoryTestReport`, `FileRecords`, `SdEntry`, `Reconnector`, `ClockDriftMonitor`
+(with `ClockDriftEvent`, `ClockDriftEventKind` and `ClockDriftReading`) and `RecordedSensor`.
 Each family module depends on it. The rule is the library's own: `ShimmerHostCore` names no
 family's type, and a family's module names only `ShimmerHostCore`'s. Every device's events are the
 one `Event`, and a family's module adds its accessors: `Event.sd` and `Event.status` come with
@@ -254,6 +255,30 @@ firmware stops the stream on a lost link and leaves an SD log running, so a stre
 stream, and as stream and log only when the status read after the reconnect says the log ended too;
 with no status it never starts a second log. Written by hand on Windows, not compiled or run.
 
+C ABI 50's: the clock drift, how fast a device's clock runs against this host's, measured over a
+live link. The host reads the device's clock every so often and gives each reading to a
+`ClockDriftMonitor`. `add(hostS:deviceS:roundTripMs:monotonicMs:)` takes this host's wall clock at
+the middle of the read's round trip and the device's clock, both in seconds since the Unix epoch.
+It also takes the round trip and this host's monotonic clock, both in milliseconds. `ppm` is the
+least-squares slope of the device's clock less the host's against the host's time: positive for a
+device that runs fast, nil until two readings at different times. `elapsedMinutes` is the time the
+series spans. `add` returns a `ClockDriftEvent`: its `kind` is a `ClockDriftEventKind` (its
+`rawValue` the C ABI's code) and its `stepS` the step's size in seconds. `.reading` is one more
+reading. `.hostStep` is this host's wall clock set, seen as it and the monotonic clock disagreeing
+by more than 0.5 s: the series starts again from this reading, and `hostSteps` counts it.
+`.deviceStep` is the offset moving by more than 1 s, so the device's clock stepped: `deviceSteps`
+counts it, and the reading stays in the series. `ClockDriftMonitor(deviceStepS:hostStepS:)` takes
+other thresholds, in seconds. Call `rebaseline()` when the device's clock is written: the readings
+go and the counts stay. `reset()` drops both. `readings` is the series, oldest first, each a
+`ClockDriftReading`: `hostS`, `deviceS`, `roundTripMs`, `monotonicMs` and `offsetS`.
+`csvRows(metadata:)` gives it as CSV rows without line endings: a `# name: value` row for each
+`(name, value)` of `metadata` in its order, the names, then a row per reading. A monitor is freed
+when it is released, as a `Reconnector` is. No I/O and no clock: the host owns the timer, the read
+and both of its clocks.
+
+*Added in C ABI 50 (DEV-1833). Tests: `Tests/ShimmerHostCoreTests/Abi50Tests.swift`. Not run on a
+device: it needs none.*
+
 C ABI 26's bytes the protocol last read, for a host with its own device model:
 `LogAndStreamProtocol.calibrationDump`, the device's calibration dump as the handshake or the
 read-back after a configuration or dump write read it (its two length bytes, then as many bytes as
@@ -422,3 +447,5 @@ C ABI 46: `CalibrationCodecs` (`import ShimmerLogAndStream`), calibrations apart
 C ABI 47: `Configuration.setExgRegisters(_:_:)` replaces one ExG chip's ten register bytes in the edit, which keeps the unit's calibrations and the button mode it was read in, where a `Configuration` made again from the bytes loses them; `if820Crc32(_:)` (`import ShimmerIf820`) is the CRC a module image is checked against; `if820UnsupportedReason` gives why a module may not be updated as an `If820Unsupported`; and `namesPlatform`, on the protocol and the dock, gives the `NamePlatform` that wrote the name record read.
 
 C ABI 48: `bluetoothModuleLabel(_:)`, on the protocol and the dock, names the Bluetooth module as every app shows it (`IF820 v1.4.18.18 test_249`); `if820ModuleBuild(_:)` reads the Infineon test build the module runs; `if820UpdateOffered(banner:version:build:replaces:)` and `if820UpdateInstalled(banner:version:build:)` (`import ShimmerIf820`) say whether an image is an update for the module and when the module runs it; and `if820Unsupported(testBuild:)` and `if820UnsupportedReason(testBuild:)` refuse a test build's image to a Shimmer3R before LogAndStream v1.01.027 (`.buildNotReported`). `Abi48Tests` checks them. Written on Windows, not compiled.
+
+C ABI 49: a docked unit's calibrations, which the dock does not give: they are on its card, in `/Calibration/calib_<the last four hex digits of its MAC>`. `Configuration.applyCalibrationDump(_:)` takes that file, so a range change writes the unit's own calibration for the new range; `setCalibrationForRange(sensorId:range:offset:sensitivity:alignment:calibTimeMs:)` types one for any range, which a file given later does not replace; and `calibrationDump`, nil until a dump was given, is the dump to write back to the same file after the configuration is written. `Abi49Tests` checks them on the recorded Shimmer3's dock, and `TraceReplayTests` replays the trace's `hostcalibrations` queries. Written on Windows, not compiled.

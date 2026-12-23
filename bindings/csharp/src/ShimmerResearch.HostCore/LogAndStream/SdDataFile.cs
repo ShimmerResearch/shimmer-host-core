@@ -7,8 +7,8 @@ namespace ShimmerResearch.HostCore.LogAndStream
 {
     /// <summary>
     /// An SD data file this library does not read: one from unsupported hardware or firmware, one whose
-    /// header is cut short, or one logged with SD sync, which is not supported (Consensys imports
-    /// those). The message is the core's. The reader takes nothing more after it.
+    /// header is cut short, or one logged with SD sync, which is not supported (Consensys PRO
+    /// imports those). The message is the core's. The reader takes nothing more after it.
     /// </summary>
     public class SdDataFileException : IOException
     {
