@@ -52,10 +52,10 @@ namespace ShimmerResearch.HostCore.Tests
         [Fact]
         public void TheBindingIsAtAbi49()
         {
-            Assert.Equal(50u, Abi.Version);
+            Assert.Equal(51u, Abi.Version);
             Assert.Equal(Abi.Version, Library.AbiVersion);
             var header = File.ReadAllText(Path.Combine(TraceReplayTests.Root, "include", "shimmer_host_core.h"));
-            Assert.Equal("50", Regex.Match(header, @"^#define SHIMMER_HOST_CORE_ABI_VERSION (\d+)", RegexOptions.Multiline).Groups[1].Value);
+            Assert.Equal("51", Regex.Match(header, @"^#define SHIMMER_HOST_CORE_ABI_VERSION (\d+)", RegexOptions.Multiline).Groups[1].Value);
         }
 
         [Fact]

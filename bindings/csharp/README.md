@@ -5,7 +5,7 @@ protocol, SD data files and sessions, the files written beside a data file (the 
 audio files), the factory test's report and the Shimmer3R's Bluetooth
 module update, a Verisense's session, firmware update, calibration blob, factory test report and
 a host's utilities around it, and the policy for reconnecting after a lost link, from the
-shimmer-host-core core through its C ABI (`include/shimmer_host_core.h`, ABI 34), by
+shimmer-host-core core through its C ABI (`include/shimmer_host_core.h`, ABI 49), by
 P/Invoke. It is the way for .NET hosts, such as Consensys's C# tooling,
 `Shimmer-C-API`'s users, and the LabVIEW wrapper that is moving onto the C# API, to move off
 `Shimmer-C-API`'s own parser and onto the one core every binding shares.
@@ -70,6 +70,7 @@ it uses `.LogAndStream`.
 | `SdDataFile` | A file logged to the SD card, read as Consensys imports it; a file it does not read is an `SdDataFileException` |
 | `SdSession` | A logging session's files (000, 001, ...) read as one recording: `ChooseFiles` puts its folder's names in order, and a file refused is an `Error` event, the session going on |
 | `FileRecords`, `SdCompanionKind` | A file written beside a data file, read from its bytes as records of named fields: an event file (`ParseEventFile`), an audio WAV's header (`ParseAudioWavHeader`) and an audio fingerprint file (`ParseAudioFingerprintFile`); one that does not read is a `ShimmerRefusedException` saying why. And the kinds of such files, with their roots on the card and their extensions |
+| `StreamDescription`, `StreamChannel`, `StreamClock`, `LslOutlet` | The LSL stream (C ABI 51): `LslStream.Describe(protocol)`, in `ShimmerResearch.HostCore.LogAndStream`, is the stream a connected device becomes (its calibrated channels but the timing and host-side ones, named `Shimmer_XXXX` from its MAC, typed `Sensor_Data`, the MAC as `SourceId`, each channel's label, unit and type, and `Acquisition`), `StreamClock` maps a sample's device time to the host's (`Stamp`, with `Offset` and `DriftPpm`, and `ClockOffsetMs`: milliseconds taken off every stamp), and `LslOutlet` publishes it where the library was built with liblsl (`LslOutlet.IsAvailable`; `LocalClock()` is the clock a pushed timestamp is on) |
 | `FactoryTestReport` | The factory test's report read test by test (`Parse`, and a Verisense's with `ParseVerisense`): the report's fields, each test's number, test, verdict, detail and values, and the tests the firmware meant to fail |
 | `VerisenseSession`, `VerisenseConnectRetry` | A Verisense on one link: its bootstrap, streaming, the operational configuration's write, the logged data's transfer and its operations (the calibration blob read and written, the PPG LED test, the debug commands, the factory test report's run), each write marked with or without response; and whether to try a connection again |
 | `VerisenseUtilities` | What a host does around a Verisense: its advertised name split and built, its MAC ID, its pairing PIN and default passkey, the names of the files it syncs and their folders, a duplicate's name, and the words for its charger status and firmware version |
@@ -84,7 +85,7 @@ it uses `.LogAndStream`.
 | `BleLink`, `BleUpdateChannel` (`ShimmerResearch.HostCore.Ble`) | BLE: the device's serial service found among those it offers (the Shimmer3R's CYSPP, the Shimmer3's RN4678 UART), writes cut to the MTU, and the Shimmer3R's module update channel; over any GATT (`IBleCentral`) |
 | `WinRtBle` (the same package, built for `net8.0-windows10.0.22621.0`) | Windows' own Bluetooth stack (Windows 10 2004 on): a scan for the Shimmers advertising, and connections, asking Windows 11 for a short connection interval |
 | `RecordedDevice`, `RecordedSensor` | The recorded sensor, the core's (C ABI 25, `bindings/HOST.md`): a `RecordedDevice` answers from the conformance traces (a Shimmer, a dock, a base or a Verisense) across the links a host opens to it, each a `RecordedSensor`, and keeps what a device keeps; its test hooks, and a healthy IF820's update channel. `new RecordedSensor(traces)` is a device and its first link; `ForCapture` gives Shimmer Capture's (`bindings/CAPTURE.md`). Below |
-| `Interop.Native` | Every function of ABI 34 declared, Verisense's and the recorded sensor's included, for anything the classes do not cover yet |
+| `Interop.Native` | Every function of ABI 49 declared, Verisense's and the recorded sensor's included, for anything the classes do not cover yet |
 
 Shimmer Capture, the app every binding ships (`bindings/CAPTURE.md`), is in `examples/Capture`, on
 Avalonia: see its README.
