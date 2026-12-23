@@ -2332,8 +2332,8 @@ int32_t shimmer_host_core_logandstream_config_set_exg_registers(ShimmerLogAndStr
  * SHIMMER_ERROR_REFUSED (config_message says why) for a sensor or range the device has no
  * calibration for, a value that is not a number or a time before 1970. config_calibration_dump
  * gives the dump to write to the card after a docked configuration write, len bytes, as the
- * configuration holds every sensor and range; NULL (len 0) until a dump was given. Valid until the
- * next call of it. */
+ * configuration holds every sensor and range, with the given dump's records for any other sensor or
+ * range unchanged; NULL (len 0) until a dump was given. Valid until the next call of it. */
 int32_t shimmer_host_core_logandstream_config_apply_calibration_dump(ShimmerLogAndStreamConfiguration *config,
                                                            const uint8_t *data, uint32_t len);
 int32_t shimmer_host_core_logandstream_config_set_calibration_for_range(

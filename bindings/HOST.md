@@ -244,16 +244,16 @@ write that fails). The device answers nothing while it boots, and a docked devic
 calibrations are in a file on its SD card, `/Calibration/calib_<XXXX>`, `XXXX` being the last four
 hex digits of its MAC, which is a calibration dump byte for byte. Docked, that file is the unit's
 calibration: at undock the unit sets the configuration's blocks from it. Once the card is a drive,
-the host reads the file and gives it to the configuration it edits (`config_apply_calibration_dump`),
-and gives it again to each configuration it takes afresh. The blocks for the ranges in use take the
-file's records, and a range change then writes the unit's own calibration for the new range, not
-the range's default. When a calibration was typed (`config_set_calibration_for_range`), the host
-writes `config_calibration_dump` to the same file after the configuration write, or the unit sets
-the block back from the file at undock. That dump leaves out a record the file holds for a sensor
-or range the configuration has no calibration for (C ABI 49, below). The library touches no file
-system. `docs/SHIMMER3_CONFIGURATION.md`, the unit's calibrations given by the host, has the
-firmware's rules, and the one case a host cannot see: a calibration written over Bluetooth while
-docked, which the unit writes over the file at undock.
+the host reads the file and gives it to the configuration it edits
+(`config_apply_calibration_dump`), and gives it again to each configuration it takes afresh. The
+blocks for the ranges in use take the file's records, and a range change then writes the unit's own
+calibration for the new range, not the range's default. When a calibration was typed
+(`config_set_calibration_for_range`), the host writes `config_calibration_dump` to the same file
+after the configuration write, or the unit sets the block back from the file at undock. That dump
+keeps every record the file held for a sensor or range the configuration has no calibration for (C
+ABI 49, below). The library touches no file system. `docs/SHIMMER3_CONFIGURATION.md`, the unit's
+calibrations given by the host, has the firmware's rules, and the one case a host cannot see: a
+calibration written over Bluetooth while docked, which the unit writes over the file at undock.
 
 ### The base's link (Base6, Base15)
 
@@ -647,11 +647,10 @@ firmware clears on every write, always). Every binding has them:
   not replace it.
 - **`logandstream_config_calibration_dump`** gives the dump to write to the card after a docked
   configuration write: the file's records, with the calibrations typed since in their place
-  (`calibrationDump`). None until a file was given. It holds only the sensors and ranges the
-  configuration has a calibration for: a record the file holds for any other is left out, and
-  writing the dump removes it from the card, as the dump Consensys writes does.
-  `docs/SHIMMER3_CONFIGURATION.md` says which records those are and what the unit does at undock;
-  keeping them is DEV-1852.
+  (`calibrationDump`). None until a file was given. A record the file holds for a sensor or range the
+  configuration has no calibration for is in it unchanged, where the dump Consensys writes leaves
+  it out. `docs/SHIMMER3_CONFIGURATION.md` says which records those are and what the unit does
+  without them.
 - A Shimmer3's LSM303DLHC mag block holds the calibration of the mag range set, as the firmware
   files it; the Java driver files range 1's there whatever the range. A calibration typed for this
   mag goes to its own range, and a mag range change writes the new range's calibration into the

@@ -22,6 +22,7 @@
 
 use crate::common::kinematic::{KinematicCalibration, INFOMEM, RADIO_DUMP};
 use crate::logandstream::audio;
+use crate::logandstream::calibration::CalibrationFileRecord;
 use crate::logandstream::event_channel;
 use crate::logandstream::model::{
     DeviceModel, Feature, Imu, LOGANDSTREAM, SENSOR_LSM303_MAG, SHIMMER_3R,
@@ -147,6 +148,9 @@ pub struct Configuration {
     /// A Shimmer3 LSM303DLHC's mag block is held under the mag range the bytes set, where the
     /// firmware files it (`refile_lsm303dlhc_mag`), not under range 1 as the model decodes it.
     pub(crate) calibrations: Vec<((u16, u8), KinematicCalibration)>,
+    /// The given dump's records for a sensor or range the device has no calibration for, as the
+    /// dump held them, for the dump to write back (`calibration_dump`).
+    pub(crate) kept_records: Vec<CalibrationFileRecord>,
     /// Whether the host has given the unit's calibration dump (`apply_calibration_dump`) and it
     /// held a record for this device: only then is there a dump to write back
     /// (`calibration_dump`).
@@ -247,6 +251,7 @@ impl Configuration {
             device,
             bytes: bytes.to_vec(),
             calibrations,
+            kept_records: Vec::new(),
             dump_given: false,
             event_channel: false,
             audio: false,
