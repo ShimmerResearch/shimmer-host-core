@@ -8,7 +8,9 @@
   `wasm32-unknown-unknown`; Node 24.16.0; Python 3.10.5; Temurin JDK 21.0.4 for Android and
   Corretto 17 for Java; .NET SDK 10.0.301 (the tests on net8.0); the Android SDK and NDK, with
   cargo-ndk
-- **Hardware:** none. Every answer is the recorded sensor's.
+- **Hardware:** none for the suite: every answer there is the recorded sensor's. The Android app
+  was then looked at on a phone (redmi9at-android10, Android 10) with Shimmer3R-001C (LogAndStream
+  v1.01.030, IF820 v1.4.16.16) over BLE: [below](#on-a-phone).
 
 The Capture apps show four reads the library has had since C ABI 47 and 48, in the words
 `bindings/CAPTURE.md` now gives: the Bluetooth module by its label, the platform that wrote a name
@@ -31,6 +33,26 @@ gains three members that pass to its protocol (`NamesPlatform`, `If820Unsupporte
 | Android: `gradlew :capture:testDebugUnitTest assembleRelease :capture:assembleDebug` | 144 run (7 new), 0 failed, 0 skipped; the AAR and the app's debug APK built |
 
 `cargo test` and clippy were not run: no Rust file changed.
+
+## On a phone
+
+The Android app's debug build from this change, on redmi9at-android10, connected to Shimmer3R-001C
+over BLE (MTU 517, 15 ms interval). A person tapped; the screen was read from screenshots. Nothing
+was written to the unit, and Update was not pressed.
+
+| What | Seen |
+|---|---|
+| The module in the device's figures | `Bluetooth module  IF820 v1.4.16.16` |
+| The module in the event log | `Bluetooth module: IF820 v1.4.16.16 (CYW20820 app=v01.04.16.16, stack=0x00000000, protocol=0x0104, hardware=0xf1)` |
+| The names view, after a read | "the stock names", and `Written by: Shimmer3R` under it (read by the person, not in a screenshot) |
+| A file chosen as the module's image | its name, `27.0 MB` and a CRC-32 of eight hex digits, on the card and in the log |
+
+The first image chosen was named `video:834`: the picker's ID for the file, not its name. The app
+took the URI's last part, as it did before this change. It now asks the provider for the file's
+name, as the events view does, and a second file chosen on the rebuilt app showed its own name.
+
+The ending `: update the firmware first` was not seen: the unit's firmware is new enough for the
+update.
 
 ## What each app shows
 
@@ -65,11 +87,12 @@ gains three members that pass to its protocol (`NamesPlatform`, `If820Unsupporte
   CI builds and tests both.
 - **React Native on a phone:** the app's own check (`check.ts`) runs only there. The new code was
   type-checked.
-- **Android on a phone or an emulator:** the views were compiled only. The instrumented check and
-  the HIL sources were not built.
+- **Android's instrumented check and HIL** were not built or run. The phone run above is a look at
+  the four lines, not the HIL.
 - **The C# and Python windows on a screen:** C#'s window ran headless; Python's window code did not
   run (no PySide6).
-- **A device:** none. The cards have not been seen against a real unit.
+- **A device, for every app but Android:** none. Only the Android app's lines have been seen
+  against a real unit.
 - **Before the merge, the first Android run failed** when the disk filled (Gradle could not write
   its cache), and passed when run again with space free. The run above, after the merge, passed
   the first time.

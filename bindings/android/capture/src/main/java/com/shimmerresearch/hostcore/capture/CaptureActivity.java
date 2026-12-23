@@ -886,7 +886,8 @@ public final class CaptureActivity extends Activity implements Device.Listener, 
 				bytes.write(buffer, 0, n);
 			}
 			byte[] image = bytes.toByteArray();
-			String name = uri.getLastPathSegment();
+			// The file's own name, not the provider's ID for it ("video:834").
+			String name = EventsView.displayName(getContentResolver(), uri);
 			mImageLine = ModuleUpdate.imageLine(name, image);
 			mImage = image;
 			mImageName = name;

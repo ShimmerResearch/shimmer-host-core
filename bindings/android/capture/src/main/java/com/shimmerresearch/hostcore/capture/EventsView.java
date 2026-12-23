@@ -167,7 +167,12 @@ final class EventsView {
 
 	/** The picked file's name, by which its reader is chosen; the URI's last part where the provider gives none. */
 	private String displayName(Uri uri) {
-		try (Cursor c = mActivity.getContentResolver().query(uri, new String[] { OpenableColumns.DISPLAY_NAME }, null, null, null)) {
+		return displayName(mActivity.getContentResolver(), uri);
+	}
+
+	/** A picked file's name as its provider gives it; the URI's last part where it gives none. */
+	static String displayName(android.content.ContentResolver resolver, Uri uri) {
+		try (Cursor c = resolver.query(uri, new String[] { OpenableColumns.DISPLAY_NAME }, null, null, null)) {
 			if (c != null && c.moveToFirst() && !c.isNull(0)) {
 				return c.getString(0);
 			}
