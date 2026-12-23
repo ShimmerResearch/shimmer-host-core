@@ -40,7 +40,11 @@ DEV-1134 (DEV-1381 for Verisense). What has already run, binding by binding, is 
    (2026-11-13). Still to come: a recording on a unit.
 10. **Reconnecting (DEV-1484):** an optional reconnect in the Java, Python, C#, Swift and Dart
     sessions, as TypeScript's `ReconnectingSession` has it, and the setting in each Capture app.
-11. **NeuroLynQ (DEV-1726):** a node over its own link, its storage and the Backup tree, a trial's
+11. **The LSL stream (DEV-1685):** the stream's description and clock in the Swift, Dart and
+    TypeScript bindings, as Python, Java and C# have them ([LSL.md](LSL.md)), so that
+    `lsl_stream_clock` can move to `traces/`. And the sync-pulse hardware test that gates freezing
+    the clock's rule.
+12. **NeuroLynQ (DEV-1726):** a node over its own link, its storage and the Backup tree, a trial's
     plan and the port probe in Java and Android, Python, C#, Swift and Dart, as TypeScript has
     them. The node's staged traces then move to `conformance/traces/neurolynq/`. A ShimmerGQ's sessions are
     imported from its card, so a GQ's storage over its dock is not planned.

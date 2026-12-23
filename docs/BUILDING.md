@@ -41,6 +41,19 @@ cd bindings/swift && swift test               # the Swift binding, against that 
 When the core's behaviour changes on purpose, regenerate the traces with
 `SHIMMER_UPDATE_TRACES=1 cargo test --release` and review the difference.
 
+### The LSL outlet
+
+A plain build has no LSL outlet. A build with one links liblsl, which CMake builds from the
+`lsl-outlet/liblsl` submodule ([LSL.md](LSL.md#the-outlet)). It needs CMake 3.23 or later and a C++
+compiler. `CMAKE` names the cmake executable where it is not on PATH, and `LIBLSL_SRC` points at
+other liblsl sources.
+
+```
+git submodule update --init lsl-outlet/liblsl
+cargo build --release --features lsl-outlet                # the shared library, with the outlet
+cargo test --release --workspace --features lsl-outlet     # the core and the outlet crate's tests
+```
+
 ## Where a binding finds the library
 
 The Java, C# and Python bindings load the shared library by its full path, never by name. The

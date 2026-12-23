@@ -11,7 +11,8 @@ behaviour from the same code, instead of a hand port per API.
   ([docs/NEUROLYNQ.md](docs/NEUROLYNQ.md)).
 
 The core has no I/O, no threads, no clock and no dependencies, so the same code builds for Windows,
-macOS, Linux, Android, iOS and WebAssembly. Each platform supplies only its transport (its BLE or
+macOS, Linux, Android, iOS and WebAssembly. The one exception is opt-in: a build with an LSL outlet
+links liblsl ([docs/LSL.md](docs/LSL.md)). Each platform supplies only its transport (its BLE or
 serial stack) and its clocks, and each language binds one C interface.
 
 > **Pre-Alpha.** shimmer-host-core, its bindings and their example apps (Shimmer Capture, in each
@@ -26,7 +27,7 @@ serial stack) and its clocks, and each language binds one C interface.
 
 | Device | Links | What a host gets | Pages |
 |---|---|---|---|
-| Shimmer3 | Bluetooth Classic; BLE on an RN4678 module; its dock's UART | Every LogAndStream release from v0.1.0: the handshake, configuration and calibration, streaming and decoding, SD logging, the factory test, and its SD data files | [Bluetooth session](docs/SHIMMER3_BLUETOOTH_SESSION.md), [configuration](docs/SHIMMER3_CONFIGURATION.md), [device model](docs/SHIMMER3_DEVICE_MODEL.md), [SD card](docs/SHIMMER3_SD_CARD.md), [docks](docs/SHIMMER3_DOCKS.md) |
+| Shimmer3 | Bluetooth Classic; BLE on an RN4678 module; its dock's UART | Every LogAndStream release from v0.1.0: the handshake, configuration and calibration, streaming and decoding, SD logging, the factory test, its SD data files, and an LSL stream of its samples | [Bluetooth session](docs/SHIMMER3_BLUETOOTH_SESSION.md), [configuration](docs/SHIMMER3_CONFIGURATION.md), [device model](docs/SHIMMER3_DEVICE_MODEL.md), [SD card](docs/SHIMMER3_SD_CARD.md), [docks](docs/SHIMMER3_DOCKS.md), [LSL stream](docs/LSL.md) |
 | Shimmer3R | BLE, Bluetooth Classic, USB-C | Every LogAndStream release: what a Shimmer3 gets, and the SD card over Bluetooth, event markers, audio recording and the sound level, and the Bluetooth module's update | As above, and [events and audio](docs/SHIMMER3_EVENTS_AND_AUDIO.md) |
 | Base6, Base15 | USB | A slot routed to its Shimmer, with or without its SD card | [Docks](docs/SHIMMER3_DOCKS.md) |
 | Verisense | BLE | Messages, the operational and production configuration, data and logged files, a session, the calibration blob, and the firmware update (application-only) | [Verisense](docs/VERISENSE.md) |
