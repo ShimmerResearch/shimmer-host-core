@@ -18,7 +18,7 @@ configuration writes, SD logging, each a call that returns once done.
 
     from shimmer_host_core.logandstream import Session
 
-    with Session.ble("E8:CB:ED:5A:2F:31") as s:   # or Session.serial("COM7")
+    with Session.ble("00:00:5E:00:53:01") as s:   # or Session.serial("COM7")
         samples = s.stream(5)
 
 The files the same firmware logs to its SD card are read by ``SdDataFile``, as Consensys imports

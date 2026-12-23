@@ -232,7 +232,7 @@ class Session:
     def serial(cls, port: str, *, log: Optional[Callable[[str], None]] = None, **kwargs: Any) -> "Session":
         """A session over Bluetooth Classic (``shimmer_host_core.serial.SerialLink``): ``port`` is the
         serial port the operating system made for the paired device (COM7 on Windows,
-        /dev/cu.Shimmer3R-86F8 on macOS, /dev/rfcomm0 on Linux). Opening it connects. Needs pyserial."""
+        /dev/cu.Shimmer3R-5301 on macOS, /dev/rfcomm0 on Linux). Opening it connects. Needs pyserial."""
         from ..serial import SerialLink
 
         return cls(SerialLink(port, log), **kwargs)

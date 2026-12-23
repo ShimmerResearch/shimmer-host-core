@@ -7,7 +7,7 @@ links a host needs for Bluetooth Classic and for USB.
     await link.close()
 
 - **``SerialLink``** is Bluetooth Classic: the serial port the operating system makes for a paired
-  device (COM7 on Windows, /dev/cu.Shimmer3R-86F8 on macOS, the /dev/rfcommN that rfcomm binds on
+  device (COM7 on Windows, /dev/cu.Shimmer3R-5301 on macOS, the /dev/rfcommN that rfcomm binds on
   Linux). Opening the port is what connects to the device. It carries LogAndStream, so
   ``shimmer_host_core.logandstream.Session.serial(port)`` runs a Shimmer3's or Shimmer3R's whole
   host on it, for code that is not asyncio.
@@ -69,7 +69,7 @@ class SerialLink:
     """Only a BLE link on macOS needs a Shimmer3R's first command held (``BleLink``)."""
 
     def __init__(self, port: str, log: Optional[Callable[[str], None]] = None) -> None:
-        """``port`` is the serial port's name (COM7, /dev/cu.Shimmer3R-86F8, /dev/rfcomm0), or a
+        """``port`` is the serial port's name (COM7, /dev/cu.Shimmer3R-5301, /dev/rfcomm0), or a
         pyserial URL. ``log`` is kept for a subclass's messages; the link itself says nothing."""
         self.port = port
         self._log = log or (lambda _message: None)

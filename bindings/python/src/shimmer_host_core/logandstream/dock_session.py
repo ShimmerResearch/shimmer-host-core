@@ -5,7 +5,7 @@ it is done.
     from shimmer_host_core.logandstream import DockSession
 
     with DockSession.usb("COM5") as d:              # opens the port; returns once READY
-        print(d.identity, d.mac_address)            # e.g. "Shimmer3R GSR+ (SR48-8-1), ...", "E747AA7D2F31"
+        print(d.identity, d.mac_address)            # e.g. "Shimmer3R GSR+ (SR48-8-1), ...", "00005E005301"
         volts = d.read_battery().volts
         d.set_real_time_clock()                     # to this computer's clock
 
