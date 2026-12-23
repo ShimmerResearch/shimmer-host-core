@@ -63,6 +63,7 @@ class _NamesViewState extends State<NamesView> {
       final c = card;
       final idle = !c.busy && widget.device.figures().ready;
       final record = c.record;
+      final writtenBy = c.writtenBy;
       final result = c.result;
       return ListView(
         padding: const EdgeInsets.all(16),
@@ -81,6 +82,7 @@ class _NamesViewState extends State<NamesView> {
                       ? 'The stock names'
                       : "The device's own names",
                 ),
+              if (writtenBy != null) Text(writtenBy, style: theme.textTheme.bodySmall),
               if (c.busy) const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2)),
             ],
           ),

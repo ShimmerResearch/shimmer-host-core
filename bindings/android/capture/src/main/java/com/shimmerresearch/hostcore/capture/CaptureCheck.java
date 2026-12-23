@@ -91,16 +91,18 @@ final class CaptureCheck {
 	 * the markers off; a real unit is only asked its two statuses, each where it said it has it),
 	 * write the sampling rate, edit the configuration (a sensor turned on, the gyro's range changed)
 	 * and write it, read the calibrations and write one, start and stop logging and update the SD
-	 * configuration file, read the names, write, preview and restore them and arm the reboot on
-	 * disconnect, read the SD card, go down to a session, download its files (the view saying it left
+	 * configuration file, read the names (and the platform that wrote them), write, preview and
+	 * restore them and arm the reboot on disconnect, read the SD card, go down to a session,
+	 * download its files (the view saying it left
 	 * the session's 2 event files on the card) and delete them, turn Consensys' layout off, go down
 	 * to another session, download its files with their event files, WAVs and fingerprint files
 	 * (eight, each verified, at its path on the card), delete the eight and the folders under data/,
 	 * events/ and audio/, and turn the layout on again, run the
 	 * data-rate test, run the factory test's chips suite and save its report, read the Bluetooth
-	 * module's version, the MAC and the clock, set the clock, toggle the red LED twice, measure the
-	 * clock drift and save it, update the Bluetooth module (the recorded sensor only), disconnect,
-	 * connect again.
+	 * module's version (shown by the library's label), the MAC and the clock, set the clock, toggle
+	 * the red LED twice, measure the clock drift and save it, name a module image by its size and
+	 * CRC-32 and update the Bluetooth module with it (the recorded sensor only), disconnect, connect
+	 * again.
 	 *
 	 * @param links  a new link to the device, open, for each connection
 	 * @param folder where the files go
@@ -290,10 +292,13 @@ final class CaptureCheck {
 		step.check("stop logging", device.stopLogging());
 		step.check("update the SD card's configuration file", device.updateSdLogConfig());
 
-		// The names: read; the Acme names written and read back, the reboot armed, the stock names restored.
+		// The names: read, with the platform that wrote them (the recorded sensor's a Shimmer3R); the
+		// Acme names written and read back, the reboot armed, the stock names restored.
 		NamesCard names = new NamesCard(device);
 		String readProblem = names.read();
-		step.check("names: " + (readProblem != null ? readProblem : String.valueOf(names.record)), readProblem == null);
+		String writtenBy = names.writtenBy();
+		step.check("names: " + (readProblem != null ? readProblem : names.record + ", " + writtenBy),
+				readProblem == null && writtenBy != null && (!recorded || writtenBy.equals("Written by: Shimmer3R")));
 		if (readProblem == null) {
 			names.typed = new Names("Acme", "AcmeBLE", "Acme", "Acme Health Ltd.");
 			List<String> previews = new ArrayList<String>();
@@ -378,8 +383,12 @@ final class CaptureCheck {
 			step.check("save the report: " + e.getMessage(), false);
 		}
 
+		// The Bluetooth module: shown by the library's label, the recorded sensor's an IF820.
 		boolean read = device.readBluetoothModule();
-		step.check("Bluetooth module: " + device.figures().bluetoothModule, read && device.figures().bluetoothModule != null);
+		f = device.figures();
+		step.check(f.bluetoothModule == null ? "Bluetooth module: not read" : Text.bluetoothModuleLogLine(f.bluetoothModuleLabel, f.bluetoothModule),
+				read && f.bluetoothModule != null
+						&& (!recorded || (f.bluetoothModuleLabel != null && f.bluetoothModuleLabel.startsWith("IF820 v"))));
 		step.check("MAC address: " + device.figures().macAddress, device.figures().macAddress != null);
 
 		boolean clocked = device.readClock();
@@ -409,13 +418,15 @@ final class CaptureCheck {
 		f = device.figures();
 		step.check("no errors" + (f.errors > 0 ? ": " + f.errors + ", the last " + f.lastError : ""), f.errors == 0);
 
-		// The Bluetooth module's update: an image taken and verified; the module restarts, which ends
-		// the session. Never on a real unit from here.
+		// The Bluetooth module's update: an image named by its size and CRC-32, taken and verified; the
+		// module restarts, which ends the session. Never on a real unit from here.
 		if (recorded) {
 			byte[] image = new byte[1300];
 			for (int i = 0; i < image.length; i++) {
 				image[i] = (byte) ((i * 7 + 3) & 0xFF);
 			}
+			String chosen = ModuleUpdate.imageLine("if820.bin", image);
+			step.check("the module's image: " + chosen, chosen.equals("if820.bin, 1.3 KB, CRC-32 5d8caf24"));
 			ModuleUpdate.Result r = device.updateModule(image);
 			boolean ended = device.waitFor(5, x -> x.ended);
 			step.check("update the Bluetooth module: " + (r == null ? device.figures().lastError : r.describe()) + "; the session ended",

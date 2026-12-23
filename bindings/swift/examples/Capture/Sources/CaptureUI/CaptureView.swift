@@ -352,7 +352,7 @@ struct DeviceControls: View {
             }
             HStack {
                 Button("Read Bluetooth module") { session?.readBluetoothModule() }.disabled(!ready)
-                Text(f?.bluetoothModule.map { $0.isEmpty ? "not reported" : $0 } ?? "").font(.caption).lineLimit(1)
+                Text(f?.bluetoothModuleLabel ?? "").font(.caption).lineLimit(1)
             }
         }
     }
@@ -1047,6 +1047,7 @@ struct NamesView: View {
                 Text("Names of \(card.session.target.name)").font(.headline)
                 Spacer()
                 if card.busy { ProgressView().controlSize(.small) }
+                if let writtenBy = card.writtenBy { Text(writtenBy).font(.caption).foregroundStyle(.secondary) }
                 Text(state).font(.caption.bold()).foregroundStyle(card.record?.valid == false ? Color.orange : Color.secondary)
             }
             Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
@@ -1251,6 +1252,8 @@ struct ModuleUpdateView: View {
     @Environment(\.dismiss) private var dismiss
     @SwiftUI.State private var f: DeviceFigures
     @SwiftUI.State private var image: (name: String, bytes: Data)?
+    /// The image chosen as the card names it (`moduleImageLine`): its name, size and CRC-32.
+    @SwiftUI.State private var imageLine: String?
     @SwiftUI.State private var picking = false
     @SwiftUI.State private var confirming = false
     @SwiftUI.State private var problem: String?
@@ -1268,13 +1271,13 @@ struct ModuleUpdateView: View {
                 if f.updatingModule { ProgressView().controlSize(.small) }
             }
             HStack {
-                Text("Version: \(f.bluetoothModule ?? "not read")").font(.body.monospaced()).lineLimit(2)
+                Text("Version: \(f.bluetoothModuleLabel ?? "not read")").font(.body.monospaced()).lineLimit(2)
                 Spacer()
                 Button("Read version") { session.readBluetoothModule() }.disabled(!f.ready || f.updatingModule)
             }
             HStack {
                 Button("Choose the image...") { picking = true }.disabled(f.updatingModule)
-                Text(image.map { "\($0.name), \(byteCount(UInt64($0.bytes.count)))" } ?? "no image chosen")
+                Text(imageLine ?? "no image chosen")
                     .font(.caption).foregroundStyle(.secondary)
             }
             if f.updatingModule || f.moduleResult != nil {
@@ -1311,7 +1314,9 @@ struct ModuleUpdateView: View {
                 let scoped = url.startAccessingSecurityScopedResource()
                 defer { if scoped { url.stopAccessingSecurityScopedResource() } }
                 do {
-                    image = (url.lastPathComponent, try Data(contentsOf: url))
+                    let bytes = try Data(contentsOf: url)
+                    image = (url.lastPathComponent, bytes)
+                    imageLine = moduleImageLine(url.lastPathComponent, bytes)
                     problem = nil
                 } catch {
                     problem = "the image could not be read: \(error.localizedDescription)"

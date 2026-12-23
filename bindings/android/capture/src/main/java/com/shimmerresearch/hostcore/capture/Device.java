@@ -749,7 +749,7 @@ final class Device implements LogAndStreamSession.Listener {
 				&& readStatus();
 	}
 
-	/** Reads the Bluetooth module's own version text (in the figures). */
+	/** Reads the Bluetooth module's own version text (in the figures, with the library's label for it). */
 	boolean readBluetoothModule() {
 		return await("read the Bluetooth module", commandResult(READ_BT_VERSION), STEP_MS,
 				LogAndStreamSession::readBluetoothModuleVersion) != null;
@@ -848,7 +848,11 @@ final class Device implements LogAndStreamSession.Listener {
 		if (link.moduleUpdate() == null) {
 			return "only over BLE";
 		}
-		return query(LogAndStreamProtocol::getIf820Unsupported);
+		// The library's reason, which says where a firmware update would mend it.
+		return query(p -> {
+			String why = p.getIf820Unsupported();
+			return why == null ? null : Text.moduleRefusalLine(why, p.getIf820UnsupportedReason());
+		});
 	}
 
 	/**
@@ -1100,6 +1104,19 @@ final class Device implements LogAndStreamSession.Listener {
 		boolean byUpdate = false;
 		EventMarkers.Marker marked = null;
 		double markedMs = 0;
+		// The Bluetooth module's text once read, and the library's label for it: asked of the protocol
+		// before the lock is taken, as the answer waits for the protocol's thread.
+		String module = null;
+		String moduleLabel = null;
+		if (e.type == Event.Type.COMMAND_RESULT && (int) e.values[1] == READ_BT_VERSION && e.values[0] == 1) {
+			String text = e.message == null ? "" : e.message.trim();
+			module = text;
+			moduleLabel = text.isEmpty() ? null : query(p -> p.bluetoothModuleLabel(text));
+			if (moduleLabel == null && !text.isEmpty()) {
+				// The session closed before it could be asked: the module's own text stands.
+				moduleLabel = text;
+			}
+		}
 		synchronized (mLock) {
 			LogAndStreamSession s = mSession;
 			switch (e.type) {
@@ -1249,10 +1266,11 @@ final class Device implements LogAndStreamSession.Listener {
 				LogEntry.Level level = complete ? LogEntry.Level.INFO : LogEntry.Level.WARNING;
 				if ((int) e.values[1] == READ_BT_VERSION) {
 					if (complete) {
-						mF.bluetoothModule = e.message == null ? "" : e.message.trim();
+						mF.bluetoothModule = module;
+						mF.bluetoothModuleLabel = moduleLabel;
 					}
-					logs.add(new Object[] { level, "Bluetooth module: " + (mF.bluetoothModule != null
-							? (mF.bluetoothModule.isEmpty() ? "not reported" : mF.bluetoothModule) : e.message) });
+					logs.add(new Object[] { level, mF.bluetoothModule != null
+							? Text.bluetoothModuleLogLine(mF.bluetoothModuleLabel, mF.bluetoothModule) : "Bluetooth module: " + e.message });
 				} else {
 					logs.add(new Object[] { level, e.message != null ? e.message : "a command ended" });
 				}

@@ -44,6 +44,7 @@ from shimmer_host_core.logandstream import (
 )
 
 from autoreconnect import Running
+from cards import bluetooth_module_log_line, bluetooth_module_shown
 from configure import (RANGE_SETTINGS, Verdict, configuration_read_verdict, keeps_raw_audio, read_back_verdict,
                        read_failed_verdict)
 from events import EventMarkers, PlotMarker, PlotMarkers, asked, drawn, placed_at
@@ -422,6 +423,8 @@ class DeviceSession:
         # configuration edit taken (C ABI 49).
         self.calibration_file: Optional[tuple[str, bytes]] = None
         self.bluetooth_module: Optional[str] = None  # the module's own version text, once read
+        # The module as the Device tab shows it, once read: the library's label for that text.
+        self.bluetooth_module_label: Optional[str] = None
         self.clock: Optional[ClockReading] = None  # the last reading of the device's clock
         self.drift: Optional[ClockDrift] = None
         self.measuring_drift = False
@@ -835,6 +838,14 @@ class DeviceSession:
         if self.idle:
             self._apply(self._protocol.read_bluetooth_module_version())
 
+    def _module_read(self, text: str) -> None:
+        """Keeps the module's own text and the library's label for it (``bluetooth_module_label``,
+        C ABI 48), which is what the app shows, and logs the label with the text after it."""
+        label = self._protocol.bluetooth_module_label(text)
+        self.bluetooth_module = text.strip() or "not reported"
+        self.bluetooth_module_label = bluetooth_module_shown(label)
+        self.log(bluetooth_module_log_line(label, text))
+
     def toggle_led(self) -> None:
         """Flips the firmware's red-LED override, then reads the status, which says whether it is on."""
         if self.idle or self.streaming:
@@ -1094,8 +1105,7 @@ class DeviceSession:
         if opcode in COMMAND_RESULTS:
             self.results[COMMAND_RESULTS[opcode]] = (complete, e.message)
         if opcode == BT_VERSION and complete:
-            self.bluetooth_module = e.message.strip() or "not reported"
-            self.log(f"Bluetooth module: {self.bluetooth_module}")
+            self._module_read(e.message)
             return
         self.log(f"{warn}{e.message}")
         if opcode == TOGGLE_LED and complete:
@@ -1384,8 +1394,7 @@ class DockDeviceSession(DeviceSession):
         if r.request is DockRequest.READ_BLUETOOTH_MODULE_VERSION:
             self.results[RESULT_BT_MODULE] = (r.complete, r.message)
             if r.complete:
-                self.bluetooth_module = r.message.strip() or "not reported"
-                self.log(f"Bluetooth module: {self.bluetooth_module}")
+                self._module_read(r.message)
                 return
         elif r.request is DockRequest.WRITE_CONFIGURATION:
             self.configuration_result, self.configuration_complete = r.message, r.complete

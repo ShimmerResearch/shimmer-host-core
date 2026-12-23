@@ -40,6 +40,8 @@ final class DeviceFigures implements Cloneable {
 	String macAddress;
 	/** The Bluetooth module's own version text, once read. */
 	String bluetoothModule;
+	/** The library's label for that text, which is what is shown; null for a module that gave no text. */
+	String bluetoothModuleLabel;
 	ClockDrift.Reading clock;
 	/** The clock drift's figures in words, while or after it is measured; null before. */
 	String drift;

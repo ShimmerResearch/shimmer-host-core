@@ -435,8 +435,12 @@ func sdPaths(_ writes: [Data], opcode: UInt8) -> [String] {
         try await old.connect()
         #expect(old.figures().audio == false, "v1.01.016 does not record audio")
         await #expect(throws: LinkError.self) { try await old.updateModule(image: image) }
-        #expect(old.moduleUpdateBlocked() == "the module update needs LogAndStream v1.01.022 or later on the sensor")
+        // A firmware update would mend it, so the library's words end saying so.
+        #expect(old.moduleUpdateBlocked()
+            == "the module update needs LogAndStream v1.01.022 or later on the sensor: update the firmware first")
         await old.disconnect()
+        // The app's own reasons stand as they are.
+        #expect(DeviceSession(target: .recorded).moduleUpdateBlocked() == "not connected")
 
         // The recorded sensor, on v1.01.026: while it runs, a second update and a stream are
         // refused; a cancel before VERIFY ends it, and the session goes on, READY.
@@ -452,6 +456,35 @@ func sdPaths(_ writes: [Data], opcode: UInt8) -> [String] {
         let r = try await running
         #expect(r.cancelled && !r.complete, "\(r.message)")
         #expect(session.figures().state == .ready && !session.figures().streaming)
+        await session.disconnect()
+    }
+
+    @Test func theModuleIsShownByTheLibrarysLabelAndLoggedWithItsOwnTextAfterIt() async throws {
+        // The recorded sensor's module is an IF820: the figures show the library's label for its
+        // text, and the log's line has the text in brackets after the label.
+        let session = DeviceSession(target: .recorded)
+        let logged = LogCounter()
+        session.onLog = { logged.add($0) }
+        try await session.connect()
+        #expect(session.figures().bluetoothModuleLabel == nil, "before the module is read")
+        session.readBluetoothModule()
+        #expect(await session.wait(seconds: 5) { $0.bluetoothModuleLabel != nil && $0.ready })
+        let f = session.figures()
+        let text = "CYW20820 app=v01.04.16.16, stack=0x00000000, protocol=0x0104, hardware=0xf1"
+        #expect(f.bluetoothModuleLabel == "IF820 v1.4.16.16")
+        #expect(f.bluetoothModule == text)
+        #expect(logged.last("Bluetooth module: ") == "Bluetooth module: IF820 v1.4.16.16 (\(text))")
+        await session.disconnect()
+    }
+
+    @MainActor @Test func theNamesCardSaysWhichPlatformWroteTheRecordOnceItIsRead() async throws {
+        let session = DeviceSession(target: .recorded)
+        try await session.connect()
+        let card = NamesCard(session: session)
+        #expect(card.writtenBy == nil && session.namesPlatform() == nil, "before a record is read")
+        #expect(await card.read() == nil)
+        #expect(session.namesPlatform() == NamePlatform.shimmer3R)
+        #expect(card.writtenBy == "Written by: Shimmer3R")
         await session.disconnect()
     }
 
@@ -654,6 +687,45 @@ final class Received: @unchecked Sendable {
             == "Gyroscope: 256 Hz, keeps up with the 51.2 Hz stream")
         #expect(rateRowText(RateRow(sensor: "mag", hz: 10, covers: false), samplingRate: 51.2)
             == "Magnetometer: 10 Hz, slower than the 51.2 Hz stream")
+    }
+
+    @Test func theModuleIsShownByItsLabelAndLoggedWithItsOwnTextAfterIt() {
+        // The library's own label for an IF820's text.
+        let text = "CYW20820 app=v01.04.18.18, stack=0x00000233, protocol=0x0104, hardware=0x50"
+        let label = LogAndStreamProtocol().bluetoothModuleLabel(text)
+        #expect(bluetoothModuleShown(label) == "IF820 v1.4.18.18")
+        #expect(bluetoothModuleLogLine(label, text)
+            == "Bluetooth module: IF820 v1.4.18.18 (CYW20820 app=v01.04.18.18, stack=0x00000233, protocol=0x0104, hardware=0x50)")
+    }
+
+    @Test func aModuleThatGaveNoTextIsNotReportedAndATextNoRuleKnowsIsLoggedOnce() {
+        #expect(bluetoothModuleShown(nil) == "not reported")
+        #expect(bluetoothModuleLogLine(nil, "") == "Bluetooth module: not reported")
+        #expect(bluetoothModuleLogLine(nil, "\0\0") == "Bluetooth module: not reported")
+        #expect(bluetoothModuleLogLine("Some module 2", " Some module 2 ") == "Bluetooth module: Some module 2")
+    }
+
+    @Test func thePlatformThatWroteANameRecordInTheCardsWords() {
+        #expect(namePlatformName(nil) == nil)
+        #expect(namePlatformName(NamePlatform.unknown) == "unknown")
+        #expect(namePlatformName(NamePlatform.shimmer3) == "Shimmer3")
+        #expect(namePlatformName(NamePlatform.shimmer3R) == "Shimmer3R")
+        #expect(namePlatformName(NamePlatform.shimmer4Sdk) == "Shimmer4 SDK")
+    }
+
+    @Test func aModuleImageChosenIsNamedWithItsSizeAndItsCrc32InEightHexDigits() {
+        let image = Data((0..<1300).map { UInt8(($0 * 7 + 3) & 0xFF) })
+        #expect(moduleImageLine("if820.bin", image) == "if820.bin, 1.3 KB, CRC-32 5d8caf24")
+        #expect(moduleImageLine("empty.bin", Data()) == "empty.bin, 0 B, CRC-32 00000000")
+        #expect(moduleImageLine("x", size: 9, crc32: 0xCBF4_3926) == "x, 9 B, CRC-32 cbf43926")
+    }
+
+    @Test func aRefusalAFirmwareUpdateWouldMendSaysSoAndTheOthersStandAsTheLibraryGivesThem() {
+        #expect(moduleRefusalLine("some firmware", If820Unsupported.notLogAndStream) == "some firmware: update the firmware first")
+        #expect(moduleRefusalLine("too old", If820Unsupported.firmwareTooOld) == "too old: update the firmware first")
+        #expect(moduleRefusalLine("the module update is for a Shimmer3R only", If820Unsupported.notShimmer3R)
+            == "the module update is for a Shimmer3R only")
+        #expect(moduleRefusalLine("not known yet", If820Unsupported.unknown) == "not known yet")
     }
 
     @Test func aGapInTheSequenceNumbersIsRecordsTheLinkLost() {

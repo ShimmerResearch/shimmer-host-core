@@ -5,6 +5,7 @@
 
 import 'package:shimmer_host_core/logandstream.dart';
 
+import 'cards.dart';
 import 'device.dart';
 
 final class NamesCard {
@@ -18,6 +19,10 @@ final class NamesCard {
 
   /// The record last read, or read back; null before.
   NameRecord? record;
+
+  /// The platform that wrote that record, as its flags give it (`namesPlatform`, C ABI 47); null
+  /// before a record is read.
+  NamePlatform? platform;
 
   /// The last result's message, and whether it was done.
   ({String message, bool complete})? result;
@@ -35,6 +40,14 @@ final class NamesCard {
 
   /// Every name as typed is one the device takes.
   bool get writable => record != null && NameField.values.every((f) => check(f).problem == null);
+
+  /// The platform that wrote the record read, as the view shows it (bindings/CAPTURE.md, "The
+  /// names"): `Written by: Shimmer3R`, whether the record is valid or not; null before a record is
+  /// read.
+  String? get writtenBy {
+    final String? name = record == null ? null : namePlatformName(platform);
+    return name == null ? null : 'Written by: $name';
+  }
 
   /// Whether the record holds this hardware's stock names.
   bool get stock {
@@ -74,6 +87,7 @@ final class NamesCard {
     final r = await call(s);
     result = (message: r.message, complete: r.complete);
     record = s.protocol.names;
+    platform = s.protocol.namesPlatform;
     final names = record?.names;
     if (names != null) typed = {for (final f in NameField.values) f: names[f]};
     return r.complete ? null : r.message;

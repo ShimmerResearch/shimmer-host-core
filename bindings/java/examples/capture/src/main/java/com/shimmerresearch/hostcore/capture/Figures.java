@@ -50,6 +50,8 @@ final class Figures implements Cloneable {
 	String macAddress;
 	/** The Bluetooth module's own version text, once read. */
 	String bluetoothModule;
+	/** The module as the app shows it: the library's label for that text, or "not reported"; null before it is read. */
+	String bluetoothModuleShown;
 	ClockDrift.Reading clock;
 	ClockDrift drift;
 	boolean measuringDrift;
@@ -152,10 +154,10 @@ final class Figures implements Cloneable {
 
 	/**
 	 * What the chosen device shows besides its row: its battery and status (each of the nine flags,
-	 * and the two audio flags where its firmware records audio), its MAC address and Bluetooth module,
-	 * whether its firmware has the event markers and audio recording, its clock and the drift, its last
-	 * factory test, and how the last configuration write, SD logging command and SD configuration file
-	 * update ended.
+	 * and the two audio flags where its firmware records audio), its MAC address and Bluetooth module
+	 * (by the library's label), whether its firmware has the event markers and audio recording, its
+	 * clock and the drift, its last factory test, and how the last configuration write, SD logging
+	 * command and SD configuration file update ended.
 	 */
 	List<String> details() {
 		List<String> lines = new ArrayList<String>();
@@ -173,7 +175,7 @@ final class Figures implements Cloneable {
 							: ""));
 		}
 		lines.add("MAC address: " + (macAddress == null ? "-" : macAddress) + "; Bluetooth module: "
-				+ (bluetoothModule == null ? "not read" : bluetoothModule.isEmpty() ? "not reported" : bluetoothModule));
+				+ (bluetoothModuleShown == null ? "not read" : bluetoothModuleShown));
 		if (!usb) {
 			lines.add("The firmware has the event markers: " + Text.asked(eventMarkers) + "; audio recording: "
 					+ Text.asked(audio));

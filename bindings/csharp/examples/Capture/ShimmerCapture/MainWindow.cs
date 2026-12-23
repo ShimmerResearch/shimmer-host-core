@@ -424,7 +424,7 @@ namespace ShimmerCapture
             var s = f.Status;
             _details.Text = string.Join("\n", new[]
             {
-                "MAC " + (f.MacAddress ?? "-") + (f.BluetoothModule == null ? "" : $" · Bluetooth module {f.BluetoothModule}"),
+                "MAC " + (f.MacAddress ?? "-") + (f.BluetoothModuleLabel == null ? "" : $" · Bluetooth module {f.BluetoothModuleLabel}"),
                 b == null ? $"Battery {Text.Number(f.Battery, 0)} %" : $"Battery {Text.Number(b.Volts, 2)} V, {Text.Number(b.Percent, 0)} %, charger 0x{b.ChargerStatus:X2} ({Charger(b.ChargerStatus)})",
                 s == null ? $"Status: {f.StatusText ?? "-"}" :
                     $"Status: docked {On(s.Docked)}, sensing {On(s.Sensing)}, RTC set {On(s.RtcSet)}, SD logging {On(s.SdLogging)}, streaming {On(s.Streaming)}, " +
@@ -445,7 +445,7 @@ namespace ShimmerCapture
             _clockText.Text = f.Clock == null ? "Not read." :
                 $"{DateTimeOffset.FromUnixTimeMilliseconds((long)f.Clock.DeviceMs).ToLocalTime():yyyy-MM-dd HH:mm:ss.fff} here, {ClockDrift.Difference(f.Clock.OffsetMs)} from this computer's (round trip {Text.Number(f.Clock.RoundTripMs, 0)} ms)";
             _ledText.Text = "Red LED " + (s == null ? "-" : s.RedLedOn ? "on" : "off");
-            _moduleText.Text = f.BluetoothModule == null ? "" : $"Module: {f.BluetoothModule}" +
+            _moduleText.Text = f.BluetoothModuleLabel == null ? "" : $"Module: {f.BluetoothModuleLabel}" +
                 (f.UpdatingModule ? $" · updating: {f.ModuleSent} of {f.ModuleTotal} bytes, {f.ModuleStatus}" : f.ModuleResult == null ? "" : $" · last update: {f.ModuleResult.Message}");
             _dataRateText.Text = f.DataRate == null ? "" : $"{f.DataRate}" + (f.DataRateSteadyKiBs == null ? "" : $", steady {Text.Number(f.DataRateSteadyKiBs.Value, 2)} KiB/s from 1 s") +
                 (f.DataRateMessage == null ? "" : $"\n{f.DataRateMessage}");

@@ -19,9 +19,10 @@ import com.shimmerresearch.hostcore.logandstream.Names;
 /**
  * The names view of bindings/CAPTURE.md: the names the device advertises over Bluetooth Classic and
  * BLE and presents over USB, from the name record in its expansion board's memory. Read fills the
- * four fields; each shows the most characters this device carries and, as typed, the name it makes
- * on this device or why the device would not take it. Write once read and every name is one the
- * device takes; Restore the stock names; Reboot on disconnect, so that the device takes new names.
+ * four fields and says which platform wrote the record; each field shows the most characters this
+ * device carries and, as typed, the name it makes on this device or why the device would not take
+ * it. Write once read and every name is one the device takes; Restore the stock names; Reboot on
+ * disconnect, so that the device takes new names.
  */
 final class NamesTab extends JPanel {
 
@@ -32,6 +33,7 @@ final class NamesTab extends JPanel {
 	private final JLabel[] limits = new JLabel[4];
 	private final JLabel[] previews = new JLabel[4];
 	private final JLabel kind = new JLabel(" ");
+	private final JLabel writtenBy = new JLabel(" ");
 	private final JLabel result = new JLabel(" ");
 	private final JButton read = new JButton("Read");
 	private final JButton write = new JButton("Write");
@@ -91,8 +93,9 @@ final class NamesTab extends JPanel {
 		buttons.add(reboot);
 		JPanel top = new JPanel(new BorderLayout());
 		top.add(buttons, BorderLayout.NORTH);
-		JPanel words = new JPanel(new java.awt.GridLayout(2, 1));
+		JPanel words = new JPanel(new java.awt.GridLayout(3, 1));
 		words.add(kind);
+		words.add(writtenBy);
 		words.add(result);
 		top.add(words, BorderLayout.CENTER);
 		JPanel formAtLeft = new JPanel(new BorderLayout());
@@ -115,6 +118,7 @@ final class NamesTab extends JPanel {
 		reboot.setEnabled(ready && why == null);
 		reboot.setToolTipText(why);
 		kind.setText(card == null ? "Connect a device to read its names." : "The record: " + card.kind());
+		writtenBy.setText(card == null || card.writtenBy() == null ? " " : card.writtenBy());
 		result.setText(card == null || card.result() == null ? " " : (card.resultComplete() ? "" : "not done: ") + card.result());
 	}
 

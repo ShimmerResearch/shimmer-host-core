@@ -2,10 +2,11 @@
 // free space; the files ticked downloaded into a folder, under Consensys' backup layout or as the
 // card lays them out, with progress, abort and resume, the files written beside a data file going
 // with it where the layout allows; each verified, and the verified deleted from the card with the
-// folders they leave empty. The names: the record read, the four names edited (each previewed as the
-// device will show it), written and read back, the stock names restored, the reboot on disconnect
-// armed. The event markers: each record the device sends listed, the newest first, and the records
+// folders they leave empty. The names: the record read and the platform that wrote it, the four names
+// edited (each previewed as the device will show it), written and read back, the stock names restored,
+// the reboot on disconnect armed. The event markers: each record the device sends listed, the newest first, and the records
 // the link lost counted, or an event file's records; saved as CSV; and a file opened from this host.
+// The Bluetooth module's image once chosen: its bytes, and its name, size and CRC-32.
 // The library does the work; these hold the views' state.
 
 using System;
@@ -15,6 +16,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using ShimmerResearch.HostCore;
+using ShimmerResearch.HostCore.If820;
 using ShimmerResearch.HostCore.LogAndStream;
 
 namespace ShimmerCapture
@@ -693,6 +695,11 @@ namespace ShimmerCapture
         public Names Typed { get; set; } = new Names("", "", "", "");
         /// <summary>The record last read, or read back; null before.</summary>
         public NameRecord? Record { get; private set; }
+        /// <summary>
+        /// The platform that wrote that record, valid or not, as the view says it: "Written by: Shimmer3R"
+        /// (<see cref="Text.NamePlatformName"/>); null before a record is read.
+        /// </summary>
+        public string? WrittenBy { get; private set; }
         /// <summary>The last result's message, and whether it was done.</summary>
         public (string Message, bool Complete)? Result { get; private set; }
         public bool Busy { get; private set; }
@@ -757,6 +764,7 @@ namespace ShimmerCapture
                 var r = await call(s).ConfigureAwait(false);
                 Result = (r.Message, r.Complete);
                 Record = s.NameRecord;
+                WrittenBy = Text.NamePlatformName(s.NamesPlatform) is { } platform ? $"Written by: {platform}" : null;
                 if (Record != null) Typed = Record.Names;
                 return r.Complete ? null : r.Message;
             }
@@ -767,5 +775,29 @@ namespace ShimmerCapture
             }
             finally { Busy = false; }
         }
+    }
+
+    /// <summary>
+    /// A module image once chosen: its file's name and its bytes, which are what the update sends, and
+    /// the line the module's view shows of it.
+    /// </summary>
+    public sealed class ModuleImage
+    {
+        public ModuleImage(string name, byte[] bytes)
+        {
+            Name = name;
+            Bytes = bytes;
+            Crc32 = If820Update.Crc32(bytes);
+        }
+
+        public string Name { get; }
+        public byte[] Bytes { get; }
+        /// <summary>The image's CRC-32, the one the update's VERIFY carries.</summary>
+        public uint Crc32 { get; }
+        /// <summary>Its name, its size and its CRC-32 (<see cref="Text.ModuleImageLine"/>).</summary>
+        public string Line => Text.ModuleImageLine(Name, Bytes.Length, Crc32);
+
+        /// <summary>The image a file holds, read whole.</summary>
+        public static ModuleImage Read(string path) => new ModuleImage(Path.GetFileName(path), File.ReadAllBytes(path));
     }
 }

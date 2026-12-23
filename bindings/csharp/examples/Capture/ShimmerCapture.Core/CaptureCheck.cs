@@ -71,14 +71,14 @@ namespace ShimmerCapture
         /// settings written, the markers on, the records listed, both statuses read, the markers off),
         /// write the sampling rate, edit the configuration (a sensor turned on, the gyro's range changed)
         /// and write it, read the calibrations and write one, start and stop logging and update the SD
-        /// configuration file, read the names, write, preview and restore them and arm the reboot on
+        /// configuration file, read the names and the platform that wrote them, write, preview and restore them and arm the reboot on
         /// disconnect, read the SD card, go down to a session, download its files (the files written
         /// beside them left on the card, and counted) and delete them, then with Consensys backup layout
         /// off another session, its files each followed by the files written beside it, all verified and
         /// deleted with their folders, run the data-rate test, run the factory test's chips suite and save its report, read the Bluetooth
-        /// module's version, the MAC and the clock, set the clock, toggle the red LED twice, measure the
-        /// clock drift and save it, update the Bluetooth module (the recorded sensor only), disconnect,
-        /// connect again.
+        /// module's version (shown by its label), the MAC and the clock, set the clock, toggle the red LED
+        /// twice, measure the clock drift and save it, choose an image (its name, size and CRC-32) and
+        /// update the Bluetooth module with it (the recorded sensor only), disconnect, connect again.
         /// </summary>
         /// <param name="changes">Without it, what changes a unit is left out: the sampling rate, the
         /// configuration's write (it is only listed), the calibration's write (they are only read), SD
@@ -277,6 +277,8 @@ namespace ShimmerCapture
             Step("names: " + (readProblem ?? (record == null ? "-" :
                     $"{record.Names.BtClassic}, {record.Names.Ble}, {record.Names.UsbProduct}, {record.Names.UsbManufacturer}" + (record.Valid ? "" : " (not valid)"))),
                 readProblem == null || (!changes && readProblem.Contains("not sent")));
+            // The platform that wrote the record, once one is read.
+            if (readProblem == null) Step($"names: {names.WrittenBy ?? "no platform read"}", names.WrittenBy != null);
             if (changes && readProblem == null)
             {
                 names.Typed = new Names("Acme", "AcmeBLE", "Acme", "Acme Health Ltd.");
@@ -374,8 +376,11 @@ namespace ShimmerCapture
                 }
             }
 
+            // The module by the library's label, as the window shows it: never the module's own text.
             var read = await device.ReadBluetoothModuleAsync().ConfigureAwait(false);
-            Step($"Bluetooth module: {device.Figures().BluetoothModule ?? "no answer"}", read && device.Figures().BluetoothModule != null);
+            f = device.Figures();
+            Step($"Bluetooth module: {f.BluetoothModuleLabel ?? "no answer"}",
+                read && f.BluetoothModule != null && !string.IsNullOrEmpty(f.BluetoothModuleLabel) && f.BluetoothModuleLabel != f.BluetoothModule);
             Step($"MAC address: {device.Figures().MacAddress ?? "none"}", device.Figures().MacAddress != null);
 
             var clocked = await device.ReadClockAsync().ConfigureAwait(false);
@@ -416,13 +421,15 @@ namespace ShimmerCapture
             // the session. Never on a real unit from here.
             if (changes && target.Transport == Transport.Recorded)
             {
-                var image = Enumerable.Range(0, 1300).Select(i => (byte)((i * 7 + 3) & 0xFF)).ToArray();
+                // The image as chosen: its name, its size and its CRC-32, which is the one VERIFY carries.
+                var image = new ModuleImage("if820.bin", Enumerable.Range(0, 1300).Select(i => (byte)((i * 7 + 3) & 0xFF)).ToArray());
+                Step($"the module's image chosen: {image.Line}", image.Line == "if820.bin, 1.3 KB, CRC-32 5d8caf24");
                 try
                 {
-                    var r = await device.UpdateModuleAsync(image).ConfigureAwait(false);
+                    var r = await device.UpdateModuleAsync(image.Bytes).ConfigureAwait(false);
                     var ended = await device.WaitAsync(5, x => x.Ended).ConfigureAwait(false);
                     Step($"update the Bluetooth module: {r.Message}, {r.Chunk}-byte writes; the session ended",
-                        r.Complete && r.Chunk == 512 && device.Figures().ModuleSent == 1300 && ended);
+                        r.Complete && r.Chunk == 512 && r.Crc32 == image.Crc32 && device.Figures().ModuleSent == 1300 && ended);
                 }
                 catch (Exception e)
                 {

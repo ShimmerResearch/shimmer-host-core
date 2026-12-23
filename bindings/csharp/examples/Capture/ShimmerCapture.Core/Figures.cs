@@ -115,6 +115,8 @@ namespace ShimmerCapture
         public string? MacAddress { get; set; }
         /// <summary>The Bluetooth module's own version text, once read.</summary>
         public string? BluetoothModule { get; set; }
+        /// <summary>The module as the app shows it, once read: the library's label for that text, or not reported (<see cref="Text.BluetoothModuleShown"/>).</summary>
+        public string? BluetoothModuleLabel { get; set; }
         public ClockReading? Clock { get; set; }
         public ClockDrift? Drift { get; set; }
         public bool MeasuringDrift { get; set; }
@@ -224,5 +226,53 @@ namespace ShimmerCapture
             if (d < 1024.0 * 1024 * 1024) return (d / 1024 / 1024).ToString("F1", CultureInfo.InvariantCulture) + " MB";
             return (d / 1024 / 1024 / 1024).ToString("F2", CultureInfo.InvariantCulture) + " GB";
         }
+
+        // --- The Bluetooth module's label, the name record's platform, a module image and its refusal ---
+
+        /// <summary>
+        /// The Bluetooth module as the app shows it (bindings/CAPTURE.md, "What each device shows"): the
+        /// library's label for the text read, or "not reported" for a module that gave none.
+        /// </summary>
+        public static string BluetoothModuleShown(string? label) => label ?? "not reported";
+
+        /// <summary>
+        /// What the event log says of the module once read: its label, then the module's own text in
+        /// brackets, left out where the module gave none or the label is that text.
+        /// </summary>
+        public static string BluetoothModuleLogLine(string? label, string text)
+        {
+            var own = text.Trim();
+            return label == null || own.Length == 0 || own == label
+                ? $"Bluetooth module: {BluetoothModuleShown(label)}"
+                : $"Bluetooth module: {label} ({own})";
+        }
+
+        /// <summary>
+        /// The platform that wrote a name record, as the names view shows it (<c>NamesPlatform</c>, C ABI
+        /// 47): "Shimmer3", "Shimmer3R", "Shimmer4 SDK" or "unknown"; null before a record is read.
+        /// </summary>
+        public static string? NamePlatformName(NamePlatform? platform) => platform switch
+        {
+            null => null,
+            NamePlatform.Shimmer3 => "Shimmer3",
+            NamePlatform.Shimmer3R => "Shimmer3R",
+            NamePlatform.Shimmer4Sdk => "Shimmer4 SDK",
+            _ => "unknown",
+        };
+
+        /// <summary>
+        /// A module image once chosen: its name, its size and its CRC-32 in eight hex digits
+        /// (<see cref="If820Update.Crc32"/>, C ABI 47), to check against the CRC the image's source gives.
+        /// </summary>
+        public static string ModuleImageLine(string name, long size, uint crc32) =>
+            $"{name}, {Bytes(size)}, CRC-32 {crc32.ToString("x8", CultureInfo.InvariantCulture)}";
+
+        /// <summary>
+        /// Why a module may not be updated, as the app shows it: the library's words
+        /// (<c>If820Unsupported</c>), ending ": update the firmware first" where a firmware update would
+        /// allow it (<c>If820UnsupportedReason</c>, C ABI 47: not LogAndStream, or too old).
+        /// </summary>
+        public static string ModuleRefusalLine(string why, Unsupported reason) =>
+            reason == Unsupported.NotLogAndStream || reason == Unsupported.FirmwareTooOld ? $"{why}: update the firmware first" : why;
     }
 }

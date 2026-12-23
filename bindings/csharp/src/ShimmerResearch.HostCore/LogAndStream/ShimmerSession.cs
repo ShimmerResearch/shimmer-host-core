@@ -180,8 +180,17 @@ namespace ShimmerResearch.HostCore.LogAndStream
         /// <summary>The name record last read or read back; null before.</summary>
         public NameRecord? NameRecord { get { lock (_gate) return _protocol.NameRecord; } }
 
+        /// <summary>The platform that wrote the name record last read, valid or not (<see cref="LogAndStreamProtocol.NamesPlatform"/>, C ABI 47); null before one is read.</summary>
+        public NamePlatform? NamesPlatform { get { lock (_gate) return _protocol.NamesPlatform; } }
+
         /// <summary>Why this device's Bluetooth module may not be updated; null if it may.</summary>
         public string? If820Unsupported { get { lock (_gate) return _protocol.If820Unsupported; } }
+
+        /// <summary><see cref="If820Unsupported"/>'s reason as a code a host acts on (<see cref="LogAndStreamProtocol.If820UnsupportedReason"/>, C ABI 47).</summary>
+        public Unsupported If820UnsupportedReason { get { lock (_gate) return _protocol.If820UnsupportedReason; } }
+
+        /// <summary>The library's label for the Bluetooth module's own text, as <see cref="ReadBluetoothModuleVersionAsync"/> gives it (<see cref="LogAndStreamProtocol.BluetoothModuleLabel"/>, C ABI 48); null for an empty text.</summary>
+        public string? BluetoothModuleLabel(string text) { lock (_gate) return _protocol.BluetoothModuleLabel(text); }
 
         /// <summary>Whether the firmware has the event channel, as <see cref="ProbeEventChannelAsync"/> found; null until it has been asked.</summary>
         public bool? EventChannel { get { lock (_gate) return _protocol.EventChannel; } }

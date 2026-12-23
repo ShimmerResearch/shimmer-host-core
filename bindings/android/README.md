@@ -305,7 +305,9 @@ the app does.
   last sample and stalled, battery, link lost, errors, data rate, hardware and firmware), then the
   battery's volts, percent and charger, the status's flags, the red LED, whether the firmware has
   the event markers and audio recording (yes, no, or not asked yet), the status's two audio flags
-  (Recording audio, Audio fault) where it records audio, the MAC, the Bluetooth module's version,
+  (Recording audio, Audio fault) where it records audio, the MAC, the Bluetooth module by the
+  library's label for the text read (`bluetoothModuleLabel`: `IF820 v1.4.18.18`, or `not reported`
+  for a module that gave none; the log's line has the module's own text after it, in brackets),
   the clock with its difference from the phone's, the drift and the last factory test.
 - **Commands:** start and stop with the plot (each button or TTL edge and each loss of edges the
   device sends while it streams drawn on it as a dashed line in its input's colour, with the
@@ -320,7 +322,9 @@ the app does.
   (`Android/data/com.shimmerresearch.hostcore.capture/files/`, which a computer also reaches
   over USB), each file shared from the app.
 - **The configuration editor, calibration, the event markers and audio, the names and the SD
-  card**, each a section of the screen, as `CAPTURE.md` describes them. Write makes the firmware's
+  card**, each a section of the screen, as `CAPTURE.md` describes them. Once the names are read,
+  the names view says which platform wrote the record (`getNamesPlatform`: `Written by: Shimmer3R`),
+  whether the record is valid or not. Write makes the firmware's
   own checks on the edit first and shows how many bytes they changed, and asks before writing an
   Audio Recording that keeps raw audio where the device's does not already. The firmware is asked
   at READY whether it has the event markers and records audio; where it has them the markers are
@@ -382,11 +386,16 @@ the app does.
   link the tests drop; never on a phone, and never over BLE.
 - **The Bluetooth module's update** over the app's BLE link: `GattLink` reaches the IF820's OTA
   service on the same connection, and `ModuleUpdate` runs the binding's `If820Update` over it. The
-  image is picked with the system's file picker; nothing is bundled.
+  image is picked with the system's file picker; nothing is bundled. Once picked it is shown by its
+  name, its size and its CRC-32 (`If820Update.crc32`: `if820.bin, 1.3 KB, CRC-32 5d8caf24`), to
+  check against the CRC the image's source gives. Where the library says the module may not be
+  updated and a firmware update would allow it (`getIf820UnsupportedReason`: not LogAndStream, or
+  LogAndStream too old), its reason ends `: update the firmware first`.
 
 The app's `LogAndStreamSession` calls `query`, which asks the protocol on its own thread what the
-session keeps no copy of: the name record, a name's preview, an SD file's backup path, why the
-module may not be updated, a configuration to edit, the firmware's checks made on one.
+session keeps no copy of: the name record and the platform that wrote it, a name's preview, an SD
+file's backup path, the Bluetooth module's label, why the module may not be updated, a
+configuration to edit, the firmware's checks made on one.
 
 **Not here yet,** of what `CAPTURE.md` asks:
 

@@ -18,8 +18,11 @@ event markers and records audio, turns the event markers on and off and lists ea
 record as it arrives, draws each button and TTL edge on the plot while it streams, saves the list
 as CSV, opens an event file, a WAV or a fingerprint file from disk and shows what the library read
 of it, and reads the event channel's and the audio recorder's status (Events and audio...), reads
-and sets the device's clock, toggles the red LED, reads the Bluetooth module's version, reads and writes
-the device's names (Names...: each previewed as the device will show it) and arms its reboot on
+and sets the device's clock, toggles the red LED, reads the Bluetooth module's version and shows it
+by the library's label for it (`IF820 v1.4.18.18`; the log's line has the module's own text in
+brackets after it), reads and writes
+the device's names (Names...: each previewed as the device will show it, with `Written by:` and the
+platform that wrote the record read) and arms its reboot on
 disconnect, browses a
 Shimmer3R's SD card and downloads its files (SD card...: verified, in the layout Consensys imports,
 then deleted from the card if asked; without that layout each data file brings its event file, WAV
@@ -56,6 +59,9 @@ written reads back as written, the clock runs from when the handshake set it, th
 the status, and each connection starts with no link checksum. Each connection from the device list
 is a new one, as the recordings left it. **Module...**
 updates a Shimmer3R's Bluetooth module with an image you choose (over BLE, on v1.01.022 or later);
+once chosen, the image is named with its size and its CRC-32 (`if820.bin, 1.3 KB, CRC-32 5d8caf24`),
+and where a firmware update would allow the update, the reason it is held ends
+`: update the firmware first`;
 the recorded sensor takes any image as a healthy module would, and restarts after it. The package's
 recorded sensor and this link over it were written on Windows and have not yet been compiled or run.
 
@@ -82,10 +88,10 @@ bindings/swift/examples/Capture/build-app.sh --check recorded Shimmer3R-86F8-BLE
 
 | Path | What it is |
 |---|---|
-| `Sources/CaptureKit` | The devices, links, figures, files and the check, with no UI: `CaptureModel`, `DeviceSession`, `Links.swift` (BLE, Classic), `RecordedSensor.swift` (the link over the package's recorded sensor), `Figures.swift`, `Recording.swift`, `Plot.swift`, `EventsCard.swift` (the event markers and audio view), `ExgCard.swift` (the configuration editor's ExG card, held sensors and settings, and rate rows), `CaptureCheck.swift` |
+| `Sources/CaptureKit` | The devices, links, figures, files and the check, with no UI: `CaptureModel`, `DeviceSession`, `Links.swift` (BLE, Classic), `RecordedSensor.swift` (the link over the package's recorded sensor), `Figures.swift`, `Recording.swift`, `Plot.swift`, `EventsCard.swift` (the event markers and audio view), `ExgCard.swift` (the configuration editor's ExG card, held sensors and settings, and rate rows), `NamesCard.swift` (the names, and the platform that wrote the record), `ModuleCard.swift` (the Bluetooth module's label, a module image chosen and why the module may not be updated, in the app's words), `CaptureCheck.swift` |
 | `Sources/CaptureUI` | The SwiftUI window: the devices, the chosen device and its commands (chosen in the list or by its row), the device table, the plot, the Reception chart and the log |
 | `App` | The app: the window, or `--check` |
-| `Tests/CaptureKitTests` | The check against the recorded sensor; the event markers and audio view, the files it opens, the SD card's companion files with the layout on and off, the editor's Write, and the ExG card with the recorded sensor's configuration taken as an SR47 board's, against it; the figures, files, panels and event markers (where each is drawn, its CSV) as the spec defines them |
+| `Tests/CaptureKitTests` | The check against the recorded sensor; the event markers and audio view, the files it opens, the SD card's companion files with the layout on and off, the editor's Write, the Bluetooth module's label, the platform that wrote the name record, and the ExG card with the recorded sensor's configuration taken as an SR47 board's, against it; the figures, files, panels and event markers (where each is drawn, its CSV) as the spec defines them |
 | `ShimmerCapture.xcodeproj` | The app for iOS and macOS, from Xcode |
 
 ## Not here yet
@@ -100,4 +106,6 @@ bindings/swift/examples/Capture/build-app.sh --check recorded Shimmer3R-86F8-BLE
   `SmartDockProtocol`.
 - The ExG card, the held sensors and settings, the rate rows and the calibration warning were
   written on Windows and have not yet been compiled or run; the card has never been used on a real
-  ExG board.
+  ExG board. The same holds for the Bluetooth module's label, the Names card's `Written by:`, the
+  module image's line with its CRC-32 and the refusal that ends `: update the firmware first`:
+  written on Windows, not yet compiled or run.

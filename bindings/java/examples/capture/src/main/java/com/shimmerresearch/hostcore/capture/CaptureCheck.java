@@ -149,7 +149,7 @@ final class CaptureCheck {
 			check.factoryTest(device, folder);
 		}
 		boolean read = device.readBluetoothModule();
-		check.step("Bluetooth module: " + device.figures().bluetoothModule, read && device.figures().bluetoothModule != null);
+		check.step("Bluetooth module: " + device.figures().bluetoothModuleShown, read && device.figures().bluetoothModuleShown != null);
 		check.step("MAC address: " + device.figures().macAddress, device.figures().macAddress != null);
 		check.clock(device, changes);
 		if (changes) {
@@ -204,7 +204,7 @@ final class CaptureCheck {
 		check.step("read battery", device.readBattery() && device.figures().batteryDetail != null);
 		check.clock(device, changes);
 		boolean read = device.readBluetoothModule();
-		check.step("Bluetooth module: " + device.figures().bluetoothModule, read && device.figures().bluetoothModule != null);
+		check.step("Bluetooth module: " + device.figures().bluetoothModuleShown, read && device.figures().bluetoothModuleShown != null);
 		check.configure(device, changes);
 		check.names(device, changes);
 		if (changes) {
@@ -352,14 +352,19 @@ final class CaptureCheck {
 		}
 	}
 
-	/** The names: read; with changes, the Acme names previewed, written and read back, the reboot armed (over Bluetooth), the stock names restored. */
+	/**
+	 * The names: read, with the platform that wrote the record; with changes, the Acme names previewed,
+	 * written and read back, the reboot armed (over Bluetooth), the stock names restored.
+	 */
 	private void names(Device device, boolean changes) {
 		NamesCard names = new NamesCard(device);
 		String problem = names.read();
 		Names record = names.record();
-		step("names: " + (problem != null ? problem : record == null ? "-"
-				: record.btClassic + ", " + record.ble + ", " + record.usbProduct + ", " + record.usbManufacturer),
-				problem == null || (!changes && problem.contains("not sent")));
+		String writtenBy = names.writtenBy();
+		step("names: " + (problem != null ? problem : (record == null ? "-"
+				: record.btClassic + ", " + record.ble + ", " + record.usbProduct + ", " + record.usbManufacturer)
+				+ "; " + (writtenBy == null ? "the platform that wrote the record not given" : writtenBy)),
+				problem == null ? writtenBy != null : !changes && problem.contains("not sent"));
 		if (!changes || problem != null) {
 			return;
 		}

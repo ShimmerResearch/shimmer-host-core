@@ -406,8 +406,8 @@ def drive_window(window, folder: Path) -> list:
         press(window.btn_bt_module)
         wait("Read Bluetooth module", lambda: s.bluetooth_module is not None and s.idle)
         window._tick()
-        wait("the MAC and the module shown", lambda: f"MAC address {s.mac_address}" in window.lbl_general.text()
-             and s.bluetooth_module in window.lbl_general.text())
+        wait("the MAC and the module by its label", lambda: f"MAC address {s.mac_address}" in window.lbl_general.text()
+             and f"Bluetooth module {s.bluetooth_module_label}" in window.lbl_general.text())
 
         press(window.btn_clock_read)
         wait("Read clock", lambda: s.clock is not None and s.idle)

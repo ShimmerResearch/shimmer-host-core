@@ -25,6 +25,10 @@ import {
   FACTORY_SUITES,
   MarkersView,
   hexRows,
+  bluetoothModuleLogLine,
+  bluetoothModuleShown,
+  moduleImageLine,
+  moduleRefusalLine,
   probeMarkersAndAudio,
   rawTimestampAt,
   readBackVerdict,
@@ -33,7 +37,7 @@ import {
   type HexRow,
   type OpenedFile,
 } from '@shimmerresearch/host-core/capture';
-import type { ModuleUpdateResult } from '@shimmerresearch/host-core/if820';
+import { if820Crc32, type ModuleUpdateResult } from '@shimmerresearch/host-core/if820';
 import {
   DataRate,
   DeviceStatus,
@@ -1016,8 +1020,11 @@ export class Device {
 
   readBluetoothModule(): Promise<unknown> {
     return this.run('read the Bluetooth module', async (s) => {
-      this.f.bluetoothModule = (await s.readBluetoothModuleVersion()).trim() || 'not reported';
-      this.say(LogLevel.INFO, `Bluetooth module: ${this.f.bluetoothModule}`);
+      // Shown by the library's label; the log has the module's own text after it.
+      const text = await s.readBluetoothModuleVersion();
+      const label = s.protocol.bluetoothModuleLabel(text);
+      this.f.bluetoothModule = bluetoothModuleShown(label);
+      this.say(LogLevel.INFO, bluetoothModuleLogLine(label, text));
     });
   }
 
@@ -1111,7 +1118,13 @@ export class Device {
     if (this.f.updatingModule) return "the Bluetooth module's update is running";
     if (!s.link.moduleUpdate) return 'only over BLE';
     if (s.state !== State.READY) return 'the device is not READY';
-    return s.protocol.if820Unsupported();
+    const why = s.protocol.if820Unsupported();
+    return why === null ? null : moduleRefusalLine(why, s.protocol.if820UnsupportedReason());
+  }
+
+  /** A module image once chosen, as the card shows it: its name, its size and its CRC-32. */
+  moduleImageLine(name: string, image: Uint8Array): string {
+    return moduleImageLine(name, image.length, if820Crc32(this.lib, image));
   }
 
   /** Updates the Bluetooth module with `image`; the result, or null if refused before anything was

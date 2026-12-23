@@ -1,12 +1,14 @@
 package com.shimmerresearch.hostcore.capture;
 
+import com.shimmerresearch.hostcore.logandstream.NamePlatform;
 import com.shimmerresearch.hostcore.logandstream.Names;
 
 /**
- * The names view's state (bindings/CAPTURE.md, "The names"): the record read, the four names edited
- * (each previewed as the device will show it), written and read back, the stock names restored, the
- * reboot on disconnect armed. The library does the work, over Bluetooth or through the dock's memory
- * calls over USB. Its calls block; the view runs them off the Swing thread.
+ * The names view's state (bindings/CAPTURE.md, "The names"): the record read and the platform that
+ * wrote it, the four names edited (each previewed as the device will show it), written and read
+ * back, the stock names restored, the reboot on disconnect armed. The library does the work, over
+ * Bluetooth or through the dock's memory calls over USB. Its calls block; the view runs them off the
+ * Swing thread.
  */
 final class NamesCard {
 
@@ -20,6 +22,8 @@ final class NamesCard {
 	/** The record last read, or read back; null before. */
 	private volatile Names record;
 	private volatile Boolean valid;
+	/** The platform that wrote the record read, valid or not; null before one is read. */
+	private volatile NamePlatform platform;
 	/** The last result, and whether it was done. */
 	private volatile String result;
 	private volatile boolean resultComplete;
@@ -83,6 +87,12 @@ final class NamesCard {
 		return stock() ? "the stock names" : "the device's own";
 	}
 
+	/** Who wrote the record, as the view shows it once one is read ("Written by: Shimmer3R"); null before. */
+	String writtenBy() {
+		String name = Text.namePlatformName(platform);
+		return name == null ? null : "Written by: " + name;
+	}
+
 	boolean stock() {
 		Names r = record;
 		if (r == null) {
@@ -122,6 +132,7 @@ final class NamesCard {
 	private String took(String problem) {
 		record = device.names();
 		valid = device.namesValid();
+		platform = device.namesPlatform();
 		if (record != null) {
 			typed = record;
 		}

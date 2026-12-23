@@ -115,12 +115,34 @@ public class DeviceCommandsTest {
 	}
 
 	@Test
-	public void theBluetoothModulesVersionAndTheMacAddressAreShown() {
+	public void theBluetoothModuleByTheLibrarysLabelAndTheMacAddressAreShown() {
+		assertEquals("MAC address: E747AA7D2F31; Bluetooth module: not read", device.figures().details().get(2));
 		assertTrue(device.readBluetoothModule());
 		Figures f = device.figures();
-		assertNotNull(f.bluetoothModule);
+		assertEquals("CYW20820 app=v01.04.16.16, stack=0x00000000, protocol=0x0104, hardware=0xf1", f.bluetoothModule);
+		assertEquals("IF820 v1.4.16.16", f.bluetoothModuleShown);
 		assertEquals("E747AA7D2F31", f.macAddress);
-		assertTrue(f.details().get(2), f.details().get(2).startsWith("MAC address: E747AA7D2F31; Bluetooth module: "));
+		assertEquals("MAC address: E747AA7D2F31; Bluetooth module: IF820 v1.4.16.16", f.details().get(2));
+		// The event log has the label, then the module's own text in brackets.
+		assertTrue(log.toString(), log.contains(
+				"Bluetooth module: IF820 v1.4.16.16 (CYW20820 app=v01.04.16.16, stack=0x00000000, protocol=0x0104, hardware=0xf1)"));
+	}
+
+	@Test
+	public void overUsbTheModuleIsShownByTheLibrarysLabelAndLoggedWithItsOwnTextAfterIt() throws Exception {
+		List<String> usbLog = Collections.synchronizedList(new ArrayList<String>());
+		Device usb = new Device(RecordedSensor.USB_NAME, RecordedSensor.forUsb(RecordingTest.TRACES), true, usbLog::add);
+		assertTrue("connected: " + usbLog, usb.connect());
+		try {
+			assertTrue(usb.readBluetoothModule());
+			Figures f = usb.figures();
+			assertEquals("IF820 v1.4.18.18", f.bluetoothModuleShown);
+			assertEquals("MAC address: E747AA7D2F31; Bluetooth module: IF820 v1.4.18.18", f.details().get(2));
+			assertTrue(usbLog.toString(), usbLog.contains(
+					"Bluetooth module: IF820 v1.4.18.18 (CYW20820 app=v01.04.18.18, stack=0x00000233, protocol=0x0104, hardware=0x50)"));
+		} finally {
+			usb.disconnect();
+		}
 	}
 
 	@Test
