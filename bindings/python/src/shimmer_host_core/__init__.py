@@ -34,6 +34,11 @@ Common to them, here:
   test's ``FactoryTestOutcome`` and the report's ``FactoryTestVerdict`` are here too.
 - The records a one-shot file reader returns: ``FileRecords``.
 - A ``Setting`` and its ``SettingOption``s, as a configuration lists them.
+- A Lab Streaming Layer stream's stamps and outlet: a ``StreamClock`` maps a sample's time on the
+  device's clock to the host's, a ``StreamDescription`` is the stream's name, channels and
+  metadata, and a ``LslOutlet`` publishes it where the library was built with liblsl
+  (``LslOutlet.available()``). A Shimmer3 or Shimmer3R's description is
+  ``shimmer_host_core.logandstream.describe_stream(protocol)``.
 - Bluetooth LE through bleak (``pip install shimmer-host-core[ble]``): ``BleLink`` reaches a
   device by the serial services (``GattProfile``s) it is given, and ``matches_name`` and
   ``shown_name`` read the names a scan gives.
@@ -51,6 +56,7 @@ from .clock_drift import ClockDriftEvent, ClockDriftEventKind, ClockDriftMonitor
 from .events import Battery, Event, EventType, Output, State
 from .factory_test_report import FactoryTestOutcome, FactoryTestReport, FactoryTestVerdict, FailedTest, TestResult
 from .file_records import FileRecords
+from .lsl import LslOutlet, StreamChannel, StreamClock, StreamDescription, local_clock
 from .reconnect import (
     AbandonReason,
     ReconnectAction,
@@ -86,6 +92,7 @@ __all__ = [
     "FileRecords",
     "GattProfile",
     "HeldReplies",
+    "LslOutlet",
     "Output",
     "ReconnectAction",
     "ReconnectActionKind",
@@ -98,6 +105,9 @@ __all__ = [
     "Setting",
     "SettingOption",
     "State",
+    "StreamChannel",
+    "StreamClock",
+    "StreamDescription",
     "TestResult",
     "TraceSensor",
     "UsbSerialLink",

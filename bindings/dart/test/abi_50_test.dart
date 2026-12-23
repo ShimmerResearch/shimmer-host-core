@@ -30,9 +30,9 @@ void main() {
       final header = File('../../include/shimmer_host_core.h').readAsStringSync();
       final define = RegExp(r'^#define (\w+)\s+(\d+)\b', multiLine: true);
       final defined = {for (final m in define.allMatches(header)) m[1]!: int.parse(m[2]!)};
-      expect(defined['SHIMMER_HOST_CORE_ABI_VERSION'], 50);
-      expect(bindingAbiVersion, 50);
-      expect(libraryAbiVersion(), 50);
+      expect(defined['SHIMMER_HOST_CORE_ABI_VERSION'], 51);
+      expect(bindingAbiVersion, 51);
+      expect(libraryAbiVersion(), 51);
       final codes = {
         for (final entry in defined.entries)
           if (entry.key.startsWith('SHIMMER_CLOCK_DRIFT_')) entry.key: entry.value,

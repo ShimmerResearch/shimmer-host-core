@@ -13,4 +13,5 @@ mod clock_drift;
 mod family_dependencies;
 mod misc_checksum;
 mod shimmer3r_checksum_vectors;
+mod stream_clock;
 mod trace_folders;

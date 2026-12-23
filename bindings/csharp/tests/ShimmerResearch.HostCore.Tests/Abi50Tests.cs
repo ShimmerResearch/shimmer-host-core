@@ -40,10 +40,10 @@ namespace ShimmerResearch.HostCore.Tests
         [Fact]
         public void TheBindingIsAtAbi50AndItsCodesAreTheHeaders()
         {
-            Assert.Equal(50u, Abi.Version);
+            Assert.Equal(51u, Abi.Version);
             Assert.Equal(Abi.Version, Library.AbiVersion);
             var header = Header();
-            Assert.Equal("50", Regex.Match(header, @"^#define SHIMMER_HOST_CORE_ABI_VERSION (\d+)", RegexOptions.Multiline).Groups[1].Value);
+            Assert.Equal("51", Regex.Match(header, @"^#define SHIMMER_HOST_CORE_ABI_VERSION (\d+)", RegexOptions.Multiline).Groups[1].Value);
             var codes = Regex.Matches(header, @"^#define SHIMMER_CLOCK_DRIFT_(\w+) (\d+)", RegexOptions.Multiline).Cast<Match>()
                 .ToDictionary(m => m.Groups[1].Value, m => int.Parse(m.Groups[2].Value));
             Assert.Equal(new Dictionary<string, int>

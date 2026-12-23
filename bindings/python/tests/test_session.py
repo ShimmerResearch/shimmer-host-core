@@ -6,6 +6,7 @@ device answers ten times as fast as recorded."""
 from __future__ import annotations
 
 import math
+import threading
 import time
 
 import pytest
@@ -50,6 +51,28 @@ def test_a_session_opens_the_link_and_returns_once_the_device_is_ready() -> None
         assert s.status is not None and s.status.docked
         assert s.channels[s.channel_index("Timestamp", Format.RAW)].units == "Ticks"
     assert link.closed
+
+
+def test_a_session_describes_its_lsl_stream_on_its_own_loop(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The protocol is not thread-safe, so the stream is described on the loop that handles the link,
+    never on the caller's thread."""
+    from shimmer_host_core.logandstream import session as session_module
+
+    real = session_module._describe_stream
+    seen: list[int] = []
+
+    def watched(protocol, name, stream_type):
+        seen.append(threading.get_ident())
+        return real(protocol, name, stream_type)
+
+    monkeypatch.setattr(session_module, "_describe_stream", watched)
+    link = TraceLink("shimmer3r_session", pace=FAST)
+    with Session(link) as s:
+        with s.describe_stream() as d:
+            assert d.name == "Shimmer_2F31" and d.source_id == "E747AA7D2F31"
+        with s.describe_stream(name="Lab") as d:
+            assert d.name == "Lab"
+    assert len(seen) == 2 and threading.get_ident() not in seen
 
 
 def test_streaming_for_a_second_returns_its_samples_and_stops() -> None:

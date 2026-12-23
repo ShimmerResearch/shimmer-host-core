@@ -2028,6 +2028,19 @@ external int shimmer_host_core_logandstream_stop_streaming_and_logging(
   int wall_ms,
 );
 
+@ffi.Native<
+  ffi.Pointer<ShimmerStreamDescription> Function(
+    ffi.Pointer<ShimmerLogAndStream>,
+    ffi.Pointer<ffi.Char>,
+    ffi.Pointer<ffi.Char>,
+  )
+>()
+external ffi.Pointer<ShimmerStreamDescription> shimmer_host_core_logandstream_stream_describe(
+  ffi.Pointer<ShimmerLogAndStream> protocol,
+  ffi.Pointer<ffi.Char> name,
+  ffi.Pointer<ffi.Char> stream_type,
+);
+
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLogAndStream>)>()
 external int shimmer_host_core_logandstream_stream_keep_alive(ffi.Pointer<ShimmerLogAndStream> protocol);
 
@@ -2216,6 +2229,31 @@ external int shimmer_host_core_logandstream_write_running_settings(
   int internal_exp_power,
   int monotonic_ms,
   int wall_ms,
+);
+
+@ffi.Native<ffi.Double Function()>()
+external double shimmer_host_core_lsl_local_clock();
+
+@ffi.Native<ffi.Int32 Function()>()
+external int shimmer_host_core_lsl_outlet_available();
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<ShimmerLslOutlet>)>()
+external void shimmer_host_core_lsl_outlet_free(ffi.Pointer<ShimmerLslOutlet> outlet);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLslOutlet>)>()
+external int shimmer_host_core_lsl_outlet_has_consumers(ffi.Pointer<ShimmerLslOutlet> outlet);
+
+@ffi.Native<ffi.Pointer<ShimmerLslOutlet> Function(ffi.Pointer<ShimmerStreamDescription>)>()
+external ffi.Pointer<ShimmerLslOutlet> shimmer_host_core_lsl_outlet_open(
+  ffi.Pointer<ShimmerStreamDescription> description,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerLslOutlet>, ffi.Pointer<ffi.Double>, ffi.Uint32, ffi.Double)>()
+external int shimmer_host_core_lsl_outlet_push(
+  ffi.Pointer<ShimmerLslOutlet> outlet,
+  ffi.Pointer<ffi.Double> values,
+  int count,
+  double timestamp_s,
 );
 
 @ffi.Native<ffi.Int32 Function(ffi.Uint32, ffi.Uint32)>()
@@ -3380,6 +3418,121 @@ external int shimmer_host_core_smartdock_state(ffi.Pointer<ShimmerSmartDock> bas
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerSmartDock>, ffi.Uint64, ffi.Uint64)>()
 external int shimmer_host_core_smartdock_tick(ffi.Pointer<ShimmerSmartDock> base, int monotonic_ms, int wall_ms);
 
+@ffi.Native<ffi.Double Function(ffi.Pointer<ShimmerStreamClock>)>()
+external double shimmer_host_core_stream_clock_drift_ppm(ffi.Pointer<ShimmerStreamClock> clock);
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<ShimmerStreamClock>)>()
+external void shimmer_host_core_stream_clock_free(ffi.Pointer<ShimmerStreamClock> clock);
+
+@ffi.Native<ffi.Double Function(ffi.Pointer<ShimmerStreamClock>)>()
+external double shimmer_host_core_stream_clock_latency(ffi.Pointer<ShimmerStreamClock> clock);
+
+@ffi.Native<ffi.Pointer<ShimmerStreamClock> Function()>()
+external ffi.Pointer<ShimmerStreamClock> shimmer_host_core_stream_clock_new();
+
+@ffi.Native<
+  ffi.Pointer<ShimmerStreamClock> Function(
+    ffi.Double,
+    ffi.Double,
+    ffi.Double,
+    ffi.Double,
+    ffi.Double,
+    ffi.Double,
+    ffi.Double,
+  )
+>()
+external ffi.Pointer<ShimmerStreamClock> shimmer_host_core_stream_clock_new_with_params(
+  double window_s,
+  double block_s,
+  double min_baseline_s,
+  double fit_span_s,
+  double max_drift,
+  double slew,
+  double warmup_s,
+);
+
+@ffi.Native<ffi.Double Function(ffi.Pointer<ShimmerStreamClock>)>()
+external double shimmer_host_core_stream_clock_offset(ffi.Pointer<ShimmerStreamClock> clock);
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<ShimmerStreamClock>)>()
+external void shimmer_host_core_stream_clock_reset(ffi.Pointer<ShimmerStreamClock> clock);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerStreamClock>, ffi.Double)>()
+external int shimmer_host_core_stream_clock_set_latency(ffi.Pointer<ShimmerStreamClock> clock, double seconds);
+
+@ffi.Native<ffi.Double Function(ffi.Pointer<ShimmerStreamClock>, ffi.Double, ffi.Double)>()
+external double shimmer_host_core_stream_clock_stamp(
+  ffi.Pointer<ShimmerStreamClock> clock,
+  double device_s,
+  double arrival_s,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerStreamClock>)>()
+external int shimmer_host_core_stream_clock_warmed_up(ffi.Pointer<ShimmerStreamClock> clock);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerStreamDescription>)>()
+external int shimmer_host_core_stream_description_acquisition_count(ffi.Pointer<ShimmerStreamDescription> description);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerStreamDescription>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_stream_description_acquisition_key(
+  ffi.Pointer<ShimmerStreamDescription> description,
+  int i,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerStreamDescription>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_stream_description_acquisition_value(
+  ffi.Pointer<ShimmerStreamDescription> description,
+  int i,
+);
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerStreamDescription>)>()
+external int shimmer_host_core_stream_description_channel_count(ffi.Pointer<ShimmerStreamDescription> description);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerStreamDescription>, ffi.Uint32)>()
+external int shimmer_host_core_stream_description_channel_index(
+  ffi.Pointer<ShimmerStreamDescription> description,
+  int i,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerStreamDescription>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_stream_description_channel_label(
+  ffi.Pointer<ShimmerStreamDescription> description,
+  int i,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerStreamDescription>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_stream_description_channel_type(
+  ffi.Pointer<ShimmerStreamDescription> description,
+  int i,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerStreamDescription>, ffi.Uint32)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_stream_description_channel_unit(
+  ffi.Pointer<ShimmerStreamDescription> description,
+  int i,
+);
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<ShimmerStreamDescription>)>()
+external void shimmer_host_core_stream_description_free(ffi.Pointer<ShimmerStreamDescription> description);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerStreamDescription>)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_stream_description_name(
+  ffi.Pointer<ShimmerStreamDescription> description,
+);
+
+@ffi.Native<ffi.Double Function(ffi.Pointer<ShimmerStreamDescription>)>()
+external double shimmer_host_core_stream_description_nominal_rate(ffi.Pointer<ShimmerStreamDescription> description);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerStreamDescription>)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_stream_description_source_id(
+  ffi.Pointer<ShimmerStreamDescription> description,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerStreamDescription>)>()
+external ffi.Pointer<ffi.Char> shimmer_host_core_stream_description_type(
+  ffi.Pointer<ShimmerStreamDescription> description,
+);
+
 @ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ShimmerVerisenseMessages>, ffi.Pointer<ffi.Char>, ffi.Uint32)>()
 external ffi.Pointer<ffi.Char> shimmer_host_core_verisense_advertised_name_part(
   ffi.Pointer<ShimmerVerisenseMessages> messages,
@@ -4351,6 +4504,8 @@ final class ShimmerLogAndStreamSdDataFile extends ffi.Opaque {}
 
 final class ShimmerLogAndStreamSdSession extends ffi.Opaque {}
 
+final class ShimmerLslOutlet extends ffi.Opaque {}
+
 final class ShimmerNeuroLynqGqFile extends ffi.Opaque {}
 
 final class ShimmerNeuroLynqNode extends ffi.Opaque {}
@@ -4373,6 +4528,10 @@ final class ShimmerRecordedSensor extends ffi.Opaque {}
 
 final class ShimmerSmartDock extends ffi.Opaque {}
 
+final class ShimmerStreamClock extends ffi.Opaque {}
+
+final class ShimmerStreamDescription extends ffi.Opaque {}
+
 final class ShimmerVerisenseBlock extends ffi.Opaque {}
 
 final class ShimmerVerisenseCalibration extends ffi.Opaque {}
@@ -4394,7 +4553,7 @@ final class ShimmerVerisenseSession extends ffi.Opaque {}
 final class ShimmerVerisenseStream extends ffi.Opaque {}
 
 // The header's constants.
-const int SHIMMER_HOST_CORE_ABI_VERSION = 50;
+const int SHIMMER_HOST_CORE_ABI_VERSION = 51;
 const int SHIMMER_OK = 0;
 const int SHIMMER_ERROR_ARGUMENT = -1;
 const int SHIMMER_ERROR_INTERNAL = -2;

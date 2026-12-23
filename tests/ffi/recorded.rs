@@ -251,3 +251,38 @@ fn the_header_declares_every_recorded_sensor_call() {
     assert_eq!(declared, exported);
     assert_eq!(exported.len(), 27);
 }
+
+/// the header declares the LSL stream's calls the library exports, and no others.
+#[test]
+fn the_header_declares_every_lsl_call() {
+    let header = header();
+    // The clock, the description's accessors and the outlet are common; the describe call is the
+    // LogAndStream family's.
+    let source = ["src/ffi/common/lsl.rs", "src/ffi/logandstream/lsl.rs"]
+        .iter()
+        .map(|f| {
+            fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(f)).unwrap()
+        })
+        .collect::<String>();
+    let names = |text: &str, after: &str| -> Vec<String> {
+        let mut out: Vec<String> = text
+            .split(after)
+            .skip(1)
+            .filter_map(|rest| {
+                rest.split(|c: char| !(c.is_alphanumeric() || c == '_'))
+                    .next()
+            })
+            .filter(|n| {
+                n.starts_with("stream_") || n.starts_with("lsl_") || *n == "logandstream_stream_describe"
+            })
+            .map(|n| format!("shimmer_host_core_{n}"))
+            .collect();
+        out.sort();
+        out.dedup();
+        out
+    };
+    let declared = names(&header, "shimmer_host_core_");
+    let exported = names(&source, "fn shimmer_host_core_");
+    assert!(!exported.is_empty());
+    assert_eq!(declared, exported);
+}
