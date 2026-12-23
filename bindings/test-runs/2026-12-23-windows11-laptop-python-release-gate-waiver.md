@@ -39,3 +39,9 @@ At `acf6f9d7`, `MIGRATING.md`'s dock address and SD session folder are made up, 
 `pytest tests/test_migrating.py tests/test_dataframe.py tests/test_package.py` gave 26 passed,
 none skipped, every example in the guide run against the recorded sensor; `tools/check_docs.py`
 0 errors. The rest of the suite was not run again: nothing else changed.
+
+## And the package's new docstrings
+
+At `790e7f8c`, the five docstring lines this branch adds that named a bench unit's address or port
+name give the made-up ones instead. Python `pytest`, without pandas or PySide6: 772 passed, 17
+skipped.
