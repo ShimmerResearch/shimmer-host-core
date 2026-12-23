@@ -40,12 +40,11 @@ calibration dump; a file not named for this unit is warned of, and taken all the
 keeps the file and gives it again to each configuration it takes afresh (Revert, Read from device,
 Load .bin); it writes nothing back to the card. Not yet run against a unit.
 
-It is here to prove the library behind a real UI, and to replace the JavaScript pages (webBLEDemos,
-and shimmer-capture-web, the Shimmer Capture in use today), which are not replaced yet.
-`bindings/CAPTURE.md` lists what shimmer-capture-web does that this page does not do yet, row by
-row, and which of those differences block the swap.
+It is here to prove the library behind a real UI, and to replace the webBLEDemos JavaScript pages,
+which are not replaced yet. shimmer-capture-web is a separate app, and this page does not have to
+match it (`bindings/CAPTURE.md`, "A new feature in the library").
 
-Beyond that list, since DEV-1542 the page also: starts and stops the stream and the SD log together;
+Since DEV-1542 the page also: starts and stops the stream and the SD log together;
 holds the clock's Set while the sensor streams, logs or is finishing a stop, saying why; says why the
 sensor would not log (docked, on USB power, no card, a card error, logging off in the configuration);
 shows the battery as volts and percent, with a Refresh for the battery, status and clock and a read
@@ -199,8 +198,6 @@ driver's (`Accel_LN_X`). The CSV's layout is chosen on the Record card: `as shim
 
 ## Not here yet
 
-- **What shimmer-capture-web does besides:** see "Toward retiring shimmer-capture-web" in
-  `bindings/CAPTURE.md`.
 - **The SD card's files.** The library reads them (`SdDataFile`), but the page has no import yet.
 - **Seen drawn: a Shimmer3R's high-g accelerometer and second magnetometer.** Each has a panel of its own
   (`Accel_HighG_*`, `Mag_Alt_*`); the recorded sensor's board has neither, so only the channel-to-panel

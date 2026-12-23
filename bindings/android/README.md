@@ -386,8 +386,6 @@ module may not be updated, a configuration to edit, the firmware's checks made o
 
 **Not here yet,** of what `CAPTURE.md` asks:
 
-- **Several devices at once:** the app connects one, as a phone's screen has room for one device's
-  figures; another is connected once the first is disconnected.
 - **Bluetooth Classic and USB, and a multi-slot base:** the AAR has the dock protocol
   (`DockProtocol`, C ABI 17) and the base's (`SmartDockProtocol`, C ABI 18), their traces replayed
   by the instrumented tests, but reaching a Shimmer3R's USB-C port or a base needs a USB serial
