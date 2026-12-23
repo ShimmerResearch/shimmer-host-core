@@ -33,7 +33,7 @@ SENSOR = (
 DOCK = ("dock_capture_view",)
 # An SD file with IMU channels, for the examples that read one, as 000 and as a session's only file.
 SD_FILE = SD / "shimmer3r_imu_gsr_bmp390_13min.bin"
-SESSION_FOLDER = "Shimmer_2F31-000"
+SESSION_FOLDER = "Shimmer_5301-000"
 
 
 def text(path: Path) -> str:

@@ -159,7 +159,7 @@ with Session.serial("COM7") as s:
 | pyshimmer 1.0 | shimmer-host-core |
 |---|---|
 | `Serial(port, DEFAULT_BAUDRATE)`, `ShimmerDock(serial)` | `DockSession.usb(port)`. It sets the serial lines the dock needs, reads the sensor's MAC address, identity and configuration, and returns ready |
-| `get_mac_address()` | `dock.mac_address`, as text: `"E747AA7D2F31"` |
+| `get_mac_address()` | `dock.mac_address`, as text: `"00005E005301"` |
 | `get_rtc()`, `set_rtc(seconds)` | `dock.read_real_time_clock()`, `dock.set_real_time_clock(ms)`: milliseconds since the Unix epoch |
 | `get_config_rtc()` | `dock.read_clock_set_time()` |
 | `get_firmware_type()` | `dock.device_identity` |
@@ -197,7 +197,7 @@ print(df.attrs["sampling_rate"], "Hz,", len(df), "samples")
 print(df[["Timestamp_CAL", "Accel_LN_X_CAL"]].head())
 seconds = df["Timestamp_CAL"] / 1000        # pyshimmer's timestamps were in seconds
 
-session = sd_session_dataframe("Shimmer_2F31-000")   # every file of one logging session
+session = sd_session_dataframe("Shimmer_5301-000")   # every file of one logging session
 print(session.attrs["files"])
 ```
 
