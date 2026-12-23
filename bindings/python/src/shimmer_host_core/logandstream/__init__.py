@@ -36,6 +36,9 @@ connected device's from ``LogAndStreamProtocol.edit_configuration()``, then writ
 recording, and what a press does to logging) by ``split_button_mode`` and joined by
 ``join_button_mode``.
 
+A connected device's Lab Streaming Layer stream (its channels, names, units and types) is
+``describe_stream(protocol)``; see ``shimmer_host_core.StreamClock`` and ``LslOutlet`` for the rest.
+
 A Shimmer3R's USB-C port, and a Shimmer3 in its dock, speak the dock protocol: ``DockProtocol``
 drives it over a serial port the host opens, as ``LogAndStreamProtocol`` drives a Bluetooth link.
 ``DockSession`` runs it on a port for code that is not asyncio (``DockSession.usb("COM5")``, through
@@ -79,6 +82,7 @@ from .calibration_codecs import (
     parse_calibration_record,
 )
 from .dock import DockProtocol
+from .lsl import describe_stream
 from .protocol import (
     AudioStatus,
     AudioSupport,
@@ -195,6 +199,7 @@ __all__ = [
     "SessionError",
     "SrBoard",
     "StreamResumeAction",
+    "describe_stream",
     "Timeline",
     "TimelineSource",
     "audio_mode_records_speech",
