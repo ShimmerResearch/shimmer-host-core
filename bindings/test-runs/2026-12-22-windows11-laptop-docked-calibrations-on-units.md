@@ -64,6 +64,11 @@ except the Shimmer3's byte 230, a flag any undock clears once it has written `sd
 - **The Shimmer3R's file lost sensor 41's four records** (538 bytes against 670). This board has no
   LIS3MDL, and all four held defaults.
 
+**Since the run:** the three are the library's rule, not a fault in the write. The dump holds only
+the sensors and ranges the configuration has a calibration for, as the dump Consensys writes does.
+[docs/SHIMMER3_CONFIGURATION.md](../../docs/SHIMMER3_CONFIGURATION.md) now says so, and what the
+unit does with each gap. Keeping the records is DEV-1852.
+
 ## Not run
 
 - **The LSM303DLHC mag's rules** (the block filed under the range set): neither unit has that part.

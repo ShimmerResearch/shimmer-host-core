@@ -528,8 +528,9 @@ impl Configuration {
     /// bytes held as read, else the default. Every block the configuration writes comes from what
     /// it holds (a range change, a typed calibration), so the blocks need no folding in. A block it
     /// did not write is the unit's, and at undock the file replaces it, so the file's record wins
-    /// there. The rest is as `CalibrationDump` generates a dump: a record for a sensor the device
-    /// does not carry is left out, as when the Java driver regenerates one.
+    /// there. The rest is as `CalibrationDump` generates a dump: a record the file holds for a
+    /// sensor or range the configuration has no calibration for is left out, as when the Java
+    /// driver regenerates one, so writing the dump removes it from the card (DEV-1852).
     pub fn calibration_dump(&self) -> Option<CalibrationDump> {
         self.dump_given
             .then(|| CalibrationDump::with(&self.device, self.calibrations.clone()))

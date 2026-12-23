@@ -294,13 +294,39 @@ A `Configuration` has three calls for this (C ABI `config_apply_calibration_dump
   it. It is refused for a sensor or range the device has no calibration for, a value that is not a
   number and a time before 1970.
 - **`calibration_dump()`** gives the dump to write to the card after a docked configuration write:
-  the file's records, with the calibrations typed since in place of theirs. It is none until a file
+  the file's records for the sensors and ranges the configuration has a calibration for, with the
+  calibrations typed since in place of theirs (what it leaves out is below). It is none until a file
   was taken, because without the file the unit's other ranges would be written back as defaults.
   The blocks hold what the dump holds for their ranges, so it needs no blocks folded in. Only a
   typed calibration needs the write: the file already holds the record a range change wrote, and
   without the write the unit sets a typed block back from the file at undock.
 
 The library touches no file system: the host reads and writes the file.
+
+**The dump holds only the sensors and ranges the configuration has a calibration for.** A record
+the card's file holds for any other is not in it, so writing the dump removes that record from the
+card. The dump Consensys writes at a docked write does the same
+(`ShimmerDevice.calibByteDumpGenerate`). What the unit then does at undock:
+
+- **A Shimmer3's LSM303 mag ranges** (sensor 32). The firmware puts a missing range back as its
+  default and writes the file again (`ShimCalib_repairLsm303MagDefaults`). A unit with the LSM303AH
+  has a calibration for range 0 alone, so its file's ranges 1 to 7 come back as defaults.
+- **A Shimmer3's alternative accelerometer and mag** (sensors 33 and 34, the MPU9x50's or
+  ICM-20948's own). The firmware files them in the dump since DEV-996, once their blocks hold
+  anything but 0xFF, and the configuration has no calibration for either. Their records are gone
+  from the file and from the unit's dump, and GET_ALT_ACCEL_CALIBRATION and
+  GET_ALT_MAG_CALIBRATION then answer 21 zeros. Their blocks in the configuration bytes stay: the
+  Shimmer3's undock sync does not rebuild those two.
+- **A Shimmer3R's high-g accelerometer and second mag** (sensors 40 and 41), where the library
+  takes the board not to carry the part, which with a blank board ID is both. By the firmware's
+  code the undock sync sets both blocks from the dump, so a record left out would leave its block
+  as zeros (`ShimCalib_calibDumpToConfigBytesAndSdHeaderAll`). The docked run's Shimmer3R, a board
+  without the second mag, lost that sensor's records from its file and read back with every other
+  byte unchanged, so the zeroed block is not confirmed on a unit.
+
+The docked run saw the first two on a Shimmer3 and the lost records of the third on a Shimmer3R.
+Keeping these records, here and in the dump written over Bluetooth (`CalibrationDump`), is
+DEV-1852.
 
 **A Shimmer3's LSM303DLHC mag** has its block filed under the mag range set: the firmware files
 and reads it under `configBytes->magRange` (`ShimCalib_configBytesToCalibDump`). The Java driver
