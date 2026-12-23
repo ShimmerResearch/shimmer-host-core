@@ -161,6 +161,70 @@ public interface NativeLibrary extends Library {
 	/** ABI 38. */
 	int shimmer_host_core_logandstream_keep_alive(Pointer protocol);
 
+	// The LSL stream's description, clock and outlet (ABI 51)
+
+	Pointer shimmer_host_core_logandstream_stream_describe(Pointer protocol, String name, String streamType);
+
+	void shimmer_host_core_stream_description_free(Pointer description);
+
+	String shimmer_host_core_stream_description_name(Pointer description);
+
+	String shimmer_host_core_stream_description_type(Pointer description);
+
+	String shimmer_host_core_stream_description_source_id(Pointer description);
+
+	double shimmer_host_core_stream_description_nominal_rate(Pointer description);
+
+	int shimmer_host_core_stream_description_channel_count(Pointer description);
+
+	int shimmer_host_core_stream_description_channel_index(Pointer description, int i);
+
+	String shimmer_host_core_stream_description_channel_label(Pointer description, int i);
+
+	String shimmer_host_core_stream_description_channel_unit(Pointer description, int i);
+
+	String shimmer_host_core_stream_description_channel_type(Pointer description, int i);
+
+	int shimmer_host_core_stream_description_acquisition_count(Pointer description);
+
+	String shimmer_host_core_stream_description_acquisition_key(Pointer description, int i);
+
+	String shimmer_host_core_stream_description_acquisition_value(Pointer description, int i);
+
+	Pointer shimmer_host_core_stream_clock_new();
+
+	Pointer shimmer_host_core_stream_clock_new_with_params(double windowS, double blockS, double minBaselineS,
+			double fitSpanS, double maxDrift, double slew, double warmupS);
+
+	void shimmer_host_core_stream_clock_free(Pointer clock);
+
+	double shimmer_host_core_stream_clock_stamp(Pointer clock, double deviceS, double arrivalS);
+
+	double shimmer_host_core_stream_clock_offset(Pointer clock);
+
+	double shimmer_host_core_stream_clock_drift_ppm(Pointer clock);
+
+	int shimmer_host_core_stream_clock_warmed_up(Pointer clock);
+
+	void shimmer_host_core_stream_clock_reset(Pointer clock);
+
+	// The user's LSL clock offset (ABI 51)
+	int shimmer_host_core_stream_clock_set_latency(Pointer clock, double seconds);
+
+	double shimmer_host_core_stream_clock_latency(Pointer clock);
+
+	int shimmer_host_core_lsl_outlet_available();
+
+	Pointer shimmer_host_core_lsl_outlet_open(Pointer description);
+
+	void shimmer_host_core_lsl_outlet_free(Pointer outlet);
+
+	int shimmer_host_core_lsl_outlet_push(Pointer outlet, double[] values, int count, double timestampS);
+
+	int shimmer_host_core_lsl_outlet_has_consumers(Pointer outlet);
+
+	double shimmer_host_core_lsl_local_clock();
+
 	/** ABI 39. */
 	int shimmer_host_core_logandstream_set_stream_keep_alive(Pointer protocol, int on);
 
@@ -1458,7 +1522,8 @@ public interface NativeLibrary extends Library {
 	// An Infineon test build's image, and the Bluetooth module's label (ABI 48).
 	// A docked configuration given the card's calibration file, and a calibration typed for any range (ABI 49).
 	// The clock drift, a device's clock against the host's over a live link, on a handle of its own (ABI 50).
-	int ABI_VERSION = 50;
+	// The LSL stream, its clock and its outlet (ABI 51).
+	int ABI_VERSION = 51;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;
