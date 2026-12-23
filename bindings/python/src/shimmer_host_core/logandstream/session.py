@@ -36,6 +36,7 @@ from ..clock import monotonic_ms
 from ..events import Battery, Event, EventType, Output, State
 from ..if820.update import If820Update, ModuleUpdateResult
 from .configuration import Configuration
+from .lsl import describe_stream as _describe_stream
 from .protocol import (
     AudioStatus,
     AudioSupport,
@@ -587,6 +588,12 @@ class Session:
     def channel_index(self, name: str, format: Format = Format.CALIBRATED) -> int:
         """Where a channel is in each sample's values; raises KeyError if there is none."""
         return self._query(lambda: self._p.channel_index(name, format))
+
+    def describe_stream(self, name: Optional[str] = None, stream_type: Optional[str] = None):
+        """The LSL stream of the device (``describe_stream``), made on the session's loop, where the
+        protocol lives: it is not thread-safe, and the loop is still handling the link. Raises
+        ValueError as ``describe_stream`` does."""
+        return self._query(lambda: _describe_stream(self._p, name, stream_type))
 
     @property
     def configuration(self) -> bytes:

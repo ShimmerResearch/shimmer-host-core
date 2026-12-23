@@ -990,6 +990,38 @@ continued from its size), and a Shimmer3's refusal. On macOS, allow the terminal
 Bluetooth; on Linux, bind a paired device's port first (`sudo rfcomm bind 0
 <address>`), as a user in the `dialout` group.
 
+## The LSL stream (C ABI 51)
+
+`describe_stream(protocol)`, from `shimmer_host_core.logandstream`, is the Lab Streaming Layer stream a connected device becomes: its
+calibrated channels but the timing and host-side ones, named `Shimmer_XXXX` from its MAC, typed
+`Sensor_Data` and with the MAC as `source_id`, as Consensys names its streams. A device whose MAC is
+unknown has no stream until you pass `name=`: `describe_stream` raises `ValueError` without one. Each channel has its
+label, unit and type, and `acquisition` holds `desc/acquisition`'s fields. With a `Session`, use
+`session.describe_stream()`: it describes on the session's loop, where the protocol lives, because the
+protocol is not thread-safe and the loop is still handling the link. `StreamClock` maps each
+sample's device time to the host's (the lower envelope of the arrival delays, with the device's drift
+fitted), and `LslOutlet` publishes the stream where the library was built with liblsl (the
+`lsl-outlet` cargo feature; `LslOutlet.available()` says). A published sample is stamped on liblsl's
+clock, `local_clock()`.
+
+```python
+with describe_stream(protocol) as description, StreamClock() as clock, LslOutlet(description) as outlet:
+    ...  # on each sample, with its device time (seconds) and the host's time of arrival
+    stamp = clock.stamp(device_s, arrival_s)
+    outlet.push(values, local_clock() - (arrival_s - stamp))
+```
+
+`StreamClock.clock_offset_ms`
+takes that many milliseconds off every stamp, 0 by default, to remove a link's constant delay that the
+clock cannot see. It moves stamps earlier only (a stamp is still never after its sample arrived), a
+reset keeps it. The stamps already include it, so the stream's header does not carry
+`desc/synchronization/offset_mean`.
+`examples/sync_speaker_test.py calibrate` measures it for a unit against a speaker, and
+`examples/lsl_stream.py ... --clock-offset-ms` applies it. ValueError unless it is from 0 to 10000.
+
+The rules are the core's, so a Java or C# outlet publishes the same stream. The clock's trace,
+`lsl_stream_clock`, is replayed by `tests/test_lsl.py` from `conformance/library-traces/`.
+
 ## Develop and test
 
 The package loads the library by its full path, never by name, so that the system's search (the
