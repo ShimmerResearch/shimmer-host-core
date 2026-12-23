@@ -171,6 +171,13 @@ C ABI 22 adds the event channel and audio recording:
   module and when the module runs it; and `If820UnsupportedFor(testBuild)` and
   `If820UnsupportedReasonFor(testBuild)` refuse a test build's image to a Shimmer3R before
   LogAndStream v1.01.027 (`BuildNotReported`).
+- **C ABI 49:** a docked unit's calibrations, which the dock does not give: they are on its card, in
+  `/Calibration/calib_<the last four hex digits of its MAC>`. `Configuration.ApplyCalibrationDump(dump)`
+  takes that file, so a range change writes the unit's own calibration for the new range;
+  `SetCalibrationForRange(sensorId, range, offset, sensitivity, alignment, calibTimeMs)` types one
+  for any range, which a file given later does not replace; and `CalibrationDump`, null until a
+  dump was given, is the dump to write back to the same file after the configuration is written.
+  `Abi49Tests` checks them on the recorded Shimmer3's dock.
 - **The files beside a data file:** `FileRecords` reads an event file, an audio WAV's header (with
   the file's length, where the host knows it) and an audio fingerprint file. `SdCompanionKind.All`
   lists the kinds; the protocol's `SdCompanionPath` and `SdDataPathForCompanion` give a data path's

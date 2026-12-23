@@ -451,6 +451,16 @@ and when the module runs it; and `p.if820UnsupportedFor(testBuild)` and
 `p.if820UnsupportedReasonFor(testBuild)` refuse a test build's image to a Shimmer3R before
 LogAndStream v1.01.027 (`BUILD_NOT_REPORTED`).
 
+C ABI 49: a docked unit gives its configuration and no calibrations, which are on its card, in
+`/Calibration/calib_<the last four hex digits of its MAC>`, a calibration dump byte for byte.
+`c.applyCalibrationDump(file)` gives that file to the configuration under edit (the records it
+took): the blocks of the ranges in use take the file's records, as Consensys's configuration does,
+and nothing else changes; a range change then writes the unit's own calibration for the new range,
+not the range's default; `c.setCalibrationForRange(sensorId, range, offset, sensitivity, alignment,
+calibTimeMs)` holds a calibration typed for any range, which a file given later leaves as typed; and
+`c.calibrationDump()`, null until a file was given, is the dump to write back to the card after the
+configuration is written through the dock, which the unit takes at undock. Not yet run on a device.
+
 ```ts
 await session.probeAudio();
 await session.probeEventChannel();

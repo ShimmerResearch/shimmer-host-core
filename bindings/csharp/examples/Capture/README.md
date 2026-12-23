@@ -141,5 +141,3 @@ There is no hex view of the image yet. The rules are `Configure.ReadVerdict`, `U
   it in the window.
 - A multi-slot dock (a Base6 or a Base15): the binding has `SmartDockProtocol` (C ABI 18), but the app
   has no base view yet.
-- What shimmer-capture-web does that no Capture app does yet: see "Toward retiring
-  shimmer-capture-web" in the spec.

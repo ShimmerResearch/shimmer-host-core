@@ -128,6 +128,13 @@ input's edges, each with its own time) and a Shimmer3R's audio recording:
   version, build)` say whether an image is an update for the module and when the module runs it;
   and `getIf820Unsupported(testBuild)` and `getIf820UnsupportedReason(testBuild)` refuse a test
   build's image to a Shimmer3R before LogAndStream v1.01.027 (`BUILD_NOT_REPORTED`).
+- **C ABI 49,** shared with the Java binding: `Configuration.applyCalibrationDump(bytes)` gives a
+  docked unit's configuration its card's calibration file (`Calibration/calib_<the MAC's last four
+  hex digits>`), so a range change writes the unit's own calibration for the new range, and returns
+  how many records it took; `setCalibrationForRange(sensorId, range, offset, sensitivity, alignment,
+  calibTimeMs)` types a sensor's calibration for any of its ranges; and `getCalibrationDump()` is the
+  dump to write back to the card after a docked write, null until one was given. Android has no USB
+  link yet, so it has no docked configuration to give one to.
 - **The files written beside a data file:** `FileRecords.parseEventFile`, `parseAudioWavHeader`
   (with the whole file's length, where it is known) and `parseAudioFingerprintFile` give a file's
   records with their fields by key, or `getRefusal()` for a file that does not read.
@@ -379,8 +386,6 @@ module may not be updated, a configuration to edit, the firmware's checks made o
 
 **Not here yet,** of what `CAPTURE.md` asks:
 
-- **Several devices at once:** the app connects one, as a phone's screen has room for one device's
-  figures; another is connected once the first is disconnected.
 - **Bluetooth Classic and USB, and a multi-slot base:** the AAR has the dock protocol
   (`DockProtocol`, C ABI 17) and the base's (`SmartDockProtocol`, C ABI 18), their traces replayed
   by the instrumented tests, but reaching a Shimmer3R's USB-C port or a base needs a USB serial

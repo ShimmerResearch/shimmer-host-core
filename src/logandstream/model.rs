@@ -2025,11 +2025,7 @@ impl DeviceModel {
     /// truncated one ends it.
     pub fn apply_calibration_dump(&mut self, dump: &[u8]) {
         for r in CalibrationFile::parse(dump).records {
-            // The sensor ID as the Java computes it, sign extension and all: a low byte of 0x80
-            // or more fills the high byte.
-            let [lo, hi] = r.sensor_id.to_le_bytes();
-            let sensor_id = (((hi as i8 as i32) << 8 | lo as i8 as i32) & 0xFFFF) as u16;
-            if let Some(c) = self.calibration_mut(sensor_id, r.range) {
+            if let Some(c) = self.calibration_mut(r.java_sensor_id(), r.range) {
                 c.parse_dump_record(r.time, &r.bytes, RADIO_DUMP);
             }
         }

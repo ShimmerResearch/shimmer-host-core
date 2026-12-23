@@ -222,6 +222,17 @@ export interface Exports {
   shimmer_host_core_logandstream_config_exg_mode(c: Handle): number;
   shimmer_host_core_logandstream_config_set_exg_mode(c: Handle, i: number): number;
   shimmer_host_core_logandstream_config_set_exg_registers(c: Handle, chip: number, data: Ptr, len: number): number;
+  shimmer_host_core_logandstream_config_apply_calibration_dump(c: Handle, data: Ptr, len: number): number;
+  shimmer_host_core_logandstream_config_set_calibration_for_range(
+    c: Handle,
+    sensorId: number,
+    range: number,
+    offset: Ptr,
+    sensitivity: Ptr,
+    alignment: Ptr,
+    calibTimeMs: Time,
+  ): number;
+  shimmer_host_core_logandstream_config_calibration_dump(c: Handle, len: Ptr): Ptr;
   shimmer_host_core_logandstream_config_rate_row_count(c: Handle): number;
   shimmer_host_core_logandstream_config_rate_row(c: Handle, i: number, sensor: Ptr, hz: Ptr, covers: Ptr): number;
   shimmer_host_core_logandstream_config_setting_gate(c: Handle, key: Ptr): Ptr;
@@ -1759,6 +1770,38 @@ export class WasmCore implements Core {
     return this.withBytes(registers, (ptr, len) =>
       this.x.shimmer_host_core_logandstream_config_set_exg_registers(c, chip, ptr, len),
     );
+  }
+
+  logandstreamConfigApplyCalibrationDump(c: Handle, data: Uint8Array): number {
+    return this.withBytes(data, (ptr, len) => this.x.shimmer_host_core_logandstream_config_apply_calibration_dump(c, ptr, len));
+  }
+
+  logandstreamConfigSetCalibrationForRange(
+    c: Handle,
+    sensorId: number,
+    range: number,
+    offset: ArrayLike<number>,
+    sensitivity: ArrayLike<number>,
+    alignment: ArrayLike<number>,
+    calibTimeMs: number,
+  ): number {
+    const values = [...Array.from(offset), ...Array.from(sensitivity), ...Array.from(alignment)];
+    const [s, a] = [8 * offset.length, 8 * (offset.length + sensitivity.length)];
+    return this.withDoubles(values, (ptr) =>
+      this.x.shimmer_host_core_logandstream_config_set_calibration_for_range(
+        c,
+        sensorId,
+        range,
+        ptr,
+        ptr + s,
+        ptr + a,
+        BigInt(calibTimeMs),
+      ),
+    );
+  }
+
+  logandstreamConfigCalibrationDump(c: Handle): Uint8Array<ArrayBuffer> | null {
+    return this.bytesOut(this.x.shimmer_host_core_logandstream_config_calibration_dump(c, this.scratch));
   }
 
   logandstreamConfigRateRowCount(c: Handle): number {

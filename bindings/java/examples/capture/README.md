@@ -55,6 +55,15 @@ port has a USB vendor. Connect, then the tabs:
   board does not carry are shown greyed under "Not on this board", the library's reason as their
   tooltip; the settings the library holds back (the event channel's, audio's, the TCXO) under "Held
   back" with why; and each enabled sensor's rate against the sampling rate under "Sensor rates".
+  Over USB, Configure has **Calibration file…** (C ABI 49): it takes the card's
+  `Calibration/calib_<the MAC's last four hex digits>` file (the docked unit's card is a drive on
+  the computer) and gives it to the edit, so a range change writes the unit's own calibration for
+  the new range rather than the range's default. A calibration block of a range in use that the
+  file's record differs from takes the record, and shows as an edit. The log says how many records
+  it took, or that the file is not this device's dump, and warns if its name is not this unit's.
+  The file is given again to each edit taken afresh (Revert, a write, Read from device) until
+  another device connects.
+  Nothing is written back to the card: the app types no calibration while the device is docked.
   Calibration shows the library's calibration warning (a Shimmer3's low-noise accelerometer still on
   the pre-2025 default) while there is one, and the log says it once a connection. The card has been
   exercised only on a configuration taken as an SR47 board's (its tests), never on a real ExG board.
@@ -225,7 +234,6 @@ where a download goes), and the same for the dock protocol, for which the bindin
 
 What `CAPTURE.md` asks for that this app does not do yet:
 
-- **Several devices at once,** a row each, with Start, Stop and Disconnect on all, and Remove ended.
 - **BLE,** and so the Bluetooth module's update (over BLE only). Desktop Java has no Bluetooth LE of
   its own; it needs a third-party library.
 - **The multi-slot base** (Base6, Base15) view.

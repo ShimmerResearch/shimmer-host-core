@@ -334,7 +334,20 @@ Infineon test build the module runs; `shimmer_host_core.if820.update_offered(ban
 replaces)` and `update_installed(banner, version, build)` say whether an image is an update for the
 module and when the module runs it; and `if820_unsupported_for(test_build)` and
 `if820_unsupported_reason_for(test_build)` refuse a test build's image to a Shimmer3R before
-LogAndStream v1.01.027 (`BUILD_NOT_REPORTED`). `FileRecords.parse_event_file(data)`,
+LogAndStream v1.01.027 (`BUILD_NOT_REPORTED`).
+C ABI 49, a docked unit's calibrations given by the host: a unit read through a dock or its USB
+port gives its configuration and no calibrations, which are on its card, in
+`/Calibration/calib_<last four hex digits of the MAC>`, a calibration dump. Its
+`Configuration.apply_calibration_dump(data)` takes that file (or a GET_CALIB_DUMP reply) and
+returns how many records it took, 0 for bytes that are not this device's dump, which change
+nothing. The blocks for the ranges in use take the file's records where the two differ, as
+Consensys's configuration does, and nothing else changes; a range change then writes the unit's
+own calibration for the new range.
+`set_calibration_for_range(sensor_id, range, offset, sensitivity, alignment, calib_time_ms)` holds
+a calibration typed for any range (the alignment 9 values by rows, or 3 rows), dated by this
+host's clock, which a file given after it leaves as typed; `calibration_dump()` is the dump to
+write back to that file after a docked configuration write, or None until a dump was given.
+`FileRecords.parse_event_file(data)`,
 `parse_audio_wav_header(data, file_length)` and `parse_audio_fingerprint_file(data)` read the
 files the firmware writes beside a data file into a `header` and `records`, each a dict of numbers
 and text by key, or raise `ValueError` saying why a file does not read. `sd_companion_kinds()` lists
@@ -733,6 +746,16 @@ bytes read back differently and the first one's offset, as a warning, since the 
 corrected them. The recorded sensor on USB answers a write's read-back from its recording, not from
 what was written, so there the verdict always names bytes; the dock protocol's own result counts
 the same ones. There is no hex view of the image yet.
+**Calibration file…**, shown for a docked device (USB) only, gives the edit the unit's calibration
+file from its card, a drive on the computer while the unit is docked
+(`Calibration/calib_<the MAC's last four hex digits>`), so a range change writes the unit's own
+calibration for the new range, not the range's default (`apply_calibration_dump`, C ABI 49). A
+block for a range in use that the file changes shows as an edit, written by Write. The
+log says `Calibration file <name>: <n> records taken`, or that it is not this device's calibration
+dump and nothing was taken; a file not named for this unit is taken all the same, with a warning
+first. The app keeps the file for the device and gives it again to each edit taken afresh (Revert,
+Read from device, a write's read-back, an image loaded). Nothing is written to the card: the app
+types no calibration while docked, so the card's file already holds the dump.
 Beside them it shows what the library holds back: each sensor the board does not carry, greyed,
 with `sensor_unavailable`'s reason (the boards that carry it named); the event channel's, audio's
 and the TCXO's settings, where `setting_gate` says why they are held; and each enabled sensor's own

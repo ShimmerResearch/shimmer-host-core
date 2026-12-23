@@ -247,7 +247,12 @@ use crate::verisense::{FirmwareVersion, HardwareVersion};
 /// 44: no new call. Every name says its product family (DEV-1737): `shimmer_host_core_logandstream_*`
 /// and `shimmer_host_core_smartdock_*` for what had no prefix or `smart_dock_`, with their types and
 /// constants. docs/C_ABI_RENAMES.md lists each old name beside its new one; nothing else changed.
-pub const ABI_VERSION: u32 = 48;
+/// 49: the unit's calibrations given to a configuration by the host, for a unit read through a
+/// dock or its USB port (DEV-1801): its SD card's calibration file taken
+/// (logandstream_config_apply_calibration_dump), a calibration typed for any range
+/// (logandstream_config_set_calibration_for_range), and the dump to write back to the card
+/// (logandstream_config_calibration_dump).
+pub const ABI_VERSION: u32 = 49;
 
 pub const SHIMMER_OK: i32 = 0;
 /// A null handle or pointer.
@@ -691,6 +696,8 @@ pub struct ShimmerLogAndStreamConfiguration {
     default_text: CString,
     /// The reason last given by `config_sensor_unavailable`.
     reason: CString,
+    /// The dump last given by `config_calibration_dump` (ABI 49).
+    calibration_dump: Vec<u8>,
     poisoned: bool,
 }
 
@@ -711,6 +718,7 @@ impl ShimmerLogAndStreamConfiguration {
             text: CString::default(),
             default_text: CString::default(),
             reason: CString::default(),
+            calibration_dump: Vec::new(),
             poisoned: false,
         }))
     }

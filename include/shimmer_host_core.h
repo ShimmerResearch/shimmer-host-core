@@ -133,6 +133,19 @@
  * edit (a rate's options follow its low-power mode): list them again after one. The SD sync
  * settings are not offered.
  *
+ * The unit's calibrations, given by the host (ABI 49). A unit read through a dock or its USB port
+ * (config_new_from_dock, config_new) gives its configuration and no calibration dump, so a range
+ * change can only write the new range's default. Its calibrations are in the file it keeps on its
+ * SD card, /Calibration/calib_<XXXX> (the last four hex digits of its MAC), a calibration dump
+ * byte for byte, which the host reads once the card is a drive. Docked, that file is the unit's
+ * calibration: at undock the unit sets each block from it. config_apply_calibration_dump takes it:
+ * the blocks for the ranges in use take its records, and a range change then writes the unit's own
+ * calibration for the new range. config_set_calibration_for_range holds a calibration a person
+ * typed, for any range; once one is typed, the host writes config_calibration_dump to the same
+ * file after the configuration is written through the dock, or the unit sets the block back from
+ * the file at undock. With no file given there is no dump to write, and the unit writes its own
+ * file at undock.
+ *
  * The data-rate test. From READY, start_data_rate_test runs the firmware's SET_DATA_RATE_TEST for
  * the given time: the device sends test packets as fast as the link carries them and the core
  * counts what arrives, to measure the link itself. The state is TESTING meanwhile. DATA_RATE_PROGRESS
@@ -1703,7 +1716,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_HOST_CORE_ABI_VERSION 48
+#define SHIMMER_HOST_CORE_ABI_VERSION 49
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -2281,6 +2294,30 @@ int32_t shimmer_host_core_logandstream_config_set_exg_mode(ShimmerLogAndStreamCo
  * anything but ten bytes (config_message says why); SHIMMER_ERROR_ARGUMENT for a null pointer. */
 int32_t shimmer_host_core_logandstream_config_set_exg_registers(ShimmerLogAndStreamConfiguration *config,
                                                       uint32_t chip, const uint8_t *data, uint32_t len);
+/* ABI 49. The unit's calibrations, given by the host (above). config_apply_calibration_dump
+ * takes a calibration dump, the card's file or a GET_CALIB_DUMP reply: each record for a sensor and
+ * range the device has replaces what the configuration held, except one for a range a calibration
+ * was typed for. Docked, the card's file is the unit's calibration, so the block for a range in use
+ * takes the file's record where the two differ; no other byte changes. It returns how many records
+ * it took, 0 for bytes that are not this kind of device's dump (nothing changes); SHIMMER_ERROR_ARGUMENT
+ * for a null pointer with a length.
+ * config_set_calibration_for_range sets a sensor's calibration (its dump sensor ID) at any of its
+ * ranges, as write_calibration takes the values (offset 3, sensitivity 3, alignment 9 by rows),
+ * dated calib_time_ms (milliseconds since 1970, the host's clock): for the range in use the
+ * sensor's block takes it, for another a later change to that range writes it. A Shimmer3
+ * LSM303DLHC's mag block holds the mag range set's calibration, as the firmware files it.
+ * SHIMMER_ERROR_REFUSED (config_message says why) for a sensor or range the device has no
+ * calibration for, a value that is not a number or a time before 1970. config_calibration_dump
+ * gives the dump to write to the card after a docked configuration write, len bytes, as the
+ * configuration holds every sensor and range; NULL (len 0) until a dump was given. Valid until the
+ * next call of it. */
+int32_t shimmer_host_core_logandstream_config_apply_calibration_dump(ShimmerLogAndStreamConfiguration *config,
+                                                           const uint8_t *data, uint32_t len);
+int32_t shimmer_host_core_logandstream_config_set_calibration_for_range(
+    ShimmerLogAndStreamConfiguration *config, uint32_t sensor_id, uint32_t range, const double *offset,
+    const double *sensitivity, const double *alignment, int64_t calib_time_ms);
+const uint8_t *shimmer_host_core_logandstream_config_calibration_dump(ShimmerLogAndStreamConfiguration *config,
+                                                            uint32_t *len);
 /* ABI 34. Each enabled sensor's own rate against the sampling rate: the gyroscope ("gyro"), the
  * wide-range accelerometer ("accel_wr") and the magnetometer ("mag"), in that order, as the
  * setting each reads holds it; a sensor that is off or powered down has no row. Row i gives the
