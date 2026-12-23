@@ -32,7 +32,7 @@ returns once its step is done, or raises `SessionError`.
 ```python
 from shimmer_host_core.logandstream import Session
 
-with Session.ble("E8:CB:ED:5A:2F:31") as s:   # or Session.serial("COM7"), over Bluetooth Classic
+with Session.ble("00:00:5E:00:53:01") as s:   # or Session.serial("COM7"), over Bluetooth Classic
     print(s.identity)                         # the sensor, its firmware and sampling rate
     x = s.channel_index("Accel_LN_X")
     for values in s.stream(5):                # five seconds of samples
@@ -40,7 +40,7 @@ with Session.ble("E8:CB:ED:5A:2F:31") as s:   # or Session.serial("COM7"), over 
 ```
 
 On macOS, `Session.ble` takes the sensor's CoreBluetooth UUID. `Session.serial` takes the serial
-port the operating system made for the paired sensor: `COM7` on Windows, `/dev/cu.Shimmer3R-86F8`
+port the operating system made for the paired sensor: `COM7` on Windows, `/dev/cu.Shimmer3R-5301`
 on macOS, `/dev/rfcomm0` on Linux. A `Session` also runs on any other link that has the same three
 coroutines (`open`, `write` and `close`).
 

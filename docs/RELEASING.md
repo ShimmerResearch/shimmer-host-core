@@ -163,7 +163,9 @@ checks.
   `Cargo.toml`'s and `bindings/python/pyproject.toml`'s.
   - **The HIL:** the commit must have a successful `hostcore-hil (python)` status. For a waiver, run
     the workflow by hand on the tag with the Jira key in `hil_waiver`. The draft's notes then say
-    "waived under" that key, and must keep saying it, since the upload checks for it.
+    "waived under" that key, and must keep saying it, since the upload checks for it. A waiver
+    stands in for a status that was never posted. The workflow refuses one, when it drafts and
+    again when it uploads, while the commit's latest status is a failure or an error.
   - **The wheels:** it builds one for each platform, with `bindings/python/build_wheel.py`:
     - Windows x86-64;
     - Linux x86-64 and ARM64 (manylinux 2.17);
@@ -171,6 +173,10 @@ checks.
 
     The traces are replayed through each library the runner can load. The Linux ARM64 and macOS
     x86-64 wheels are cross builds: they are checked, not run.
+
+    Wheels only: no source distribution is built or uploaded, because one could not build the
+    library, which cargo builds. On a platform with no wheel, pip finds nothing to install, rather
+    than installing a package that cannot load its library.
   - **The draft:** it drafts the GitHub Release with the wheels on it. A draft that already exists
     gets the new wheels and keeps its notes.
 - **Publishing the release uploads exactly the wheels on it** to PyPI, through Trusted Publishing:
@@ -182,6 +188,16 @@ checks.
 - **A dry run:** run the workflow by hand on a branch (`gh workflow run "Release Python" --ref main`).
   It builds and tests the wheels and releases nothing.
 - **A rehearsal:** run it by hand on the tag with `test_pypi`. It also uploads the wheels to TestPyPI.
+  - It runs on the release's own tag, so it needs what the release needs: the tag on `main` with
+    the commit's version, and the HIL status or a waiver. A branch, or a tag already released,
+    cannot be rehearsed.
+  - It drafts the GitHub Release as well, or replaces the wheels on its draft.
+  - TestPyPI keeps the first files it was given for a version. A second rehearsal of the same
+    version passes, and uploads nothing new.
+- **The workflow that runs is the tagged commit's own copy,** for the tag, a run by hand on it, and
+  the upload alike. So the tag goes on a commit that already has `release-python.yml` and the
+  version being released, and a fix to the workflow reaches a release only when its tag is on a
+  commit that has the fix.
 - **Attestations are on.** Each wheel is uploaded with a signed statement that
   `release-python.yml`, in this repository, published it (PEP 740). PyPI shows it on the file's
   page, with a link to the repository. It says who published the wheel, not how it was built.

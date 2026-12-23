@@ -4,7 +4,7 @@
 #    - the tag's version is the commit's (Cargo.toml and bindings/python/pyproject.toml);
 #    - the commit is on main;
 #    - the commit has a successful "hostcore-hil (python)" status. Run by hand on the tag, a Jira key
-#      in hil_waiver stands in for the status.
+#      in hil_waiver stands in for a status that was never posted, never for a run that failed.
 #    Then it builds a wheel for each platform, tests the ones it can run here, and drafts the GitHub
 #    Release with the wheels on it.
 # 2. The release owner writes the notes, deletes any wheel the release does not claim, and publishes
@@ -25,7 +25,7 @@ on:
   workflow_dispatch:
     inputs:
       hil_waiver:
-        description: 'Jira key to release without a passing hostcore-hil (python), e.g. DEV-1234. Blank = require one. Run on the tag (Use workflow from: Tags)'
+        description: 'Jira key to release without a passing hostcore-hil (python), e.g. DEV-1234. Blank = require one. Refused when the latest run failed. Run on the tag (Use workflow from: Tags)'
         required: false
         default: ''
       test_pypi:
@@ -123,14 +123,21 @@ jobs:
             --jq '.[] | [.context, .state, .description] | @tsv' | awk -F'\t' -v c="$context" '$1 == c { print; exit }')
           state=$(printf '%s' "$line" | cut -f2)
           description=$(printf '%s' "$line" | cut -f3)
+          # A waiver stands in for a run that was not made, never for one that failed
+          # (docs/RELEASING.md, "The gate").
+          failed=false
+          case "$state" in failure|error) failed=true ;; esac
           if [ "$state" = success ]; then
             echo "The hardware test passed at $GITHUB_SHA: $description"
             echo "hil=Passed at this commit: $description." >> "$GITHUB_OUTPUT"
-          elif [ -n "$waiver" ]; then
+          elif [ -n "$waiver" ] && [ "$failed" = false ]; then
             echo "::warning::No passing '$context' at $GITHUB_SHA (found: ${state:-none}); released under waiver $waiver."
             echo "hil=Not run at this commit: waived under $waiver." >> "$GITHUB_OUTPUT"
           elif [ "$DRY_RUN" = true ]; then
             echo "::warning::No passing '$context' at $GITHUB_SHA (found: ${state:-none}). A release would stop here."
+          elif [ -n "$waiver" ]; then
+            echo "::error::The latest '$context' at $GITHUB_SHA is $state${description:+: $description}. The waiver $waiver does not pass a run that failed: fix what failed, run the HIL again at this commit and post its status (docs/RELEASING.md, \"The gate\")."
+            exit 1
           else
             echo "::error::No passing '$context' at $GITHUB_SHA (found: ${state:-none}${description:+: $description}). Run the HIL at this commit and post its status (docs/RELEASING.md, \"Releasing a binding\"), then run this workflow again on the tag, or give a Jira key in hil_waiver."
             exit 1

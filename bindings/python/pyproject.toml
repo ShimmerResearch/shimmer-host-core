@@ -33,7 +33,8 @@ dependencies = []
 
 [project.urls]
 Homepage = "https://www.shimmersensing.com/"
-Support = "https://www.shimmersensing.com/support/"
+Repository = "https://github.com/ShimmerResearch/shimmer-host-core"
+Support ="https://www.shimmersensing.com/support/"
 "Support policy" = "https://www.shimmersensing.com/wp-content/uploads/2026/09/Shimmer-Support-Policy-0926.pdf"
 
 [project.optional-dependencies]
