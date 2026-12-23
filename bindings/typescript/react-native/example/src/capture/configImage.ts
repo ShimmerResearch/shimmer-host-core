@@ -1,7 +1,7 @@
 /**
- * The configuration image (bindings/CAPTURE.md, "The configuration"; "What is still different", the
- * configuration image), with no UI: what Read from device asks before it replaces unsaved edits, a
- * file's bytes taken as the working image in the edit's place, and what the log says of each. The
+ * The configuration image (bindings/CAPTURE.md, "The configuration"), with no UI: what Read from
+ * device asks before it replaces unsaved edits, a file's bytes taken as the working image in the
+ * edit's place, and what the log says of each. The
  * comparisons are the binding's own (`@shimmerresearch/host-core/capture`): which bytes a read
  * found different (`configurationReadVerdict`), whether a file can be this sensor's image
  * (`configurationImageProblem`), a saved image's name (`configurationImageName`), what a write's
