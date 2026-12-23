@@ -225,7 +225,6 @@ where a download goes), and the same for the dock protocol, for which the bindin
 
 What `CAPTURE.md` asks for that this app does not do yet:
 
-- **Several devices at once,** a row each, with Start, Stop and Disconnect on all, and Remove ended.
 - **BLE,** and so the Bluetooth module's update (over BLE only). Desktop Java has no Bluetooth LE of
   its own; it needs a third-party library.
 - **The multi-slot base** (Base6, Base15) view.

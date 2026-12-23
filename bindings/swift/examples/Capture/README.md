@@ -101,5 +101,3 @@ bindings/swift/examples/Capture/build-app.sh --check recorded Shimmer3R-86F8-BLE
 - The ExG card, the held sensors and settings, the rate rows and the calibration warning were
   written on Windows and have not yet been compiled or run; the card has never been used on a real
   ExG board.
-- What shimmer-capture-web does that no Capture app does yet: see "Toward retiring
-  shimmer-capture-web" in the spec.
