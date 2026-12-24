@@ -103,6 +103,13 @@ const LINK_ENDED_PAUSE_MS = 50;
  * one is seldom there at once (1 of 590 on the bench), and has as long as any other the next time. */
 const STILL_UP_MS = 4000;
 
+/** A connection refused within this was to a device that missed the start of it: 86 to 325 ms, 33 times of
+ * 33. One to a device that was off, or in its bootloader, was refused in the same words after 7.7 to 8.0 s,
+ * 22 times of 22. All in Chrome on Windows. */
+const REFUSED_SOON_MS = 2000;
+/** Those words. Chrome has others for a connection that the host cancelled by disconnecting the device. */
+const REFUSED = /connection attempt failed/i;
+
 /** A new link that is lost within this dropped as it opened. Those took about 100 ms. */
 const DROPS_AS_IT_OPENS_MS = 250;
 /** How many new links an attempt may lose, soon or late, before it fails. */
@@ -254,9 +261,15 @@ export class GattLink implements Link {
     const retryMs = this.options.retryMs ?? 3000;
     const openTimeoutMs = this.options.openTimeoutMs ?? 20000;
     const link = heldLink(this.gatt);
+    let failure: unknown;
     for (let attempt = 1; ; attempt++) {
       if (link.lettingGo) await link.lettingGo;
       if (this.closed) throw new Error("the link was closed while it opened");
+      // Another link has begun to open since the last attempt failed: the device is that one's.
+      if (attempt > 1 && link.user !== this) {
+        this.gaveUp = true;
+        throw failure;
+      }
       try {
         const attemptNo = ++this.attemptNo;
         link.user = this;
@@ -280,6 +293,7 @@ export class GattLink implements Link {
           else closeLink(this.gatt);
         }
         if (last) throw e;
+        failure = e;
         try {
           this.options.onRetry?.(e, attempt);
         } catch (retryError) {
@@ -421,14 +435,16 @@ export class GattLink implements Link {
     let lost = 0;
     for (;;) {
       const had = gatt.connected;
+      const asked = performance.now();
       let made: boolean;
       try {
         made = await within(this.connect(attemptNo), connectTimeoutMs, why);
       } catch (e) {
         // The old link has ended, and the device missed the start of the new one before the platform
-        // could say it was connected. That was over in 0.3 s, and the next one good: once is no failure.
+        // could say it was connected. The next one was good: once is no failure. A device that is not there is.
         const over = this.closed || attemptNo !== this.attemptNo || link.user !== this;
-        if (refused || over || e instanceof NotFoundInTime) throw e;
+        const missed = performance.now() - asked < REFUSED_SOON_MS && REFUSED.test(message(e));
+        if (refused || over || !missed) throw e;
         refused = true;
         await sleep(LINK_ENDED_PAUSE_MS);
         if (this.closed) throw new Error("the link was closed while it opened");

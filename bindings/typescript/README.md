@@ -266,9 +266,11 @@ that attempt fails (`GattDevice.letGoMs`), and the one after it goes on waiting.
 a link that had been up in the same way. After such a drop, a connection that is there at once has 3 s
 to find its services, not the attempt's 20 s, and is then let go of. A link that the page closed stays up
 as long, or is opened again by Windows, so a link opened soon after `close()` waits for its end too, and
-lets go of one still up after 4 s. If another link to the device begins to open during such a wait, that
-one has the connection, and the earlier `open()` fails and leaves it alone. A host that disconnects the
-device itself ends the wait, and `open()` fails without another attempt. Its rules
+lets go of one still up after 4 s. If the device misses the start of the connection after such a wait,
+which Chrome reports within 2 s, the same attempt makes one more; where the device is not there, which
+takes Chrome 8 s, it does not. If another link to the device begins to open during a wait or between two
+attempts, that one has the connection, and the earlier `open()` fails and leaves it alone. A host that
+disconnects the device itself ends the wait, and `open()` fails without another attempt. Its rules
 are the shared link's (`src/gatt.ts`, `GattLink` over a `GattDevice`, the package's `/gatt`), which React Native's
 `BlePlxLink` runs too (`react-native/`): `BleLink` is that link over Web Bluetooth.
 `ShimmerSession` opens the link and drives the protocol over it, each step a promise:

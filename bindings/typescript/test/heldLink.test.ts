@@ -83,7 +83,7 @@ function chromeOnWindows(settings: Settings = {}) {
   let goneAt = 0;
   let inRange = true;
   let back: (() => void)[] = [];
-  let refusals = 0;
+  const refusals: { afterMs: number; why: string }[] = [];
   const lost = () =>
     Object.assign(new Error("GATT Server is disconnected. Cannot retrieve services."), { name: "NetworkError" });
   const down = () => {
@@ -112,9 +112,10 @@ function chromeOnWindows(settings: Settings = {}) {
     async connect() {
       calls.push("connect");
       if (!inRange) await new Promise<void>((r) => back.push(r));
-      if (refusals > 0) {
-        refusals--;
-        throw Object.assign(new Error("Connection attempt failed."), { name: "NetworkError" });
+      const refusal = refusals.shift();
+      if (refusal) {
+        if (refusal.afterMs) await sleep(refusal.afterMs);
+        throw Object.assign(new Error(refusal.why), { name: "NetworkError" });
       }
       if (connected) return server;
       const ending = Date.now() < goneAt;
@@ -195,9 +196,10 @@ function chromeOnWindows(settings: Settings = {}) {
       goneAt = 0;
       linkEnds();
     },
-    /** Chrome refuses the next connection: the device missed the start of a new link. */
-    refuse() {
-      refusals++;
+    /** Chrome refuses the next connection, at once where the device missed the start of a new link, and after
+     * some 8 s where it is not there. */
+    refuse(afterMs = 0, why = "Connection attempt failed.") {
+      refusals.push({ afterMs, why });
     },
     comeBack() {
       inRange = true;
@@ -569,6 +571,33 @@ describe("a good link that is closed, in Chrome on Windows", () => {
     assert.deepEqual(calls, ["connect", "connect"]);
   });
 
+  // 86 to 325 ms where the device missed the start of the link, and 7.7 to 8.0 s where it was not there.
+  for (const [afterMs, again] of [[325, true], [1999, true], [2000, false], [7700, false]] as const) {
+    test(`and that has ended, is ${again ? "" : "not "}connected to again after a refusal that took ${afterMs} ms`, async () => {
+      const { device, first, refuse, calls } = await up();
+      await first.link.close();
+      await pass(10_000);
+      calls.length = 0;
+      refuse(afterMs);
+      const next = opening(device, { attempts: 1 });
+      await pass(afterMs + REOPEN_MS);
+      assert.equal(next.outcome(), again ? "open" : "Connection attempt failed.");
+      if (!again) assert.deepEqual(calls, ["connect"]);
+    });
+  }
+
+  test("and that has ended, is followed by no other connection where the host cancels one itself", async () => {
+    const { device, first, refuse, calls } = await up();
+    await first.link.close();
+    await pass(10_000);
+    calls.length = 0;
+    refuse(100, "The GATT connect attempt was cancelled.");
+    const next = opening(device, { attempts: 1 });
+    await pass(100 + REOPEN_MS);
+    assert.equal(next.outcome(), "The GATT connect attempt was cancelled.");
+    assert.deepEqual(calls, ["connect"]);
+  });
+
   test("elsewhere is not waited for", async () => {
     const { device, first, calls } = await up({}, "macOS");
     await first.link.close();
@@ -836,5 +865,40 @@ describe("a held link that was let go of, until Windows ends it", () => {
     await pass(1300);
     assert.equal(next.outcome(), "open");
     assert.equal(calls.some((c) => c.startsWith("disconnect")), false);
+  });
+});
+
+describe("a link between two attempts to open", () => {
+  for (const platform of ["Windows", "macOS"]) {
+    test(`leaves the device to another that begins to open meanwhile, on ${platform}`, async () => {
+      const { device, refuse, calls } = chromeOnWindows({ connectMs: 100, findMs: 500, elsewhere: platform !== "Windows" });
+      refuse();
+      const older = opening(device, { retryMs: 3000 }, platform);
+      await pass(1000);
+      assert.deepEqual(older.failed, ["Connection attempt failed."]);
+      const later = opening(device, { attempts: 1 }, platform);
+      await pass(600);
+      assert.equal(later.outcome(), "open");
+      await pass(5000);
+      assert.equal(older.outcome(), "Connection attempt failed.");
+      await older.link.close(); // as a host does with one that failed
+      await pass(100);
+      assert.equal(device.gatt!.connected, true);
+      assert.deepEqual(later.losses, []);
+      assert.equal(calls.filter((c) => c === "connect").length, 2);
+      await later.link.close();
+      assert.equal(device.gatt!.connected, false);
+    });
+  }
+
+  test("tries again where the one that began meanwhile was on another device", async () => {
+    const one = chromeOnWindows({ connectMs: 100, findMs: 500 });
+    const two = chromeOnWindows({ connectMs: 100, findMs: 500 });
+    one.refuse();
+    const older = opening(one.device, { retryMs: 3000 });
+    await pass(1000);
+    const other = opening(two.device, { attempts: 1 });
+    await pass(2000 + 600);
+    assert.deepEqual([older.outcome(), other.outcome()], ["open", "open"]);
   });
 });
