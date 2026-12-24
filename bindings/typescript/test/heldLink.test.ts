@@ -82,7 +82,7 @@ function chromeOnWindows(settings: Settings = {}) {
   let upAt = 0;
   let goneAt = 0;
   let inRange = true;
-  let back: (() => void)[] = [];
+  let back: { go: () => void; refuse: (e: Error) => void }[] = [];
   const refusals: { afterMs: number; why: string }[] = [];
   const lost = () =>
     Object.assign(new Error("GATT Server is disconnected. Cannot retrieve services."), { name: "NetworkError" });
@@ -111,7 +111,7 @@ function chromeOnWindows(settings: Settings = {}) {
     },
     async connect() {
       calls.push("connect");
-      if (!inRange) await new Promise<void>((r) => back.push(r));
+      if (!inRange) await new Promise<void>((go, refuse) => back.push({ go, refuse }));
       const refusal = refusals.shift();
       if (refusal) {
         if (refusal.afterMs) await sleep(refusal.afterMs);
@@ -135,7 +135,13 @@ function chromeOnWindows(settings: Settings = {}) {
     },
     disconnect() {
       calls.push(connected ? "disconnect" : "disconnect, ignored");
-      if (!connected) return;
+      if (!connected) {
+        // The page's calls are cancelled. Chrome goes on with its connection, which a later call joins.
+        for (const { refuse } of back.splice(0)) {
+          refuse(new DOMException("The GATT connect attempt was cancelled.", "AbortError"));
+        }
+        return;
+      }
       deaf = false;
       // One that is ending already ends no later for being closed again.
       const good = !held && goneAt <= Date.now() && !settings.elsewhere;
@@ -203,7 +209,13 @@ function chromeOnWindows(settings: Settings = {}) {
     },
     comeBack() {
       inRange = true;
-      for (const r of back.splice(0)) r();
+      for (const { go } of back.splice(0)) go();
+    },
+    /** Chrome gives up on its connection to a device that is not there, and refuses every call that waits. */
+    giveUp() {
+      for (const { refuse } of back.splice(0)) {
+        refuse(Object.assign(new Error("Connection attempt failed."), { name: "NetworkError" }));
+      }
     },
   };
 }
@@ -585,6 +597,45 @@ describe("a good link that is closed, in Chrome on Windows", () => {
       if (!again) assert.deepEqual(calls, ["connect"]);
     });
   }
+
+  // Chrome makes one connection to a device at a time, some 8 s to one that is not there: a call made meanwhile
+  // joins it, though the host has cancelled the one before, and is refused with it.
+  for (const closed of [true, false]) {
+    test(`and that has ended, is not connected to again after the refusal of a connection that ${closed ? "a link closed since" : "another link"} had asked for 7.8 s before`, async () => {
+      const { device, first, calls, leave, giveUp } = await up();
+      await first.link.close();
+      await pass(10_000);
+      leave();
+      calls.length = 0;
+      const older = opening(device, { attempts: 1 });
+      await pass(6500);
+      if (closed) await older.link.close();
+      await pass(500);
+      const next = opening(device, { attempts: 1 });
+      await pass(800);
+      giveUp();
+      await pass(100);
+      assert.equal(next.outcome(), "Connection attempt failed.");
+      assert.equal(calls.filter((c) => c === "connect").length, 2);
+    });
+  }
+
+  test("and that has ended, is connected to again after a refusal long after the host cancelled one", async () => {
+    const { device, first, leave, giveUp, comeBack } = await up();
+    await first.link.close();
+    await pass(10_000);
+    leave();
+    const older = opening(device, { attempts: 1 });
+    await pass(1000);
+    await older.link.close();
+    await pass(10_000);
+    const next = opening(device, { attempts: 1 });
+    await pass(300);
+    giveUp();
+    comeBack();
+    await pass(REOPEN_MS);
+    assert.equal(next.outcome(), "open");
+  });
 
   test("and that has ended, is followed by no other connection where the host cancels one itself", async () => {
     const { device, first, refuse, calls } = await up();

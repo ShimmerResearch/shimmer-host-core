@@ -109,6 +109,8 @@ const STILL_UP_MS = 4000;
 const REFUSED_SOON_MS = 2000;
 /** Those words. Chrome has others for a connection that the host cancelled by disconnecting the device. */
 const REFUSED = /connection attempt failed/i;
+/** The platform has given up on a connection by now, whichever link asked for it (`connectTo`). */
+const GIVEN_UP_MS = 10_000;
 
 /** A new link that is lost within this dropped as it opened. Those took about 100 ms. */
 const DROPS_AS_IT_OPENS_MS = 250;
@@ -142,6 +144,8 @@ interface HeldLink {
   letGoAt: number;
   /** The connection there is now was not there at once: the platform may have made a new link. */
   made: boolean;
+  /** When the platform was asked for the connection that it may still be making. */
+  askedAt: number | null;
 }
 
 /** By `GattDevice.lease`. */
@@ -158,10 +162,36 @@ function heldLink(gatt: GattDevice): HeldLink {
       ending: null,
       letGoAt: -Infinity,
       made: false,
+      askedAt: null,
     };
     heldLinks.set(gatt.lease, link);
   }
   return link;
+}
+
+/** The refusals that say a device missed the start of a connection, and not that it is not there. */
+const missed = new WeakSet<object>();
+
+/** Connects to the device: every connection asked for here goes through this. Chrome makes one at a time to
+ * a device, and a call made meanwhile joins it, and is refused when it is: so a refusal is timed from the
+ * first call. Disconnecting cancels the calls and not the connection, which a later call still joins: with a
+ * device that was off, one made 0.5 s after that was refused in 0.8 s, 7.8 s after the first. */
+async function connectTo(gatt: GattDevice): Promise<void> {
+  const link = heldLink(gatt);
+  const now = performance.now();
+  if (link.askedAt === null || now - link.askedAt > GIVEN_UP_MS) link.askedAt = now;
+  const { askedAt } = link;
+  const over = (): void => {
+    if (link.askedAt === askedAt) link.askedAt = null;
+  };
+  try {
+    await gatt.connect();
+    over();
+  } catch (e) {
+    if (!(e instanceof Error && e.name === "AbortError")) over();
+    if (e instanceof Error && REFUSED.test(e.message) && performance.now() - askedAt < REFUSED_SOON_MS) missed.add(e);
+    throw e;
+  }
 }
 
 /** Closes the host's side of the link, if it is up. The link itself can stay up in the platform for
@@ -392,7 +422,7 @@ export class GattLink implements Link {
       link.user === this && (attemptNo === this.attemptNo || this.closed || this.gaveUp);
     const disconnected = (async () => {
       for (let n = 0; n < LET_GO_TRIES && !gatt.connected && unused(); n++) {
-        await gatt.connect();
+        await connectTo(gatt);
         await sleep(LET_GO_HOLD_MS);
       }
       if (unused()) closeLink(gatt, "letGo");
@@ -435,7 +465,6 @@ export class GattLink implements Link {
     let lost = 0;
     for (;;) {
       const had = gatt.connected;
-      const asked = performance.now();
       let made: boolean;
       try {
         made = await within(this.connect(attemptNo), connectTimeoutMs, why);
@@ -443,8 +472,7 @@ export class GattLink implements Link {
         // The old link has ended, and the device missed the start of the new one before the platform
         // could say it was connected. The next one was good: once is no failure. A device that is not there is.
         const over = this.closed || attemptNo !== this.attemptNo || link.user !== this;
-        const missed = performance.now() - asked < REFUSED_SOON_MS && REFUSED.test(message(e));
-        if (refused || over || !missed) throw e;
+        if (refused || over || !missed.has(e as object)) throw e;
         refused = true;
         await sleep(LINK_ENDED_PAUSE_MS);
         if (this.closed) throw new Error("the link was closed while it opened");
@@ -531,7 +559,7 @@ export class GattLink implements Link {
   private async connect(attemptNo: number): Promise<boolean> {
     const { gatt } = this;
     const asked = performance.now();
-    await gatt.connect();
+    await connectTo(gatt);
     const made = performance.now() - asked >= AT_ONCE_MS;
     if (attemptNo === this.attemptNo) return made;
     // Connected after it was abandoned: with no later attempt to use the connection, let it go.
@@ -753,7 +781,7 @@ class GattUpdateChannel implements UpdateChannel {
     const current = (): boolean => generation === this.generation && !this.closed;
     const stale = (): UpdateChannelError => new UpdateChannelError("given up: a later attempt, or the update ended", true);
     try {
-      if (reconnect || !gatt.connected) await gatt.connect();
+      if (reconnect || !gatt.connected) await connectTo(gatt);
     } catch (e) {
       throw new UpdateChannelError(`connecting: ${message(e)}`, true);
     }
