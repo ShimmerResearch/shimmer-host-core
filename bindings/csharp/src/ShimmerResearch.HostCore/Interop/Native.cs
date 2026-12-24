@@ -14,7 +14,7 @@ namespace ShimmerResearch.HostCore.Interop
     public static class Abi
     {
         /// <summary>The ABI version this binding declares (SHIMMER_HOST_CORE_ABI_VERSION).</summary>
-        public const uint Version = 51;
+        public const uint Version = 53;
 
         public const int Ok = 0;
         public const int ErrorArgument = -1;
@@ -210,6 +210,46 @@ namespace ShimmerResearch.HostCore.Interop
         public const int VerisenseQuerySetTime = 3;
         public const int VerisenseQueryBleLinkParameters = 4;
         public const int VerisenseQueryBleLinkOptimisation = 5;
+        // from ABI 53
+        public const int VerisenseQueryPendingEvents = 6;
+        public const int VerisenseQueryEventLog = 7;
+        public const int VerisenseQueryRecordBufferDetails = 8;
+        public const int VerisenseQueryRwcSchedule = 9;
+        public const int VerisenseQueryFlashLookupTable = 10;
+
+        // A Verisense session's operations for production and service (ABI 53)
+        public const int EventVerisenseThroughput = 63;
+        public const int EventVerisenseHubFirmwareProgress = 64;
+        public const int EventVerisenseHubFirmwareVersion = 65;
+
+        public const int VerisenseOperationWriteProductionConfig = 6;
+        public const int VerisenseOperationHardwareTest = 7;
+        public const int VerisenseOperationEnterDfuMode = 8;
+        public const int VerisenseOperationThroughputTest = 9;
+        public const int VerisenseOperationUploadHubFirmware = 10;
+
+        public const int VerisenseDebugEraseOperationalConfig = 0x07;
+        public const int VerisenseDebugEraseProductionConfig = 0x08;
+        public const int VerisenseDebugClearPendingEvents = 0x09;
+        public const int VerisenseDebugEraseLoggedData = 0x0A;
+
+        public const int VerisenseLinkBle = 0;
+        public const int VerisenseLinkUsb = 1;
+
+        public const int VerisenseHardwareTestShortTermFlash1 = 0x01;
+        public const int VerisenseHardwareTestShortTermFlash2 = 0x02;
+        public const int VerisenseHardwareTestLongTermFlash = 0x03;
+        public const int VerisenseHardwareTestEeprom = 0x04;
+        public const int VerisenseHardwareTestAccel1 = 0x05;
+        public const int VerisenseHardwareTestBatteryVoltage = 0x06;
+        public const int VerisenseHardwareTestUsbPower = 0x07;
+        public const int VerisenseHardwareTestGyroAccel2 = 0x08;
+        public const int VerisenseHardwareTestPpg = 0x09;
+        public const int VerisenseHardwareTestBioz = 0x0B;
+        public const int VerisenseHardwareTestAll = 0xFF;
+
+        /// <summary>The longest a throughput test runs, in ms.</summary>
+        public const int VerisenseThroughputMaxDurationMs = 60000;
 
         public const int ButtonModeLegacy = 0;
         public const int ButtonModeDisabled = 1;
@@ -776,6 +816,8 @@ namespace ShimmerResearch.HostCore.Interop
         [DllImport(Lib)] public static extern VerisenseMessagesHandle shimmer_host_core_verisense_new();
         [DllImport(Lib)] public static extern void shimmer_host_core_verisense_free(IntPtr messages);
         [DllImport(Lib)] public static extern int shimmer_host_core_verisense_request(VerisenseMessagesHandle m, int request, long timeMs, byte[]? data, uint len);
+        // A production configuration built from its fields (ABI 53), which request_bytes gives
+        [DllImport(Lib)] public static extern int shimmer_host_core_verisense_build_production_config(VerisenseMessagesHandle m, byte[] verisenseId, uint hardwareMajor, uint hardwareMinor, uint hardwareInternal, uint firmwareMajor, uint firmwareMinor, uint firmwareInternal, byte[]? passkeyId, byte[]? passkey, byte[]? advertisingNamePrefix, int dfuEnabled);
         [DllImport(Lib)] public static extern byte* shimmer_host_core_verisense_request_bytes(VerisenseMessagesHandle m, out uint len);
         [DllImport(Lib)] public static extern int shimmer_host_core_verisense_receive(VerisenseMessagesHandle m, byte[] data, uint len);
         [DllImport(Lib)] public static extern int shimmer_host_core_verisense_reset(VerisenseMessagesHandle m);
@@ -1126,6 +1168,14 @@ namespace ShimmerResearch.HostCore.Interop
         [DllImport(Lib)] public static extern int shimmer_host_core_verisense_session_max86xxx_led_test(VerisenseSessionHandle s, uint start, ulong monotonicMs);
         [DllImport(Lib)] public static extern int shimmer_host_core_verisense_session_debug_command(VerisenseSessionHandle s, uint command, uint arg0, uint arg1, ulong monotonicMs);
         [DllImport(Lib)] public static extern int shimmer_host_core_verisense_session_run_factory_test_report(VerisenseSessionHandle s, uint hardwareMajor, uint hardwareMinor, uint hardwareInternal, uint suite, ulong quietMs, ulong monotonicMs);
+
+        // A Verisense session's operations for production and service (ABI 53)
+        [DllImport(Lib)] public static extern int shimmer_host_core_verisense_session_stop_factory_test_report(VerisenseSessionHandle s, ulong monotonicMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_verisense_session_write_production_config(VerisenseSessionHandle s, byte[] data, uint len, ulong monotonicMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_verisense_session_run_hardware_test(VerisenseSessionHandle s, uint test, uint hardwareMajor, uint hardwareMinor, uint hardwareInternal, ulong monotonicMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_verisense_session_enter_dfu_mode(VerisenseSessionHandle s, uint link, ulong monotonicMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_verisense_session_run_throughput_test(VerisenseSessionHandle s, uint durationMs, ulong monotonicMs);
+        [DllImport(Lib)] public static extern int shimmer_host_core_verisense_session_upload_hub_firmware(VerisenseSessionHandle s, byte[] data, uint len, uint link, ulong monotonicMs);
 
         // A Verisense session's queries (ABI 51)
         [DllImport(Lib)] public static extern int shimmer_host_core_verisense_session_query(VerisenseSessionHandle s, uint query, long timeMs, ulong monotonicMs);

@@ -1279,8 +1279,12 @@ namespace ShimmerResearch.HostCore.Tests
         // --- Verisense session traces --------------------------------------------------------------
 
         private static readonly string[] VerisenseCauses = { "timeout", "linklost", "unexpectedreply", "refused" };
-        /// <summary>A session's queries (C ABI 51) by the traces' names: the test's own table, not the binding's names.</summary>
-        private static readonly string[] VerisenseQueries = { "status", "status2", "time", "set_time", "ble_link_parameters", "ble_link_optimisation" };
+        /// <summary>A session's queries (C ABI 51, the last five 53) by the traces' names: the test's own table, not the binding's names.</summary>
+        private static readonly string[] VerisenseQueries =
+        {
+            "status", "status2", "time", "set_time", "ble_link_parameters", "ble_link_optimisation",
+            "pending_events", "event_log", "record_buffer_details", "rwc_schedule", "flash_lookup_table",
+        };
 
         private static string Number(double v) => v.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
@@ -1357,13 +1361,29 @@ namespace ShimmerResearch.HostCore.Tests
                         break;
                     case VerisenseEventKind.OperationResult:
                     {
-                        // A debug command by its own name; the others by the operation's, with no command.
+                        // A debug command by its own name, a hardware test by its number; the others by the
+                        // operation's, with neither.
                         var operation = e.Operation!.Value;
                         Assert.Equal(operation == VerisenseOperation.DebugCommand, e.DebugCommand != null);
-                        var name = operation == VerisenseOperation.DebugCommand ? e.DebugCommand!.Value.Name() : operation.Name();
+                        Assert.Equal(operation == VerisenseOperation.HardwareTest, e.HardwareTest != null);
+                        var name = operation switch
+                        {
+                            VerisenseOperation.DebugCommand => e.DebugCommand!.Value.Name(),
+                            VerisenseOperation.HardwareTest => $"{operation.Name()}_{(int)e.HardwareTest!.Value}",
+                            _ => operation.Name(),
+                        };
                         lines.Add($"event\toperation\t{name}\t{(e.Complete ? 1 : 0)}\t{e.Text}");
                         break;
                     }
+                    // The three of C ABI 53.
+                    case VerisenseEventKind.Throughput:
+                    {
+                        var t = e.Throughput!;
+                        lines.Add($"event\tthroughput\t{Bits(new[] { t.Bytes, t.Chunks, t.ElapsedMs, t.BytesPerSecond })}");
+                        break;
+                    }
+                    case VerisenseEventKind.HubFirmwareProgress: lines.Add($"event\thubfirmwareprogress\t{e.Page}\t{e.Pages}"); break;
+                    case VerisenseEventKind.HubFirmwareVersion: lines.Add($"event\thubfirmwareversion\t{e.Text}"); break;
                     case VerisenseEventKind.QueryResult:
                     {
                         // Its bytes are there only where the device answered.
@@ -1423,6 +1443,14 @@ namespace ShimmerResearch.HostCore.Tests
                                 : s.RunFactoryTestReport(N(3), N(4), N(5), N(6), quietMs, T()));
                             break;
                         }
+                        case "stopfactorytestreport": got = VerisenseLines(s, s.StopFactoryTestReport(T())); break;
+                        case "writeproductionconfig": got = VerisenseLines(s, s.WriteProductionConfig(FromHex(f[3]), T())); break;
+                        case "hardwaretest":
+                            got = VerisenseLines(s, s.RunHardwareTest((VerisenseHardwareTest)int.Parse(f[3]), int.Parse(f[4]), int.Parse(f[5]), int.Parse(f[6]), T()));
+                            break;
+                        case "enterdfumode": got = VerisenseLines(s, s.EnterDfuMode((VerisenseLink)int.Parse(f[3]), T())); break;
+                        case "throughputtest": got = VerisenseLines(s, s.RunThroughputTest(int.Parse(f[3]), T())); break;
+                        case "uploadhubfirmware": got = VerisenseLines(s, s.UploadHubFirmware(FromHex(f[4]), (VerisenseLink)int.Parse(f[3]), T())); break;
                         case "query":
                             got = VerisenseLines(s, f[3] == "set_time"
                                 ? s.SetTime(long.Parse(f[4]), T())

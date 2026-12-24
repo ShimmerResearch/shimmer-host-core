@@ -29,12 +29,17 @@ namespace ShimmerResearch.HostCore.Tests
         [Fact]
         public void TheQueriesCodesAndNamesAreTheLibrarys()
         {
-            Assert.Equal(51u, Abi.Version);
+            Assert.Equal(53u, Abi.Version);
             Assert.Equal(Abi.Version, Library.AbiVersion);
             var header = File.ReadAllText(Path.Combine(TraceReplayTests.Root, "include", "shimmer_host_core.h"));
             int Defined(string name) => int.Parse(Regex.Match(header, $@"^#define {name} (\d+)", RegexOptions.Multiline).Groups[1].Value);
             Assert.Equal((int)VerisenseEventKind.QueryResult, Defined("SHIMMER_EVENT_VERISENSE_QUERY_RESULT"));
-            var names = new[] { "status", "status2", "time", "set_time", "ble_link_parameters", "ble_link_optimisation" };
+            var names = new[]
+            {
+                "status", "status2", "time", "set_time", "ble_link_parameters", "ble_link_optimisation",
+                // from C ABI 53
+                "pending_events", "event_log", "record_buffer_details", "rwc_schedule", "flash_lookup_table",
+            };
             var queries = Enum.GetValues<VerisenseQuery>();
             Assert.Equal(names, queries.Select(q => q.Name()));
             foreach (var q in queries) Assert.Equal((int)q, Defined("SHIMMER_VERISENSE_QUERY_" + q.Name().ToUpperInvariant()));
@@ -72,7 +77,7 @@ namespace ShimmerResearch.HostCore.Tests
         {
             using var s = new VerisenseSession();
             Assert.Throws<ArgumentException>(() => s.Query(VerisenseQuery.SetTime, 0));
-            Assert.Throws<ShimmerLibraryException>(() => s.Query((VerisenseQuery)6, 0));
+            Assert.Throws<ShimmerLibraryException>(() => s.Query((VerisenseQuery)11, 0));
             Assert.Throws<ShimmerLibraryException>(() => s.Query((VerisenseQuery)(-1), 0));
             Assert.Equal(State.Disconnected, s.State);
             // Before the bootstrap a query is out of place: the session fails, as for any call.

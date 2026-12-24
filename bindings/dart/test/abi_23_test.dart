@@ -70,6 +70,12 @@ void main() {
         (3, 'stop_ppg_led_test'),
         (4, 'debug_command'),
         (5, 'factory_test_report'),
+        // from C ABI 53
+        (6, 'write_production_config'),
+        (7, 'hardware_test'),
+        (8, 'enter_dfu_mode'),
+        (9, 'throughput_test'),
+        (10, 'upload_hub_firmware'),
       ]);
       expect(VerisensePpgLedTestFailure.values.map((f) => (f.code, f.libraryName)), [
         (0, 'ppg-comms'),

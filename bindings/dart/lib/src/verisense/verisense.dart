@@ -171,6 +171,57 @@ final class VerisenseMessages implements Finalizable {
   /// WRITE_PRODUCTION_CONFIG: 11 to 56 bytes.
   Uint8List writeProductionConfig(List<int> config) => _build(VerisenseRequest.writeProductionConfig, 0, config);
 
+  /// A production configuration to write (C ABI 53), all 56 bytes, for [writeProductionConfig] or
+  /// `VerisenseSession.writeProductionConfig`: the ID's 12 hex digits; the hardware and firmware versions
+  /// (0 to 255, the internal ones to 65535); the passkey ID (2 characters), the passkey (6 digits) and the
+  /// advertising name's prefix (up to 32 characters), each null or empty where it is not to be set; and
+  /// whether its BLE DFU service is on at boot. The device reports its own firmware version whatever is
+  /// written. Throws [Refused] with why for an ID that is not 12 hex digits, or a text that does not fit
+  /// its field, and [InvalidArgument] for a number out of its range.
+  Uint8List buildProductionConfig(
+    String verisenseId, {
+    required int hardwareMajor,
+    required int hardwareMinor,
+    required int hardwareInternal,
+    required int firmwareMajor,
+    required int firmwareMinor,
+    required int firmwareInternal,
+    String? passkeyId,
+    String? passkey,
+    String? advertisingNamePrefix,
+    bool dfuEnabled = true,
+  }) {
+    final m = _handle;
+    final hardware = [hardwareMajor, hardwareMinor, hardwareInternal];
+    final firmware = [firmwareMajor, firmwareMinor, firmwareInternal];
+    final what =
+        'versions of 0 to 255, 0 to 255 and 0 to 65535; not hardware ${hardware.join(', ')} and firmware '
+        '${firmware.join(', ')}';
+    // One the C ABI's 32-bit field would not carry as it is.
+    if ([...hardware, ...firmware].any((n) => n < 0 || n > 0xFFFFFFFF)) throw InvalidArgument(what);
+    return using((a) {
+      Pointer<Char> optional(String? text) => text == null ? nullptr : stringIn(a, text);
+      final code = shimmer_host_core_verisense_build_production_config(
+        m,
+        stringIn(a, verisenseId),
+        hardwareMajor,
+        hardwareMinor,
+        hardwareInternal,
+        firmwareMajor,
+        firmwareMinor,
+        firmwareInternal,
+        optional(passkeyId),
+        optional(passkey),
+        optional(advertisingNamePrefix),
+        dfuEnabled ? 1 : 0,
+      );
+      if (code == SHIMMER_ERROR_ARGUMENT) throw InvalidArgument(what);
+      _check(code);
+      final count = a<Uint32>();
+      return bytesOf(shimmer_host_core_verisense_request_bytes(m, count), count.value);
+    });
+  }
+
   /// WRITE_OPERATIONAL_CONFIG: 50 bytes or more.
   Uint8List writeOperationalConfig(List<int> config) => _build(VerisenseRequest.writeOperationalConfig, 0, config);
 

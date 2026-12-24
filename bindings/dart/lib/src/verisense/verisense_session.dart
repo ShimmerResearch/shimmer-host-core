@@ -1,9 +1,9 @@
 // A Verisense on one link, and its firmware update (C ABI 20): the session the core runs (its
 // bootstrap, streaming, the operational configuration's write and the logged data's transfer, and
 // from C ABI 23 its operations: the calibration blob, the PPG LED test, the debug commands and the
-// factory test report, and from C ABI 51 its queries: the device's status, its clock and its BLE
-// link's parameters), the retries of a connection, Nordic's Secure DFU against its bootloader, and
-// the attempts at it.
+// factory test report, from C ABI 51 its queries: the device's status, its clock and its BLE link's
+// parameters, and from C ABI 53 its operations for production and service), the retries of a
+// connection, Nordic's Secure DFU against its bootloader, and the attempts at it.
 
 import 'dart:ffi';
 import 'dart:typed_data';
@@ -58,13 +58,69 @@ enum VerisenseOperation {
 
   /// Which one, [VerisenseOperationResult.command].
   debugCommand(SHIMMER_VERISENSE_OPERATION_DEBUG_COMMAND, 'debug_command'),
-  factoryTestReport(SHIMMER_VERISENSE_OPERATION_FACTORY_TEST_REPORT, 'factory_test_report');
+  factoryTestReport(SHIMMER_VERISENSE_OPERATION_FACTORY_TEST_REPORT, 'factory_test_report'),
+
+  /// From C ABI 53, as those below.
+  writeProductionConfig(SHIMMER_VERISENSE_OPERATION_WRITE_PRODUCTION_CONFIG, 'write_production_config'),
+
+  /// Complete if it passed. Which one, [VerisenseOperationResult.test].
+  hardwareTest(SHIMMER_VERISENSE_OPERATION_HARDWARE_TEST, 'hardware_test'),
+  enterDfuMode(SHIMMER_VERISENSE_OPERATION_ENTER_DFU_MODE, 'enter_dfu_mode'),
+  throughputTest(SHIMMER_VERISENSE_OPERATION_THROUGHPUT_TEST, 'throughput_test'),
+  uploadHubFirmware(SHIMMER_VERISENSE_OPERATION_UPLOAD_HUB_FIRMWARE, 'upload_hub_firmware');
 
   const VerisenseOperation(this.code, this.libraryName);
   final int code;
   final String libraryName;
 
   static VerisenseOperation? fromCode(int code) => values.where((o) => o.code == code).firstOrNull;
+}
+
+/// The link a [VerisenseSession] runs over (C ABI 53; SHIMMER_VERISENSE_LINK_*).
+enum VerisenseLink {
+  ble(SHIMMER_VERISENSE_LINK_BLE),
+  usb(SHIMMER_VERISENSE_LINK_USB);
+
+  const VerisenseLink(this.code);
+  final int code;
+}
+
+/// A single hardware test [VerisenseSession.runHardwareTest] runs (C ABI 53): its code, the firmware's
+/// own number (SHIMMER_VERISENSE_HARDWARE_TEST_*), and its name in the library's words. [longTermFlash],
+/// and so [all], erases a block of the logged data.
+enum VerisenseHardwareTest {
+  shortTermFlash1(SHIMMER_VERISENSE_HARDWARE_TEST_SHORT_TERM_FLASH_1, 'short_term_flash_1'),
+  shortTermFlash2(SHIMMER_VERISENSE_HARDWARE_TEST_SHORT_TERM_FLASH_2, 'short_term_flash_2'),
+
+  /// The flash the logged data is kept in. It erases a block of it, with whatever was logged there.
+  longTermFlash(SHIMMER_VERISENSE_HARDWARE_TEST_LONG_TERM_FLASH, 'long_term_flash'),
+  eeprom(SHIMMER_VERISENSE_HARDWARE_TEST_EEPROM, 'eeprom'),
+
+  /// The LIS2DW12.
+  accel1(SHIMMER_VERISENSE_HARDWARE_TEST_ACCEL1, 'accel1'),
+  batteryVoltage(SHIMMER_VERISENSE_HARDWARE_TEST_BATTERY_VOLTAGE, 'battery_voltage'),
+
+  /// Fails on a unit not plugged in.
+  usbPower(SHIMMER_VERISENSE_HARDWARE_TEST_USB_POWER, 'usb_power'),
+
+  /// The LSM6DS3.
+  gyroAccel2(SHIMMER_VERISENSE_HARDWARE_TEST_GYRO_ACCEL2, 'gyro_accel2'),
+
+  /// The MAX86xxx.
+  ppg(SHIMMER_VERISENSE_HARDWARE_TEST_PPG, 'ppg'),
+
+  /// The MAX30002.
+  bioz(SHIMMER_VERISENSE_HARDWARE_TEST_BIOZ, 'bioz'),
+
+  /// Each in turn, to the first that fails. [longTermFlash] is among them, so it erases a block of the
+  /// logged data.
+  all(SHIMMER_VERISENSE_HARDWARE_TEST_ALL, 'all');
+
+  const VerisenseHardwareTest(this.code, this.libraryName);
+  final int code;
+  final String libraryName;
+
+  static VerisenseHardwareTest? fromCode(int code) => values.where((t) => t.code == code).firstOrNull;
 }
 
 /// What [VerisenseSession.query] asks the device for (C ABI 51; SHIMMER_VERISENSE_QUERY_*), with its
@@ -92,7 +148,24 @@ enum VerisenseQuery {
 
   /// Asks the device to speed the BLE link up: answered with the parameters as they still are and what
   /// was asked for, so read them again for what the link then has. Sent as [bleLinkParameters] is.
-  bleLinkOptimisation(SHIMMER_VERISENSE_QUERY_BLE_LINK_OPTIMISATION, 'ble_link_optimisation');
+  bleLinkOptimisation(SHIMMER_VERISENSE_QUERY_BLE_LINK_OPTIMISATION, 'ble_link_optimisation'),
+
+  /// Which properties the device has news of (`VerisensePayloadKind.pendingEvents`). From C ABI 53, as
+  /// those below.
+  pendingEvents(SHIMMER_VERISENSE_QUERY_PENDING_EVENTS, 'pending_events'),
+
+  /// The event log (`VerisensePayloadKind.eventLog`). Reading it empties it on the device.
+  eventLog(SHIMMER_VERISENSE_QUERY_EVENT_LOG, 'event_log'),
+
+  /// The state of the buffers the device records into (`VerisensePayloadKind.recordBufferDetails`).
+  recordBufferDetails(SHIMMER_VERISENSE_QUERY_RECORD_BUFFER_DETAILS, 'record_buffer_details'),
+
+  /// The device's clock and the wake-ups scheduled on it (`VerisensePayloadKind.rwcSchedule`).
+  rwcSchedule(SHIMMER_VERISENSE_QUERY_RWC_SCHEDULE, 'rwc_schedule'),
+
+  /// The flash's banks and what each holds (`VerisensePayloadKind.flashLookupTable`): up to 50 KB,
+  /// waited for 30 s.
+  flashLookupTable(SHIMMER_VERISENSE_QUERY_FLASH_LOOKUP_TABLE, 'flash_lookup_table');
 
   const VerisenseQuery(this.code, this.libraryName);
   final int code;
@@ -107,8 +180,7 @@ enum VerisenseDebugCommand {
   /// Refused by the firmware, whose handler is disabled: there for completeness.
   eraseFlashLookupTable(SHIMMER_VERISENSE_DEBUG_ERASE_FLASH_LOOKUP_TABLE, 'erase_flash_lookup_table'),
 
-  /// Refused by the firmware, whose handler is disabled: WRITE_ERASE_LOGGED_DATA is the erase it
-  /// runs.
+  /// Refused by the firmware, whose handler is disabled: [eraseLoggedData] is the erase it runs.
   eraseLongTermFlash(SHIMMER_VERISENSE_DEBUG_ERASE_LONG_TERM_FLASH, 'erase_long_term_flash'),
 
   /// Refused by the firmware, which has no handler for it.
@@ -116,6 +188,19 @@ enum VerisenseDebugCommand {
 
   /// Refused by the firmware, which has no handler for it.
   eraseShortTermFlash2(SHIMMER_VERISENSE_DEBUG_ERASE_SHORT_TERM_FLASH_2, 'erase_short_term_flash_2'),
+
+  /// Erases the operational configuration (C ABI 53): the device records nothing until one is written.
+  eraseOperationalConfig(SHIMMER_VERISENSE_DEBUG_ERASE_OPERATIONAL_CONFIG, 'erase_operational_config'),
+
+  /// Erases the production configuration (C ABI 53): the unit has no ID, board version, Bluetooth name or
+  /// passkey until one is written. It resets when the link next closes.
+  eraseProductionConfig(SHIMMER_VERISENSE_DEBUG_ERASE_PRODUCTION_CONFIG, 'erase_production_config'),
+
+  /// Erases the pending events (C ABI 53).
+  clearPendingEvents(SHIMMER_VERISENSE_DEBUG_CLEAR_PENDING_EVENTS, 'clear_pending_events'),
+
+  /// Erases all the logged data, for good (C ABI 53): ACKed once it is done, waited for 60 s.
+  eraseLoggedData(SHIMMER_VERISENSE_DEBUG_ERASE_LOGGED_DATA, 'erase_logged_data'),
 
   /// Erases all the logged data, and is answered with the test lookup table; only firmware built
   /// with the table runs it.
@@ -171,8 +256,8 @@ enum VerisensePpgLedTestFailure {
   static VerisensePpgLedTestFailure? fromCode(int code) => values.where((f) => f.code == code).firstOrNull;
 }
 
-/// A write a [VerisenseSession] asks for: with response (a stream's stop, acknowledged at the ATT
-/// layer) or without.
+/// A write a [VerisenseSession] asks for: with response (a stream's stop and the algorithm hub's
+/// firmware, acknowledged at the ATT layer) or without.
 final class VerisenseWrite {
   const VerisenseWrite(this.bytes, {required this.withResponse});
   final Uint8List bytes;
@@ -236,7 +321,7 @@ final class VerisenseFactoryTestReport {
 
   /// COMPLETE once its TEST END line came; REFUSED for a NACK (the firmware runs no test while a
   /// sensor records or streams); UNANSWERED for a start never ACKed; INCOMPLETE once given up after
-  /// the quiet period; LINK_LOST with what came.
+  /// the quiet period, or stopped by the host (C ABI 53); LINK_LOST with what came.
   final FactoryTestOutcome outcome;
 
   /// The report as far as it came, every FACTORY_TEST_REPORT_TEXT joined, to read with
@@ -248,15 +333,42 @@ final class VerisenseFactoryTestReport {
 /// ([Event.verisenseOperationResult], C ABI 23). Every operation ends with exactly one, the state
 /// left as it was.
 final class VerisenseOperationResult {
-  const VerisenseOperationResult(this.operation, this.command, this.complete, this.message);
+  const VerisenseOperationResult(this.operation, this.command, this.complete, this.message, {this.test});
   final VerisenseOperation operation;
 
   /// For a debug command, which one; null for the other operations.
   final VerisenseDebugCommand? command;
+
+  /// For a hardware test (C ABI 53), which one; null for the other operations.
+  final VerisenseHardwareTest? test;
   final bool complete;
 
   /// What happened, or why not.
   final String message;
+}
+
+/// What a throughput test measured: VERISENSE_THROUGHPUT's ([Event.verisenseThroughput], C ABI 53),
+/// before the test's result.
+final class VerisenseThroughput {
+  const VerisenseThroughput(this.bytes, this.chunks, this.elapsedMs, this.bytesPerSecond);
+  final int bytes;
+
+  /// The chunks they came in, as the link gave them.
+  final int chunks;
+
+  /// From the first chunk to the last.
+  final int elapsedMs;
+  final double bytesPerSecond;
+}
+
+/// The algorithm hub took a page of its firmware: VERISENSE_HUB_FIRMWARE_PROGRESS's
+/// ([Event.verisenseHubFirmwareProgress], C ABI 53).
+final class VerisenseHubFirmwareProgress {
+  const VerisenseHubFirmwareProgress(this.page, this.pages);
+
+  /// The page taken, from 1, of [pages].
+  final int page;
+  final int pages;
 }
 
 /// How a [VerisenseSession] query ended: VERISENSE_QUERY_RESULT's ([Event.verisenseQueryResult],
@@ -310,9 +422,15 @@ final _sessionFinalizer = NativeFinalizer(
 /// result, after the session's own events of the same call. Another call while one runs, or one out
 /// of READY, fails the session, as any call out of place does.
 ///
+/// So do the operations for production and service (C ABI 53), for a bench or a service tool:
+/// [writeProductionConfig], [runHardwareTest], [enterDfuMode], [runThroughputTest] and
+/// [uploadHubFirmware]; [stopFactoryTestReport] stops the report under way. Several change or erase what
+/// the unit holds: ask the user first.
+///
 /// And from READY, one at a time with the operations, [query] asks the device for what it answers at
-/// once (C ABI 51): its status, its clock, its BLE link's parameters; [setTime] sets its clock. Each
-/// ends with one VERISENSE_QUERY_RESULT ([Event.verisenseQueryResult]), the state left as it was.
+/// once (C ABI 51): its status, its clock, its BLE link's parameters, and from C ABI 53 its pending
+/// events and debug reads; [setTime] sets its clock. Each ends with one VERISENSE_QUERY_RESULT
+/// ([Event.verisenseQueryResult]), the state left as it was.
 ///
 /// One object serves one link, from one isolate. Its native memory is freed by [dispose], or when
 /// it is garbage collected.
@@ -411,7 +529,8 @@ final class VerisenseSession implements Finalizable {
   VerisenseOutput max86xxxLedTest(bool start, {int? monotonicMs}) =>
       _call(monotonicMs, (s, m) => shimmer_host_core_verisense_session_max86xxx_led_test(s, start ? 1 : 0, m));
 
-  /// Sends a debug command (FW_DEBUG), from READY (C ABI 23), waited for 3 s: complete on its ACK,
+  /// Sends a debug command (FW_DEBUG), from READY (C ABI 23), waited for 3 s
+  /// ([VerisenseDebugCommand.eraseLoggedData] for 60 s): complete on its ACK,
   /// or for the two the device answers, on its reply, a VERISENSE_DEBUG_REPLY
   /// ([Event.verisenseDebugReply]) first; the payload CRC check's then a VERISENSE_PAYLOAD_CRC_ERRORS
   /// ([Event.verisensePayloadCrcErrors]). [arg0] is the LED test's LED (0 to 255) or the power
@@ -466,9 +585,100 @@ final class VerisenseSession implements Finalizable {
     );
   }
 
+  /// Stops the factory test report under way (C ABI 53): the device told to stop, then, once it is
+  /// quiet, the report as far as it came (VERISENSE_FACTORY_TEST_REPORT, INCOMPLETE) and the result, not
+  /// complete. Nothing is done where no report is under way, as one can end of itself just before a host
+  /// stops it.
+  VerisenseOutput stopFactoryTestReport({int? monotonicMs}) =>
+      _call(monotonicMs, (s, m) => shimmer_host_core_verisense_session_stop_factory_test_report(s, m));
+
+  /// Writes the production configuration, the unit's identity, from READY (C ABI 53): 11 to 56 bytes
+  /// (`VerisenseMessages.buildProductionConfig` builds one), its ACK waited for 3 s. The device resets when
+  /// the link next closes, and reports its own firmware version whatever is written. A configuration read
+  /// from a device gives a passkey that is set as six zero bytes, so one written back would leave a unit
+  /// that nobody can pair with: it is not sent, the result saying why, until its passkey is six digits, or
+  /// 0xFF for none.
+  VerisenseOutput writeProductionConfig(List<int> config, {int? monotonicMs}) => _call(
+    monotonicMs,
+    (s, m) => using(
+      (a) => shimmer_host_core_verisense_session_write_production_config(s, bytesIn(a, config), config.length, m),
+    ),
+  );
+
+  /// Runs one of the firmware's single hardware tests, from READY (C ABI 53), for the board whose hardware
+  /// version is given, the device's own: complete if it passed, answered once the test is over and waited
+  /// for 30 s. A NACK is a failure or a refusal, which the firmware answers alike while a sensor records or
+  /// streams. [VerisenseHardwareTest.longTermFlash], and so [VerisenseHardwareTest.all], erases a block of
+  /// the logged data. The factory test report tests more, and says what it found. Throws [InvalidArgument]
+  /// for a hardware major or minor over 255, or an internal version over 65535.
+  VerisenseOutput runHardwareTest(
+    VerisenseHardwareTest test,
+    int hardwareMajor,
+    int hardwareMinor,
+    int hardwareInternal, {
+    int? monotonicMs,
+  }) {
+    final what =
+        'a hardware version of 0 to 255, 0 to 255 and 0 to 65535; not $hardwareMajor, $hardwareMinor and '
+        '$hardwareInternal';
+    _fits([hardwareMajor, hardwareMinor, hardwareInternal], what);
+    return _call(
+      monotonicMs,
+      (s, m) => shimmer_host_core_verisense_session_run_hardware_test(
+        s,
+        test.code,
+        hardwareMajor,
+        hardwareMinor,
+        hardwareInternal,
+        m,
+      ),
+      argument: what,
+    );
+  }
+
+  /// Asks the device to take a firmware update, from READY (C ABI 53), over the [link] the session runs
+  /// on: complete on its ACK. Over BLE its DFU service is there from the next connection; over USB it
+  /// restarts in its bootloader about 300 ms later, as another USB device, and this link goes. The update
+  /// is then a [VerisenseDfu]'s.
+  VerisenseOutput enterDfuMode(VerisenseLink link, {int? monotonicMs}) =>
+      _call(monotonicMs, (s, m) => shimmer_host_core_verisense_session_enter_dfu_mode(s, link.code, m));
+
+  /// The longest a throughput test runs, in ms.
+  static const throughputMaxDurationMs = SHIMMER_VERISENSE_THROUGHPUT_MAX_DURATION_MS;
+
+  /// Has the device send dummy data for [durationMs], 1 to [throughputMaxDurationMs], from READY (C ABI
+  /// 53), and counts it: a VERISENSE_THROUGHPUT ([Event.verisenseThroughput]), then the result, once the
+  /// link has been quiet for a second after the time asked for. 0 or a longer time is not sent, the result
+  /// saying so. Throws [InvalidArgument] for a duration under 0 or over 65535.
+  VerisenseOutput runThroughputTest(int durationMs, {int? monotonicMs}) {
+    final what = 'a duration of 0 to 65535 ms; not $durationMs';
+    _fits([durationMs], what);
+    return _call(
+      monotonicMs,
+      (s, m) => shimmer_host_core_verisense_session_run_throughput_test(s, durationMs, m),
+      argument: what,
+    );
+  }
+
+  /// Gives a Pulse+'s algorithm hub a new application, [image] a .msbl file, from READY (C ABI 53), over
+  /// the [link] the session runs on: a VERISENSE_HUB_FIRMWARE_PROGRESS
+  /// ([Event.verisenseHubFirmwareProgress]) as it takes each page, a VERISENSE_HUB_FIRMWARE_VERSION
+  /// ([Event.verisenseHubFirmwareVersion]) once it runs, then the result. A page refused, or not answered
+  /// in 30 s, is sent again, up to 5 times. The hub's application is erased at the start, so an upload that
+  /// does not finish leaves the unit without PPG and heart rate until one does. Not sent, the result saying
+  /// why: a file that is not the hub's, a board known to have no hub, and over USB unless the device reports
+  /// firmware v2.02.001 or later. Its writes are made with response, in order.
+  VerisenseOutput uploadHubFirmware(List<int> image, VerisenseLink link, {int? monotonicMs}) => _call(
+    monotonicMs,
+    (s, m) => using(
+      (a) => shimmer_host_core_verisense_session_upload_hub_firmware(s, bytesIn(a, image), image.length, link.code, m),
+    ),
+  );
+
   /// Asks the device for what it answers at once, from READY (C ABI 51): one VERISENSE_QUERY_RESULT
-  /// ([Event.verisenseQueryResult]), on its reply, on a NACK, or with nothing for 3 s. Throws
-  /// [InvalidArgument] for [VerisenseQuery.setTime], which takes a time: [setTime].
+  /// ([Event.verisenseQueryResult]), on its reply, on a NACK, or with nothing for 3 s (30 s for
+  /// [VerisenseQuery.flashLookupTable]). Throws [InvalidArgument] for [VerisenseQuery.setTime], which
+  /// takes a time: [setTime].
   VerisenseOutput query(VerisenseQuery query, {int? monotonicMs}) {
     if (query == VerisenseQuery.setTime) {
       throw const InvalidArgument('a clock is set with setTime, which takes the time');
@@ -1086,9 +1296,26 @@ extension VerisenseEvent on Event {
     if (type != EventType.verisenseOperationResult || values.length < 3) return null;
     final operation = VerisenseOperation.fromCode(values[0].toInt());
     if (operation == null) return null;
-    final command = values[2] < 0 ? null : VerisenseDebugCommand.fromCode(values[2].toInt());
-    return VerisenseOperationResult(operation, command, values[1] == 1, message ?? '');
+    // The third value is the operation's own: a debug command, a hardware test, or -1.
+    final own = values[2].toInt();
+    final command = operation == VerisenseOperation.debugCommand ? VerisenseDebugCommand.fromCode(own) : null;
+    final test = operation == VerisenseOperation.hardwareTest ? VerisenseHardwareTest.fromCode(own) : null;
+    return VerisenseOperationResult(operation, command, values[1] == 1, message ?? '', test: test);
   }
+
+  /// VERISENSE_THROUGHPUT's (C ABI 53).
+  VerisenseThroughput? get verisenseThroughput => type == EventType.verisenseThroughput && values.length >= 4
+      ? VerisenseThroughput(_integer(values[0]), _integer(values[1]), _integer(values[2]), values[3])
+      : null;
+
+  /// VERISENSE_HUB_FIRMWARE_PROGRESS's (C ABI 53).
+  VerisenseHubFirmwareProgress? get verisenseHubFirmwareProgress =>
+      type == EventType.verisenseHubFirmwareProgress && values.length >= 2
+      ? VerisenseHubFirmwareProgress(_integer(values[0]), _integer(values[1]))
+      : null;
+
+  /// VERISENSE_HUB_FIRMWARE_VERSION's (C ABI 53): the firmware the algorithm hub now runs.
+  String? get verisenseHubFirmwareVersion => type == EventType.verisenseHubFirmwareVersion ? message ?? '' : null;
 
   /// VERISENSE_QUERY_RESULT's (C ABI 51).
   VerisenseQueryResult? get verisenseQueryResult {

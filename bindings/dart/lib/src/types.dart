@@ -189,7 +189,16 @@ enum EventType {
   spanResult(49),
 
   /// How a `VerisenseSession` query ended (C ABI 51); see `Event.verisenseQueryResult`.
-  verisenseQueryResult(62);
+  verisenseQueryResult(62),
+
+  /// What a throughput test measured (C ABI 53); see `Event.verisenseThroughput`.
+  verisenseThroughput(63),
+
+  /// The algorithm hub took a page of its firmware (C ABI 53); see `Event.verisenseHubFirmwareProgress`.
+  verisenseHubFirmwareProgress(64),
+
+  /// The firmware the algorithm hub now runs (C ABI 53); see `Event.verisenseHubFirmwareVersion`.
+  verisenseHubFirmwareVersion(65);
 
   const EventType(this.code);
   final int code;

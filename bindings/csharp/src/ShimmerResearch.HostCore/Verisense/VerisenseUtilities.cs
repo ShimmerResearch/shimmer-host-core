@@ -11,7 +11,8 @@ namespace ShimmerResearch.HostCore.Verisense
     /// <summary>
     /// What a host does around a Verisense (C ABI 23), named by the library so that every host does it
     /// the same: finding a unit by its advertised name, pairing with it, naming the files it syncs and
-    /// the folders they go in, and the words for its charger status and firmware version.
+    /// the folders they go in, and the words for its charger status and firmware version; and from C ABI 53
+    /// building the production configuration it writes to a unit.
     /// </summary>
     /// <remarks>
     /// A refusal throws <see cref="ShimmerRefusedException"/> with the library's reason; a number out
@@ -155,6 +156,35 @@ namespace ShimmerResearch.HostCore.Verisense
         /// <summary>A firmware version as text, major.minor.internal, each unpadded ("2.1.3").</summary>
         public static string FirmwareVersionText(int major, int minor, int internalVersion) =>
             With(m => Given(m, Native.shimmer_host_core_verisense_firmware_version_text(m, Unsigned(major), Unsigned(minor), Unsigned(internalVersion))));
+
+        /// <summary>
+        /// A production configuration to write (C ABI 53), all 56 bytes, for
+        /// <see cref="VerisenseSession.WriteProductionConfig"/>: the ID's 12 hex digits; the hardware and
+        /// firmware versions (0 to 255, the internal ones to 65535); the passkey ID (2 characters), the
+        /// passkey (6 digits) and the advertising name's prefix (up to 32 characters), each null or empty
+        /// where it is not to be set; and whether its BLE DFU service is on at boot. The device reports its
+        /// own firmware version whatever is written.
+        /// </summary>
+        /// <exception cref="ShimmerRefusedException">An ID that is not 12 hex digits, or a text that does not fit its field.</exception>
+        public static unsafe byte[] BuildProductionConfig(string verisenseId, int hardwareMajor, int hardwareMinor, int hardwareInternal,
+            int firmwareMajor, int firmwareMinor, int firmwareInternal, string? passkeyId = null, string? passkey = null,
+            string? advertisingNamePrefix = null, bool dfuEnabled = true)
+        {
+            var id = Z(verisenseId, nameof(verisenseId));
+            byte[]? Optional(string? text) => text == null ? null : Utf8.Z(text);
+            return With(m =>
+            {
+                var code = Native.shimmer_host_core_verisense_build_production_config(m, id, Unsigned(hardwareMajor), Unsigned(hardwareMinor),
+                    Unsigned(hardwareInternal), Unsigned(firmwareMajor), Unsigned(firmwareMinor), Unsigned(firmwareInternal), Optional(passkeyId),
+                    Optional(passkey), Optional(advertisingNamePrefix), dfuEnabled ? 1 : 0);
+                if (code == Abi.ErrorRefused)
+                    throw new ShimmerRefusedException(Utf8.Read(Native.shimmer_host_core_verisense_refusal(m)) ?? "");
+                if (code == Abi.ErrorArgument) throw OutOfRange();
+                Library.Check(code, "production configuration");
+                var p = Native.shimmer_host_core_verisense_request_bytes(m, out var len);
+                return Utf8.Bytes(p, len);
+            });
+        }
 
         /// <summary>A call on a messages handle of its own, freed after: its text is copied first.</summary>
         private static T With<T>(Func<VerisenseMessagesHandle, T> call)

@@ -30,8 +30,8 @@ void main() {
     test("the queries' codes and names are the library's", () {
       final header = File('../../include/shimmer_host_core.h').readAsStringSync();
       int defined(String name) => int.parse(RegExp('^#define $name (\\d+)', multiLine: true).firstMatch(header)![1]!);
-      expect(defined('SHIMMER_HOST_CORE_ABI_VERSION'), 51);
-      expect(bindingAbiVersion, 51);
+      expect(defined('SHIMMER_HOST_CORE_ABI_VERSION'), 53);
+      expect(bindingAbiVersion, 53);
       expect(EventType.verisenseQueryResult.code, defined('SHIMMER_EVENT_VERISENSE_QUERY_RESULT'));
       expect(VerisenseQuery.values.map((q) => q.libraryName), [
         'status',
@@ -40,6 +40,12 @@ void main() {
         'set_time',
         'ble_link_parameters',
         'ble_link_optimisation',
+        // from C ABI 53
+        'pending_events',
+        'event_log',
+        'record_buffer_details',
+        'rwc_schedule',
+        'flash_lookup_table',
       ]);
       for (final q in VerisenseQuery.values) {
         expect(q.code, defined('SHIMMER_VERISENSE_QUERY_${q.libraryName.toUpperCase()}'), reason: q.name);

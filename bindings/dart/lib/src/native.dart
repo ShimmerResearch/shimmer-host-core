@@ -3463,6 +3463,37 @@ external ffi.Pointer<ffi.Char> shimmer_host_core_verisense_build_advertised_name
   ffi.Pointer<ffi.Char> unique_id,
 );
 
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<ShimmerVerisenseMessages>,
+    ffi.Pointer<ffi.Char>,
+    ffi.Uint32,
+    ffi.Uint32,
+    ffi.Uint32,
+    ffi.Uint32,
+    ffi.Uint32,
+    ffi.Uint32,
+    ffi.Pointer<ffi.Char>,
+    ffi.Pointer<ffi.Char>,
+    ffi.Pointer<ffi.Char>,
+    ffi.Int32,
+  )
+>()
+external int shimmer_host_core_verisense_build_production_config(
+  ffi.Pointer<ShimmerVerisenseMessages> messages,
+  ffi.Pointer<ffi.Char> verisense_id,
+  int hardware_major,
+  int hardware_minor,
+  int hardware_internal,
+  int firmware_major,
+  int firmware_minor,
+  int firmware_internal,
+  ffi.Pointer<ffi.Char> passkey_id,
+  ffi.Pointer<ffi.Char> passkey,
+  ffi.Pointer<ffi.Char> advertising_name_prefix,
+  int dfu_enabled,
+);
+
 @ffi.Native<ffi.Uint32 Function(ffi.Pointer<ShimmerVerisenseCalibration>)>()
 external int shimmer_host_core_verisense_calibration_block_count(ffi.Pointer<ShimmerVerisenseCalibration> calibration);
 
@@ -4143,6 +4174,13 @@ external int shimmer_host_core_verisense_session_debug_command(
   int monotonic_ms,
 );
 
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerVerisenseSession>, ffi.Uint32, ffi.Uint64)>()
+external int shimmer_host_core_verisense_session_enter_dfu_mode(
+  ffi.Pointer<ShimmerVerisenseSession> session,
+  int link,
+  int monotonic_ms,
+);
+
 @ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ShimmerVerisenseSession>, ffi.Pointer<ffi.Uint32>)>()
 external ffi.Pointer<ffi.Uint8> shimmer_host_core_verisense_session_event_bytes(
   ffi.Pointer<ShimmerVerisenseSession> session,
@@ -4264,6 +4302,25 @@ external int shimmer_host_core_verisense_session_run_factory_test_report(
   int monotonic_ms,
 );
 
+@ffi.Native<
+  ffi.Int32 Function(ffi.Pointer<ShimmerVerisenseSession>, ffi.Uint32, ffi.Uint32, ffi.Uint32, ffi.Uint32, ffi.Uint64)
+>()
+external int shimmer_host_core_verisense_session_run_hardware_test(
+  ffi.Pointer<ShimmerVerisenseSession> session,
+  int test,
+  int hardware_major,
+  int hardware_minor,
+  int hardware_internal,
+  int monotonic_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerVerisenseSession>, ffi.Uint32, ffi.Uint64)>()
+external int shimmer_host_core_verisense_session_run_throughput_test(
+  ffi.Pointer<ShimmerVerisenseSession> session,
+  int duration_ms,
+  int monotonic_ms,
+);
+
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerVerisenseSession>, ffi.Uint64)>()
 external int shimmer_host_core_verisense_session_start_streaming(
   ffi.Pointer<ShimmerVerisenseSession> session,
@@ -4272,6 +4329,12 @@ external int shimmer_host_core_verisense_session_start_streaming(
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerVerisenseSession>)>()
 external int shimmer_host_core_verisense_session_state(ffi.Pointer<ShimmerVerisenseSession> session);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerVerisenseSession>, ffi.Uint64)>()
+external int shimmer_host_core_verisense_session_stop_factory_test_report(
+  ffi.Pointer<ShimmerVerisenseSession> session,
+  int monotonic_ms,
+);
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerVerisenseSession>, ffi.Uint64)>()
 external int shimmer_host_core_verisense_session_stop_streaming(
@@ -4285,6 +4348,17 @@ external int shimmer_host_core_verisense_session_sync(ffi.Pointer<ShimmerVerisen
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerVerisenseSession>, ffi.Uint64)>()
 external int shimmer_host_core_verisense_session_tick(ffi.Pointer<ShimmerVerisenseSession> session, int monotonic_ms);
 
+@ffi.Native<
+  ffi.Int32 Function(ffi.Pointer<ShimmerVerisenseSession>, ffi.Pointer<ffi.Uint8>, ffi.Uint32, ffi.Uint32, ffi.Uint64)
+>()
+external int shimmer_host_core_verisense_session_upload_hub_firmware(
+  ffi.Pointer<ShimmerVerisenseSession> session,
+  ffi.Pointer<ffi.Uint8> data,
+  int len,
+  int link,
+  int monotonic_ms,
+);
+
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerVerisenseSession>, ffi.Pointer<ffi.Uint8>, ffi.Uint32, ffi.Uint64)>()
 external int shimmer_host_core_verisense_session_write_calibration(
   ffi.Pointer<ShimmerVerisenseSession> session,
@@ -4295,6 +4369,14 @@ external int shimmer_host_core_verisense_session_write_calibration(
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerVerisenseSession>, ffi.Pointer<ffi.Uint8>, ffi.Uint32, ffi.Uint64)>()
 external int shimmer_host_core_verisense_session_write_operational_config(
+  ffi.Pointer<ShimmerVerisenseSession> session,
+  ffi.Pointer<ffi.Uint8> data,
+  int len,
+  int monotonic_ms,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerVerisenseSession>, ffi.Pointer<ffi.Uint8>, ffi.Uint32, ffi.Uint64)>()
+external int shimmer_host_core_verisense_session_write_production_config(
   ffi.Pointer<ShimmerVerisenseSession> session,
   ffi.Pointer<ffi.Uint8> data,
   int len,
@@ -4402,7 +4484,7 @@ final class ShimmerVerisenseSession extends ffi.Opaque {}
 final class ShimmerVerisenseStream extends ffi.Opaque {}
 
 // The header's constants.
-const int SHIMMER_HOST_CORE_ABI_VERSION = 51;
+const int SHIMMER_HOST_CORE_ABI_VERSION = 53;
 const int SHIMMER_OK = 0;
 const int SHIMMER_ERROR_ARGUMENT = -1;
 const int SHIMMER_ERROR_INTERNAL = -2;
@@ -4654,6 +4736,11 @@ const int SHIMMER_VERISENSE_OPERATION_START_PPG_LED_TEST = 2;
 const int SHIMMER_VERISENSE_OPERATION_STOP_PPG_LED_TEST = 3;
 const int SHIMMER_VERISENSE_OPERATION_DEBUG_COMMAND = 4;
 const int SHIMMER_VERISENSE_OPERATION_FACTORY_TEST_REPORT = 5;
+const int SHIMMER_VERISENSE_OPERATION_WRITE_PRODUCTION_CONFIG = 6;
+const int SHIMMER_VERISENSE_OPERATION_HARDWARE_TEST = 7;
+const int SHIMMER_VERISENSE_OPERATION_ENTER_DFU_MODE = 8;
+const int SHIMMER_VERISENSE_OPERATION_THROUGHPUT_TEST = 9;
+const int SHIMMER_VERISENSE_OPERATION_UPLOAD_HUB_FIRMWARE = 10;
 const int SHIMMER_VERISENSE_PPG_LED_TEST_PPG_COMMS = 0;
 const int SHIMMER_VERISENSE_PPG_LED_TEST_NOT_SUPPORTED = 1;
 const int SHIMMER_VERISENSE_PPG_LED_TEST_NO_RESPONSE = 2;
@@ -4662,6 +4749,10 @@ const int SHIMMER_VERISENSE_DEBUG_ERASE_FLASH_LOOKUP_TABLE = 0x02;
 const int SHIMMER_VERISENSE_DEBUG_ERASE_LONG_TERM_FLASH = 0x04;
 const int SHIMMER_VERISENSE_DEBUG_ERASE_SHORT_TERM_FLASH_1 = 0x05;
 const int SHIMMER_VERISENSE_DEBUG_ERASE_SHORT_TERM_FLASH_2 = 0x06;
+const int SHIMMER_VERISENSE_DEBUG_ERASE_OPERATIONAL_CONFIG = 0x07;
+const int SHIMMER_VERISENSE_DEBUG_ERASE_PRODUCTION_CONFIG = 0x08;
+const int SHIMMER_VERISENSE_DEBUG_CLEAR_PENDING_EVENTS = 0x09;
+const int SHIMMER_VERISENSE_DEBUG_ERASE_LOGGED_DATA = 0x0A;
 const int SHIMMER_VERISENSE_DEBUG_LOAD_TEST_LOOKUP_TABLE = 0x0C;
 const int SHIMMER_VERISENSE_DEBUG_LED_TEST = 0x0D;
 const int SHIMMER_VERISENSE_DEBUG_CHECK_PAYLOAD_CRC_ERRORS = 0x0F;
@@ -4672,6 +4763,23 @@ const int SHIMMER_VERISENSE_DEBUG_DELETE_ALL_BONDS = 0x15;
 const int SHIMMER_VERISENSE_PAYLOAD_CRC_CHECK_MOST = 4;
 const int SHIMMER_VERISENSE_REPORT_QUIET_MS = 120000;
 const int SHIMMER_VERISENSE_REPORT_QUIET_MIN_MS = 1000;
+const int SHIMMER_EVENT_VERISENSE_THROUGHPUT = 63;
+const int SHIMMER_EVENT_VERISENSE_HUB_FIRMWARE_PROGRESS = 64;
+const int SHIMMER_EVENT_VERISENSE_HUB_FIRMWARE_VERSION = 65;
+const int SHIMMER_VERISENSE_LINK_BLE = 0;
+const int SHIMMER_VERISENSE_LINK_USB = 1;
+const int SHIMMER_VERISENSE_HARDWARE_TEST_SHORT_TERM_FLASH_1 = 0x01;
+const int SHIMMER_VERISENSE_HARDWARE_TEST_SHORT_TERM_FLASH_2 = 0x02;
+const int SHIMMER_VERISENSE_HARDWARE_TEST_LONG_TERM_FLASH = 0x03;
+const int SHIMMER_VERISENSE_HARDWARE_TEST_EEPROM = 0x04;
+const int SHIMMER_VERISENSE_HARDWARE_TEST_ACCEL1 = 0x05;
+const int SHIMMER_VERISENSE_HARDWARE_TEST_BATTERY_VOLTAGE = 0x06;
+const int SHIMMER_VERISENSE_HARDWARE_TEST_USB_POWER = 0x07;
+const int SHIMMER_VERISENSE_HARDWARE_TEST_GYRO_ACCEL2 = 0x08;
+const int SHIMMER_VERISENSE_HARDWARE_TEST_PPG = 0x09;
+const int SHIMMER_VERISENSE_HARDWARE_TEST_BIOZ = 0x0B;
+const int SHIMMER_VERISENSE_HARDWARE_TEST_ALL = 0xFF;
+const int SHIMMER_VERISENSE_THROUGHPUT_MAX_DURATION_MS = 60000;
 const int SHIMMER_EVENT_VERISENSE_QUERY_RESULT = 62;
 const int SHIMMER_VERISENSE_QUERY_STATUS = 0;
 const int SHIMMER_VERISENSE_QUERY_STATUS2 = 1;
@@ -4679,6 +4787,11 @@ const int SHIMMER_VERISENSE_QUERY_TIME = 2;
 const int SHIMMER_VERISENSE_QUERY_SET_TIME = 3;
 const int SHIMMER_VERISENSE_QUERY_BLE_LINK_PARAMETERS = 4;
 const int SHIMMER_VERISENSE_QUERY_BLE_LINK_OPTIMISATION = 5;
+const int SHIMMER_VERISENSE_QUERY_PENDING_EVENTS = 6;
+const int SHIMMER_VERISENSE_QUERY_EVENT_LOG = 7;
+const int SHIMMER_VERISENSE_QUERY_RECORD_BUFFER_DETAILS = 8;
+const int SHIMMER_VERISENSE_QUERY_RWC_SCHEDULE = 9;
+const int SHIMMER_VERISENSE_QUERY_FLASH_LOOKUP_TABLE = 10;
 const int SHIMMER_LOGANDSTREAM_BUTTON_MODE_LEGACY = 0;
 const int SHIMMER_LOGANDSTREAM_BUTTON_MODE_DISABLED = 1;
 const int SHIMMER_LOGANDSTREAM_BUTTON_MODE_SINGLE_PRESS = 2;

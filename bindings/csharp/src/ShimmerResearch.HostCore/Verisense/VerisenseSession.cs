@@ -4,7 +4,7 @@ using ShimmerResearch.HostCore.Interop;
 
 namespace ShimmerResearch.HostCore.Verisense
 {
-    /// <summary>A write to make to a Verisense: with response (acknowledged at the ATT layer) for a stream's stop, else without.</summary>
+    /// <summary>A write to make to a Verisense: with response (acknowledged at the ATT layer) for a stream's stop and the algorithm hub's firmware, else without.</summary>
     public sealed record VerisenseWrite(byte[] Data, bool WithResponse);
 
     /// <summary>What a Verisense session event is.</summary>
@@ -49,8 +49,9 @@ namespace ShimmerResearch.HostCore.Verisense
         FactoryTestReport = Abi.EventVerisenseFactoryTestReport,
         /// <summary>
         /// An operation's end (C ABI 23): <see cref="VerisenseEvent.Operation"/> (and for a debug command
-        /// <see cref="VerisenseEvent.DebugCommand"/>), <see cref="VerisenseEvent.Complete"/>, and the text:
-        /// what happened, or why not. Its other events come before it.
+        /// <see cref="VerisenseEvent.DebugCommand"/>, for a hardware test <see cref="VerisenseEvent.HardwareTest"/>),
+        /// <see cref="VerisenseEvent.Complete"/>, and the text: what happened, or why not. Its other events
+        /// come before it.
         /// </summary>
         OperationResult = Abi.EventVerisenseOperationResult,
         /// <summary>
@@ -60,6 +61,12 @@ namespace ShimmerResearch.HostCore.Verisense
         /// session goes on either way.
         /// </summary>
         QueryResult = Abi.EventVerisenseQueryResult,
+        /// <summary>What a throughput test measured (C ABI 53): <see cref="VerisenseEvent.Throughput"/>.</summary>
+        Throughput = Abi.EventVerisenseThroughput,
+        /// <summary>The algorithm hub took a page of its firmware (C ABI 53): <see cref="VerisenseEvent.Page"/> of <see cref="VerisenseEvent.Pages"/>.</summary>
+        HubFirmwareProgress = Abi.EventVerisenseHubFirmwareProgress,
+        /// <summary>The firmware the algorithm hub now runs (C ABI 53): the text.</summary>
+        HubFirmwareVersion = Abi.EventVerisenseHubFirmwareVersion,
     }
 
     /// <summary>
@@ -88,6 +95,16 @@ namespace ShimmerResearch.HostCore.Verisense
         /// <see cref="BleLinkParameters"/> is.
         /// </summary>
         BleLinkOptimisation = Abi.VerisenseQueryBleLinkOptimisation,
+        /// <summary>Which properties the device has news of (C ABI 53, as those below).</summary>
+        PendingEvents = Abi.VerisenseQueryPendingEvents,
+        /// <summary>The event log. Reading it empties it on the device.</summary>
+        EventLog = Abi.VerisenseQueryEventLog,
+        /// <summary>The state of the buffers the device records into.</summary>
+        RecordBufferDetails = Abi.VerisenseQueryRecordBufferDetails,
+        /// <summary>The device's clock and the wake-ups scheduled on it.</summary>
+        RwcSchedule = Abi.VerisenseQueryRwcSchedule,
+        /// <summary>The flash's banks and what each holds: up to 50 KB, waited for 30 s.</summary>
+        FlashLookupTable = Abi.VerisenseQueryFlashLookupTable,
     }
 
     /// <summary>A Verisense session's operation (C ABI 23), as its <see cref="VerisenseEventKind.OperationResult"/> names it.</summary>
@@ -100,6 +117,47 @@ namespace ShimmerResearch.HostCore.Verisense
         /// <summary>A debug command: <see cref="VerisenseEvent.DebugCommand"/> says which.</summary>
         DebugCommand = Abi.VerisenseOperationDebugCommand,
         FactoryTestReport = Abi.VerisenseOperationFactoryTestReport,
+        /// <summary>The production configuration written (C ABI 53, as those below).</summary>
+        WriteProductionConfig = Abi.VerisenseOperationWriteProductionConfig,
+        /// <summary>A single hardware test, complete if it passed: <see cref="VerisenseEvent.HardwareTest"/> says which.</summary>
+        HardwareTest = Abi.VerisenseOperationHardwareTest,
+        EnterDfuMode = Abi.VerisenseOperationEnterDfuMode,
+        ThroughputTest = Abi.VerisenseOperationThroughputTest,
+        UploadHubFirmware = Abi.VerisenseOperationUploadHubFirmware,
+    }
+
+    /// <summary>The link a Verisense session runs over (C ABI 53).</summary>
+    public enum VerisenseLink
+    {
+        Ble = Abi.VerisenseLinkBle,
+        Usb = Abi.VerisenseLinkUsb,
+    }
+
+    /// <summary>
+    /// The firmware's single hardware tests (C ABI 53), each the firmware's own number, for
+    /// <see cref="VerisenseSession.RunHardwareTest"/>. <see cref="LongTermFlash"/>, and so
+    /// <see cref="All"/>, erases a block of the logged data.
+    /// </summary>
+    public enum VerisenseHardwareTest
+    {
+        ShortTermFlash1 = Abi.VerisenseHardwareTestShortTermFlash1,
+        ShortTermFlash2 = Abi.VerisenseHardwareTestShortTermFlash2,
+        /// <summary>The flash the logged data is kept in. It erases a block of it, with whatever was logged there.</summary>
+        LongTermFlash = Abi.VerisenseHardwareTestLongTermFlash,
+        Eeprom = Abi.VerisenseHardwareTestEeprom,
+        /// <summary>The LIS2DW12.</summary>
+        Accel1 = Abi.VerisenseHardwareTestAccel1,
+        BatteryVoltage = Abi.VerisenseHardwareTestBatteryVoltage,
+        /// <summary>Fails on a unit not plugged in.</summary>
+        UsbPower = Abi.VerisenseHardwareTestUsbPower,
+        /// <summary>The LSM6DS3.</summary>
+        GyroAccel2 = Abi.VerisenseHardwareTestGyroAccel2,
+        /// <summary>The MAX86xxx.</summary>
+        Ppg = Abi.VerisenseHardwareTestPpg,
+        /// <summary>The MAX30002.</summary>
+        Bioz = Abi.VerisenseHardwareTestBioz,
+        /// <summary>Each in turn, to the first that fails. <see cref="LongTermFlash"/> is among them, so it erases a block of the logged data.</summary>
+        All = Abi.VerisenseHardwareTestAll,
     }
 
     /// <summary>
@@ -130,6 +188,17 @@ namespace ShimmerResearch.HostCore.Verisense
         EraseShortTermFlash1 = Abi.VerisenseDebugEraseShortTermFlash1,
         /// <summary>Refused by the firmware: it has no handler.</summary>
         EraseShortTermFlash2 = Abi.VerisenseDebugEraseShortTermFlash2,
+        /// <summary>Erases the operational configuration (C ABI 53): the device records nothing until one is written.</summary>
+        EraseOperationalConfig = Abi.VerisenseDebugEraseOperationalConfig,
+        /// <summary>
+        /// Erases the production configuration (C ABI 53): the unit has no ID, board version, Bluetooth name
+        /// or passkey until one is written. It resets when the link next closes.
+        /// </summary>
+        EraseProductionConfig = Abi.VerisenseDebugEraseProductionConfig,
+        /// <summary>Erases the pending events (C ABI 53).</summary>
+        ClearPendingEvents = Abi.VerisenseDebugClearPendingEvents,
+        /// <summary>Erases all the logged data, for good (C ABI 53): ACKed once it is done, waited for 60 s.</summary>
+        EraseLoggedData = Abi.VerisenseDebugEraseLoggedData,
         /// <summary>Erases all the logged data, answered with the test lookup table; only firmware built with the table runs it.</summary>
         LoadTestLookupTable = Abi.VerisenseDebugLoadTestLookupTable,
         /// <summary>The status LED at arg0 lit, the others off; 0xFF all off.</summary>
@@ -146,10 +215,10 @@ namespace ShimmerResearch.HostCore.Verisense
         DeleteAllBonds = Abi.VerisenseDebugDeleteAllBonds,
     }
 
-    /// <summary>The library's names of a Verisense session's operations, debug commands and PPG LED test failures (C ABI 23) and its queries (C ABI 51), the same in every binding.</summary>
+    /// <summary>The library's names of a Verisense session's operations, debug commands and PPG LED test failures (C ABI 23), its queries (C ABI 51) and its hardware tests (C ABI 53), the same in every binding.</summary>
     public static class VerisenseOperationNames
     {
-        /// <summary>The operation's name: "read_calibration", ..., "factory_test_report"; "debug_command" for any debug command.</summary>
+        /// <summary>The operation's name: "read_calibration", ..., "upload_hub_firmware"; "debug_command" for any debug command, "hardware_test" for any hardware test.</summary>
         public static string Name(this VerisenseOperation operation) => operation switch
         {
             VerisenseOperation.ReadCalibration => "read_calibration",
@@ -158,10 +227,15 @@ namespace ShimmerResearch.HostCore.Verisense
             VerisenseOperation.StopPpgLedTest => "stop_ppg_led_test",
             VerisenseOperation.DebugCommand => "debug_command",
             VerisenseOperation.FactoryTestReport => "factory_test_report",
+            VerisenseOperation.WriteProductionConfig => "write_production_config",
+            VerisenseOperation.HardwareTest => "hardware_test",
+            VerisenseOperation.EnterDfuMode => "enter_dfu_mode",
+            VerisenseOperation.ThroughputTest => "throughput_test",
+            VerisenseOperation.UploadHubFirmware => "upload_hub_firmware",
             _ => throw new ArgumentOutOfRangeException(nameof(operation)),
         };
 
-        /// <summary>The query's name: "status", ..., "ble_link_optimisation".</summary>
+        /// <summary>The query's name: "status", ..., "flash_lookup_table".</summary>
         public static string Name(this VerisenseQuery query) => query switch
         {
             VerisenseQuery.Status => "status",
@@ -170,7 +244,29 @@ namespace ShimmerResearch.HostCore.Verisense
             VerisenseQuery.SetTime => "set_time",
             VerisenseQuery.BleLinkParameters => "ble_link_parameters",
             VerisenseQuery.BleLinkOptimisation => "ble_link_optimisation",
+            VerisenseQuery.PendingEvents => "pending_events",
+            VerisenseQuery.EventLog => "event_log",
+            VerisenseQuery.RecordBufferDetails => "record_buffer_details",
+            VerisenseQuery.RwcSchedule => "rwc_schedule",
+            VerisenseQuery.FlashLookupTable => "flash_lookup_table",
             _ => throw new ArgumentOutOfRangeException(nameof(query)),
+        };
+
+        /// <summary>The hardware test's name: "short_term_flash_1", ..., "all".</summary>
+        public static string Name(this VerisenseHardwareTest test) => test switch
+        {
+            VerisenseHardwareTest.ShortTermFlash1 => "short_term_flash_1",
+            VerisenseHardwareTest.ShortTermFlash2 => "short_term_flash_2",
+            VerisenseHardwareTest.LongTermFlash => "long_term_flash",
+            VerisenseHardwareTest.Eeprom => "eeprom",
+            VerisenseHardwareTest.Accel1 => "accel1",
+            VerisenseHardwareTest.BatteryVoltage => "battery_voltage",
+            VerisenseHardwareTest.UsbPower => "usb_power",
+            VerisenseHardwareTest.GyroAccel2 => "gyro_accel2",
+            VerisenseHardwareTest.Ppg => "ppg",
+            VerisenseHardwareTest.Bioz => "bioz",
+            VerisenseHardwareTest.All => "all",
+            _ => throw new ArgumentOutOfRangeException(nameof(test)),
         };
 
         /// <summary>The debug command's name: "led_test", "check_payload_crc_errors", ...</summary>
@@ -180,6 +276,10 @@ namespace ShimmerResearch.HostCore.Verisense
             VerisenseDebugCommand.EraseLongTermFlash => "erase_long_term_flash",
             VerisenseDebugCommand.EraseShortTermFlash1 => "erase_short_term_flash_1",
             VerisenseDebugCommand.EraseShortTermFlash2 => "erase_short_term_flash_2",
+            VerisenseDebugCommand.EraseOperationalConfig => "erase_operational_config",
+            VerisenseDebugCommand.EraseProductionConfig => "erase_production_config",
+            VerisenseDebugCommand.ClearPendingEvents => "clear_pending_events",
+            VerisenseDebugCommand.EraseLoggedData => "erase_logged_data",
             VerisenseDebugCommand.LoadTestLookupTable => "load_test_lookup_table",
             VerisenseDebugCommand.LedTest => "led_test",
             VerisenseDebugCommand.CheckPayloadCrcErrors => "check_payload_crc_errors",
@@ -221,6 +321,12 @@ namespace ShimmerResearch.HostCore.Verisense
         Refused = Abi.VerisenseCauseRefused,
     }
 
+    /// <summary>
+    /// What a throughput test measured (C ABI 53): the bytes, the chunks as the link gave them, the time
+    /// from the first chunk to the last, and the rate.
+    /// </summary>
+    public sealed record VerisenseThroughput(long Bytes, int Chunks, long ElapsedMs, double BytesPerSecond);
+
     /// <summary>One Verisense session event. <see cref="Kind"/> says which properties it has.</summary>
     public sealed record VerisenseEvent(VerisenseEventKind Kind)
     {
@@ -238,8 +344,10 @@ namespace ShimmerResearch.HostCore.Verisense
         public PpgLedTestFailure? PpgLedTestFailure { get; init; }
         /// <summary>With a PPG LED test failure, whether the board has a MAX86xxx; null where the board is not known.</summary>
         public bool? HasMax86xxx { get; init; }
-        /// <summary>The debug command a reply answers, or an operation's result ends.</summary>
+        /// <summary>The debug command a reply answers, or an operation's result ends; null for any other operation.</summary>
         public VerisenseDebugCommand? DebugCommand { get; init; }
+        /// <summary>The hardware test an operation's result ends (C ABI 53); null for any other operation.</summary>
+        public VerisenseHardwareTest? HardwareTest { get; init; }
         /// <summary>
         /// The banks whose payload fails its CRC, none if every one passes; at most
         /// <see cref="VerisenseSession.PayloadCrcCheckMost"/>, the firmware's limit, so a full list may leave some out.
@@ -249,6 +357,12 @@ namespace ShimmerResearch.HostCore.Verisense
         public FactoryTestOutcome? Outcome { get; init; }
         /// <summary>The operation an operation result ends.</summary>
         public VerisenseOperation? Operation { get; init; }
+        /// <summary>What a throughput test measured.</summary>
+        public VerisenseThroughput? Throughput { get; init; }
+        /// <summary>The page of its firmware the algorithm hub has taken, from 1.</summary>
+        public int Page { get; init; }
+        /// <summary>The pages of the algorithm hub's firmware.</summary>
+        public int Pages { get; init; }
         /// <summary>The query a query result ends.</summary>
         public VerisenseQuery? Query { get; init; }
         /// <summary>Whether the device answered a query with a payload; false for a clock set, which it only ACKs, and for a query not complete.</summary>
@@ -263,8 +377,11 @@ namespace ShimmerResearch.HostCore.Verisense
     /// bootstrap (the production configuration read, then the operational one), streaming, the
     /// operational configuration's write (with the firmware's comms interlock and the Bluetooth-off
     /// guard), the logged data's transfer, and the operations (C ABI 23): the calibration blob read and
-    /// written, the MAX86xxx PPG LED test, the debug commands and the factory test report's run; and the
-    /// queries (C ABI 51): the device's status, its clock read and set, and its BLE link's parameters.
+    /// written, the MAX86xxx PPG LED test, the debug commands and the factory test report's run; those for
+    /// production and service (C ABI 53): the production configuration written, a single hardware test,
+    /// DFU mode, the link's throughput and the algorithm hub's firmware; and the queries (C ABI 51): the
+    /// device's status, its clock read and set, its BLE link's parameters, and from C ABI 53 its pending
+    /// events and debug reads.
     /// </summary>
     /// <remarks>
     /// No I/O and no timers of its own: each call takes the monotonic time and returns the writes to
@@ -353,7 +470,8 @@ namespace ShimmerResearch.HostCore.Verisense
             Drain(Native.shimmer_host_core_verisense_session_max86xxx_led_test(Handle, start ? 1u : 0u, (ulong)monotonicMs));
 
         /// <summary>
-        /// Sends a debug command that takes no arguments, waited for 3 s: complete on its ACK, or for the
+        /// Sends a debug command that takes no arguments, waited for 3 s
+        /// (<see cref="VerisenseDebugCommand.EraseLoggedData"/> for 60 s): complete on its ACK, or for the
         /// two the device answers, on its reply, a <see cref="VerisenseEventKind.DebugReply"/> first. A NACK
         /// ends it, saying why the firmware refuses it.
         /// </summary>
@@ -393,12 +511,90 @@ namespace ShimmerResearch.HostCore.Verisense
                 Unsigned(hardwareInternal), Unsigned(suite), (ulong)quietMs, (ulong)monotonicMs));
         }
 
+        // C ABI 53: the operations for production and service, for a bench or a service tool. Several
+        // change or erase what the unit holds: ask the user first.
+
+        /// <summary>The longest a throughput test runs, in ms.</summary>
+        public const int ThroughputMaxDurationMs = Abi.VerisenseThroughputMaxDurationMs;
+
+        /// <summary>
+        /// Stops the factory test report under way: the device told to stop, then, once it is quiet, a
+        /// <see cref="VerisenseEventKind.FactoryTestReport"/> with the report as far as it came
+        /// (<see cref="FactoryTestOutcome.Incomplete"/>) and the result, not complete. Nothing is done where
+        /// no report is under way, as one can end of itself just before a host stops it.
+        /// </summary>
+        public VerisenseOutput StopFactoryTestReport(long monotonicMs) =>
+            Drain(Native.shimmer_host_core_verisense_session_stop_factory_test_report(Handle, (ulong)monotonicMs));
+
+        /// <summary>
+        /// Writes the production configuration, the unit's identity, 11 to 56 bytes
+        /// (<see cref="VerisenseUtilities.BuildProductionConfig"/> builds one), its ACK waited for 3 s. The
+        /// device resets when the link next closes, and reports its own firmware version whatever is
+        /// written. A configuration read from a device gives a passkey that is set as six zero bytes, so one
+        /// written back would leave a unit that nobody can pair with: it is not sent, the result saying why,
+        /// until its passkey is six digits, or 0xFF for none.
+        /// </summary>
+        public VerisenseOutput WriteProductionConfig(byte[] config, long monotonicMs)
+        {
+            if (config == null) throw new ArgumentNullException(nameof(config));
+            return Drain(Native.shimmer_host_core_verisense_session_write_production_config(Handle, config, (uint)config.Length, (ulong)monotonicMs));
+        }
+
+        /// <summary>
+        /// Runs one of the firmware's single hardware tests for the board whose hardware version is given,
+        /// the device's own: complete if it passed, answered once the test is over and waited for 30 s. A NACK
+        /// is a failure or a refusal, which the firmware answers alike while a sensor records or streams.
+        /// <see cref="VerisenseHardwareTest.LongTermFlash"/>, and so <see cref="VerisenseHardwareTest.All"/>,
+        /// erases a block of the logged data. The factory test report tests more, and says what it found.
+        /// </summary>
+        /// <exception cref="ShimmerLibraryException">A test that is not one, a hardware major or minor over 255, or an internal version over 65535.</exception>
+        public VerisenseOutput RunHardwareTest(VerisenseHardwareTest test, int hardwareMajor, int hardwareMinor, int hardwareInternal, long monotonicMs) =>
+            Drain(Native.shimmer_host_core_verisense_session_run_hardware_test(Handle, Unsigned((int)test), Unsigned(hardwareMajor), Unsigned(hardwareMinor),
+                Unsigned(hardwareInternal), (ulong)monotonicMs));
+
+        /// <summary>
+        /// Asks the device to take a firmware update, over the link the session runs on: complete on its
+        /// ACK. Over BLE its DFU service is there from the next connection; over USB it restarts in its
+        /// bootloader about 300 ms later, as another USB device, and this link goes. The update is then a
+        /// <see cref="VerisenseDfu"/>'s.
+        /// </summary>
+        /// <exception cref="ShimmerLibraryException">A link that is not one.</exception>
+        public VerisenseOutput EnterDfuMode(VerisenseLink link, long monotonicMs) =>
+            Drain(Native.shimmer_host_core_verisense_session_enter_dfu_mode(Handle, Unsigned((int)link), (ulong)monotonicMs));
+
+        /// <summary>
+        /// Has the device send dummy data for <paramref name="durationMs"/>, 1 to
+        /// <see cref="ThroughputMaxDurationMs"/>, and counts it: a <see cref="VerisenseEventKind.Throughput"/>,
+        /// then the result, once the link has been quiet for a second after the time asked for. 0 or a longer
+        /// time is not sent, the result saying so.
+        /// </summary>
+        /// <exception cref="ShimmerLibraryException">A duration under 0 or over 65535.</exception>
+        public VerisenseOutput RunThroughputTest(int durationMs, long monotonicMs) =>
+            Drain(Native.shimmer_host_core_verisense_session_run_throughput_test(Handle, Unsigned(durationMs), (ulong)monotonicMs));
+
+        /// <summary>
+        /// Gives a Pulse+'s algorithm hub a new application, <paramref name="image"/> a .msbl file, over the
+        /// link the session runs on: a <see cref="VerisenseEventKind.HubFirmwareProgress"/> as it takes each
+        /// page, a <see cref="VerisenseEventKind.HubFirmwareVersion"/> once it runs, then the result. A page
+        /// refused, or not answered in 30 s, is sent again, up to 5 times. The hub's application is erased at
+        /// the start, so an upload that does not finish leaves the unit without PPG and heart rate until one
+        /// does. Not sent, the result saying why: a file that is not the hub's, a board known to have no hub,
+        /// and over USB unless the device reports firmware v2.02.001 or later. Its writes are made with
+        /// response, in order.
+        /// </summary>
+        /// <exception cref="ShimmerLibraryException">A link that is not one.</exception>
+        public VerisenseOutput UploadHubFirmware(byte[] image, VerisenseLink link, long monotonicMs)
+        {
+            if (image == null) throw new ArgumentNullException(nameof(image));
+            return Drain(Native.shimmer_host_core_verisense_session_upload_hub_firmware(Handle, image, (uint)image.Length, Unsigned((int)link), (ulong)monotonicMs));
+        }
+
         // C ABI 51: the queries. Each from READY, one at a time with the operations, ending with one
         // QueryResult, the state left as it was.
 
         /// <summary>
         /// Asks the device for what it answers at once: one <see cref="VerisenseEventKind.QueryResult"/>,
-        /// on its reply, on a NACK, or with nothing for 3 s.
+        /// on its reply, on a NACK, or with nothing for 3 s (30 s for <see cref="VerisenseQuery.FlashLookupTable"/>).
         /// </summary>
         /// <exception cref="ArgumentException"><see cref="VerisenseQuery.SetTime"/>, which takes a time: <see cref="SetTime"/>.</exception>
         /// <exception cref="ShimmerLibraryException">A query that is not one.</exception>
@@ -553,9 +749,21 @@ namespace ShimmerResearch.HostCore.Verisense
                     {
                         Operation = (VerisenseOperation)(int)v[0],
                         Complete = v[1] == 1,
-                        DebugCommand = v[2] < 0 ? (VerisenseDebugCommand?)null : (VerisenseDebugCommand)(int)v[2],
+                        // The third value is the operation's own: a debug command, a hardware test, or -1.
+                        DebugCommand = v[0] == Abi.VerisenseOperationDebugCommand ? (VerisenseDebugCommand)(int)v[2] : (VerisenseDebugCommand?)null,
+                        HardwareTest = v[0] == Abi.VerisenseOperationHardwareTest ? (VerisenseHardwareTest)(int)v[2] : (VerisenseHardwareTest?)null,
                         Text = text,
                     },
+                    Abi.EventVerisenseThroughput => new VerisenseEvent(VerisenseEventKind.Throughput)
+                    {
+                        Throughput = new VerisenseThroughput((long)v[0], (int)v[1], (long)v[2], v[3]),
+                    },
+                    Abi.EventVerisenseHubFirmwareProgress => new VerisenseEvent(VerisenseEventKind.HubFirmwareProgress)
+                    {
+                        Page = (int)v[0],
+                        Pages = (int)v[1],
+                    },
+                    Abi.EventVerisenseHubFirmwareVersion => new VerisenseEvent(VerisenseEventKind.HubFirmwareVersion) { Text = text },
                     Abi.EventVerisenseQueryResult => new VerisenseEvent(VerisenseEventKind.QueryResult)
                     {
                         Query = (VerisenseQuery)(int)v[0],

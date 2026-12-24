@@ -184,6 +184,12 @@ C ABI 22 adds the event channel and audio recording:
 - **C ABI 51:** `VerisenseSession.Query(query, monotonicMs)` asks a Verisense for its status, its clock or its
   BLE link's parameters, or for a faster BLE link, and `SetTime(timeMs, monotonicMs)` sets its clock. Each ends
   with one VERISENSE_QUERY_RESULT.
+- **C ABI 53:** `VerisenseSession`'s operations for production and service: `WriteProductionConfig` (built by
+  `VerisenseUtilities.BuildProductionConfig`), `RunHardwareTest`, `EnterDfuMode`, `RunThroughputTest`,
+  `UploadHubFirmware` for a Pulse+'s algorithm hub, and `StopFactoryTestReport`; the debug commands that erase
+  the configurations, the pending events and the logged data; and the queries for the pending events, the event
+  log, the record buffers, the clock's schedule and the flash lookup table. Several erase what the unit holds:
+  each one's docs say what.
 - **The files beside a data file:** `FileRecords` reads an event file, an audio WAV's header (with
   the file's length, where the host knows it) and an audio fingerprint file. `SdCompanionKind.All`
   lists the kinds; the protocol's `SdCompanionPath` and `SdDataPathForCompanion` give a data path's

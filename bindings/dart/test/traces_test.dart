@@ -966,7 +966,10 @@ List<String> eventLines(List<Event> events, List<Channel> channels) {
           EventType.verisenseFactoryTestReportText ||
           EventType.verisenseFactoryTestReport ||
           EventType.verisenseOperationResult ||
-          EventType.verisenseQueryResult:
+          EventType.verisenseQueryResult ||
+          EventType.verisenseThroughput ||
+          EventType.verisenseHubFirmwareProgress ||
+          EventType.verisenseHubFirmwareVersion:
         fail("a Verisense session's event from a LogAndStream protocol: ${e.type}");
       // A Span's (C ABI 41), each from its typed fields, so that their reading is checked too.
       case EventType.spanSettings:
@@ -1091,7 +1094,8 @@ const verisenseSessionRequests = {
 // A Verisense session's operations (C ABI 23): the test's own codes and names, so that a code or a
 // name wrong in the binding fails the replay.
 
-/// An operation's name, as the traces give it; a debug command by its own name instead.
+/// An operation's name, as the traces give it; a debug command by its own name instead, and a hardware
+/// test's with its number after.
 const verisenseOperations = {
   VerisenseOperation.readCalibration: 'read_calibration',
   VerisenseOperation.writeCalibration: 'write_calibration',
@@ -1099,6 +1103,12 @@ const verisenseOperations = {
   VerisenseOperation.stopPpgLedTest: 'stop_ppg_led_test',
   VerisenseOperation.debugCommand: 'debug_command',
   VerisenseOperation.factoryTestReport: 'factory_test_report',
+  // from C ABI 53
+  VerisenseOperation.writeProductionConfig: 'write_production_config',
+  VerisenseOperation.hardwareTest: 'hardware_test',
+  VerisenseOperation.enterDfuMode: 'enter_dfu_mode',
+  VerisenseOperation.throughputTest: 'throughput_test',
+  VerisenseOperation.uploadHubFirmware: 'upload_hub_firmware',
 };
 
 /// The debug commands: each one's code, the firmware's debug mode, and its name.
@@ -1107,6 +1117,10 @@ const verisenseDebugCommands = {
   VerisenseDebugCommand.eraseLongTermFlash: (0x04, 'erase_long_term_flash'),
   VerisenseDebugCommand.eraseShortTermFlash1: (0x05, 'erase_short_term_flash_1'),
   VerisenseDebugCommand.eraseShortTermFlash2: (0x06, 'erase_short_term_flash_2'),
+  VerisenseDebugCommand.eraseOperationalConfig: (0x07, 'erase_operational_config'),
+  VerisenseDebugCommand.eraseProductionConfig: (0x08, 'erase_production_config'),
+  VerisenseDebugCommand.clearPendingEvents: (0x09, 'clear_pending_events'),
+  VerisenseDebugCommand.eraseLoggedData: (0x0A, 'erase_logged_data'),
   VerisenseDebugCommand.loadTestLookupTable: (0x0C, 'load_test_lookup_table'),
   VerisenseDebugCommand.ledTest: (0x0D, 'led_test'),
   VerisenseDebugCommand.checkPayloadCrcErrors: (0x0F, 'check_payload_crc_errors'),
@@ -1124,7 +1138,16 @@ const verisenseQueries = {
   'set_time': VerisenseQuery.setTime,
   'ble_link_parameters': VerisenseQuery.bleLinkParameters,
   'ble_link_optimisation': VerisenseQuery.bleLinkOptimisation,
+  // from C ABI 53
+  'pending_events': VerisenseQuery.pendingEvents,
+  'event_log': VerisenseQuery.eventLog,
+  'record_buffer_details': VerisenseQuery.recordBufferDetails,
+  'rwc_schedule': VerisenseQuery.rwcSchedule,
+  'flash_lookup_table': VerisenseQuery.flashLookupTable,
 };
+
+/// The links by their codes in the traces (C ABI 53).
+const verisenseLinks = {'0': VerisenseLink.ble, '1': VerisenseLink.usb};
 
 const ppgLedTestFailures = {
   VerisensePpgLedTestFailure.ppgComms: 'ppg-comms',
@@ -1222,7 +1245,21 @@ List<String> verisenseEventLines(Event e, VerisenseSession s) {
         expect(r.command, isNull);
         name = verisenseOperations[r.operation]!;
       }
+      if (r.operation == VerisenseOperation.hardwareTest) {
+        return ['event\toperation\t${name}_${r.test!.code}\t${r.complete ? 1 : 0}\t${r.message}'];
+      }
+      expect(r.test, isNull);
       return ['event\toperation\t$name\t${r.complete ? 1 : 0}\t${r.message}'];
+    // The three of C ABI 53.
+    case EventType.verisenseThroughput:
+      final t = e.verisenseThroughput!;
+      final v = [t.bytes.toDouble(), t.chunks.toDouble(), t.elapsedMs.toDouble(), t.bytesPerSecond];
+      return ['event\tthroughput\t${v.map(bits).join(' ')}'];
+    case EventType.verisenseHubFirmwareProgress:
+      final p = e.verisenseHubFirmwareProgress!;
+      return ['event\thubfirmwareprogress\t${p.page}\t${p.pages}'];
+    case EventType.verisenseHubFirmwareVersion:
+      return ['event\thubfirmwareversion\t${e.verisenseHubFirmwareVersion}'];
     case EventType.verisenseQueryResult:
       final r = e.verisenseQueryResult!;
       expect(verisenseQueries[r.query.libraryName], r.query);
@@ -1274,6 +1311,19 @@ void replayVerisenseSession(List<String> lines) {
       case 'factorytestreport':
         int n(int k) => int.parse(f[k]);
         out = s.runFactoryTestReport(n(3), n(4), n(5), n(6), quietMs: n(7), monotonicMs: t());
+      case 'stopfactorytestreport':
+        out = s.stopFactoryTestReport(monotonicMs: t());
+      case 'writeproductionconfig':
+        out = s.writeProductionConfig(bytes(f[3]), monotonicMs: t());
+      case 'hardwaretest':
+        int n(int k) => int.parse(f[k]);
+        out = s.runHardwareTest(VerisenseHardwareTest.fromCode(n(3))!, n(4), n(5), n(6), monotonicMs: t());
+      case 'enterdfumode':
+        out = s.enterDfuMode(verisenseLinks[f[3]]!, monotonicMs: t());
+      case 'throughputtest':
+        out = s.runThroughputTest(int.parse(f[3]), monotonicMs: t());
+      case 'uploadhubfirmware':
+        out = s.uploadHubFirmware(bytes(f[4]), verisenseLinks[f[3]]!, monotonicMs: t());
       case 'query':
         out = f[3] == 'set_time'
             ? s.setTime(int.parse(f[4]), monotonicMs: t())
