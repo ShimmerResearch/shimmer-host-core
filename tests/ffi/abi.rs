@@ -1508,7 +1508,7 @@ fn the_handshake_checksum_mode_is_set_and_a_mode_above_2_refused() {
 
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_host_core_abi_version(), 51);
+    assert_eq!(shimmer_host_core_abi_version(), 53);
     assert_eq!(
         text(shimmer_host_core_version()),
         env!("CARGO_PKG_VERSION")
@@ -4475,7 +4475,7 @@ fn a_verisense_sessions_query_refuses_what_it_cannot_take() {
             SHIMMER_ERROR_ARGUMENT
         );
         let s = shimmer_host_core_verisense_session_new();
-        for query in [6, u32::MAX] {
+        for query in [11, u32::MAX] {
             assert_eq!(
                 shimmer_host_core_verisense_session_query(s, query, 0, 0),
                 SHIMMER_ERROR_ARGUMENT
@@ -6038,22 +6038,32 @@ const VERISENSE_SESSION_REQUESTS: [&str; 3] = [
 ];
 /// A VERISENSE_OPERATION_RESULT's operation by its code, as the traces name it (ABI 23): a debug
 /// command by its own name instead.
-const VERISENSE_OPERATIONS: [&str; 6] = [
+const VERISENSE_OPERATIONS: [&str; 11] = [
     "read_calibration",
     "write_calibration",
     "start_ppg_led_test",
     "stop_ppg_led_test",
     "debug_command",
     "factory_test_report",
+    "write_production_config",
+    "hardware_test",
+    "enter_dfu_mode",
+    "throughput_test",
+    "upload_hub_firmware",
 ];
 /// A session's queries by their codes, as the traces name them (ABI 51).
-const VERISENSE_QUERIES: [&str; 6] = [
+const VERISENSE_QUERIES: [&str; 11] = [
     "status",
     "status2",
     "time",
     "set_time",
     "ble_link_parameters",
     "ble_link_optimisation",
+    "pending_events",
+    "event_log",
+    "record_buffer_details",
+    "rwc_schedule",
+    "flash_lookup_table",
 ];
 /// Why the PPG LED test did not pass, by its code, as the traces name it.
 const PPG_LED_TEST_FAILURES: [&str; 4] = ["ppg-comms", "not-supported", "no-response", "unknown"];
@@ -6065,6 +6075,10 @@ fn debug_command_name(code: i32) -> &'static str {
         SHIMMER_VERISENSE_DEBUG_ERASE_LONG_TERM_FLASH => "erase_long_term_flash",
         SHIMMER_VERISENSE_DEBUG_ERASE_SHORT_TERM_FLASH_1 => "erase_short_term_flash_1",
         SHIMMER_VERISENSE_DEBUG_ERASE_SHORT_TERM_FLASH_2 => "erase_short_term_flash_2",
+        SHIMMER_VERISENSE_DEBUG_ERASE_OPERATIONAL_CONFIG => "erase_operational_config",
+        SHIMMER_VERISENSE_DEBUG_ERASE_PRODUCTION_CONFIG => "erase_production_config",
+        SHIMMER_VERISENSE_DEBUG_CLEAR_PENDING_EVENTS => "clear_pending_events",
+        SHIMMER_VERISENSE_DEBUG_ERASE_LOGGED_DATA => "erase_logged_data",
         SHIMMER_VERISENSE_DEBUG_LOAD_TEST_LOOKUP_TABLE => "load_test_lookup_table",
         SHIMMER_VERISENSE_DEBUG_LED_TEST => "led_test",
         SHIMMER_VERISENSE_DEBUG_CHECK_PAYLOAD_CRC_ERRORS => "check_payload_crc_errors",
@@ -6236,14 +6250,27 @@ unsafe fn verisense_session_drain(s: *mut ShimmerVerisenseSession) -> Vec<String
                 values[0],
                 hex(event_text().as_bytes())
             )),
+            SHIMMER_EVENT_VERISENSE_THROUGHPUT => {
+                lines.push(format!("event\tthroughput\t{}", bits(&values)))
+            }
+            SHIMMER_EVENT_VERISENSE_HUB_FIRMWARE_PROGRESS => lines.push(format!(
+                "event\thubfirmwareprogress\t{}\t{}",
+                values[0], values[1]
+            )),
+            SHIMMER_EVENT_VERISENSE_HUB_FIRMWARE_VERSION => {
+                lines.push(format!("event\thubfirmwareversion\t{}", event_text()))
+            }
             SHIMMER_EVENT_VERISENSE_OPERATION_RESULT => {
                 let operation = match values[0] as i32 {
                     SHIMMER_VERISENSE_OPERATION_DEBUG_COMMAND => {
-                        debug_command_name(values[2] as i32)
+                        debug_command_name(values[2] as i32).to_string()
+                    }
+                    SHIMMER_VERISENSE_OPERATION_HARDWARE_TEST => {
+                        format!("hardware_test_{}", values[2])
                     }
                     other => {
                         assert_eq!(values[2], -1.0);
-                        VERISENSE_OPERATIONS[other as usize]
+                        VERISENSE_OPERATIONS[other as usize].to_string()
                     }
                 };
                 lines.push(format!(
@@ -6363,6 +6390,53 @@ fn verisense_session_replay(name: &str, trace: &str) {
                         s,
                         query.unwrap() as u32,
                         time_ms,
+                        t(),
+                    ))
+                }
+                "stopfactorytestreport" => input(
+                    shimmer_host_core_verisense_session_stop_factory_test_report(s, t()),
+                ),
+                "writeproductionconfig" => {
+                    let data = unhex(call[3]);
+                    input(
+                        shimmer_host_core_verisense_session_write_production_config(
+                            s,
+                            data.as_ptr(),
+                            data.len() as u32,
+                            t(),
+                        ),
+                    )
+                }
+                "hardwaretest" => {
+                    let n = |i: usize| call[i].parse::<u32>().unwrap();
+                    input(shimmer_host_core_verisense_session_run_hardware_test(
+                        s,
+                        n(3),
+                        n(4),
+                        n(5),
+                        n(6),
+                        t(),
+                    ))
+                }
+                "enterdfumode" => input(shimmer_host_core_verisense_session_enter_dfu_mode(
+                    s,
+                    call[3].parse().unwrap(),
+                    t(),
+                )),
+                "throughputtest" => {
+                    input(shimmer_host_core_verisense_session_run_throughput_test(
+                        s,
+                        call[3].parse().unwrap(),
+                        t(),
+                    ))
+                }
+                "uploadhubfirmware" => {
+                    let data = unhex(call[4]);
+                    input(shimmer_host_core_verisense_session_upload_hub_firmware(
+                        s,
+                        data.as_ptr(),
+                        data.len() as u32,
+                        call[3].parse().unwrap(),
                         t(),
                     ))
                 }
@@ -7267,6 +7341,251 @@ fn after_trace(name: &str) -> *mut ShimmerLogAndStream {
         drain(p);
     }
     p
+}
+
+/// The calls of ABI 53 refuse a null handle and what is no test, link or duration of theirs, the
+/// session left as it was; and the header gives the codes the library uses.
+#[test]
+fn a_verisense_sessions_service_calls_refuse_what_they_cannot_take() {
+    let null = std::ptr::null_mut();
+    let config = [0x5Au8; 13];
+    unsafe {
+        let calls = |s: *mut ShimmerVerisenseSession| {
+            [
+                shimmer_host_core_verisense_session_stop_factory_test_report(s, 0),
+                shimmer_host_core_verisense_session_write_production_config(
+                    s,
+                    config.as_ptr(),
+                    13,
+                    0,
+                ),
+                shimmer_host_core_verisense_session_run_hardware_test(s, 4, 68, 10, 1, 0),
+                shimmer_host_core_verisense_session_enter_dfu_mode(s, 1, 0),
+                shimmer_host_core_verisense_session_run_throughput_test(s, 500, 0),
+                shimmer_host_core_verisense_session_upload_hub_firmware(
+                    s,
+                    config.as_ptr(),
+                    13,
+                    0,
+                    0,
+                ),
+            ]
+        };
+        assert_eq!(calls(null), [SHIMMER_ERROR_ARGUMENT; 6]);
+        let s = shimmer_host_core_verisense_session_new();
+        // The firmware answers 0x00, 0x0A, 0x0C and 0x0D as passed, having tested nothing.
+        for (test, major, minor, internal) in [
+            (0x00, 68, 10, 1),
+            (0x0A, 68, 10, 1),
+            (0x0C, 68, 10, 1),
+            (0x0D, 68, 10, 1),
+            (0xFE, 68, 10, 1),
+            (0x104, 68, 10, 1),
+            (4, 256, 10, 1),
+            (4, 68, 256, 1),
+            (4, 68, 10, 65536),
+        ] {
+            assert_eq!(
+                shimmer_host_core_verisense_session_run_hardware_test(
+                    s, test, major, minor, internal, 0
+                ),
+                SHIMMER_ERROR_ARGUMENT
+            );
+        }
+        for link in [2, u32::MAX] {
+            assert_eq!(
+                shimmer_host_core_verisense_session_enter_dfu_mode(s, link, 0),
+                SHIMMER_ERROR_ARGUMENT
+            );
+            assert_eq!(
+                shimmer_host_core_verisense_session_upload_hub_firmware(
+                    s,
+                    config.as_ptr(),
+                    13,
+                    link,
+                    0
+                ),
+                SHIMMER_ERROR_ARGUMENT
+            );
+        }
+        assert_eq!(
+            shimmer_host_core_verisense_session_run_throughput_test(s, 65536, 0),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        assert_eq!(
+            shimmer_host_core_verisense_session_write_production_config(
+                s,
+                std::ptr::null(),
+                13,
+                0
+            ),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        // Nothing happened: the session is as it was made. A stop with no report is nothing too.
+        assert_eq!(
+            shimmer_host_core_verisense_session_stop_factory_test_report(s, 0),
+            SHIMMER_OK
+        );
+        assert_eq!(verisense_session_drain(s), ["deadline\tnone"]);
+        assert_eq!(shimmer_host_core_verisense_session_state(s), 0);
+        shimmer_host_core_verisense_session_free(s);
+    }
+
+    let header = fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("include/shimmer_host_core.h"),
+    )
+    .unwrap();
+    let codes: [(&str, i32); 28] = [
+        ("SHIMMER_EVENT_VERISENSE_THROUGHPUT", 63),
+        ("SHIMMER_EVENT_VERISENSE_HUB_FIRMWARE_PROGRESS", 64),
+        ("SHIMMER_EVENT_VERISENSE_HUB_FIRMWARE_VERSION", 65),
+        ("SHIMMER_VERISENSE_OPERATION_WRITE_PRODUCTION_CONFIG", 6),
+        ("SHIMMER_VERISENSE_OPERATION_HARDWARE_TEST", 7),
+        ("SHIMMER_VERISENSE_OPERATION_ENTER_DFU_MODE", 8),
+        ("SHIMMER_VERISENSE_OPERATION_THROUGHPUT_TEST", 9),
+        ("SHIMMER_VERISENSE_OPERATION_UPLOAD_HUB_FIRMWARE", 10),
+        ("SHIMMER_VERISENSE_LINK_BLE", SHIMMER_VERISENSE_LINK_BLE),
+        ("SHIMMER_VERISENSE_LINK_USB", SHIMMER_VERISENSE_LINK_USB),
+        ("SHIMMER_VERISENSE_QUERY_PENDING_EVENTS", 6),
+        ("SHIMMER_VERISENSE_QUERY_EVENT_LOG", 7),
+        ("SHIMMER_VERISENSE_QUERY_RECORD_BUFFER_DETAILS", 8),
+        ("SHIMMER_VERISENSE_QUERY_RWC_SCHEDULE", 9),
+        ("SHIMMER_VERISENSE_QUERY_FLASH_LOOKUP_TABLE", 10),
+        (
+            "SHIMMER_VERISENSE_DEBUG_ERASE_OPERATIONAL_CONFIG",
+            SHIMMER_VERISENSE_DEBUG_ERASE_OPERATIONAL_CONFIG,
+        ),
+        (
+            "SHIMMER_VERISENSE_DEBUG_ERASE_PRODUCTION_CONFIG",
+            SHIMMER_VERISENSE_DEBUG_ERASE_PRODUCTION_CONFIG,
+        ),
+        (
+            "SHIMMER_VERISENSE_DEBUG_CLEAR_PENDING_EVENTS",
+            SHIMMER_VERISENSE_DEBUG_CLEAR_PENDING_EVENTS,
+        ),
+        (
+            "SHIMMER_VERISENSE_DEBUG_ERASE_LOGGED_DATA",
+            SHIMMER_VERISENSE_DEBUG_ERASE_LOGGED_DATA,
+        ),
+        (
+            "SHIMMER_VERISENSE_HARDWARE_TEST_SHORT_TERM_FLASH_1",
+            SHIMMER_VERISENSE_HARDWARE_TEST_SHORT_TERM_FLASH_1,
+        ),
+        (
+            "SHIMMER_VERISENSE_HARDWARE_TEST_LONG_TERM_FLASH",
+            SHIMMER_VERISENSE_HARDWARE_TEST_LONG_TERM_FLASH,
+        ),
+        (
+            "SHIMMER_VERISENSE_HARDWARE_TEST_EEPROM",
+            SHIMMER_VERISENSE_HARDWARE_TEST_EEPROM,
+        ),
+        (
+            "SHIMMER_VERISENSE_HARDWARE_TEST_USB_POWER",
+            SHIMMER_VERISENSE_HARDWARE_TEST_USB_POWER,
+        ),
+        (
+            "SHIMMER_VERISENSE_HARDWARE_TEST_PPG",
+            SHIMMER_VERISENSE_HARDWARE_TEST_PPG,
+        ),
+        (
+            "SHIMMER_VERISENSE_HARDWARE_TEST_BIOZ",
+            SHIMMER_VERISENSE_HARDWARE_TEST_BIOZ,
+        ),
+        (
+            "SHIMMER_VERISENSE_HARDWARE_TEST_ALL",
+            SHIMMER_VERISENSE_HARDWARE_TEST_ALL,
+        ),
+        (
+            "SHIMMER_VERISENSE_THROUGHPUT_MAX_DURATION_MS",
+            SHIMMER_VERISENSE_THROUGHPUT_MAX_DURATION_MS,
+        ),
+        ("SHIMMER_HOST_CORE_ABI_VERSION", ABI_VERSION as i32),
+    ];
+    for (name, code) in codes {
+        let line = header
+            .lines()
+            .find(|l| l.starts_with("#define") && l.split_whitespace().nth(1) == Some(name))
+            .unwrap_or_else(|| panic!("the header does not define {}", name));
+        let value = line.split_whitespace().nth(2).unwrap();
+        let value = match value.strip_prefix("0x") {
+            Some(hex) => i32::from_str_radix(hex, 16).unwrap(),
+            None => value.parse().unwrap(),
+        };
+        assert_eq!(value, code, "{}", name);
+    }
+}
+
+/// A production configuration built from its fields, as the core builds it, and what is refused.
+#[test]
+fn a_production_configuration_is_built_through_the_c_abi() {
+    let c = |t: &str| std::ffi::CString::new(t).unwrap();
+    unsafe {
+        let m = shimmer_host_core_verisense_new();
+        let build = |id: &str, hw: [u32; 3], passkey_id: &str, passkey: &str, prefix: &str| {
+            let (id, passkey_id, passkey, prefix) =
+                (c(id), c(passkey_id), c(passkey), c(prefix));
+            shimmer_host_core_verisense_build_production_config(
+                m,
+                id.as_ptr(),
+                hw[0],
+                hw[1],
+                hw[2],
+                2,
+                2,
+                1,
+                passkey_id.as_ptr(),
+                passkey.as_ptr(),
+                prefix.as_ptr(),
+                0,
+            )
+        };
+        let bytes = || {
+            let mut len = 0;
+            let p = shimmer_host_core_verisense_request_bytes(m, &mut len);
+            buffer(p, len)
+        };
+        assert_eq!(
+            build("E12345672F31", [68, 10, 1], "01", "123456", "Trial"),
+            SHIMMER_OK
+        );
+        let config = bytes();
+        assert_eq!(config.len(), 56);
+        assert_eq!(&config[15..28], b"01123456Trial");
+        assert_eq!(config[55], 0);
+        assert_eq!(
+            build("E12345672F31", [68, 10, 1], "01", "12345", ""),
+            SHIMMER_ERROR_REFUSED
+        );
+        assert_eq!(
+            text(shimmer_host_core_verisense_refusal(m)),
+            "the passkey is not six digits"
+        );
+        assert!(bytes().is_empty());
+        for hw in [[256, 10, 1], [68, 256, 1], [68, 10, 65536]] {
+            assert_eq!(
+                build("E12345672F31", hw, "", "", ""),
+                SHIMMER_ERROR_ARGUMENT
+            );
+        }
+        // The text fields not set, null as well as empty; the ID is not one of them.
+        let null = std::ptr::null();
+        let id = c("E12345672F31");
+        let mut built = Vec::new();
+        for (id, rc) in [(id.as_ptr(), SHIMMER_OK), (null, SHIMMER_ERROR_ARGUMENT)] {
+            assert_eq!(
+                shimmer_host_core_verisense_build_production_config(
+                    m, id, 68, 10, 1, 2, 2, 1, null, null, null, 1
+                ),
+                rc
+            );
+            if rc == SHIMMER_OK {
+                built = bytes();
+            }
+        }
+        assert!(built[15..55].iter().all(|&b| b == 0xFF));
+        assert_eq!(built[55], 1);
+        shimmer_host_core_verisense_free(m);
+    }
 }
 
 /// The keys of a configuration's settings, in order.
@@ -9440,7 +9759,7 @@ fn the_header_gives_the_abi_47_codes_the_library_uses() {
     ] {
         assert_eq!(number(name), i64::from(code), "{}", name);
     }
-    assert_eq!(number("SHIMMER_HOST_CORE_ABI_VERSION"), 51);
+    assert_eq!(number("SHIMMER_HOST_CORE_ABI_VERSION"), 53);
 }
 
 /// A host replaces an ExG register bank in the configuration handle it is editing, which keeps

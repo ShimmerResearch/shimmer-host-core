@@ -36,8 +36,9 @@ use shimmer_host_core::verisense::dfu::{
 };
 use shimmer_host_core::verisense::factory_test_report::FactoryTestReport as VerisenseFactoryTestReport;
 use shimmer_host_core::verisense::fields;
+use shimmer_host_core::verisense::message::HardwareTest;
 use shimmer_host_core::verisense::session::{
-    AttemptEnd, Cause, ConnectRetry, DebugCommand as VDebugCommand, Event as VEvent,
+    AttemptEnd, Cause, ConnectRetry, DebugCommand as VDebugCommand, Event as VEvent, Link as VLink,
     Operation as VOperation, OperationEvent as VOperationEvent, Output as VOutput, Query as VQuery,
     Request as VRequest, Retry as VRetry, State as VState, VerisenseSession,
 };
@@ -2653,11 +2654,28 @@ pub fn verisense_output_lines(out: &VOutput, s: &VerisenseSession) -> Vec<String
                 let list: Vec<String> = bank_indexes.iter().map(u16::to_string).collect();
                 lines.push(format!("event\tpayloadcrcerrors\t{}\t{}", list.len(), list.join(",")));
             }
+            VOperationEvent::Throughput(t) => lines.push(format!(
+                "event\tthroughput\t{}",
+                bits(&[
+                    t.bytes as f64,
+                    f64::from(t.chunks),
+                    t.elapsed_ms as f64,
+                    t.bytes_per_second()
+                ])
+            )),
+            VOperationEvent::HubFirmwareProgress { page, pages } => {
+                lines.push(format!("event\thubfirmwareprogress\t{}\t{}", page, pages))
+            }
+            VOperationEvent::HubFirmwareVersion(version) => {
+                lines.push(format!("event\thubfirmwareversion\t{}", version))
+            }
             VOperationEvent::Result {
                 operation,
                 complete,
                 message,
             } => {
+                // A hardware test by its number, as the C ABI gives it.
+                let test;
                 let operation = match operation {
                     VOperation::ReadCalibration => "read_calibration",
                     VOperation::WriteCalibration => "write_calibration",
@@ -2665,6 +2683,14 @@ pub fn verisense_output_lines(out: &VOutput, s: &VerisenseSession) -> Vec<String
                     VOperation::StopPpgLedTest => "stop_ppg_led_test",
                     VOperation::Debug(command) => command.name(),
                     VOperation::FactoryTestReport => "factory_test_report",
+                    VOperation::WriteProductionConfig => "write_production_config",
+                    VOperation::HardwareTest(t) => {
+                        test = format!("hardware_test_{}", t.id());
+                        &test
+                    }
+                    VOperation::EnterDfuMode => "enter_dfu_mode",
+                    VOperation::ThroughputTest => "throughput_test",
+                    VOperation::UploadHubFirmware => "upload_hub_firmware",
                 };
                 lines.push(format!(
                     "event\toperation\t{}\t{}\t{}",
@@ -2690,6 +2716,13 @@ pub fn verisense_output_lines(out: &VOutput, s: &VerisenseSession) -> Vec<String
         .map_or("none".to_string(), |d| d.to_string());
     lines.push(format!("deadline\t{}", deadline));
     lines
+}
+
+fn link_code(link: VLink) -> u8 {
+    match link {
+        VLink::Ble => 0,
+        VLink::Usb => 1,
+    }
 }
 
 /// A Verisense on one link, recording every call into it and into its connection's retries, and
@@ -2820,6 +2853,64 @@ impl TracedVerisenseSession {
         let call = format!(
             "call\tfactorytestreport\t{}\t{}\t{}\t{}\t{}\t{}",
             now, hardware.major, hardware.minor, hardware_internal, suite, quiet_ms
+        );
+        self.record(call, out)
+    }
+
+    pub fn stop_factory_test_report(&mut self, now: u64) -> VOutput {
+        let out = self.session.stop_factory_test_report(now);
+        self.record(format!("call\tstopfactorytestreport\t{}", now), out)
+    }
+
+    pub fn write_production_config(&mut self, config: &[u8], now: u64) -> VOutput {
+        let out = self.session.write_production_config(config, now);
+        let call = format!("call\twriteproductionconfig\t{}\t{}", now, hex(config));
+        self.record(call, out)
+    }
+
+    /// `run_hardware_test`: `call hardwaretest` with the test's number, then the board's hardware
+    /// version (major, minor, internal).
+    pub fn run_hardware_test(
+        &mut self,
+        test: HardwareTest,
+        hardware: HardwareVersion,
+        hardware_internal: u16,
+        now: u64,
+    ) -> VOutput {
+        let out = self
+            .session
+            .run_hardware_test(test, hardware, hardware_internal, now);
+        let call = format!(
+            "call\thardwaretest\t{}\t{}\t{}\t{}\t{}",
+            now,
+            test.id(),
+            hardware.major,
+            hardware.minor,
+            hardware_internal
+        );
+        self.record(call, out)
+    }
+
+    /// `enter_dfu_mode`: the link as the C ABI codes it, 0 BLE and 1 USB.
+    pub fn enter_dfu_mode(&mut self, link: VLink, now: u64) -> VOutput {
+        let out = self.session.enter_dfu_mode(link, now);
+        let call = format!("call\tenterdfumode\t{}\t{}", now, link_code(link));
+        self.record(call, out)
+    }
+
+    pub fn run_throughput_test(&mut self, duration_ms: u16, now: u64) -> VOutput {
+        let out = self.session.run_throughput_test(duration_ms, now);
+        let call = format!("call\tthroughputtest\t{}\t{}", now, duration_ms);
+        self.record(call, out)
+    }
+
+    pub fn upload_hub_firmware(&mut self, image: &[u8], link: VLink, now: u64) -> VOutput {
+        let out = self.session.upload_hub_firmware(image, link, now);
+        let call = format!(
+            "call\tuploadhubfirmware\t{}\t{}\t{}",
+            now,
+            link_code(link),
+            hex(image)
         );
         self.record(call, out)
     }

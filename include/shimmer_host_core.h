@@ -1469,7 +1469,8 @@
  * verisense_session_connect once the link is open, verisense_session_receive with every
  * notification, verisense_session_tick at verisense_session_next_deadline, verisense_session_link_lost
  * when the link goes; after each, every write (verisense_session_next_write, each one write, made
- * with response where verisense_session_write_with_response is 1: a stream's stop) and every event
+ * with response where verisense_session_write_with_response is 1: a stream's stop, and from ABI 53
+ * the algorithm hub's firmware) and every event
  * (verisense_session_next_event and the event_ accessors). Its states are a protocol's:
  * DISCONNECTED, CONNECTING (the bootstrap), READY, STREAMING, TRANSFERRING (the logged data's
  * transfer) and FAILED, each a STATE_CHANGED. Its events are a protocol's where they are the same
@@ -1625,6 +1626,45 @@
  * Another call while one runs, or one out of READY, fails the session, as any call out of place
  * does.
  *
+ * A Verisense session's operations for production and service (ABI 53). Operations as those of ABI
+ * 23 are, for a bench or a service tool:
+ *   verisense_session_stop_factory_test_report stops the report under way: the device told to stop,
+ *     then, once it is quiet, the report as far as it came (INCOMPLETE) and the result, not
+ *     complete. It does nothing where no report is under way, as one can end of itself just before
+ *     a host stops it.
+ *   verisense_session_write_production_config writes the production configuration, 11 to 56 bytes,
+ *     its ACK waited for 3 s; the device then resets when the link next closes, and reports its own
+ *     firmware version whatever is written. verisense_build_production_config builds one from its
+ *     fields. A configuration the device sent gives a passkey that is set as six zero bytes, so one
+ *     read and written back would leave a unit that nobody can pair with: it is not sent, the
+ *     result saying why, until it holds six digits, or 0xFF for none.
+ *   verisense_session_run_hardware_test runs one of the firmware's single hardware tests, a
+ *     SHIMMER_VERISENSE_HARDWARE_TEST_*, for the board whose hardware version is given, the
+ *     device's own: complete if it passed, answered once the test is over and waited for 30 s. A
+ *     NACK is a failure or a refusal, which the firmware answers alike while a sensor records or
+ *     streams. LONG_TERM_FLASH, and so ALL, erases a block of the logged data. The factory test
+ *     report tests more, and says what it found.
+ *   verisense_session_enter_dfu_mode asks the device to take a firmware update, over the
+ *     SHIMMER_VERISENSE_LINK_* the session runs on: complete on its ACK. Over BLE its DFU service
+ *     is there from the next connection; over USB it restarts in its bootloader about 300 ms later,
+ *     as another USB device, and this link goes. The update is then a verisense_dfu's.
+ *   verisense_session_run_throughput_test has the device send dummy data for duration_ms, and
+ *     counts it: a VERISENSE_THROUGHPUT [bytes, chunks, elapsed ms, bytes a second], the chunks as
+ *     the link gave them and the time from the first to the last, once the link has been quiet for
+ *     a second after the time asked for.
+ *   verisense_session_upload_hub_firmware gives a Pulse+'s algorithm hub a new application, a
+ *     .msbl file: a VERISENSE_HUB_FIRMWARE_PROGRESS [page, pages] as it takes each page, a
+ *     VERISENSE_HUB_FIRMWARE_VERSION and its text once it runs. A page refused, or not answered in
+ *     30 s, is sent again, up to 5 times. The hub's application is erased at the start, so an
+ *     upload that does not finish leaves it with none, and the unit without PPG and heart rate,
+ *     until one does. Not sent, the result saying why: a file that is not the hub's, a board known
+ *     to have no hub, and over USB unless the device reports firmware v2.02.001 or later, as
+ *     earlier firmware loses part of it. Its writes are made with response, in order.
+ * The debug commands of ABI 53 erase: the operational configuration (the device then records
+ * nothing until one is written), the production configuration (its ID, its board's version, its
+ * Bluetooth name and its passkey, until one is written), all the logged data, for good (ACKed once
+ * it is done, waited for 60 s), and the pending events.
+ *
  * A Verisense session's queries (ABI 51). From READY, verisense_session_query asks the device for
  * what it answers at once, a SHIMMER_VERISENSE_QUERY_*, its reply waited for 3 s. Each ends with
  * one VERISENSE_QUERY_RESULT [query, complete, answered] and its text (what was read, or why not),
@@ -1641,6 +1681,12 @@
  *     is answered with the parameters as they still are and what was asked for: read them again
  *     for what the link then has. Neither is sent before firmware v1.04.023, or with no firmware
  *     known; over USB the device refuses them.
+ *   From ABI 53, PENDING_EVENTS (PAYLOAD_PENDING_EVENTS) which properties the device has news of,
+ *     and its debug reads: EVENT_LOG (PAYLOAD_EVENT_LOG) the event log, which reading empties on
+ *     the device; RECORD_BUFFER_DETAILS (PAYLOAD_RECORD_BUFFER_DETAILS); RWC_SCHEDULE
+ *     (PAYLOAD_RWC_SCHEDULE) the clock and the wake-ups scheduled on it; and FLASH_LOOKUP_TABLE
+ *     (PAYLOAD_FLASH_LOOKUP_TABLE) the flash's banks and what each holds, up to 50 KB, waited for
+ *     30 s.
  * One not sent, refused (a NACK) or unanswered is not complete, its text saying which; the session
  * goes on. Like an operation, a query out of READY or while another call runs fails it.
  *
@@ -1758,7 +1804,7 @@
 extern "C" {
 #endif
 
-#define SHIMMER_HOST_CORE_ABI_VERSION 51
+#define SHIMMER_HOST_CORE_ABI_VERSION 53
 
 #define SHIMMER_OK 0
 #define SHIMMER_ERROR_ARGUMENT (-1) /* a null handle or pointer */
@@ -2469,7 +2515,18 @@ void shimmer_host_core_verisense_free(ShimmerVerisenseMessages *messages); /* NU
  * SHIMMER_ERROR_REFUSED (verisense_refusal), or SHIMMER_ERROR_ARGUMENT for an unknown request */
 int32_t shimmer_host_core_verisense_request(ShimmerVerisenseMessages *messages, int32_t request,
                                                int64_t time_ms, const uint8_t *data, uint32_t len);
-/* The request last built; NULL with *len 0 after a refusal */
+/* ABI 53: a production configuration to write, all 56 bytes, from its fields: the ID's 12 hex
+ * digits; the hardware and firmware versions (0 to 255, the internal ones to 65535); the passkey ID
+ * (2 characters), the passkey (6 digits) and the advertising name's prefix (up to 32 characters),
+ * each NULL or empty where it is not to be set; and whether its BLE DFU service is on at boot (0
+ * or 1). verisense_request_bytes gives it. SHIMMER_OK, SHIMMER_ERROR_REFUSED (verisense_refusal),
+ * or SHIMMER_ERROR_ARGUMENT for a number out of range or text that is not UTF-8 */
+int32_t shimmer_host_core_verisense_build_production_config(
+    ShimmerVerisenseMessages *messages, const char *verisense_id, uint32_t hardware_major,
+    uint32_t hardware_minor, uint32_t hardware_internal, uint32_t firmware_major,
+    uint32_t firmware_minor, uint32_t firmware_internal, const char *passkey_id,
+    const char *passkey, const char *advertising_name_prefix, int32_t dfu_enabled);
+/* The request last built, or the production configuration; NULL with *len 0 after a refusal */
 const uint8_t *shimmer_host_core_verisense_request_bytes(ShimmerVerisenseMessages *messages,
                                                             uint32_t *len);
 /* A notification, as it arrived; then drain with next_received */
@@ -3493,7 +3550,7 @@ int32_t shimmer_host_core_logandstream_sd_session_audio_mode(ShimmerLogAndStream
 #define SHIMMER_EVENT_VERISENSE_PAYLOAD_CRC_ERRORS 38 /* event_values: the bank indexes that fail */
 #define SHIMMER_EVENT_VERISENSE_FACTORY_TEST_REPORT_TEXT 39 /* event_text: the report's next part */
 #define SHIMMER_EVENT_VERISENSE_FACTORY_TEST_REPORT 40 /* event_values [outcome], event_text: the report */
-#define SHIMMER_EVENT_VERISENSE_OPERATION_RESULT 41 /* event_values [operation, complete, command or -1], event_text */
+#define SHIMMER_EVENT_VERISENSE_OPERATION_RESULT 41 /* event_values [operation, complete, command, test or -1], event_text */
 
 /* A VERISENSE_OPERATION_RESULT's operation, its first value */
 #define SHIMMER_VERISENSE_OPERATION_READ_CALIBRATION 0
@@ -3502,6 +3559,11 @@ int32_t shimmer_host_core_logandstream_sd_session_audio_mode(ShimmerLogAndStream
 #define SHIMMER_VERISENSE_OPERATION_STOP_PPG_LED_TEST 3
 #define SHIMMER_VERISENSE_OPERATION_DEBUG_COMMAND 4 /* its third value the command */
 #define SHIMMER_VERISENSE_OPERATION_FACTORY_TEST_REPORT 5
+#define SHIMMER_VERISENSE_OPERATION_WRITE_PRODUCTION_CONFIG 6 /* ABI 53, as those below */
+#define SHIMMER_VERISENSE_OPERATION_HARDWARE_TEST 7 /* complete if it passed; its third value the test */
+#define SHIMMER_VERISENSE_OPERATION_ENTER_DFU_MODE 8
+#define SHIMMER_VERISENSE_OPERATION_THROUGHPUT_TEST 9
+#define SHIMMER_VERISENSE_OPERATION_UPLOAD_HUB_FIRMWARE 10
 /* Why the PPG LED test did not pass, a VERISENSE_PPG_LED_TEST_FAILED's first value */
 #define SHIMMER_VERISENSE_PPG_LED_TEST_PPG_COMMS 0     /* refused on a board with a MAX86xxx */
 #define SHIMMER_VERISENSE_PPG_LED_TEST_NOT_SUPPORTED 1 /* refused on a board without one: not a fault */
@@ -3512,6 +3574,10 @@ int32_t shimmer_host_core_logandstream_sd_session_audio_mode(ShimmerLogAndStream
 #define SHIMMER_VERISENSE_DEBUG_ERASE_LONG_TERM_FLASH 0x04    /* refused by the firmware */
 #define SHIMMER_VERISENSE_DEBUG_ERASE_SHORT_TERM_FLASH_1 0x05 /* refused by the firmware */
 #define SHIMMER_VERISENSE_DEBUG_ERASE_SHORT_TERM_FLASH_2 0x06 /* refused by the firmware */
+#define SHIMMER_VERISENSE_DEBUG_ERASE_OPERATIONAL_CONFIG 0x07 /* ABI 53 */
+#define SHIMMER_VERISENSE_DEBUG_ERASE_PRODUCTION_CONFIG 0x08  /* ABI 53: the unit's ID, name and passkey */
+#define SHIMMER_VERISENSE_DEBUG_CLEAR_PENDING_EVENTS 0x09     /* ABI 53 */
+#define SHIMMER_VERISENSE_DEBUG_ERASE_LOGGED_DATA 0x0A        /* ABI 53: all of it, for good; waited for 60 s */
 #define SHIMMER_VERISENSE_DEBUG_LOAD_TEST_LOOKUP_TABLE 0x0C   /* erases the logged data; answered */
 #define SHIMMER_VERISENSE_DEBUG_LED_TEST 0x0D                 /* arg0: the status LED, 0xFF all off */
 #define SHIMMER_VERISENSE_DEBUG_CHECK_PAYLOAD_CRC_ERRORS 0x0F /* answered */
@@ -3547,6 +3613,54 @@ int32_t shimmer_host_core_verisense_session_run_factory_test_report(
     ShimmerVerisenseSession *session, uint32_t hardware_major, uint32_t hardware_minor,
     uint32_t hardware_internal, uint32_t suite, uint64_t quiet_ms, uint64_t monotonic_ms);
 
+/* A Verisense session's operations for production and service (ABI 53, above) */
+#define SHIMMER_EVENT_VERISENSE_THROUGHPUT 63 /* event_values [bytes, chunks, elapsed ms, bytes a second] */
+#define SHIMMER_EVENT_VERISENSE_HUB_FIRMWARE_PROGRESS 64 /* event_values [page, pages] */
+#define SHIMMER_EVENT_VERISENSE_HUB_FIRMWARE_VERSION 65  /* event_text: what the hub now runs */
+/* The link a session runs over */
+#define SHIMMER_VERISENSE_LINK_BLE 0
+#define SHIMMER_VERISENSE_LINK_USB 1
+/* The single hardware tests, each the firmware's own number */
+#define SHIMMER_VERISENSE_HARDWARE_TEST_SHORT_TERM_FLASH_1 0x01
+#define SHIMMER_VERISENSE_HARDWARE_TEST_SHORT_TERM_FLASH_2 0x02
+#define SHIMMER_VERISENSE_HARDWARE_TEST_LONG_TERM_FLASH 0x03 /* erases a block of the logged data */
+#define SHIMMER_VERISENSE_HARDWARE_TEST_EEPROM 0x04
+#define SHIMMER_VERISENSE_HARDWARE_TEST_ACCEL1 0x05 /* the LIS2DW12 */
+#define SHIMMER_VERISENSE_HARDWARE_TEST_BATTERY_VOLTAGE 0x06
+#define SHIMMER_VERISENSE_HARDWARE_TEST_USB_POWER 0x07   /* fails on a unit not plugged in */
+#define SHIMMER_VERISENSE_HARDWARE_TEST_GYRO_ACCEL2 0x08 /* the LSM6DS3 */
+#define SHIMMER_VERISENSE_HARDWARE_TEST_PPG 0x09         /* the MAX86xxx */
+#define SHIMMER_VERISENSE_HARDWARE_TEST_BIOZ 0x0B        /* the MAX30002 */
+#define SHIMMER_VERISENSE_HARDWARE_TEST_ALL 0xFF /* each in turn, to the first that fails; erases as LONG_TERM_FLASH */
+#define SHIMMER_VERISENSE_THROUGHPUT_MAX_DURATION_MS 60000
+
+/* ABI 53: nothing done where no factory test report is under way */
+int32_t shimmer_host_core_verisense_session_stop_factory_test_report(
+    ShimmerVerisenseSession *session, uint64_t monotonic_ms);
+/* ABI 53: 11 to 56 bytes, as verisense_build_production_config builds one */
+int32_t shimmer_host_core_verisense_session_write_production_config(
+    ShimmerVerisenseSession *session, const uint8_t *data, uint32_t len, uint64_t monotonic_ms);
+/* ABI 53. test: a SHIMMER_VERISENSE_HARDWARE_TEST_*; the board's hardware version as
+   verisense_session_run_factory_test_report takes it. SHIMMER_ERROR_ARGUMENT for another test (the
+   firmware answers one it has no code for as passed) or a number out of range */
+int32_t shimmer_host_core_verisense_session_run_hardware_test(
+    ShimmerVerisenseSession *session, uint32_t test, uint32_t hardware_major,
+    uint32_t hardware_minor, uint32_t hardware_internal, uint64_t monotonic_ms);
+/* ABI 53. link: a SHIMMER_VERISENSE_LINK_*, SHIMMER_ERROR_ARGUMENT for another */
+int32_t shimmer_host_core_verisense_session_enter_dfu_mode(ShimmerVerisenseSession *session,
+                                                           uint32_t link, uint64_t monotonic_ms);
+/* ABI 53. duration_ms: 1 to 60000; 0 or a longer one ends with the result unsent, and one over
+   65535 is SHIMMER_ERROR_ARGUMENT */
+int32_t shimmer_host_core_verisense_session_run_throughput_test(ShimmerVerisenseSession *session,
+                                                                uint32_t duration_ms,
+                                                                uint64_t monotonic_ms);
+/* ABI 53. data: a .msbl file; link: a SHIMMER_VERISENSE_LINK_*, SHIMMER_ERROR_ARGUMENT for another.
+   The hub's application is erased at the start (above) */
+int32_t shimmer_host_core_verisense_session_upload_hub_firmware(ShimmerVerisenseSession *session,
+                                                                const uint8_t *data, uint32_t len,
+                                                                uint32_t link,
+                                                                uint64_t monotonic_ms);
+
 /* A Verisense session's queries (ABI 51, above) */
 #define SHIMMER_EVENT_VERISENSE_QUERY_RESULT 62 /* event_values [query, complete, answered], event_text, verisense_session_event_bytes */
 #define SHIMMER_VERISENSE_QUERY_STATUS 0  /* the battery as measured once this connection */
@@ -3555,6 +3669,11 @@ int32_t shimmer_host_core_verisense_session_run_factory_test_report(
 #define SHIMMER_VERISENSE_QUERY_SET_TIME 3 /* time_ms; ACKed, no payload */
 #define SHIMMER_VERISENSE_QUERY_BLE_LINK_PARAMETERS 4   /* firmware v1.04.023 on */
 #define SHIMMER_VERISENSE_QUERY_BLE_LINK_OPTIMISATION 5 /* firmware v1.04.023 on */
+#define SHIMMER_VERISENSE_QUERY_PENDING_EVENTS 6 /* ABI 53, as those below */
+#define SHIMMER_VERISENSE_QUERY_EVENT_LOG 7      /* reading it empties it on the device */
+#define SHIMMER_VERISENSE_QUERY_RECORD_BUFFER_DETAILS 8
+#define SHIMMER_VERISENSE_QUERY_RWC_SCHEDULE 9
+#define SHIMMER_VERISENSE_QUERY_FLASH_LOOKUP_TABLE 10 /* up to 50 KB, waited for 30 s */
 
 /* ABI 51. From READY, ending with one VERISENSE_QUERY_RESULT. query: a SHIMMER_VERISENSE_QUERY_*;
    time_ms: what SET_TIME sets, milliseconds since 1970, else ignored. SHIMMER_ERROR_ARGUMENT for

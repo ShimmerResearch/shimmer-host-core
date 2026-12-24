@@ -26,5 +26,6 @@ mod payloads;
 mod session;
 mod session_operations;
 mod session_queries;
+mod session_service;
 mod utilities;
 mod vectors;

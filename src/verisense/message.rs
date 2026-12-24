@@ -32,7 +32,8 @@ pub enum Command {
     NackBadHeaderCommand,
     NackBadHeaderProperty,
     NackGeneric,
-    /// The host's reply to a data response it took: send the next.
+    /// The host's reply to a data response it took: send the next. The device's to a page of its
+    /// algorithm hub's firmware the hub has taken.
     AckNextStage,
 }
 
@@ -189,6 +190,8 @@ pub mod debug_mode {
     /// DEBUG_BLE_LINK_OPTIMIZE: asks for the 2M PHY, a short connection interval and longer data
     /// packets, then answers as `BLE_LINK_PARAMS_READ` does, with what it asked for.
     pub const BLE_LINK_OPTIMIZE: u8 = 0x17;
+    /// DEBUG_HUB_FW_UPLOAD: a stage of the algorithm hub's firmware upload (`hub_firmware`).
+    pub const HUB_FW_UPLOAD: u8 = 0x18;
 }
 
 /// `VerisenseMessage.STREAMING_COMMAND`: the payload of a STREAMING write.
@@ -768,7 +771,7 @@ pub fn read_payload_crc_errors() -> Vec<u8> {
 /// Has the device send dummy data as fast as the link takes it for `duration_ms`
 /// (`debug_mode::TRANSFER_LOOP`, u16 LSB first; the firmware runs at most 60000 ms, a longer one
 /// cut to that): ACKed, then the bytes, which are no messages.
-/// The request alone: measuring the link is the host's.
+/// The request alone: `VerisenseSession::run_throughput_test` sends it and counts the bytes.
 pub fn write_test_data_transfer_loop(duration_ms: u16) -> Vec<u8> {
     let [d0, d1] = duration_ms.to_le_bytes();
     request(
@@ -832,5 +835,98 @@ pub fn write_factory_test_report(
 /// running.
 pub fn write_test_mode_exit(hardware: super::HardwareVersion, hardware_internal: u16) -> Vec<u8> {
     let payload = test_mode(TEST_MODE_EXIT, hardware, hardware_internal);
+    request(Command::Write, Property::FwTest, &payload)
+}
+
+/// One of the firmware's single hardware tests (hal_factoryTest.h, test_mode_id_t, which numbers
+/// them; hal_factoryTest.c, FactoryTest_runTestsLegacy, which runs them). The firmware's protocol
+/// document marks them deprecated for the factory test report, which tests more and says what it
+/// found (VERISENSE_COMMUNICATION_PROTOCOL.md 7.8).
+///
+/// The document lists three more: 0x0A, unused, and 0x0C and 0x0D for the LSM6DSV and the LIS2MDL.
+/// The firmware has no code for them and answers each as passed, having tested nothing, so they
+/// are not here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum HardwareTest {
+    /// The first short-term flash chip, on the boards with one.
+    ShortTermFlash1 = 0x01,
+    ShortTermFlash2 = 0x02,
+    /// The NAND flash the logged data is kept in. **It erases the flash's first good block**, with
+    /// whatever was logged there (hal_nand_flash.c, runNandFlashWriteReadTest), so it is for a
+    /// device whose data is already read.
+    LongTermFlash = 0x03,
+    Eeprom = 0x04,
+    /// The LIS2DW12.
+    Accel1 = 0x05,
+    /// The battery's voltage, in its range.
+    BatteryVoltage = 0x06,
+    /// Whether USB power is there: fails on a device not plugged in.
+    UsbPower = 0x07,
+    /// The LSM6DS3.
+    GyroAccel2 = 0x08,
+    /// The MAX86xxx.
+    Ppg = 0x09,
+    /// The MAX30002.
+    BioZ = 0x0B,
+    /// Every one the board has, up to the first that fails; `LongTermFlash` is among them, and
+    /// erases what it erases.
+    All = 0xFF,
+}
+
+impl HardwareTest {
+    pub const EVERY: [HardwareTest; 11] = [
+        HardwareTest::ShortTermFlash1,
+        HardwareTest::ShortTermFlash2,
+        HardwareTest::LongTermFlash,
+        HardwareTest::Eeprom,
+        HardwareTest::Accel1,
+        HardwareTest::BatteryVoltage,
+        HardwareTest::UsbPower,
+        HardwareTest::GyroAccel2,
+        HardwareTest::Ppg,
+        HardwareTest::BioZ,
+        HardwareTest::All,
+    ];
+
+    /// The firmware's number for it.
+    pub fn id(self) -> u8 {
+        self as u8
+    }
+
+    /// The test with the firmware's number; None for one the firmware does not run.
+    pub fn of_id(id: u8) -> Option<HardwareTest> {
+        HardwareTest::EVERY.into_iter().find(|t| t.id() == id)
+    }
+
+    /// Its name, as hosts and traces give it.
+    pub fn name(self) -> &'static str {
+        match self {
+            HardwareTest::ShortTermFlash1 => "short_term_flash_1",
+            HardwareTest::ShortTermFlash2 => "short_term_flash_2",
+            HardwareTest::LongTermFlash => "long_term_flash",
+            HardwareTest::Eeprom => "eeprom",
+            HardwareTest::Accel1 => "accel1",
+            HardwareTest::BatteryVoltage => "battery_voltage",
+            HardwareTest::UsbPower => "usb_power",
+            HardwareTest::GyroAccel2 => "gyro_accel2",
+            HardwareTest::Ppg => "ppg",
+            HardwareTest::BioZ => "bioz",
+            HardwareTest::All => "all",
+        }
+    }
+}
+
+/// Runs a single hardware test: the device answers once the test is over, with an ACK if it
+/// passed and NACK_GENERIC if it failed; the same NACK, at once, while any sensor is recording or
+/// streaming. `LongTermFlash` and `All` erase a block of logged data. As the factory test report
+/// does, it takes the board's hardware version from this write (`write_factory_test_report`), so
+/// the version to give is the device's own.
+pub fn write_hardware_test(
+    test: HardwareTest,
+    hardware: super::HardwareVersion,
+    hardware_internal: u16,
+) -> Vec<u8> {
+    let payload = test_mode(test.id(), hardware, hardware_internal);
     request(Command::Write, Property::FwTest, &payload)
 }

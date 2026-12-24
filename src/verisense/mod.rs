@@ -22,7 +22,9 @@
 //! application-only packages and nothing else. `identity` derives a device's pairing PIN and
 //! passkey and splits and builds its advertised name; `file_names` names the files and folders a
 //! host writes what it syncs from one into. `factory_test_run` takes a factory test report from the link
-//! (the session's `run_factory_test_report`), for `factory_test_report` to read.
+//! (the session's `run_factory_test_report`), for `factory_test_report` to read. `hub_firmware` sends
+//! a Pulse+'s algorithm hub its own firmware (`upload_hub_firmware`), and `throughput_test` measures
+//! the link (`run_throughput_test`).
 
 pub mod calibration;
 pub mod data_block;
@@ -32,12 +34,14 @@ pub mod factory_test_report;
 pub mod factory_test_run;
 pub mod fields;
 pub mod file_names;
+pub mod hub_firmware;
 pub mod identity;
 pub mod message;
 pub mod operational_config;
 pub mod payloads;
 pub mod ppg_led_test;
 pub mod session;
+pub mod throughput_test;
 
 /// `ShimmerVerDetails.HW_ID`: the Verisense boards' SR numbers.
 pub const VERISENSE_IMU: u8 = 61;

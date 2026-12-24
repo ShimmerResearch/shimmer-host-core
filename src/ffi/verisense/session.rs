@@ -345,7 +345,7 @@ pub unsafe extern "C" fn shimmer_host_core_verisense_session_next_write(
 }
 
 /// 1 if the write `verisense_session_next_write` last gave is to be made with response (a
-/// stream's stop), 0 without; -1 after it gave none.
+/// stream's stop; from ABI 53 the algorithm hub's firmware), 0 without; -1 after it gave none.
 #[no_mangle]
 pub extern "C" fn shimmer_host_core_verisense_session_write_with_response(
     s: *mut ShimmerVerisenseSession,
@@ -537,8 +537,9 @@ pub const SHIMMER_EVENT_VERISENSE_FACTORY_TEST_REPORT_TEXT: i32 = 39;
 /// read with `verisense_factory_test_report_parse`. Before the run's result.
 pub const SHIMMER_EVENT_VERISENSE_FACTORY_TEST_REPORT: i32 = 40;
 /// ABI 23: an operation's end: `event_values` `[operation, complete, command]`, the operation a
-/// `SHIMMER_VERISENSE_OPERATION_*` and for a debug command its `SHIMMER_VERISENSE_DEBUG_*` (-1 for
-/// the others); `event_text` what happened, or why not.
+/// `SHIMMER_VERISENSE_OPERATION_*` and for a debug command its `SHIMMER_VERISENSE_DEBUG_*`, for a
+/// hardware test its `SHIMMER_VERISENSE_HARDWARE_TEST_*` (-1 for the others); `event_text` what
+/// happened, or why not.
 pub const SHIMMER_EVENT_VERISENSE_OPERATION_RESULT: i32 = 41;
 
 /// ABI 23: a VERISENSE_OPERATION_RESULT's operation, its first value.
@@ -548,6 +549,17 @@ pub const SHIMMER_VERISENSE_OPERATION_START_PPG_LED_TEST: i32 = 2;
 pub const SHIMMER_VERISENSE_OPERATION_STOP_PPG_LED_TEST: i32 = 3;
 pub const SHIMMER_VERISENSE_OPERATION_DEBUG_COMMAND: i32 = 4;
 pub const SHIMMER_VERISENSE_OPERATION_FACTORY_TEST_REPORT: i32 = 5;
+/// ABI 53: the production configuration written (`verisense_session_write_production_config`).
+pub const SHIMMER_VERISENSE_OPERATION_WRITE_PRODUCTION_CONFIG: i32 = 6;
+/// ABI 53: a single hardware test (`verisense_session_run_hardware_test`), complete if it passed;
+/// the result's third value is the test's `SHIMMER_VERISENSE_HARDWARE_TEST_*`.
+pub const SHIMMER_VERISENSE_OPERATION_HARDWARE_TEST: i32 = 7;
+/// ABI 53: DFU mode asked for (`verisense_session_enter_dfu_mode`).
+pub const SHIMMER_VERISENSE_OPERATION_ENTER_DFU_MODE: i32 = 8;
+/// ABI 53: the link's throughput measured (`verisense_session_run_throughput_test`).
+pub const SHIMMER_VERISENSE_OPERATION_THROUGHPUT_TEST: i32 = 9;
+/// ABI 53: the algorithm hub's firmware sent (`verisense_session_upload_hub_firmware`).
+pub const SHIMMER_VERISENSE_OPERATION_UPLOAD_HUB_FIRMWARE: i32 = 10;
 
 /// ABI 23: why the PPG LED test did not pass (`PpgLedTestFailure`), a
 /// VERISENSE_PPG_LED_TEST_FAILED's first value. Refused on a board with a MAX86xxx: the PPG did
@@ -564,12 +576,21 @@ pub const SHIMMER_VERISENSE_PPG_LED_TEST_UNKNOWN: i32 = 3;
 /// firmware's own debug mode (`message::debug_mode`). The flash lookup table's erase, refused by
 /// the firmware: its handler is disabled.
 pub const SHIMMER_VERISENSE_DEBUG_ERASE_FLASH_LOOKUP_TABLE: i32 = 0x02;
-/// Refused by the firmware: its handler is disabled. WRITE_ERASE_LOGGED_DATA is the erase it runs.
+/// Refused by the firmware: its handler is disabled. ERASE_LOGGED_DATA is the erase it runs.
 pub const SHIMMER_VERISENSE_DEBUG_ERASE_LONG_TERM_FLASH: i32 = 0x04;
 /// Refused by the firmware: it has no handler.
 pub const SHIMMER_VERISENSE_DEBUG_ERASE_SHORT_TERM_FLASH_1: i32 = 0x05;
 /// Refused by the firmware: it has no handler.
 pub const SHIMMER_VERISENSE_DEBUG_ERASE_SHORT_TERM_FLASH_2: i32 = 0x06;
+/// ABI 53: the operational configuration erased: the device records nothing until one is written.
+pub const SHIMMER_VERISENSE_DEBUG_ERASE_OPERATIONAL_CONFIG: i32 = 0x07;
+/// ABI 53: the production configuration erased: the device's ID, its board's version, its Bluetooth
+/// name and its passkey, until they are written again. It resets when the link next closes.
+pub const SHIMMER_VERISENSE_DEBUG_ERASE_PRODUCTION_CONFIG: i32 = 0x08;
+/// ABI 53: the pending events cleared.
+pub const SHIMMER_VERISENSE_DEBUG_CLEAR_PENDING_EVENTS: i32 = 0x09;
+/// ABI 53: all the logged data erased, for good. ACKed once it is done, and waited for 60 s.
+pub const SHIMMER_VERISENSE_DEBUG_ERASE_LOGGED_DATA: i32 = 0x0A;
 /// Erases all the logged data, and is answered with the test lookup table; only firmware built
 /// with the table runs it.
 pub const SHIMMER_VERISENSE_DEBUG_LOAD_TEST_LOOKUP_TABLE: i32 = 0x0C;
@@ -608,6 +629,10 @@ fn debug_command(command: u32, arg0: u32, arg1: u32) -> Option<DebugCommand> {
         mode::ERASE_LONG_TERM_FLASH => DebugCommand::EraseLongTermFlash,
         mode::ERASE_SHORT_TERM_FLASH_1 => DebugCommand::EraseShortTermFlash1,
         mode::ERASE_SHORT_TERM_FLASH_2 => DebugCommand::EraseShortTermFlash2,
+        mode::ERASE_OPERATIONAL_CONFIG => DebugCommand::EraseOperationalConfig,
+        mode::ERASE_PRODUCTION_CONFIG => DebugCommand::EraseProductionConfig,
+        mode::CLEAR_PENDING_EVENTS => DebugCommand::ClearPendingEvents,
+        mode::ERASE_FLASH_AND_LOOKUP => DebugCommand::EraseLoggedData,
         mode::LOAD_TEST_LOOKUP_TABLE => DebugCommand::LoadTestLookupTable,
         mode::LED_TEST => DebugCommand::LedTest(u8::try_from(arg0).ok()?),
         mode::CHECK_PAYLOADS_FOR_CRC_ERRORS => DebugCommand::CheckPayloadCrcErrors,
@@ -668,6 +693,23 @@ fn verisense_operation_event(s: &mut ShimmerVerisenseSession, event: OperationEv
             s.current_text = Some(c_string(&text));
             SHIMMER_EVENT_VERISENSE_FACTORY_TEST_REPORT
         }
+        OperationEvent::Throughput(t) => {
+            s.current_values = vec![
+                t.bytes as f64,
+                f64::from(t.chunks),
+                t.elapsed_ms as f64,
+                t.bytes_per_second(),
+            ];
+            SHIMMER_EVENT_VERISENSE_THROUGHPUT
+        }
+        OperationEvent::HubFirmwareProgress { page, pages } => {
+            s.current_values = vec![f64::from(page), f64::from(pages)];
+            SHIMMER_EVENT_VERISENSE_HUB_FIRMWARE_PROGRESS
+        }
+        OperationEvent::HubFirmwareVersion(version) => {
+            s.current_text = Some(c_string(&version));
+            SHIMMER_EVENT_VERISENSE_HUB_FIRMWARE_VERSION
+        }
         OperationEvent::Result {
             operation,
             complete,
@@ -684,6 +726,18 @@ fn verisense_operation_event(s: &mut ShimmerVerisenseSession, event: OperationEv
                 ),
                 Operation::FactoryTestReport => {
                     (SHIMMER_VERISENSE_OPERATION_FACTORY_TEST_REPORT, -1)
+                }
+                Operation::WriteProductionConfig => {
+                    (SHIMMER_VERISENSE_OPERATION_WRITE_PRODUCTION_CONFIG, -1)
+                }
+                Operation::HardwareTest(test) => (
+                    SHIMMER_VERISENSE_OPERATION_HARDWARE_TEST,
+                    i32::from(test.id()),
+                ),
+                Operation::EnterDfuMode => (SHIMMER_VERISENSE_OPERATION_ENTER_DFU_MODE, -1),
+                Operation::ThroughputTest => (SHIMMER_VERISENSE_OPERATION_THROUGHPUT_TEST, -1),
+                Operation::UploadHubFirmware => {
+                    (SHIMMER_VERISENSE_OPERATION_UPLOAD_HUB_FIRMWARE, -1)
                 }
             };
             s.current_values = vec![f64::from(operation), flag(complete), f64::from(command)];
@@ -787,6 +841,179 @@ pub extern "C" fn shimmer_host_core_verisense_session_run_factory_test_report(
     })
 }
 
+// --- A Verisense session's operations for production and service (ABI 53) -----------------------
+//
+// The operations a bench or a service tool needs beside those of ABI 23: the production
+// configuration written, a hardware test, DFU mode, the link's throughput, the algorithm hub's
+// firmware, and a factory test report stopped. Each ends with one VERISENSE_OPERATION_RESULT.
+
+/// ABI 53: what a throughput test counted: `event_values` `[bytes, chunks, elapsed ms, bytes a
+/// second]`, the chunks as the link gave them, the time from the first to the last. Before its
+/// result.
+pub const SHIMMER_EVENT_VERISENSE_THROUGHPUT: i32 = 63;
+/// ABI 53: the algorithm hub has taken this many of its image's pages: `event_values`
+/// `[page, pages]`.
+pub const SHIMMER_EVENT_VERISENSE_HUB_FIRMWARE_PROGRESS: i32 = 64;
+/// ABI 53: the algorithm hub runs its new firmware: `event_text` its version. Before the upload's
+/// result.
+pub const SHIMMER_EVENT_VERISENSE_HUB_FIRMWARE_VERSION: i32 = 65;
+
+/// ABI 53: the link a session runs over, for the requests that need it.
+pub const SHIMMER_VERISENSE_LINK_BLE: i32 = 0;
+pub const SHIMMER_VERISENSE_LINK_USB: i32 = 1;
+
+/// ABI 53: the single hardware tests, by the firmware's own numbers (`message::HardwareTest`).
+/// The first short-term flash chip, on the boards with one, then the second.
+pub const SHIMMER_VERISENSE_HARDWARE_TEST_SHORT_TERM_FLASH_1: i32 = 0x01;
+pub const SHIMMER_VERISENSE_HARDWARE_TEST_SHORT_TERM_FLASH_2: i32 = 0x02;
+/// The NAND flash the logged data is kept in: **it erases a block of that data**.
+pub const SHIMMER_VERISENSE_HARDWARE_TEST_LONG_TERM_FLASH: i32 = 0x03;
+pub const SHIMMER_VERISENSE_HARDWARE_TEST_EEPROM: i32 = 0x04;
+/// The LIS2DW12.
+pub const SHIMMER_VERISENSE_HARDWARE_TEST_ACCEL1: i32 = 0x05;
+/// The battery's voltage, in its range.
+pub const SHIMMER_VERISENSE_HARDWARE_TEST_BATTERY_VOLTAGE: i32 = 0x06;
+/// Fails on a device not plugged in.
+pub const SHIMMER_VERISENSE_HARDWARE_TEST_USB_POWER: i32 = 0x07;
+/// The LSM6DS3.
+pub const SHIMMER_VERISENSE_HARDWARE_TEST_GYRO_ACCEL2: i32 = 0x08;
+/// The MAX86xxx.
+pub const SHIMMER_VERISENSE_HARDWARE_TEST_PPG: i32 = 0x09;
+/// The MAX30002.
+pub const SHIMMER_VERISENSE_HARDWARE_TEST_BIOZ: i32 = 0x0B;
+/// Every one the board has, up to the first that fails, LONG_TERM_FLASH among them.
+pub const SHIMMER_VERISENSE_HARDWARE_TEST_ALL: i32 = 0xFF;
+
+/// ABI 53: the longest a throughput test runs (`throughput_test::MAX_DURATION_MS`).
+pub const SHIMMER_VERISENSE_THROUGHPUT_MAX_DURATION_MS: i32 =
+    throughput_test::MAX_DURATION_MS as i32;
+
+fn verisense_link(link: u32) -> Option<VLink> {
+    match i32::try_from(link).ok()? {
+        SHIMMER_VERISENSE_LINK_BLE => Some(VLink::Ble),
+        SHIMMER_VERISENSE_LINK_USB => Some(VLink::Usb),
+        _ => None,
+    }
+}
+
+/// Stops the factory test report under way: the device told to stop, then, once it is quiet, the
+/// report as far as it came (INCOMPLETE) and the result, not complete. Nothing is done where no
+/// report is under way, as one can end of itself just before a host stops it.
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_verisense_session_stop_factory_test_report(
+    s: *mut ShimmerVerisenseSession,
+    monotonic_ms: u64,
+) -> i32 {
+    verisense_session_input(s, |v| v.stop_factory_test_report(monotonic_ms))
+}
+
+/// Writes a production configuration, from READY: 11 to 56 bytes, as
+/// `verisense_build_production_config` builds one. The device resets when the link next closes. Not
+/// sent, the result saying why: bytes that do not read as one, and a passkey that is not six
+/// digits. A configuration read gives a passkey that is set as six zero bytes, so one read and
+/// written back is refused until it holds the passkey, or 0xFF for none.
+///
+/// # Safety
+/// `data` must point at `len` readable bytes (it may be null if `len` is 0).
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_host_core_verisense_session_write_production_config(
+    s: *mut ShimmerVerisenseSession,
+    data: *const u8,
+    len: u32,
+    monotonic_ms: u64,
+) -> i32 {
+    let Some(data) = bytes(data, len) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    verisense_session_input(s, |v| v.write_production_config(data, monotonic_ms))
+}
+
+/// Runs a single hardware test, a `SHIMMER_VERISENSE_HARDWARE_TEST_*`, from READY, for the board
+/// whose hardware version is given, the device's own as its production configuration reports it:
+/// the result complete if it passed. Waited for 30 s. A test the firmware has no code for (it
+/// would answer that one as passed), a hardware major or minor over 255 or an internal version
+/// over 65535 is SHIMMER_ERROR_ARGUMENT.
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_verisense_session_run_hardware_test(
+    s: *mut ShimmerVerisenseSession,
+    test: u32,
+    hardware_major: u32,
+    hardware_minor: u32,
+    hardware_internal: u32,
+    monotonic_ms: u64,
+) -> i32 {
+    let (Some(test), Ok(major), Ok(minor), Ok(internal)) = (
+        u8::try_from(test).ok().and_then(HardwareTest::of_id),
+        u8::try_from(hardware_major),
+        u8::try_from(hardware_minor),
+        u16::try_from(hardware_internal),
+    ) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    let hardware = HardwareVersion { major, minor };
+    verisense_session_input(s, |v| {
+        v.run_hardware_test(test, hardware, internal, monotonic_ms)
+    })
+}
+
+/// Asks the device to take a firmware update, from READY, over `link`, a
+/// `SHIMMER_VERISENSE_LINK_*`: the result complete on its ACK. Over BLE its DFU service is there
+/// from the next connection; over USB it restarts in its bootloader about 300 ms later, as another
+/// USB device, and this link goes. The update itself is a `verisense_dfu`'s. Another link is
+/// SHIMMER_ERROR_ARGUMENT.
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_verisense_session_enter_dfu_mode(
+    s: *mut ShimmerVerisenseSession,
+    link: u32,
+    monotonic_ms: u64,
+) -> i32 {
+    let Some(link) = verisense_link(link) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    verisense_session_input(s, |v| v.enter_dfu_mode(link, monotonic_ms))
+}
+
+/// Measures the link's throughput, from READY: the device sends dummy data for `duration_ms`, 1 to
+/// `SHIMMER_VERISENSE_THROUGHPUT_MAX_DURATION_MS` (another up to 65535 is not sent, the result
+/// saying why; past it is SHIMMER_ERROR_ARGUMENT). A VERISENSE_THROUGHPUT, then the result, once
+/// the link has been quiet for a second after it.
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_verisense_session_run_throughput_test(
+    s: *mut ShimmerVerisenseSession,
+    duration_ms: u32,
+    monotonic_ms: u64,
+) -> i32 {
+    let Ok(duration_ms) = u16::try_from(duration_ms) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    verisense_session_input(s, |v| v.run_throughput_test(duration_ms, monotonic_ms))
+}
+
+/// Sends a Pulse+'s algorithm hub new firmware, from READY: `data` a `.msbl` file, over `link`, a
+/// `SHIMMER_VERISENSE_LINK_*` (another is SHIMMER_ERROR_ARGUMENT). A
+/// VERISENSE_HUB_FIRMWARE_PROGRESS as it takes each page, a VERISENSE_HUB_FIRMWARE_VERSION once it
+/// runs, then the result. **The hub's application is erased at the start**: an upload that does
+/// not finish leaves the hub without PPG and heart rate until one does. Not sent, the result
+/// saying why: an image that is not the hub's, a board known to have no hub, and over USB unless
+/// the device reports firmware v2.02.001 or later. Its writes are to be made with response
+/// (`verisense_session_write_with_response`), in order: over BLE nothing else paces them.
+///
+/// # Safety
+/// `data` must point at `len` readable bytes (it may be null if `len` is 0).
+#[no_mangle]
+pub unsafe extern "C" fn shimmer_host_core_verisense_session_upload_hub_firmware(
+    s: *mut ShimmerVerisenseSession,
+    data: *const u8,
+    len: u32,
+    link: u32,
+    monotonic_ms: u64,
+) -> i32 {
+    let (Some(data), Some(link)) = (bytes(data, len), verisense_link(link)) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    verisense_session_input(s, |v| v.upload_hub_firmware(data, link, monotonic_ms))
+}
+
 // --- A Verisense session's queries (ABI 51) ----------------------------------------------------
 //
 // What a host asks a Verisense from READY that the device answers at once (`session::Query`): its
@@ -814,6 +1041,18 @@ pub const SHIMMER_VERISENSE_QUERY_BLE_LINK_PARAMETERS: i32 = 4;
 /// Asks the device to speed the BLE link up: answered with the parameters as they still are, and
 /// what was asked for. From firmware v1.04.023, as the read.
 pub const SHIMMER_VERISENSE_QUERY_BLE_LINK_OPTIMISATION: i32 = 5;
+/// ABI 53: which properties the device has news of: a `SHIMMER_VERISENSE_PAYLOAD_PENDING_EVENTS`.
+pub const SHIMMER_VERISENSE_QUERY_PENDING_EVENTS: i32 = 6;
+/// ABI 53: the event log: a `SHIMMER_VERISENSE_PAYLOAD_EVENT_LOG`. Reading it empties it on the
+/// device.
+pub const SHIMMER_VERISENSE_QUERY_EVENT_LOG: i32 = 7;
+/// ABI 53: the record buffers: a `SHIMMER_VERISENSE_PAYLOAD_RECORD_BUFFER_DETAILS`.
+pub const SHIMMER_VERISENSE_QUERY_RECORD_BUFFER_DETAILS: i32 = 8;
+/// ABI 53: the clock and its scheduled wake-ups: a `SHIMMER_VERISENSE_PAYLOAD_RWC_SCHEDULE`.
+pub const SHIMMER_VERISENSE_QUERY_RWC_SCHEDULE: i32 = 9;
+/// ABI 53: the flash's banks: a `SHIMMER_VERISENSE_PAYLOAD_FLASH_LOOKUP_TABLE`, up to 50 KB,
+/// waited for 30 s.
+pub const SHIMMER_VERISENSE_QUERY_FLASH_LOOKUP_TABLE: i32 = 10;
 
 /// The query a host asks for by its code; None for a code that is not one.
 fn verisense_query(query: u32, time_ms: i64) -> Option<Query> {
@@ -824,6 +1063,11 @@ fn verisense_query(query: u32, time_ms: i64) -> Option<Query> {
         SHIMMER_VERISENSE_QUERY_SET_TIME => Query::SetTime(time_ms),
         SHIMMER_VERISENSE_QUERY_BLE_LINK_PARAMETERS => Query::BleLinkParameters,
         SHIMMER_VERISENSE_QUERY_BLE_LINK_OPTIMISATION => Query::BleLinkOptimisation,
+        SHIMMER_VERISENSE_QUERY_PENDING_EVENTS => Query::PendingEvents,
+        SHIMMER_VERISENSE_QUERY_EVENT_LOG => Query::EventLog,
+        SHIMMER_VERISENSE_QUERY_RECORD_BUFFER_DETAILS => Query::RecordBufferDetails,
+        SHIMMER_VERISENSE_QUERY_RWC_SCHEDULE => Query::RwcSchedule,
+        SHIMMER_VERISENSE_QUERY_FLASH_LOOKUP_TABLE => Query::FlashLookupTable,
         _ => return None,
     })
 }
@@ -836,6 +1080,11 @@ fn verisense_query_code(query: Query) -> i32 {
         Query::SetTime(_) => SHIMMER_VERISENSE_QUERY_SET_TIME,
         Query::BleLinkParameters => SHIMMER_VERISENSE_QUERY_BLE_LINK_PARAMETERS,
         Query::BleLinkOptimisation => SHIMMER_VERISENSE_QUERY_BLE_LINK_OPTIMISATION,
+        Query::PendingEvents => SHIMMER_VERISENSE_QUERY_PENDING_EVENTS,
+        Query::EventLog => SHIMMER_VERISENSE_QUERY_EVENT_LOG,
+        Query::RecordBufferDetails => SHIMMER_VERISENSE_QUERY_RECORD_BUFFER_DETAILS,
+        Query::RwcSchedule => SHIMMER_VERISENSE_QUERY_RWC_SCHEDULE,
+        Query::FlashLookupTable => SHIMMER_VERISENSE_QUERY_FLASH_LOOKUP_TABLE,
     }
 }
 
@@ -855,7 +1104,8 @@ fn verisense_query_result(s: &mut ShimmerVerisenseSession, result: QueryResult) 
 /// Asks the device, from READY, for what it answers at once, a `SHIMMER_VERISENSE_QUERY_*`:
 /// `time_ms` the time SET_TIME sets, milliseconds since 1970 on the clock the host means the device
 /// to keep; the others ignore it. One VERISENSE_QUERY_RESULT ends it: on the reply, a NACK, or
-/// nothing for 3 s. A code that is not one of these is SHIMMER_ERROR_ARGUMENT.
+/// nothing for 3 s (30 s for the flash's lookup table). A code that is not one of these is
+/// SHIMMER_ERROR_ARGUMENT.
 #[no_mangle]
 pub extern "C" fn shimmer_host_core_verisense_session_query(
     s: *mut ShimmerVerisenseSession,

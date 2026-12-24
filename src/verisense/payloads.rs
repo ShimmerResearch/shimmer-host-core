@@ -470,6 +470,52 @@ impl ProductionConfig {
         }
     }
 
+    /// A configuration to write from what a person gives for each field, the text ones empty where
+    /// they are not to be set. Refused, saying which and why: an ID that is not 12 hex digits, a
+    /// passkey ID that is not two characters, a passkey that is not six digits, a prefix over 32
+    /// characters, and any character that is not printable ASCII, as the device advertises them.
+    #[allow(clippy::too_many_arguments)]
+    pub fn from_fields(
+        verisense_id: &str,
+        hardware: HardwareVersion,
+        hardware_internal: u16,
+        firmware: FirmwareVersion,
+        passkey_id: &str,
+        passkey: &str,
+        advertising_name_prefix: &str,
+        dfu_enabled: bool,
+    ) -> Result<ProductionConfig, String> {
+        let printable = |text: &str| text.bytes().all(|c| (0x20..0x7F).contains(&c));
+        if verisense_id.len() != 12 || !verisense_id.bytes().all(|c| c.is_ascii_hexdigit()) {
+            return Err(format!("the ID {:?} is not 12 hex digits", verisense_id));
+        }
+        if !passkey_id.is_empty() && (passkey_id.len() != 2 || !printable(passkey_id)) {
+            return Err(format!(
+                "the passkey ID {:?} is not two characters",
+                passkey_id
+            ));
+        }
+        if !passkey.is_empty() && !is_passkey(passkey.as_bytes()) {
+            return Err("the passkey is not six digits".to_string());
+        }
+        if advertising_name_prefix.len() > 32 || !printable(advertising_name_prefix) {
+            return Err("the advertising name prefix is not up to 32 plain characters".to_string());
+        }
+        let six = |text: &str| <[u8; 6]>::try_from(text.as_bytes()).ok();
+        let two = |text: &str| <[u8; 2]>::try_from(text.as_bytes()).ok();
+        let (order, mac) = verisense_id.split_at(8);
+        let mut config = ProductionConfig::new(mac, &order.to_uppercase(), hardware, firmware);
+        config.extension = Some(ProductionConfigExtension {
+            hardware_internal,
+            passkey_id: two(passkey_id),
+            passkey: six(passkey),
+            advertising_name_prefix: (!advertising_name_prefix.is_empty())
+                .then(|| advertising_name_prefix.as_bytes().to_vec()),
+        });
+        config.dfu_enabled = dfu_enabled;
+        Ok(config)
+    }
+
     /// The CONFIG_PROD response. The board's version as `correct_hw_version` gives it. The
     /// firmware's internal version is bytes 11 and 12, byte 11 alone in a configuration of 12
     /// bytes; the extension's hardware internal version is read from 15 bytes, its passkey ID
@@ -613,6 +659,11 @@ impl ProductionConfig {
             id[0]
         ))
     }
+}
+
+/// Whether these are a passkey the device can pair with: six digits, as BLE's are.
+pub fn is_passkey(passkey: &[u8]) -> bool {
+    passkey.len() == 6 && passkey.iter().all(u8::is_ascii_digit)
 }
 
 /// The PENDING_EVENTS response: which properties the device has news of, a byte each

@@ -1,0 +1,64 @@
+shimmer-host-core-verisense-session-trace	1
+call	connect	1000
+write	0	130000
+event	state	CONNECTING
+deadline	4000
+call	receive	1020	3338005a312f674523e1440a020201000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01
+write	0	140000
+deadline	4020
+call	receive	1040	3448005a1b0000000020007f00000000000000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a0000000001
+event	state	READY
+event	ready
+production	14
+text	verisense_id	E12345672F31
+text	manufacturing_order_number	E1234567
+text	mac_id_short	2F31
+number	hardware_major	4051000000000000
+number	hardware_minor	4024000000000000
+number	firmware_major	4000000000000000
+number	firmware_minor	4000000000000000
+number	firmware_internal	3ff0000000000000
+number	hardware_internal	0000000000000000
+number	dfu_enabled	3ff0000000000000
+text	advertised_name	Verisense-E12345672F31
+text	clinical_trial_passkey	135049
+text	charger_chip	XC6803
+number	lipo_present	3ff0000000000000
+operational	5a1b0000000020007f00000000000000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a0000000001
+deadline	none
+call	query	1040	pending_events
+write	0	170000
+deadline	4040
+call	receive	1060	3702000105
+event	query	pending_events	1	0105	pending: status, time
+deadline	none
+call	query	1060	event_log
+write	0	29010010
+deadline	4060
+call	receive	1080	39100080f1b50100000009e40c000000000014
+event	query	event_log	1	80f1b50100000009e40c000000000014	the event log read, and emptied on the device: 2 entries
+deadline	none
+call	query	1080	record_buffer_details
+write	0	29010012
+deadline	4080
+call	receive	1100	3934000001ffff5c6100000000000000000000000000000000000000000100ffff20000000000000000000000000000000000000000000
+event	query	record_buffer_details	1	0001ffff5c6100000000000000000000000000000000000000000100ffff20000000000000000000000000000000000000000000	the record buffers read: 2
+deadline	none
+call	query	1100	rwc_schedule
+write	0	29010003
+deadline	4100
+call	receive	1120	395f0000000000000000019ca59e01000000009da59e01000000009ea59e01000000009fa59e01000000000000a0a59e01000000000000a1a59e0100000000000000a2a59e0100000000a3a59e0100000000a4a59e0100000000a5a59e0100000000
+event	query	rwc_schedule	1	00000000000000019ca59e01000000009da59e01000000009ea59e01000000009fa59e01000000000000a0a59e01000000000000a1a59e0100000000000000a2a59e0100000000a3a59e0100000000a4a59e0100000000a5a59e0100000000	the wake-up schedule read
+deadline	none
+call	query	1120	flash_lookup_table
+write	0	29010001
+deadline	31120
+call	receive	1140	390a0034127856810100032a00
+event	query	flash_lookup_table	1	34127856810100032a00	the lookup table read: 2 banks
+deadline	none
+call	query	1140	event_log
+write	0	29010010
+deadline	4140
+call	receive	1160	790000
+event	query	event_log	0	none	the device refused it
+deadline	none

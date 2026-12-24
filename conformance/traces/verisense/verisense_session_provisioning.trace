@@ -1,0 +1,73 @@
+shimmer-host-core-verisense-session-trace	1
+call	connect	1000
+write	0	130000
+event	state	CONNECTING
+deadline	4000
+call	receive	1020	3338005a312f674523e1440a020201000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01
+write	0	140000
+deadline	4020
+call	receive	1040	3448005a1b0000000020007f00000000000000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a0000000001
+event	state	READY
+event	ready
+production	14
+text	verisense_id	E12345672F31
+text	manufacturing_order_number	E1234567
+text	mac_id_short	2F31
+number	hardware_major	4051000000000000
+number	hardware_minor	4024000000000000
+number	firmware_major	4000000000000000
+number	firmware_minor	4000000000000000
+number	firmware_internal	3ff0000000000000
+number	hardware_internal	0000000000000000
+number	dfu_enabled	3ff0000000000000
+text	advertised_name	Verisense-E12345672F31
+text	clinical_trial_passkey	135049
+text	charger_chip	XC6803
+number	lipo_present	3ff0000000000000
+operational	5a1b0000000020007f00000000000000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a0000000001
+deadline	none
+call	hardwaretest	1040	4	68	10	1
+write	0	28050004440a0100
+deadline	31040
+call	receive	2540	480000
+event	operation	hardware_test_4	1	the hardware test eeprom passed
+deadline	none
+call	hardwaretest	2540	7	68	10	1
+write	0	28050007440a0100
+deadline	32540
+call	receive	4040	780000
+event	operation	hardware_test_7	0	the hardware test usb_power failed, or was refused: the firmware answers alike while a sensor is recording or streaming
+deadline	none
+call	debugcommand	4040	29010009
+write	0	29010009
+deadline	7040
+call	receive	4060	490000
+event	operation	clear_pending_events	1	the pending events cleared
+deadline	none
+call	debugcommand	4060	2901000a
+write	0	2901000a
+deadline	64060
+call	receive	13060	490000
+event	operation	erase_logged_data	1	all the logged data erased
+deadline	none
+call	debugcommand	13060	29010007
+write	0	29010007
+deadline	16060
+call	receive	13080	490000
+event	operation	erase_operational_config	1	the operational configuration erased
+deadline	none
+call	debugcommand	13080	29010008
+write	0	29010008
+deadline	16080
+call	receive	13100	490000
+event	operation	erase_production_config	1	the production configuration erased; the device resets when the link next closes
+deadline	none
+call	writeproductionconfig	13100	5a312f674523e1440a0100000001003031313233343536547269616cffffffffffffffffffffffffffffffffffffffffffffffffffffff00
+write	0	2338005a312f674523e1440a0100000001003031313233343536547269616cffffffffffffffffffffffffffffffffffffffffffffffffffffff00
+deadline	16100
+call	receive	13120	430000
+event	operation	write_production_config	1	the production configuration written; the device resets when the link next closes
+deadline	none
+call	writeproductionconfig	13120	5a312f674523e1440a0202010001003031000000000000547269616cffffffffffffffffffffffffffffffffffffffffffffffffffffff00
+event	operation	write_production_config	0	not sent: its passkey is six zero bytes, which is how a read gives one that is set, not the passkey itself; give the passkey, or none
+deadline	none

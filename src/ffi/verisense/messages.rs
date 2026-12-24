@@ -203,8 +203,92 @@ pub unsafe extern "C" fn shimmer_host_core_verisense_request(
     })
 }
 
-/// The request last built, `len` bytes; null with `*len` 0 if the last was refused, or before
-/// any. Valid until the next `verisense_request`.
+/// ABI 53: builds a production configuration to write (`ProductionConfig::from_fields`), all 56
+/// bytes, which `verisense_request_bytes` then gives: for
+/// `verisense_session_write_production_config`, or WRITE_PRODUCTION_CONFIG. The passkey ID (two
+/// characters), the passkey (six digits) and the advertising name's prefix (up to 32 characters)
+/// are not set where null or empty. Over BLE its DFU service is on at boot where `dfu_enabled` is
+/// not 0. The device reports its own firmware version whatever is written. Refused, with why in
+/// `verisense_refusal`: an ID that is not 12 hex digits, and a text that does not fit its field.
+/// A version past what its field holds is SHIMMER_ERROR_ARGUMENT, as is text that is not UTF-8.
+///
+/// # Safety
+/// Each text must be null or a null-terminated string.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn shimmer_host_core_verisense_build_production_config(
+    m: *mut ShimmerVerisenseMessages,
+    verisense_id: *const c_char,
+    hardware_major: u32,
+    hardware_minor: u32,
+    hardware_internal: u32,
+    firmware_major: u32,
+    firmware_minor: u32,
+    firmware_internal: u32,
+    passkey_id: *const c_char,
+    passkey: *const c_char,
+    advertising_name_prefix: *const c_char,
+    dfu_enabled: i32,
+) -> i32 {
+    let optional = |t: *const c_char| if t.is_null() { Some("") } else { host_str(t) };
+    let (Some(id), Some(passkey_id), Some(passkey), Some(prefix)) = (
+        host_str(verisense_id),
+        optional(passkey_id),
+        optional(passkey),
+        optional(advertising_name_prefix),
+    ) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    let (Ok(hw_major), Ok(hw_minor), Ok(hw_internal), Ok(major), Ok(minor), Ok(internal)) = (
+        u8::try_from(hardware_major),
+        u8::try_from(hardware_minor),
+        u16::try_from(hardware_internal),
+        u8::try_from(firmware_major),
+        u8::try_from(firmware_minor),
+        u16::try_from(firmware_internal),
+    ) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    if m.is_null() {
+        return SHIMMER_ERROR_ARGUMENT;
+    }
+    with(m, SHIMMER_ERROR_INTERNAL, |m| {
+        let built = ProductionConfig::from_fields(
+            id,
+            HardwareVersion {
+                major: hw_major,
+                minor: hw_minor,
+            },
+            hw_internal,
+            FirmwareVersion {
+                major,
+                minor,
+                internal,
+            },
+            passkey_id,
+            passkey,
+            prefix,
+            dfu_enabled != 0,
+        )
+        .and_then(|config| config.bytes());
+        match built {
+            Ok(bytes) => {
+                m.request = bytes;
+                m.refusal = CString::default();
+                SHIMMER_OK
+            }
+            Err(why) => {
+                m.request.clear();
+                m.refusal = c_string(&why);
+                SHIMMER_ERROR_REFUSED
+            }
+        }
+    })
+}
+
+/// The request last built, `len` bytes, or the production configuration
+/// (`verisense_build_production_config`); null with `*len` 0 if the last was refused, or before
+/// any. Valid until the next of either.
 ///
 /// # Safety
 /// `len` must point at a writable u32.

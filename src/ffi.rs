@@ -122,15 +122,16 @@ use crate::verisense::factory_test_run;
 use crate::verisense::fields::{self, Columns, PayloadKind};
 use crate::verisense::file_names;
 use crate::verisense::identity::{self, AdvertisedName};
-use crate::verisense::message::{self, MessageAssembler, Received};
+use crate::verisense::message::{self, HardwareTest, MessageAssembler, Received};
 use crate::verisense::operational_config::{AlgorithmHubIssue, OperationalConfig};
 use crate::verisense::payloads::{self, ProductionConfig};
 use crate::verisense::ppg_led_test::PpgLedTestFailure;
 use crate::verisense::session::{
-    self, AttemptEnd, Cause, ConnectRetry, DebugCommand, Event as VEvent, Operation,
+    self, AttemptEnd, Cause, ConnectRetry, DebugCommand, Event as VEvent, Link as VLink, Operation,
     OperationEvent, Output as VOutput, Query, QueryResult, Request as VRequest, Retry as VRetry,
     State as VState, VerisenseSession, Write as VWrite,
 };
+use crate::verisense::throughput_test;
 use crate::verisense::{FirmwareVersion, HardwareVersion};
 
 /// Raised whenever the interface changes in a way a binding would notice. 2: the data-rate test.
@@ -259,7 +260,14 @@ use crate::verisense::{FirmwareVersion, HardwareVersion};
 /// 51: a Verisense session's queries, its status, its clock read and set, and its BLE link's
 /// parameters read and its optimisation asked for (verisense_session_query,
 /// VERISENSE_QUERY_RESULT).
-pub const ABI_VERSION: u32 = 51;
+/// 53: what a Verisense bench and service tool needs (DEV-1888): a session's production
+/// configuration written, a single hardware test, DFU mode, the link's throughput, the algorithm
+/// hub's firmware sent, a factory test report stopped, four debug commands and five queries more
+/// (verisense_session_write_production_config, _run_hardware_test, _enter_dfu_mode,
+/// _run_throughput_test, _upload_hub_firmware, _stop_factory_test_report, VERISENSE_THROUGHPUT,
+/// VERISENSE_HUB_FIRMWARE_PROGRESS, VERISENSE_HUB_FIRMWARE_VERSION); and a production
+/// configuration built from its fields (verisense_build_production_config).
+pub const ABI_VERSION: u32 = 53;
 
 pub const SHIMMER_OK: i32 = 0;
 /// A null handle or pointer.

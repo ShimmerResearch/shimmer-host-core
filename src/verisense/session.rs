@@ -43,9 +43,10 @@
 //!
 //! - **The debug commands** (`debug_command`, a `DebugCommand`): each written, then its ACK
 //!   waited for `REQUEST_TIMEOUT_MS`, or for the two that are answered, the reply: the payload
-//!   CRC check's bank indexes, and the test lookup table. A NACK ends it refused, saying what the
-//!   firmware refuses it for. The system reset is complete on its ACK: the device resets when the
-//!   link next closes.
+//!   CRC check's bank indexes, and the test lookup table. The logged data's erase is ACKed once
+//!   it is done, and waited for `ERASE_LOGGED_DATA_TIMEOUT_MS`. A NACK ends it refused, saying
+//!   what the firmware refuses it for. The system reset is complete on its ACK: the device resets
+//!   when the link next closes. An erased configuration is erased here too.
 //!
 //! - **The factory test report** (`run_factory_test_report`; `factory_test_run` has its rules):
 //!   test mode 0xFE written, its ACK waited for `REQUEST_TIMEOUT_MS`, then every byte the report's
@@ -54,31 +55,53 @@
 //!   from the start; the device is then told to stop (test mode 0x00), and what it still sends is
 //!   swallowed before the result is given.
 //!
-//! These last four are operations: their events are `Output::operations`, apart from `events`,
-//! and each ends with one `OperationEvent::Result`. They run from READY, one request at a time as
-//! the others do, and leave the state as it was.
+//!   A host stops a report itself with `stop_factory_test_report`, which ends the same way.
+//!
+//! - **The production configuration's write** (`write_production_config`): its ACK waited for
+//!   `REQUEST_TIMEOUT_MS`. Refused unsent where the bytes do not read as one, or hold a passkey
+//!   that is not six digits: a read gives one that is set as six zero bytes, so a configuration
+//!   read and written back would set those. The device resets when the link next closes, and
+//!   reports its own firmware version whatever is written.
+//! - **A hardware test** (`run_hardware_test`, a `HardwareTest`): one of the firmware's single
+//!   tests, answered once it is over, so waited for `HARDWARE_TEST_TIMEOUT_MS`.
+//! - **DFU mode** (`enter_dfu_mode`): asks the application to take a firmware update, which is
+//!   `dfu`'s. What its ACK means is the link's: over BLE the DFU service is there from the next
+//!   connection, and over USB the device restarts in its bootloader.
+//! - **The throughput test** (`run_throughput_test`; `throughput_test` has its rules): the bytes
+//!   the device sends for the time asked for, counted.
+//! - **The algorithm hub's firmware** (`upload_hub_firmware`; `hub_firmware` has its rules): a
+//!   Pulse+'s MAX32674C given a new application, a page at a time.
+//!
+//! All of these from the calibration on are operations: their events are `Output::operations`,
+//! apart from `events`, and each ends with one `OperationEvent::Result`. They run from READY, one
+//! request at a time as the others do, and leave the state as it was.
 //!
 //! - **The queries** (`query`, a `Query`): a request the device answers at once, a read of its
 //!   state or its clock set. The status (STATUS, its battery measured once a connection, and
-//!   STATUS2, measured afresh), the clock read and set, and the BLE link's parameters read and its
+//!   STATUS2, measured afresh), the clock read and set, the BLE link's parameters read and its
 //!   optimisation asked for (from firmware v1.04.023, refused unsent before it or when the
-//!   firmware is not known). Each is written, then its reply waited for `REQUEST_TIMEOUT_MS`; a
+//!   firmware is not known), the pending events, and the debug reads: the event log, the record
+//!   buffers, the wake-up schedule and the flash's lookup table. Each is written, then its reply
+//!   waited for `REQUEST_TIMEOUT_MS`, the lookup table's `LOOKUP_TABLE_TIMEOUT_MS`; a
 //!   NACK of its property ends it refused. Its end is one `QueryResult` in `Output::queries`, with
 //!   the reply's payload for `payloads` to read. They run from READY, as the operations do, and
 //!   leave the state as it was.
 
 use super::calibration::{self, CalibrationBlob};
 use super::factory_test_run::{Phase, ReportRun, REPORT_MAX_BYTES};
-use super::message::{self, Command, Message, MessageAssembler, Property, Received};
+use super::hub_firmware::{self, HubImage, HubUpload, Stage};
+use super::message::{self, Command, HardwareTest, Message, MessageAssembler, Property, Received};
 use super::operational_config::{
     bluetooth_enabled, enforce_bluetooth_off_guard, enforce_comms_interlock,
 };
 use super::payloads::{
-    payload_crc_error_bank_indexes, BleLinkParameters, ProductionConfig, StatusPayload,
-    TimePayload, VALID_CONFIG_BYTE,
+    is_passkey, parse_event_log, payload_crc_error_bank_indexes, BleLinkParameters,
+    MemoryLookupTable, PendingEvents, ProductionConfig, RecordBufferDetails, RwcSchedule,
+    StatusPayload, TimePayload, VALID_CONFIG_BYTE,
 };
 use super::ppg_led_test::{self, PpgLedTestFailure};
-use super::FirmwareVersion;
+use super::throughput_test::{self, Throughput, ThroughputRun};
+use super::{FirmwareVersion, HardwareVersion};
 use crate::common::factory_test::FactoryTestOutcome;
 
 /// How long a request waits for its reply.
@@ -93,6 +116,13 @@ pub const SENSORS_START_TIMEOUT_MS: u64 = 10_000;
 /// How long the calibration's read waits for the whole blob, a kilobyte that can take many
 /// notifications.
 pub const CALIBRATION_READ_TIMEOUT_MS: u64 = 8000;
+/// How long the logged data's erase waits for its ACK, which the firmware sends once every block
+/// is erased (main.c, taskDebugMode): 4096 of them on the 4 Gbit flash.
+pub const ERASE_LOGGED_DATA_TIMEOUT_MS: u64 = 60_000;
+/// How long the flash's lookup table waits for its reply: up to 50 KB of it, over BLE.
+pub const LOOKUP_TABLE_TIMEOUT_MS: u64 = 30_000;
+/// How long a single hardware test waits for its answer, sent once the test is over.
+pub const HARDWARE_TEST_TIMEOUT_MS: u64 = 30_000;
 /// The most bank indexes the payload CRC check's reply holds: the firmware stops looking after
 /// this many (main.c passes `sizeof` of an expression as `checkForCrcFailsInPayloads`'s
 /// `maxResultsToFind`, 4 on the nRF52), so a reply this long may leave more out.
@@ -104,8 +134,15 @@ pub const NACKS_IN_A_ROW: u32 = 5;
 /// The retries `ConnectRetry` makes by default.
 pub const CONNECT_RETRIES: u32 = 2;
 
-/// A write to make: with response (acknowledged at the ATT layer) for the stop of a stream, else
-/// without.
+/// The link a session runs over, for the requests whose meaning or limits are the link's own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Link {
+    Ble,
+    Usb,
+}
+
+/// A write to make: with response (acknowledged at the ATT layer) for the stop of a stream and the
+/// algorithm hub's firmware, else without.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Write {
     pub bytes: Vec<u8>,
@@ -208,6 +245,18 @@ pub enum DebugCommand {
     LoadTestLookupTable,
     /// `message::read_payload_crc_errors`: answered with the bank indexes that fail.
     CheckPayloadCrcErrors,
+    /// `message::write_erase_operational_configuration`: the device reads it again at once and
+    /// finds none, so records nothing until one is written.
+    EraseOperationalConfig,
+    /// `message::write_erase_production_configuration`: the device loses its ID, its board's
+    /// version, its Bluetooth name and its passkey until they are written again
+    /// (`VerisenseSession::write_production_config`), and resets when the link next closes.
+    EraseProductionConfig,
+    /// `message::write_clear_pending_events`.
+    ClearPendingEvents,
+    /// `message::write_erase_logged_data`: **erases all the logged data**, for good. ACKed once
+    /// it is done.
+    EraseLoggedData,
 }
 
 impl DebugCommand {
@@ -228,6 +277,20 @@ impl DebugCommand {
             DebugCommand::EraseShortTermFlash2 => message::write_erase_short_term_flash_2(),
             DebugCommand::LoadTestLookupTable => message::write_load_test_lookup_table(),
             DebugCommand::CheckPayloadCrcErrors => message::read_payload_crc_errors(),
+            DebugCommand::EraseOperationalConfig => {
+                message::write_erase_operational_configuration()
+            }
+            DebugCommand::EraseProductionConfig => message::write_erase_production_configuration(),
+            DebugCommand::ClearPendingEvents => message::write_clear_pending_events(),
+            DebugCommand::EraseLoggedData => message::write_erase_logged_data(),
+        }
+    }
+
+    /// How long its ACK, or its reply, is waited for.
+    pub fn timeout_ms(self) -> u64 {
+        match self {
+            DebugCommand::EraseLoggedData => ERASE_LOGGED_DATA_TIMEOUT_MS,
+            _ => REQUEST_TIMEOUT_MS,
         }
     }
 
@@ -253,6 +316,10 @@ impl DebugCommand {
             DebugCommand::EraseShortTermFlash2 => "erase_short_term_flash_2",
             DebugCommand::LoadTestLookupTable => "load_test_lookup_table",
             DebugCommand::CheckPayloadCrcErrors => "check_payload_crc_errors",
+            DebugCommand::EraseOperationalConfig => "erase_operational_config",
+            DebugCommand::EraseProductionConfig => "erase_production_config",
+            DebugCommand::ClearPendingEvents => "clear_pending_events",
+            DebugCommand::EraseLoggedData => "erase_logged_data",
         }
     }
 
@@ -272,6 +339,12 @@ impl DebugCommand {
             DebugCommand::LoadTestLookupTable => {
                 "the logged data erased and the test lookup table loaded"
             }
+            DebugCommand::EraseOperationalConfig => "the operational configuration erased",
+            DebugCommand::EraseProductionConfig => {
+                "the production configuration erased; the device resets when the link next closes"
+            }
+            DebugCommand::ClearPendingEvents => "the pending events cleared",
+            DebugCommand::EraseLoggedData => "all the logged data erased",
             _ => "done",
         }
     }
@@ -303,6 +376,16 @@ pub enum Operation {
     Debug(DebugCommand),
     /// The factory test report run (`run_factory_test_report`).
     FactoryTestReport,
+    /// The production configuration written (`write_production_config`).
+    WriteProductionConfig,
+    /// A single hardware test (`run_hardware_test`): complete if it passed.
+    HardwareTest(HardwareTest),
+    /// DFU mode asked for (`enter_dfu_mode`).
+    EnterDfuMode,
+    /// The link's throughput measured (`run_throughput_test`).
+    ThroughputTest,
+    /// The algorithm hub's firmware sent to it (`upload_hub_firmware`).
+    UploadHubFirmware,
 }
 
 /// What an operation gave.
@@ -341,6 +424,13 @@ pub enum OperationEvent {
     /// passes. At most `PAYLOAD_CRC_CHECK_MOST`, the firmware's limit, so a full list may leave
     /// some out. After its `DebugReply`, before its result.
     PayloadCrcErrors { bank_indexes: Vec<u16> },
+    /// What the throughput test counted. Before its result.
+    Throughput(Throughput),
+    /// The hub has taken this many of its image's pages.
+    HubFirmwareProgress { page: u16, pages: u16 },
+    /// The hub runs its new firmware, whose version this is, as the hub gives it. Before the
+    /// upload's result.
+    HubFirmwareVersion(String),
     /// An operation's end.
     Result {
         operation: Operation,
@@ -368,6 +458,18 @@ pub enum Query {
     /// Asks the device to speed the BLE link up (`message::write_ble_link_optimisation`), from
     /// firmware v1.04.023: answered with the link's parameters and what was asked for.
     BleLinkOptimisation,
+    /// Which properties the device has news of (`message::read_pending_events`).
+    PendingEvents,
+    /// The event log (`message::read_sensor_event_log`). **Reading it empties it**: the device
+    /// drops what it has sent.
+    EventLog,
+    /// The record buffers the sensors write (`message::read_record_buffer_details`).
+    RecordBufferDetails,
+    /// The clock, and the wake-ups scheduled on it (`message::read_rwc_schedule`).
+    RwcSchedule,
+    /// The flash's banks and what each holds (`message::read_flash_lookup_table`), waited for
+    /// `LOOKUP_TABLE_TIMEOUT_MS`.
+    FlashLookupTable,
 }
 
 impl Query {
@@ -380,6 +482,19 @@ impl Query {
             Query::SetTime(_) => "set_time",
             Query::BleLinkParameters => "ble_link_parameters",
             Query::BleLinkOptimisation => "ble_link_optimisation",
+            Query::PendingEvents => "pending_events",
+            Query::EventLog => "event_log",
+            Query::RecordBufferDetails => "record_buffer_details",
+            Query::RwcSchedule => "rwc_schedule",
+            Query::FlashLookupTable => "flash_lookup_table",
+        }
+    }
+
+    /// How long its reply is waited for.
+    pub fn timeout_ms(self) -> u64 {
+        match self {
+            Query::FlashLookupTable => LOOKUP_TABLE_TIMEOUT_MS,
+            _ => REQUEST_TIMEOUT_MS,
         }
     }
 
@@ -393,6 +508,11 @@ impl Query {
             Query::SetTime(time_ms) => message::write_time(time_ms),
             Query::BleLinkParameters => message::read_ble_link_parameters(firmware),
             Query::BleLinkOptimisation => message::write_ble_link_optimisation(firmware),
+            Query::PendingEvents => Ok(message::read_pending_events()),
+            Query::EventLog => Ok(message::read_sensor_event_log()),
+            Query::RecordBufferDetails => Ok(message::read_record_buffer_details()),
+            Query::RwcSchedule => Ok(message::read_rwc_schedule()),
+            Query::FlashLookupTable => Ok(message::read_flash_lookup_table()),
         }
     }
 
@@ -402,7 +522,13 @@ impl Query {
             Query::Status => Property::Status,
             Query::Status2 => Property::Status2,
             Query::Time | Query::SetTime(_) => Property::Time,
-            Query::BleLinkParameters | Query::BleLinkOptimisation => Property::FwDebug,
+            Query::PendingEvents => Property::PendingEvents,
+            Query::BleLinkParameters
+            | Query::BleLinkOptimisation
+            | Query::EventLog
+            | Query::RecordBufferDetails
+            | Query::RwcSchedule
+            | Query::FlashLookupTable => Property::FwDebug,
         }
     }
 
@@ -417,7 +543,8 @@ impl Query {
 }
 
 /// A query's end (`Output::queries`): complete on its reply, with the reply's payload as the
-/// device sent it, for `payloads` to read (`StatusPayload`, `TimePayload`, `BleLinkParameters`).
+/// device sent it, for `payloads` to read (`StatusPayload`, `TimePayload`, `BleLinkParameters`,
+/// `PendingEvents`, `parse_event_log`, `RecordBufferDetails`, `RwcSchedule`, `MemoryLookupTable`).
 /// The payload is None for the clock set, which the device ACKs, and for a query not answered.
 #[derive(Debug, Clone, PartialEq)]
 pub struct QueryResult {
@@ -432,7 +559,8 @@ pub struct Output {
     pub writes: Vec<Write>,
     pub events: Vec<Event>,
     /// The operations' events (`read_calibration`, `write_calibration`, `max86xxx_led_test`,
-    /// `debug_command`, `run_factory_test_report`).
+    /// `debug_command`, `run_factory_test_report`, `write_production_config`,
+    /// `run_hardware_test`, `enter_dfu_mode`, `run_throughput_test`, `upload_hub_firmware`).
     pub operations: Vec<OperationEvent>,
     /// The queries' ends (`query`).
     pub queries: Vec<QueryResult>,
@@ -456,6 +584,13 @@ enum Awaiting {
     PpgLedTest(bool),
     Debug(DebugCommand),
     Query(Query),
+    ProductionWrite(Box<ProductionConfig>),
+    HardwareTest(HardwareTest),
+    DfuMode(Link),
+    /// The throughput test, from its start until the link is quiet (`throughput`).
+    ThroughputTest,
+    /// The hub's firmware, from its start until the upload is over (`hub`).
+    HubUpload,
 }
 
 #[derive(Debug, Clone)]
@@ -474,10 +609,15 @@ pub struct VerisenseSession {
     assembler: MessageAssembler,
     production: Option<ProductionConfig>,
     production_erased: bool,
+    /// The firmware the device itself reported: kept when its production configuration is erased
+    /// or written, neither of which changes it.
+    firmware: Option<FirmwareVersion>,
     operational: Option<Vec<u8>>,
     awaiting: Option<Awaiting>,
     transfer: Option<Transfer>,
     report: Option<ReportRun>,
+    throughput: Option<ThroughputRun>,
+    hub: Option<HubUpload>,
     deadline: Option<u64>,
 }
 
@@ -501,6 +641,14 @@ const CALIBRATION: u8 = header(Command::Response, Property::Calibration);
 const CALIBRATION_ACK: u8 = header(Command::Ack, Property::Calibration);
 const DEBUG_ACK: u8 = header(Command::Ack, Property::FwDebug);
 const DEBUG_RESPONSE: u8 = header(Command::Response, Property::FwDebug);
+const DEBUG_NACK: u8 = header(Command::NackGeneric, Property::FwDebug);
+const DEBUG_NEXT: u8 = header(Command::AckNextStage, Property::FwDebug);
+const PRODUCTION_ACK: u8 = header(Command::Ack, Property::ConfigProd);
+const DFU_ACK: u8 = header(Command::Ack, Property::DfuMode);
+
+/// What an upload that did not finish leaves.
+const HUB_LEFT_ERASED: &str =
+    "the hub has no application, so no PPG or heart rate, until an upload finishes";
 
 impl VerisenseSession {
     pub fn new() -> Self {
@@ -509,10 +657,13 @@ impl VerisenseSession {
             assembler: MessageAssembler::new(),
             production: None,
             production_erased: false,
+            firmware: None,
             operational: None,
             awaiting: None,
             transfer: None,
             report: None,
+            throughput: None,
+            hub: None,
             deadline: None,
         }
     }
@@ -521,7 +672,7 @@ impl VerisenseSession {
         self.state
     }
 
-    /// The production configuration the device reported; None before, or if erased.
+    /// The production configuration as last read or written; None before, or if erased.
     pub fn production(&self) -> Option<&ProductionConfig> {
         self.production.as_ref()
     }
@@ -531,9 +682,10 @@ impl VerisenseSession {
         self.operational.as_deref()
     }
 
-    /// The firmware the device reported, if a production configuration was read and not erased.
+    /// The firmware the device reported, if a production configuration was read and not erased:
+    /// never the version in one a host wrote.
     pub fn firmware(&self) -> Option<FirmwareVersion> {
-        self.production.as_ref().map(|p| p.firmware)
+        self.firmware
     }
 
     pub fn next_deadline(&self) -> Option<u64> {
@@ -571,9 +723,16 @@ impl VerisenseSession {
                 rest = &rest[taken..];
                 continue;
             }
-            // While a report's ACK is awaited, a byte at a time: what follows the ACK in the same
-            // bytes is the report's.
-            let n = if self.report.is_some() { 1 } else { rest.len() };
+            // A throughput test past its ACK: the bytes are counted, whatever they are.
+            if let Some(run) = self.throughput.as_mut().filter(|t| t.takes_bytes()) {
+                run.receive(rest, now);
+                self.deadline = run.deadline();
+                break;
+            }
+            // While either's ACK is awaited, a byte at a time: what follows the ACK in the same
+            // bytes is the report's, or the test's.
+            let raw_next = self.report.is_some() || self.throughput.is_some();
+            let n = if raw_next { 1 } else { rest.len() };
             let (messages, after) = rest.split_at(n);
             rest = after;
             for received in self.assembler.push(messages) {
@@ -623,6 +782,15 @@ impl VerisenseSession {
             }
             return out;
         }
+        if self.hub.is_some() {
+            self.hub_deadline(now, &mut out);
+            return out;
+        }
+        if let Some(run) = self.throughput.take() {
+            self.awaiting = None;
+            throughput_result(&run, &mut out);
+            return out;
+        }
         if let Some(t) = self.transfer.as_mut() {
             if t.replied {
                 self.refuse("nothing came for 5000 ms", now, &mut out);
@@ -635,8 +803,10 @@ impl VerisenseSession {
         }
         match self.awaiting.take() {
             None => {}
-            // A report's deadlines are its own, above.
-            Some(Awaiting::FactoryTestReport) => {}
+            // A report's deadlines are its own, above, as a throughput test's and an upload's are.
+            Some(Awaiting::FactoryTestReport)
+            | Some(Awaiting::ThroughputTest)
+            | Some(Awaiting::HubUpload) => {}
             Some(Awaiting::StreamStart) => {
                 let why = format!(
                     "no ACK to the stream's start within {} ms",
@@ -678,9 +848,29 @@ impl VerisenseSession {
                 self.led_test_failed(start, PpgLedTestFailure::NoResponse, &why, &mut out);
             }
             Some(Awaiting::Debug(command)) => {
-                let what = if command.is_answered() { "reply" } else { "ACK" };
-                let why = format!("no {} within {} ms", what, REQUEST_TIMEOUT_MS);
+                let what = if command.is_answered() {
+                    "reply"
+                } else {
+                    "ACK"
+                };
+                let why = format!("no {} within {} ms", what, command.timeout_ms());
                 operation_result(Operation::Debug(command), false, why, &mut out);
+            }
+            Some(Awaiting::ProductionWrite(_)) => {
+                let why = format!(
+                    "no ACK within {} ms; read the configuration again to see whether it was \
+                     written",
+                    REQUEST_TIMEOUT_MS
+                );
+                operation_result(Operation::WriteProductionConfig, false, why, &mut out);
+            }
+            Some(Awaiting::HardwareTest(test)) => {
+                let why = format!("no answer within {} ms", HARDWARE_TEST_TIMEOUT_MS);
+                operation_result(Operation::HardwareTest(test), false, why, &mut out);
+            }
+            Some(Awaiting::DfuMode(_)) => {
+                let why = format!("no ACK within {} ms", REQUEST_TIMEOUT_MS);
+                operation_result(Operation::EnterDfuMode, false, why, &mut out);
             }
             Some(Awaiting::Query(query)) => {
                 let what = if matches!(query, Query::SetTime(_)) {
@@ -688,11 +878,11 @@ impl VerisenseSession {
                 } else {
                     "reply"
                 };
-                let why = format!("no {} within {} ms", what, REQUEST_TIMEOUT_MS);
+                let why = format!("no {} within {} ms", what, query.timeout_ms());
                 query_result(query, false, None, why, &mut out);
             }
             Some(Awaiting::Production) | Some(Awaiting::Operational) => {
-                let what = if self.production.is_none() && !self.production_erased {
+                let what = if self.firmware.is_none() && !self.production_erased {
                     "the production configuration"
                 } else {
                     "the operational configuration"
@@ -773,7 +963,7 @@ impl VerisenseSession {
         }
         let mut bytes = config.to_vec();
         let notes: Vec<String> = enforce_comms_interlock(&mut bytes).into_iter().collect();
-        if !bluetooth_enabled(&bytes) && self.production.is_none() && !self.production_erased {
+        if !bluetooth_enabled(&bytes) && self.firmware.is_none() && !self.production_erased {
             let then = Awaiting::VersionFor(bytes, notes);
             self.ask(message::read_production_config(), then, now, &mut out);
             return out;
@@ -813,6 +1003,142 @@ impl VerisenseSession {
             Err(why) => {
                 let why = format!("not sent: {}", why);
                 operation_result(Operation::FactoryTestReport, false, why, &mut out);
+            }
+        }
+        out
+    }
+
+    /// Stops the factory test report under way: the device told to stop, what it still sends
+    /// swallowed, then the report as far as it came and its result, not complete. Nothing is done
+    /// where no report is under way, or one is already being stopped, as a report can end of
+    /// itself just before a host stops it.
+    pub fn stop_factory_test_report(&mut self, now: u64) -> Output {
+        let mut out = Output::default();
+        if self
+            .report
+            .as_ref()
+            .is_some_and(|run| run.phase != Phase::Draining)
+        {
+            // An ACK cut short goes with the rest of what is swallowed.
+            self.assembler.reset();
+            let why = "not finished: stopped by the host".to_string();
+            self.stop_report(FactoryTestOutcome::Incomplete, why, now, &mut out);
+        }
+        out
+    }
+
+    /// Writes a production configuration (`ProductionConfig::bytes`), from READY. Not sent, the
+    /// result saying why, where the bytes do not read as one, or its passkey is not six digits
+    /// (one with none has 0xFF there): a configuration read back gives a passkey that is set as
+    /// six zero bytes, which are not its passkey. The device resets when the link next closes.
+    pub fn write_production_config(&mut self, config: &[u8], now: u64) -> Output {
+        let mut out = Output::default();
+        if self.state != State::Ready || self.awaiting.is_some() {
+            return self.misuse("write_production_config", out);
+        }
+        match production_config_request(config) {
+            Ok((request, written)) => {
+                let then = Awaiting::ProductionWrite(Box::new(written));
+                self.ask(request, then, now, &mut out);
+            }
+            Err(why) => {
+                let why = format!("not sent: {}", why);
+                operation_result(Operation::WriteProductionConfig, false, why, &mut out);
+            }
+        }
+        out
+    }
+
+    /// Runs one of the firmware's single hardware tests, from READY, for the board whose hardware
+    /// version is given, the device's own (`message::write_hardware_test`): complete if it passed.
+    /// The factory test report tests more, and says what it found. `HardwareTest::LongTermFlash`
+    /// and `HardwareTest::All` erase a block of the logged data.
+    pub fn run_hardware_test(
+        &mut self,
+        test: HardwareTest,
+        hardware: HardwareVersion,
+        hardware_internal: u16,
+        now: u64,
+    ) -> Output {
+        let mut out = Output::default();
+        if self.state != State::Ready || self.awaiting.is_some() {
+            return self.misuse("run_hardware_test", out);
+        }
+        let request = message::write_hardware_test(test, hardware, hardware_internal);
+        self.ask(request, Awaiting::HardwareTest(test), now, &mut out);
+        self.deadline = Some(now + HARDWARE_TEST_TIMEOUT_MS);
+        out
+    }
+
+    /// Asks the device to take a firmware update, from READY, over the link given
+    /// (`message::write_dfu_mode`). On its ACK: over BLE its DFU service is there from the next
+    /// connection; over USB it restarts in its bootloader about 300 ms later, as another USB
+    /// device, and this link goes. The update itself is `dfu`'s.
+    pub fn enter_dfu_mode(&mut self, link: Link, now: u64) -> Output {
+        let mut out = Output::default();
+        if self.state != State::Ready || self.awaiting.is_some() {
+            return self.misuse("enter_dfu_mode", out);
+        }
+        self.ask(
+            message::write_dfu_mode(),
+            Awaiting::DfuMode(link),
+            now,
+            &mut out,
+        );
+        out
+    }
+
+    /// Measures the link's throughput, from READY: the device sends for `duration_ms`, 1 to
+    /// `throughput_test::MAX_DURATION_MS` (another is not sent, the result saying why), and an
+    /// `OperationEvent::Throughput` gives what arrived, before the result.
+    pub fn run_throughput_test(&mut self, duration_ms: u16, now: u64) -> Output {
+        let mut out = Output::default();
+        if self.state != State::Ready || self.awaiting.is_some() {
+            return self.misuse("run_throughput_test", out);
+        }
+        if !(1..=throughput_test::MAX_DURATION_MS).contains(&duration_ms) {
+            let why = format!(
+                "not sent: a test runs for 1 to {} ms; this is {}",
+                throughput_test::MAX_DURATION_MS,
+                duration_ms
+            );
+            operation_result(Operation::ThroughputTest, false, why, &mut out);
+            return out;
+        }
+        self.throughput = Some(ThroughputRun::new(duration_ms));
+        let request = message::write_test_data_transfer_loop(duration_ms);
+        self.ask(request, Awaiting::ThroughputTest, now, &mut out);
+        out
+    }
+
+    /// Sends the algorithm hub of a Pulse+ new firmware, from READY: `image` a `.msbl` file, over
+    /// the link given. An `OperationEvent::HubFirmwareProgress` as the hub takes each page, an
+    /// `OperationEvent::HubFirmwareVersion` once it runs, then the result.
+    ///
+    /// **The hub's application is erased at the start**, and an upload that does not finish leaves
+    /// the hub without one, so without PPG and heart rate, until one does. So nothing is sent, the
+    /// result saying why, for an image that is not the hub's, for a board known to have no hub,
+    /// and over USB for firmware not known to take it (`hub_firmware::USB_MIN_FIRMWARE`). Its
+    /// writes are made with response, which is what paces them over BLE.
+    pub fn upload_hub_firmware(&mut self, image: &[u8], link: Link, now: u64) -> Output {
+        let mut out = Output::default();
+        if self.state != State::Ready || self.awaiting.is_some() {
+            return self.misuse("upload_hub_firmware", out);
+        }
+        let image = match self.hub_upload_refused(link) {
+            Some(why) => Err(why),
+            None => HubImage::parse(image),
+        };
+        match image {
+            Ok(image) => {
+                out.writes.push(with_response(image.begin()));
+                self.hub = Some(HubUpload::new(image));
+                self.awaiting = Some(Awaiting::HubUpload);
+                self.deadline = Some(now + hub_firmware::BEGIN_TIMEOUT_MS);
+            }
+            Err(why) => {
+                let why = format!("not sent, the hub as it was: {}", why);
+                operation_result(Operation::UploadHubFirmware, false, why, &mut out);
             }
         }
         out
@@ -911,7 +1237,7 @@ impl VerisenseSession {
         }
         out.writes.push(plain(command.request()));
         self.awaiting = Some(Awaiting::Debug(command));
-        self.deadline = Some(now + REQUEST_TIMEOUT_MS);
+        self.deadline = Some(now + command.timeout_ms());
         out
     }
 
@@ -924,7 +1250,10 @@ impl VerisenseSession {
             return self.misuse("query", out);
         }
         match query.request(self.firmware()) {
-            Ok(request) => self.ask(request, Awaiting::Query(query), now, &mut out),
+            Ok(request) => {
+                self.ask(request, Awaiting::Query(query), now, &mut out);
+                self.deadline = Some(now + query.timeout_ms());
+            }
             Err(why) => query_result(query, false, None, format!("not sent: {}", why), &mut out),
         }
         out
@@ -955,6 +1284,10 @@ impl VerisenseSession {
             self.on_report_reply(&m, now, out);
             return;
         }
+        if self.hub.is_some() {
+            self.on_hub_reply(&m, now, out);
+            return;
+        }
         let Some(awaiting) = self.awaiting.take() else {
             discard(
                 out,
@@ -977,8 +1310,12 @@ impl VerisenseSession {
                 // not valid): no version known, to be read again before a write that needs one.
                 self.production_erased = m.payload.first().is_none_or(|&b| b == 0xFF);
                 match ProductionConfig::parse(&m.payload) {
-                    Ok(p) => self.production = Some(p),
+                    Ok(p) => {
+                        self.firmware = Some(p.firmware);
+                        self.production = Some(p);
+                    }
                     Err(why) => {
+                        self.firmware = None;
                         self.production = None;
                         if !self.production_erased {
                             let what =
@@ -1107,6 +1444,14 @@ impl VerisenseSession {
             }
             Awaiting::Debug(command) if !command.is_answered() && m.header == DEBUG_ACK => {
                 self.deadline = None;
+                match command {
+                    DebugCommand::EraseOperationalConfig => self.operational = None,
+                    DebugCommand::EraseProductionConfig => {
+                        self.production = None;
+                        self.production_erased = true;
+                    }
+                    _ => {}
+                }
                 operation_result(Operation::Debug(command), true, command.done().into(), out);
             }
             Awaiting::Debug(command) if command.is_answered() && m.header == DEBUG_RESPONSE => {
@@ -1168,6 +1513,76 @@ impl VerisenseSession {
                     _ => "the device refused it",
                 };
                 query_result(query, false, None, why.into(), out);
+            }
+            Awaiting::ProductionWrite(mut written) if m.header == PRODUCTION_ACK => {
+                self.deadline = None;
+                if let Some(firmware) = self.firmware {
+                    written.firmware = firmware;
+                }
+                self.production = Some(*written);
+                self.production_erased = false;
+                let message = "the production configuration written; the device resets when the \
+                               link next closes";
+                operation_result(Operation::WriteProductionConfig, true, message.into(), out);
+            }
+            Awaiting::ProductionWrite(_) if nack && m.property() == Some(Property::ConfigProd) => {
+                self.deadline = None;
+                let why = "the device refused the production configuration";
+                operation_result(Operation::WriteProductionConfig, false, why.into(), out);
+            }
+            Awaiting::HardwareTest(test) if m.header == TEST_ACK => {
+                self.deadline = None;
+                let message = format!("the hardware test {} passed", test.name());
+                operation_result(Operation::HardwareTest(test), true, message, out);
+            }
+            Awaiting::HardwareTest(test) if nack && m.property() == Some(Property::FwTest) => {
+                self.deadline = None;
+                let why = format!(
+                    "the hardware test {} failed, or was refused: the firmware answers alike \
+                     while a sensor is recording or streaming",
+                    test.name()
+                );
+                operation_result(Operation::HardwareTest(test), false, why, out);
+            }
+            Awaiting::DfuMode(link) if m.header == DFU_ACK => {
+                self.deadline = None;
+                let message = match link {
+                    Link::Ble => {
+                        "the device takes a firmware update from the next connection: its DFU \
+                         service is on"
+                    }
+                    Link::Usb => {
+                        "the device restarts in its bootloader, as another USB device, to take a \
+                         firmware update"
+                    }
+                };
+                operation_result(Operation::EnterDfuMode, true, message.into(), out);
+            }
+            Awaiting::DfuMode(link) if nack && m.property() == Some(Property::DfuMode) => {
+                self.deadline = None;
+                let why = match link {
+                    Link::Ble => {
+                        "the device refused it: its bonds are to be deleted once this link closes"
+                    }
+                    Link::Usb => {
+                        "the device refused it: its bootloader takes no update over USB; send it \
+                         over Bluetooth"
+                    }
+                };
+                operation_result(Operation::EnterDfuMode, false, why.into(), out);
+            }
+            Awaiting::ThroughputTest if m.header == DEBUG_ACK => {
+                if let Some(run) = self.throughput.as_mut() {
+                    run.acknowledged(now);
+                    self.deadline = run.deadline();
+                    self.awaiting = Some(Awaiting::ThroughputTest);
+                }
+            }
+            Awaiting::ThroughputTest if nack && m.property() == Some(Property::FwDebug) => {
+                self.deadline = None;
+                self.throughput = None;
+                let why = "the device refused it (firmware without it)";
+                operation_result(Operation::ThroughputTest, false, why.into(), out);
             }
             Awaiting::PpgLedTest(start) if nack && m.property() == Some(Property::FwDebug) => {
                 self.deadline = None;
@@ -1285,6 +1700,161 @@ impl VerisenseSession {
         });
         let complete = outcome == FactoryTestOutcome::Complete;
         operation_result(Operation::FactoryTestReport, complete, message, out);
+    }
+
+    /// Why the hub's firmware is not sent over this link to this device; None where it is.
+    fn hub_upload_refused(&self, link: Link) -> Option<String> {
+        if let Some(p) = &self.production {
+            if !hub_firmware::has_hub(p.hardware) {
+                return Some(format!(
+                    "the board, SR{}-{}, has no algorithm hub",
+                    p.hardware.major, p.hardware.minor
+                ));
+            }
+        }
+        if link == Link::Ble
+            || self
+                .firmware
+                .is_some_and(|f| f >= hub_firmware::USB_MIN_FIRMWARE)
+        {
+            return None;
+        }
+        let version = match self.firmware {
+            Some(f) => format!(
+                "the device reports v{}.{:02}.{:03}",
+                f.major, f.minor, f.internal
+            ),
+            None => "the device's firmware version is not known".to_string(),
+        };
+        Some(format!(
+            "{}; over USB the upload needs v2.02.001, as earlier firmware loses part of it; send \
+             it over Bluetooth",
+            version
+        ))
+    }
+
+    /// A message while the hub's firmware is on its way.
+    fn on_hub_reply(&mut self, m: &Message, now: u64, out: &mut Output) {
+        let Some(hub) = self.hub.as_mut() else { return };
+        let nack = m.header == DEBUG_NACK;
+        match &hub.stage {
+            Stage::Begin if m.header == DEBUG_ACK => self.send_hub_page(now, out),
+            Stage::Begin if nack => {
+                let why = "the device refused the upload's start (a board without the hub, or a \
+                           hub whose bootloader did not take the image's header); if the hub's PPG \
+                           no longer runs, its application was erased, and an upload that finishes \
+                           brings it back";
+                self.end_hub(false, why.into(), out);
+            }
+            // Counted from its last refusal too: an ACK_NEXT_STAGE then is the page's all the same.
+            Stage::Page | Stage::Settling if m.header == DEBUG_NEXT => {
+                let pages = hub.image.page_count();
+                hub.page += 1;
+                hub.attempts = 0;
+                let page = hub.page;
+                out.operations
+                    .push(OperationEvent::HubFirmwareProgress { page, pages });
+                if page < pages {
+                    self.send_hub_page(now, out);
+                } else {
+                    hub.stage = Stage::End;
+                    out.writes.push(with_response(hub_firmware::end()));
+                    self.deadline = Some(now + hub_firmware::END_TIMEOUT_MS);
+                }
+            }
+            Stage::Page | Stage::Settling if nack => {
+                hub.stage = Stage::Settling;
+                self.deadline = Some(now + hub_firmware::PAGE_SETTLE_MS);
+            }
+            Stage::End if m.header == DEBUG_ACK => {
+                let version = hub_firmware::version(&m.payload);
+                let message = format!("the algorithm hub runs its new firmware, {}", version);
+                out.operations
+                    .push(OperationEvent::HubFirmwareVersion(version));
+                self.end_hub(true, message, out);
+            }
+            Stage::End if nack => {
+                let why = "every page was taken, but the hub did not start its new application; \
+                           send it again";
+                self.end_hub(false, why.into(), out);
+            }
+            // What was still on its way when the upload was given up.
+            Stage::Aborting(_) if nack || m.header == DEBUG_NEXT => {}
+            Stage::Aborting(why) if m.header == DEBUG_ACK => {
+                let why = why.clone();
+                self.end_hub(false, why, out);
+            }
+            _ => discard(
+                out,
+                format!("a message not asked for (header 0x{:02X})", m.header),
+            ),
+        }
+    }
+
+    /// The upload's page, sent, or sent again; or the upload given up after
+    /// `hub_firmware::PAGE_ATTEMPTS` of it.
+    fn send_hub_page(&mut self, now: u64, out: &mut Output) {
+        let Some(hub) = self.hub.as_mut() else { return };
+        if hub.attempts == hub_firmware::PAGE_ATTEMPTS {
+            let why = format!(
+                "not finished: {} was not taken in {} attempts; {}",
+                hub.page_of(),
+                hub_firmware::PAGE_ATTEMPTS,
+                HUB_LEFT_ERASED
+            );
+            self.abort_hub(why, now, out);
+            return;
+        }
+        hub.attempts += 1;
+        hub.stage = Stage::Page;
+        out.writes
+            .extend(hub.image.page(hub.page).into_iter().map(with_response));
+        self.deadline = Some(now + hub_firmware::PAGE_TIMEOUT_MS);
+    }
+
+    /// The upload given up: the device told so, which powers the hub down, and the result held
+    /// until its ACK.
+    fn abort_hub(&mut self, why: String, now: u64, out: &mut Output) {
+        let Some(hub) = self.hub.as_mut() else { return };
+        hub.stage = Stage::Aborting(why);
+        out.writes.push(with_response(hub_firmware::abort()));
+        self.deadline = Some(now + REQUEST_TIMEOUT_MS);
+    }
+
+    /// The upload's deadline has come.
+    fn hub_deadline(&mut self, now: u64, out: &mut Output) {
+        let Some(hub) = self.hub.as_ref() else { return };
+        match &hub.stage {
+            Stage::Begin => {
+                let why = format!(
+                    "no ACK to the upload's start within {} ms; {}",
+                    hub_firmware::BEGIN_TIMEOUT_MS,
+                    HUB_LEFT_ERASED
+                );
+                self.abort_hub(why, now, out);
+            }
+            Stage::Page | Stage::Settling => self.send_hub_page(now, out),
+            Stage::End => {
+                let why = format!(
+                    "every page was taken, but the device did not say within {} ms that the hub \
+                     runs; send it again if its PPG does not",
+                    hub_firmware::END_TIMEOUT_MS
+                );
+                self.end_hub(false, why, out);
+            }
+            Stage::Aborting(why) => {
+                let why = why.clone();
+                self.end_hub(false, why, out);
+            }
+        }
+    }
+
+    /// The upload's end.
+    fn end_hub(&mut self, complete: bool, message: String, out: &mut Output) {
+        self.hub = None;
+        self.awaiting = None;
+        self.deadline = None;
+        operation_result(Operation::UploadHubFirmware, complete, message, out);
     }
 
     /// The guard applied, then the write. `unread`: the version could not be read.
@@ -1406,6 +1976,22 @@ impl VerisenseSession {
             // No stop: the firmware ends a report itself when its link drops.
             self.end_report(Some((FactoryTestOutcome::LinkLost, why.to_string())), out);
         }
+        if let Some(hub) = &self.hub {
+            let why = match &hub.stage {
+                Stage::Aborting(held) => held.clone(),
+                Stage::End => format!(
+                    "{} once every page was taken; read the hub's PPG to see whether it runs",
+                    why
+                ),
+                _ => format!("not finished: {}; {}", why, HUB_LEFT_ERASED),
+            };
+            self.end_hub(false, why, out);
+        }
+        if self.throughput.take().is_some() {
+            self.awaiting = None;
+            let why = format!("not finished: {}", why);
+            operation_result(Operation::ThroughputTest, false, why, out);
+        }
         if let Some(t) = self.transfer.take() {
             out.events.push(Event::SyncResult {
                 complete: false,
@@ -1436,6 +2022,19 @@ impl VerisenseSession {
                 operation_result(Operation::Debug(command), false, why.into(), out)
             }
             Some(Awaiting::Query(query)) => query_result(query, false, None, why.into(), out),
+            Some(Awaiting::ProductionWrite(_)) => {
+                let why = format!(
+                    "{}; read the configuration again to see whether it was written",
+                    why
+                );
+                operation_result(Operation::WriteProductionConfig, false, why, out)
+            }
+            Some(Awaiting::HardwareTest(test)) => {
+                operation_result(Operation::HardwareTest(test), false, why.into(), out)
+            }
+            Some(Awaiting::DfuMode(_)) => {
+                operation_result(Operation::EnterDfuMode, false, why.into(), out)
+            }
             _ => {}
         }
     }
@@ -1469,6 +2068,8 @@ impl VerisenseSession {
         self.deadline = None;
         self.awaiting = None;
         self.report = None;
+        self.throughput = None;
+        self.hub = None;
         out.events.push(Event::Error { cause, message });
         self.set_state(State::Failed, out);
     }
@@ -1493,6 +2094,48 @@ fn operation_result(operation: Operation, complete: bool, message: String, out: 
         complete,
         message,
     });
+}
+
+/// A production configuration's write, and the configuration as the device will then have it, or
+/// why it is not sent.
+fn production_config_request(config: &[u8]) -> Result<(Vec<u8>, ProductionConfig), String> {
+    let request = message::write_production_config(config)?;
+    let written = ProductionConfig::parse(config)?;
+    if let Some(passkey) = written.extension.as_ref().and_then(|e| e.passkey) {
+        if passkey == [0; 6] {
+            return Err(
+                "its passkey is six zero bytes, which is how a read gives one that is set, not \
+                 the passkey itself; give the passkey, or none"
+                    .to_string(),
+            );
+        }
+        if !is_passkey(&passkey) {
+            return Err("its passkey is not six digits".to_string());
+        }
+    }
+    Ok((request, written))
+}
+
+/// A throughput test's end: what it counted, then its result.
+fn throughput_result(run: &ThroughputRun, out: &mut Output) {
+    let (complete, message) = match run.result() {
+        Some(t) => {
+            out.operations.push(OperationEvent::Throughput(t));
+            let message = format!(
+                "{} bytes in {} ms: {:.1} KB/s",
+                t.bytes,
+                t.elapsed_ms,
+                t.bytes_per_second() / 1000.0
+            );
+            (true, message)
+        }
+        None if run.takes_bytes() => (
+            false,
+            "the device took the test's start but sent nothing".to_string(),
+        ),
+        None => (false, format!("no ACK within {} ms", REQUEST_TIMEOUT_MS)),
+    };
+    operation_result(Operation::ThroughputTest, complete, message, out);
 }
 
 fn query_result(
@@ -1535,6 +2178,36 @@ fn query_answered(query: Query, payload: Vec<u8>, out: &mut Output) {
         Query::BleLinkParameters | Query::BleLinkOptimisation => {
             BleLinkParameters::parse(&payload).map(|p| ble_link_message(query, &p))
         }
+        Query::PendingEvents => {
+            let pending = PendingEvents::parse(&payload);
+            let names: Vec<&str> = [
+                (pending.status, "status"),
+                (pending.data, "data"),
+                (pending.time_sync, "time"),
+            ]
+            .iter()
+            .filter(|(on, _)| *on)
+            .map(|&(_, name)| name)
+            .collect();
+            Ok(if names.is_empty() {
+                "nothing is pending".to_string()
+            } else {
+                format!("pending: {}", names.join(", "))
+            })
+        }
+        Query::EventLog => parse_event_log(&payload).map(|entries| {
+            format!(
+                "the event log read, and emptied on the device: {} entries",
+                entries.len()
+            )
+        }),
+        Query::RecordBufferDetails => RecordBufferDetails::parse(&payload)
+            .map(|buffers| format!("the record buffers read: {}", buffers.len())),
+        Query::RwcSchedule => {
+            RwcSchedule::parse(&payload).map(|_| "the wake-up schedule read".to_string())
+        }
+        Query::FlashLookupTable => MemoryLookupTable::parse(&payload)
+            .map(|t| format!("the lookup table read: {} banks", t.banks.len())),
     };
     let payload = (!matches!(query, Query::SetTime(_))).then_some(payload);
     match read {
@@ -1586,6 +2259,13 @@ fn plain(bytes: Vec<u8>) -> Write {
     Write {
         bytes,
         with_response: false,
+    }
+}
+
+fn with_response(bytes: Vec<u8>) -> Write {
+    Write {
+        bytes,
+        with_response: true,
     }
 }
 
