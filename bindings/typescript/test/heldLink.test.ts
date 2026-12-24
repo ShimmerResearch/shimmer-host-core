@@ -89,6 +89,13 @@ function chromeOnWindows(settings: Settings = {}) {
     connected = false;
     for (const l of [...listeners]) l();
   };
+  const lookups = new Set<(e: Error) => void>();
+  /** The link itself ends, and with it the page's connection and every lookup pending. */
+  const linkEnds = () => {
+    down();
+    for (const refuse of lookups) refuse(lost());
+    lookups.clear();
+  };
   const characteristic = async () => ({
     startNotifications: async () => {},
     addEventListener() {},
@@ -109,13 +116,14 @@ function chromeOnWindows(settings: Settings = {}) {
       const ending = Date.now() < goneAt;
       const takes = ending ? settings.endingConnectMs : held ? settings.heldConnectMs : settings.connectMs;
       if (takes) await sleep(takes);
+      if (connected) return server; // another connect() was waiting too
       connected = true;
       upAt = Date.now();
       connects++;
       if (settings.dropping?.includes(connects)) {
         setTimeout(() => {
           held = deaf = inRange;
-          down();
+          linkEnds();
         }, 5);
       }
       return server;
@@ -127,26 +135,31 @@ function chromeOnWindows(settings: Settings = {}) {
       // One that is ending already ends no later for being closed again.
       const good = !held && goneAt <= Date.now() && !settings.elsewhere;
       if (good || (held && Date.now() - upAt >= 100)) {
-        goneAt = Date.now() + (settings.releaseMs ?? 3500);
+        const at = Date.now() + (settings.releaseMs ?? 3500);
+        goneAt = at;
         held = false;
+        setTimeout(() => {
+          if (goneAt === at) linkEnds();
+        }, at - Date.now());
       }
       down();
+      if (settings.elsewhere) linkEnds();
     },
     async getPrimaryService(uuid: string) {
+      if (!connected) throw lost();
       const n = connects;
-      const dropsSoon = settings.dropping?.includes(n) && !held;
-      if (dropsSoon) await sleep(10);
-      if (!connected) throw lost();
-      if (deaf) return new Promise<never>(() => {});
-      const left = goneAt - Date.now();
-      if (left > 0) {
-        await Promise.race([sleep(left), new Promise<void>((r) => listeners.add(r))]);
-        if (n === connects && Date.now() >= goneAt) down();
-        throw lost();
-      }
-      if (settings.findMs && n !== knownOn) await sleep(settings.findMs);
-      if (!connected) throw lost();
-      knownOn = n;
+      // Refused as the link ends. Until then it stays pending, on one that is ending or held, and after the
+      // page has closed its own side.
+      await new Promise<void>((found, refuse) => {
+        lookups.add(refuse);
+        if (deaf || Date.now() < goneAt || (settings.dropping?.includes(n) && !held)) return;
+        const looked = settings.findMs && n !== knownOn ? sleep(settings.findMs) : Promise.resolve();
+        void looked.then(() => {
+          if (!connected || n !== connects || !lookups.delete(refuse)) return;
+          knownOn = n;
+          found();
+        });
+      });
       calls.push("found");
       assert.equal(uuid, VERISENSE_GATT.service);
       return { getCharacteristic: characteristic };
@@ -169,13 +182,14 @@ function chromeOnWindows(settings: Settings = {}) {
       held = after.held ?? false;
       deaf = held && !after.answers;
       goneAt = 0;
-      down();
+      linkEnds();
     },
     /** Out of reach: `connect()` stays pending until it is back. */
     leave() {
       inRange = false;
       held = deaf = false;
       goneAt = 0;
+      linkEnds();
     },
     /** Chrome refuses the next connection: the device missed the start of a new link. */
     refuse() {
@@ -223,6 +237,10 @@ async function up(settings: Settings = {}, platform = "Windows") {
 
 /** From a held link's end to the next one's service: the pause, then as `up`. */
 const REOPEN_MS = 50 + 100 + 500;
+
+/** From a connection that drops as it opens to the end of the link that Windows then holds: 5 ms after it is
+ * up, a pause, 4 s, and the 3.1 s that Windows takes. */
+const DROPPED_MS = 100 + 5 + 50 + 4000 + 3100;
 
 describe("a connection that drops before its services are found, in Chrome on Windows", () => {
   test("is let go of, and the next attempt opens the link once the old one has ended", async () => {
@@ -609,11 +627,35 @@ describe("a held link that was let go of, until Windows ends it", () => {
     const { device, calls } = await letGo(3100, { dropping: [3] });
     await pass(4000);
     const { outcome } = opening(device, { attempts: 1 });
-    await pass(100 + 10 + 50 + 4000 + 3100 + REOPEN_MS - 1);
+    await pass(DROPPED_MS + REOPEN_MS - 1);
     assert.equal(outcome(), null);
     await pass(1);
     assert.equal(outcome(), "open", "in the one attempt");
     assert.equal(calls.filter((c) => c === "disconnect").length, 1);
+  });
+
+  // Just after the drop, one that Windows held took 161 ms to connect to on the bench.
+  for (const heldConnectMs of [0, 161]) {
+    test(`is followed by two that drop as they open, each let go of after 4 s (${heldConnectMs} ms to connect)`, async () => {
+      const { device, settings } = await letGo(3100, { dropping: [3, 6] });
+      settings.heldConnectMs = heldConnectMs;
+      await pass(4000);
+      const { outcome } = opening(device, { attempts: 1 });
+      await pass(2 * (DROPPED_MS + heldConnectMs) + 50 + REOPEN_MS - 1);
+      assert.equal(outcome(), null);
+      await pass(1);
+      assert.equal(outcome(), "open");
+    });
+  }
+
+  test("fails the attempt at the third that drops as it opens, and the next one goes on", async () => {
+    const { device } = await letGo(3100, { dropping: [3, 6, 9] });
+    await pass(4000);
+    const { outcome, failed } = opening(device, { attempts: 2 });
+    await pass(2 * (DROPPED_MS + 50) + 105);
+    assert.deepEqual(failed, ["GATT Server is disconnected. Cannot retrieve services."]);
+    await pass(1 + 4000 + 3100 + REOPEN_MS); // Windows holds that one too
+    assert.equal(outcome(), "open");
   });
 
   test("leaves the attempt after it its full time, as a passkey needs", async () => {
@@ -664,30 +706,39 @@ describe("a held link that was let go of, until Windows ends it", () => {
     assert.equal(next.outcome(), "open");
   });
 
-  test("is not taken to have ended when the page closes its own side", async () => {
-    const { device } = await letGo(11_000);
-    const { outcome } = opening(device, { attempts: 1 });
-    await pass(1000);
-    device.gatt!.disconnect();
-    await pass(10_000 + REOPEN_MS - 1);
-    assert.equal(outcome(), null);
-    await pass(1);
-    assert.equal(outcome(), "open");
-  });
-
   // Just after the page had closed its side, a connection took 4 to 430 ms.
-  for (const endingConnectMs of [46, 430]) {
-    test(`nor when the next connection then takes ${endingConnectMs} ms`, async () => {
-      const { device } = await letGo(57_400, { endingConnectMs });
-      const { outcome } = opening(device, { attempts: 1 });
+  for (const endingConnectMs of [0, 46, 430]) {
+    test(`is not taken to have ended when the page closes its own side, which ends the link (${endingConnectMs} ms to connect)`, async () => {
+      const { device, calls } = await letGo(57_400, { endingConnectMs });
+      const given = opening(device);
       await pass(30_000);
-      device.gatt!.disconnect();
-      await pass(27_400 + REOPEN_MS - 1);
-      assert.equal(outcome(), null);
+      device.gatt!.disconnect(); // as a host does that gives up on it
+      calls.length = 0;
+      await pass(50);
+      assert.equal(given.outcome(), "Verisense-00-FAKE was disconnected while the link opened");
+      assert.deepEqual(given.failed, [], "it is not tried again");
+      await pass(1000);
+      assert.deepEqual(calls, []);
+      const next = opening(device, { attempts: 1 });
+      await pass(27_400 - 1050 + REOPEN_MS - 1);
+      assert.equal(next.outcome(), null);
       await pass(1);
-      assert.equal(outcome(), "open");
+      assert.equal(next.outcome(), "open");
     });
   }
+
+  test("leaves a later link the time that a passkey needs, on the connection the older one made", async () => {
+    const { device, settings, calls } = await letGo(3100);
+    settings.findMs = 15_000;
+    const older = opening(device);
+    await pass(8000); // the new link is up at 3.25 s
+    const next = opening(device, { attempts: 1 });
+    calls.length = 0;
+    await pass(15_000);
+    assert.match(older.outcome()!, /another link to Verisense-00-FAKE has begun to open/);
+    assert.equal(next.outcome(), "open");
+    assert.equal(calls.includes("disconnect"), false);
+  });
 
   test("and the late connection made to let go never closes the link of another", async () => {
     const { device, leave, comeBack, calls } = chromeOnWindows({ dropping: [1], connectMs: 100, findMs: 500 });
