@@ -125,8 +125,9 @@ pub const CALIBRATION_READ_TIMEOUT_MS: u64 = 8000;
 /// is erased (main.c, taskDebugMode): 4096 of them on the 4 Gbit flash.
 pub const ERASE_LOGGED_DATA_TIMEOUT_MS: u64 = 60_000;
 /// How long the payload CRC check waits for its answer: the device reads every logged payload back
-/// from its flash first, so the more it holds the longer it takes.
-pub const PAYLOAD_CRC_CHECK_TIMEOUT_MS: u64 = 60_000;
+/// from its flash first, so the more it holds the longer it takes: about 9 ms each on an SR68-10, some
+/// 2.5 minutes for the 16,384 that a 4 Gbit flash holds.
+pub const PAYLOAD_CRC_CHECK_TIMEOUT_MS: u64 = 300_000;
 /// How long the flash's lookup table waits for its reply: up to 50 KB of it, over BLE.
 pub const LOOKUP_TABLE_TIMEOUT_MS: u64 = 30_000;
 /// How long a single hardware test waits for its answer, sent once the test is over.

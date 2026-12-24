@@ -574,7 +574,7 @@ without one, and when it does not know the test. So the board decides what a NAC
 | 0x13 | the system reset | ACK at once; the reset made when the link next closes |
 | 0x14 | the ICs' power-consumption test, with its loops and stage interval | ACK |
 | 0x15 | every BLE bond deleted | ACK; refused while a DFU request is pending |
-| 0x0F | the payload CRC check, waited for 60 s, as the device reads every payload back first | the bank indexes that fail, at most 4 (the firmware's limit, so a full list may leave some out) |
+| 0x0F | the payload CRC check, waited for 5 minutes, as the device reads every payload back first (about 9 ms each, so some 2.5 minutes with the flash full) | the bank indexes that fail, at most 4 (the firmware's limit, so a full list may leave some out) |
 | 0x0C | the test lookup table, which erases the logged data | an answer; run only by firmware built with the table |
 | 0x07 | the operational configuration's erase: the device records nothing until one is written | ACK |
 | 0x08 | the production configuration's erase: the unit has no ID, name or passkey until one is written. It resets when the link closes | ACK |
@@ -663,7 +663,8 @@ copied there all the same, bricking the unit (verisense-firmware,
 Each attempt asks the bootloader what it holds first:
 
 - the init packet is sent only if the bootloader does not hold it already;
-- the image resumes at the object the bootloader had reached;
+- the image resumes at the object the bootloader had reached. A Verisense's bootloader forgets that when
+  its link ends (it keeps the init packet, in its flash), so after a lost link the image starts again;
 - each object's CRC is checked before the object is executed, and the object is sent again if it
   fails.
 
@@ -682,8 +683,9 @@ bootloader's refusal ends it, named. Also there:
 
 *Added in C ABI 20, in every binding, as `VerisenseDfu`, its secure attempt and its buttonless
 entry, and `VerisenseDfuAttempts`. Tests: every transfer runs against a bootloader played in
-Rust (`tests/verisense/dfu.rs`), and the tests write the DFU traces every binding replays. Not yet
-run on a device.*
+Rust (`tests/verisense/dfu.rs`), and the tests write the DFU traces every binding replays. Run from
+TypeScript on an SR61-6 with bootloader v3, over USB and BLE
+([bindings/TESTED.md](../bindings/TESTED.md#verisense)). Not yet run on bootloader v2.*
 
 ## The calibration blob
 

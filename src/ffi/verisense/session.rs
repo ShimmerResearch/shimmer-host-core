@@ -596,7 +596,7 @@ pub const SHIMMER_VERISENSE_DEBUG_ERASE_LOGGED_DATA: i32 = 0x0A;
 pub const SHIMMER_VERISENSE_DEBUG_LOAD_TEST_LOOKUP_TABLE: i32 = 0x0C;
 /// The status LED at `arg0` lit, the others off; 0xFF all off.
 pub const SHIMMER_VERISENSE_DEBUG_LED_TEST: i32 = 0x0D;
-/// Answered with the bank indexes whose payload fails its CRC, and waited for 60 s: the device
+/// Answered with the bank indexes whose payload fails its CRC, and waited for 5 minutes: the device
 /// reads every logged payload back first.
 pub const SHIMMER_VERISENSE_DEBUG_CHECK_PAYLOAD_CRC_ERRORS: i32 = 0x0F;
 /// Run once the link closes.

@@ -121,8 +121,8 @@ public final class VerisenseSession implements AutoCloseable {
 		LED_TEST(0x0D, "led_test"),
 		/**
 		 * Answered with the bank indexes whose payload fails its CRC: a {@link Event.Kind#DEBUG_REPLY},
-		 * then a {@link Event.Kind#PAYLOAD_CRC_ERRORS}. Waited for 60 s: the device reads every logged
-		 * payload back first.
+		 * then a {@link Event.Kind#PAYLOAD_CRC_ERRORS}. Waited for 5 minutes: the device reads
+		 * every logged payload back first.
 		 */
 		CHECK_PAYLOAD_CRC_ERRORS(0x0F, "check_payload_crc_errors"),
 		/** Run once the link closes. */
@@ -662,7 +662,7 @@ public final class VerisenseSession implements AutoCloseable {
 	}
 
 	/**
-	 * Sends a debug command, from READY, waited for 3 s (60 s for ERASE_LOGGED_DATA and
+	 * Sends a debug command, from READY, waited for 3 s (60 s for ERASE_LOGGED_DATA, 5 minutes for
 	 * CHECK_PAYLOAD_CRC_ERRORS): complete on its ACK, or for the two the device answers, on its reply, a DEBUG_REPLY first (and for the payload CRC
 	 * check, a PAYLOAD_CRC_ERRORS).
 	 * A NACK ends it, saying why the firmware refuses it. {@code arg0} is the LED test's LED (0 to 255)

@@ -1,8 +1,8 @@
 /**
  * A Verisense's firmware update run over a link to its bootloader, as bindings/HOST.md says: each
  * attempt (`VerisenseDfu`) over a link of its own, its writes made one at a time and reported, and
- * another attempt made where `VerisenseDfuAttempts` says it is worth one, which resumes where the
- * bootloader is.
+ * another attempt made where `VerisenseDfuAttempts` says it is worth one, which goes on from what the
+ * bootloader still holds.
  *
  *     // Before the unit is touched: is this a package it can take?
  *     const why = verisensePackageRefusal(lib, { init, image, manifest });
@@ -60,8 +60,8 @@ export interface VerisenseBootloaderEntryOptions {
 }
 
 export interface VerisenseFirmwareUpdateOptions extends VerisenseBootloaderEntryOptions {
-  /** Bytes of the init packet, then of the image, written to the bootloader, of the whole. An attempt
-   * that resumes starts from where the bootloader is. */
+  /** Bytes of the init packet, then of the image, written to the bootloader, of the whole. Another
+   * attempt starts from what the bootloader still holds. */
   onProgress?: (object: "init" | "firmware", sent: number, total: number) => void;
   /** Bytes in one packet write over BLE. If not given, what the link carries where the platform says,
    * and 20, which any link carries, where it does not, as in a browser. */

@@ -226,7 +226,7 @@ namespace ShimmerResearch.HostCore.Verisense
     {
         /// <summary>The buttonless entry: before another attempt the host drops the link and connects again.</summary>
         EnterDfuMode = Abi.VerisenseDfuStageEnterDfuMode,
-        /// <summary>The transfer: another attempt connects to the bootloader again, and resumes where it is.</summary>
+        /// <summary>The transfer: another attempt connects to the bootloader again, and goes on from what it still holds.</summary>
         Transfer = Abi.VerisenseDfuStageTransfer,
     }
 

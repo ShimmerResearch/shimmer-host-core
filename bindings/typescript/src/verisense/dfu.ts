@@ -230,7 +230,7 @@ export interface VerisenseDfuRetry {
 /**
  * Whether to make another attempt at entering DFU mode ("enterDfuMode": the host drops the link and
  * connects again first) or at the transfer ("transfer": it connects to the bootloader again, which
- * resumes where it is), after one ends: only when it was worth one, and only `total` times in all,
+ * goes on from what it still holds), after one ends: only when it was worth one, and only `total` times in all,
  * the first included. Close it when done.
  */
 export class VerisenseDfuAttempts {

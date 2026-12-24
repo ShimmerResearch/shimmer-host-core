@@ -395,15 +395,16 @@ await updateVerisenseFirmware(lib, () => new VerisenseBootloaderBleLink(bootload
 - **Only a package that is an application alone is sent.** `verisensePackageRefusal` says why another
   is not. The two files say nothing of what else the zip holds: with `manifest` given, one that also
   carries a SoftDevice or a bootloader is refused, and not sent in part.
-- **A link lost is made again,** 3 attempts in all (`attempts`), and the update goes on from where the
-  bootloader is. A refusal by the bootloader is not tried again.
+- **A link lost is made again,** 3 attempts in all (`attempts`). The image starts again then: a
+  Verisense's bootloader forgets how far it was when its link ends. A refusal by the bootloader is not
+  tried again.
 - **Complete means the bootloader has the whole image, checked.** The unit then installs it and
   restarts. Connect to it again and read its version to know that it runs it.
 - **Over BLE a browser does not say how much one write carries,** so packets are 20 bytes.
   `packetSize` sends larger ones, on a link known to carry them. Keep the tab in front: a browser slows
   a hidden tab's timers, which space the packets.
-- **An `AbortSignal` (`signal`) stops it.** The bootloader keeps what it has taken, and restarts in the
-  application it has after 2 minutes alone.
+- **An `AbortSignal` (`signal`) stops it.** The bootloader restarts in the application it has after 2
+  minutes alone.
 - **On another platform,** a `GattLink` given `VERISENSE_BOOTLOADER_GATT` or `VERISENSE_BUTTONLESS_GATT`
   is the link.
 

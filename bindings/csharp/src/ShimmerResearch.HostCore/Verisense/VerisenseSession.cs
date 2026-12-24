@@ -210,7 +210,7 @@ namespace ShimmerResearch.HostCore.Verisense
         LoadTestLookupTable = Abi.VerisenseDebugLoadTestLookupTable,
         /// <summary>The status LED at arg0 lit, the others off; 0xFF all off.</summary>
         LedTest = Abi.VerisenseDebugLedTest,
-        /// <summary>Answered with the bank indexes whose payload fails its CRC (<see cref="VerisenseEventKind.PayloadCrcErrors"/>), waited for 60 s: the device reads every logged payload back first.</summary>
+        /// <summary>Answered with the bank indexes whose payload fails its CRC (<see cref="VerisenseEventKind.PayloadCrcErrors"/>), waited for 5 minutes: the device reads every logged payload back first.</summary>
         CheckPayloadCrcErrors = Abi.VerisenseDebugCheckPayloadCrcErrors,
         /// <summary>Run once the link closes.</summary>
         PowerProfiler = Abi.VerisenseDebugPowerProfiler,
@@ -487,8 +487,8 @@ namespace ShimmerResearch.HostCore.Verisense
 
         /// <summary>
         /// Sends a debug command that takes no arguments, waited for 3 s
-        /// (<see cref="VerisenseDebugCommand.EraseLoggedData"/> and
-        /// <see cref="VerisenseDebugCommand.CheckPayloadCrcErrors"/> for 60 s): complete on its ACK, or for the
+        /// (<see cref="VerisenseDebugCommand.EraseLoggedData"/> for 60 s, and
+        /// <see cref="VerisenseDebugCommand.CheckPayloadCrcErrors"/> for 5 minutes): complete on its ACK, or for the
         /// two the device answers, on its reply, a <see cref="VerisenseEventKind.DebugReply"/> first. A NACK
         /// ends it, saying why the firmware refuses it.
         /// </summary>

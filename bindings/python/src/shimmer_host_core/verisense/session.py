@@ -184,7 +184,7 @@ class VerisenseDebugCommand(enum.IntEnum):
     """The status LED at ``arg0`` lit, the others off; 0xFF all off."""
     CHECK_PAYLOAD_CRC_ERRORS = _native.VERISENSE_DEBUG_CHECK_PAYLOAD_CRC_ERRORS
     """Answered with the bank indexes whose payload fails its CRC (a PAYLOAD_CRC_ERRORS), waited for
-    60 s: the device reads every logged payload back first."""
+    5 minutes: the device reads every logged payload back first."""
     POWER_PROFILER = _native.VERISENSE_DEBUG_POWER_PROFILER
     """Run once the link closes."""
     SYSTEM_RESET = _native.VERISENSE_DEBUG_SYSTEM_RESET
@@ -475,12 +475,12 @@ class VerisenseSession:
         arg1: int = 0,
         monotonic_ms: Optional[int] = None,
     ) -> VerisenseSessionOutput:
-        """Sends a debug command, waited for 3 s (the logged data's erase for 60 s): ``arg0`` the LED
-        test's LED (0 to 255), the power-consumption test's loops or a bank of the block to retire (0 to
-        65535 each), ``arg1`` that power test's stage interval in ms (0 to 65535); the others take none and ignore them. Several erase what the
-        device holds: ``VerisenseDebugCommand`` says what. Complete on its ACK, or for the two the
-        device answers, on its reply, a DEBUG_REPLY first (and for the payload CRC check a
-        PAYLOAD_CRC_ERRORS). A NACK ends one, saying why the firmware refuses it. Raises ValueError
+        """Sends a debug command, waited for 3 s (the logged data's erase for 60 s, the payload CRC
+        check for 5 minutes): ``arg0`` the LED test's LED (0 to 255), the power-consumption test's loops
+        or a bank of the block to retire (0 to 65535 each), ``arg1`` that power test's stage interval in
+        ms (0 to 65535); the others take none and ignore them. Several erase what the device holds:
+        ``VerisenseDebugCommand`` says what. Complete on its ACK, or for the two the device answers, on
+        its reply, a DEBUG_REPLY first (and for the payload CRC check a PAYLOAD_CRC_ERRORS). A NACK ends one, saying why the firmware refuses it. Raises ValueError
         for a code that is not a command, or an argument out of its range."""
         code, a0, a1 = (_native.unsigned(n) for n in (command, arg0, arg1))
         return self._call(

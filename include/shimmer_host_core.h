@@ -1533,7 +1533,8 @@
  * Only an application-only package is sent: one whose init packet carries a SoftDevice or a
  * bootloader finishes at its start, nothing sent, as the firmware's rule against bricking units
  * says. An attempt asks the bootloader what it holds first: the init packet is sent only if it is
- * not there, and the image resumes at the object it had reached; each object is checked by its CRC
+ * not there, and the image resumes at the object it had reached (a Verisense's keeps that only until
+ * the link ends, so the image starts again after a lost link); each object is checked by its CRC
  * before it is executed, and sent again if that fails. A ShimmerVerisenseDfuAttempts
  * (verisense_dfu_attempts_new) says whether to make another attempt after one finishes
  * (verisense_dfu_attempts_failed with FINISHED's first three values): only after one worth another,
@@ -3220,7 +3221,7 @@ typedef struct ShimmerVerisenseDfuAttempts ShimmerVerisenseDfuAttempts;
 #define SHIMMER_VERISENSE_DFU_BLE_PACKET_GAP_MS 10 /* the hosts' default */
 /* verisense_dfu_attempts_new's stage */
 #define SHIMMER_VERISENSE_DFU_STAGE_ENTER_DFU_MODE 0 /* drop the link and connect again before another */
-#define SHIMMER_VERISENSE_DFU_STAGE_TRANSFER 1       /* connect to the bootloader again; it resumes */
+#define SHIMMER_VERISENSE_DFU_STAGE_TRANSFER 1       /* connect to the bootloader again; it goes on from what it holds */
 #define SHIMMER_VERISENSE_DFU_ATTEMPTS 3             /* the hosts' default, the first included */
 #define SHIMMER_VERISENSE_DFU_RETRY_DELAY_MS 2000
 
@@ -3589,7 +3590,7 @@ int32_t shimmer_host_core_logandstream_sd_session_audio_mode(ShimmerLogAndStream
 #define SHIMMER_VERISENSE_DEBUG_ERASE_LOGGED_DATA 0x0A        /* ABI 53: all of it, for good; waited for 60 s */
 #define SHIMMER_VERISENSE_DEBUG_LOAD_TEST_LOOKUP_TABLE 0x0C   /* erases the logged data; answered */
 #define SHIMMER_VERISENSE_DEBUG_LED_TEST 0x0D                 /* arg0: the status LED, 0xFF all off */
-#define SHIMMER_VERISENSE_DEBUG_CHECK_PAYLOAD_CRC_ERRORS 0x0F /* answered; waited for 60 s */
+#define SHIMMER_VERISENSE_DEBUG_CHECK_PAYLOAD_CRC_ERRORS 0x0F /* answered; waited for 5 minutes */
 #define SHIMMER_VERISENSE_DEBUG_POWER_PROFILER 0x11           /* run once the link closes */
 #define SHIMMER_VERISENSE_DEBUG_SYSTEM_RESET 0x13             /* made when the link next closes */
 #define SHIMMER_VERISENSE_DEBUG_IC_POWER_CONSUMPTION_TEST 0x14 /* arg0: loops; arg1: stage interval, ms */

@@ -28,7 +28,7 @@
 //!   `SecureDfu` runs with `Transport::Ble`.
 //!
 //! One `SecureDfu` is one attempt. A link that fails it (lost, stalled, a write refused twice)
-//! leaves the bootloader with what it had taken, and the next attempt resumes there: `DfuAttempts`
+//! leaves the bootloader in place, and the next attempt goes on from what it still holds: `DfuAttempts`
 //! says whether to make one, and when.
 
 use super::message::{Command, Message, Property};
@@ -650,11 +650,12 @@ enum State {
 /// bootloader. Its package must be application-only (`application_only`); `start` ends it
 /// otherwise, before anything is sent.
 ///
-/// The bootloader keeps an object's bytes until the host executes it, and what it has executed
-/// across attempts. So an attempt asks it what it has first (SELECT): the init packet is sent only
-/// if it is not there already, and the image resumes at the object it had reached, if what the
-/// bootloader holds is this image's start (its CRC says so); if not, the object it was taking is
-/// sent again from its start. Each object is checked by its CRC before it is executed, and sent
+/// An attempt asks the bootloader what it holds first (SELECT): the init packet is sent only if it is
+/// not there already, and the image resumes at the object it had reached, if what the bootloader holds
+/// is this image's start (its CRC says so); if not, the object it was taking is sent again from its
+/// start. A Verisense's keeps an executed init packet, in its flash, but how far the image was only
+/// until the link ends (`nrf_dfu_settings_reinit()`, with `NRF_DFU_SAVE_PROGRESS_IN_FLASH` 0): after a
+/// lost link the image starts again. Each object is checked by its CRC before it is executed, and sent
 /// again if that fails, up to `OBJECT_ATTEMPTS` times.
 #[derive(Debug)]
 pub struct SecureDfu {
@@ -1552,7 +1553,8 @@ pub enum Stage {
     /// `ButtonlessEntry`. Before another attempt the host drops the link altogether and connects
     /// again, so that it starts from a clean one.
     EnterDfuMode,
-    /// `SecureDfu`. Another attempt connects to the bootloader again, and resumes where it is.
+    /// `SecureDfu`. Another attempt connects to the bootloader again, and goes on from what it still
+    /// holds.
     Transfer,
 }
 

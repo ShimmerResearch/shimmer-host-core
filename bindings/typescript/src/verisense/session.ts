@@ -125,8 +125,8 @@ export const VerisenseDebugCommand = {
   LOAD_TEST_LOOKUP_TABLE: 0x0c,
   /** Lights a status LED, `arg0` its index (0 to 255), 0xFF all off. */
   LED_TEST: 0x0d,
-  /** Answered with a "debugReply", then the banks that fail ("payloadCrcErrors"). Waited for 60 s: the
-   * device reads every logged payload back first. */
+  /** Answered with a "debugReply", then the banks that fail ("payloadCrcErrors"). Waited for 5 minutes:
+   * the device reads every logged payload back first. */
   CHECK_PAYLOAD_CRC_ERRORS: 0x0f,
   /** Run once the link closes. */
   POWER_PROFILER: 0x11,
@@ -429,7 +429,7 @@ export class VerisenseSession {
 
   /** Sends a debug command, with its arguments where it takes them (`LED_TEST`'s LED, 0 to 255;
    * `IC_POWER_CONSUMPTION_TEST`'s loops and stage interval, 0 to 65535 each; `RETIRE_FLASH_BLOCK`'s bank,
-   * 0 to 65535), waited for 3 s, or 60 s for `ERASE_LOGGED_DATA` and `CHECK_PAYLOAD_CRC_ERRORS`:
+   * 0 to 65535), waited for 3 s, 60 s for `ERASE_LOGGED_DATA` or 5 minutes for `CHECK_PAYLOAD_CRC_ERRORS`:
    * complete on its ACK, or for the two the device answers, on its "debugReply". A NACK ends it,
    * saying why the firmware refuses it. Throws a RangeError for a code that is not a debug command
    * or an argument out of its range. */

@@ -142,7 +142,7 @@ public enum VerisenseDebugCommand: Int32, CaseIterable, Sendable {
     /// The status LED at `arg0` lit, the others off; 0xFF all off.
     case ledTest = 0x0D
     /// Answered with the bank indexes whose payload fails its CRC (`Event.payloadCrcErrors`), waited for
-    /// 60 s: the device reads every logged payload back first.
+    /// 5 minutes: the device reads every logged payload back first.
     case checkPayloadCrcErrors = 0x0F
     /// Runs once the link closes.
     case powerProfiler = 0x11
@@ -609,8 +609,8 @@ public final class VerisenseSession {
         try call(monotonicMs) { shimmer_host_core_verisense_session_max86xxx_led_test($0, start ? 1 : 0, $1) }
     }
 
-    /// Sends a debug command, waited for 3 s (the logged data's erase for 60 s): complete on its ACK,
-    /// or for the two the device answers, on its reply, a `.verisenseDebugReply` first (and for the
+    /// Sends a debug command, waited for 3 s (the logged data's erase for 60 s, the payload CRC
+    /// check for 5 minutes): complete on its ACK, or for the two the device answers, on its reply, a `.verisenseDebugReply` first (and for the
     /// payload CRC check a `.verisensePayloadCrcErrors`). Several erase what the device holds:
     /// `VerisenseDebugCommand` says what. `arg0` is the LED test's index (0 to 255), the
     /// power-consumption test's loops or a bank of the block to retire (0 to 65535 each), `arg1` that
@@ -1105,7 +1105,7 @@ public final class VerisenseDfuAttempts {
     public enum Stage: Int32, Sendable {
         /// The buttonless entry: drop the link altogether and connect again before another.
         case enterDfuMode = 0
-        /// A transfer: connect to the bootloader again, which resumes where it is.
+        /// A transfer: connect to the bootloader again, which goes on from what it still holds.
         case transfer = 1
     }
 

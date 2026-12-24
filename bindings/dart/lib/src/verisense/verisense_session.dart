@@ -217,7 +217,7 @@ enum VerisenseDebugCommand {
   ledTest(SHIMMER_VERISENSE_DEBUG_LED_TEST, 'led_test'),
 
   /// Answered with the bank indexes whose payload fails its CRC ([Event.verisensePayloadCrcErrors]),
-  /// waited for 60 s: the device reads every logged payload back first.
+  /// waited for 5 minutes: the device reads every logged payload back first.
   checkPayloadCrcErrors(SHIMMER_VERISENSE_DEBUG_CHECK_PAYLOAD_CRC_ERRORS, 'check_payload_crc_errors'),
 
   /// Run once the link closes.
@@ -1172,7 +1172,7 @@ enum VerisenseDfuStage {
   /// The buttonless entry: drop the link altogether and connect again before another.
   enterDfuMode(SHIMMER_VERISENSE_DFU_STAGE_ENTER_DFU_MODE),
 
-  /// A transfer: connect to the bootloader again, which resumes where it is.
+  /// A transfer: connect to the bootloader again, which goes on from what it still holds.
   transfer(SHIMMER_VERISENSE_DFU_STAGE_TRANSFER);
 
   const VerisenseDfuStage(this.code);

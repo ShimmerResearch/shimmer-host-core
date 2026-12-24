@@ -220,8 +220,9 @@ class VerisenseDfuRetry:
 class VerisenseDfuAttempts:
     """Whether to make another attempt after one ends, at a ``stage``: "enter_dfu_mode" (the
     buttonless entry; drop the link and connect again before another) or "transfer" (connect to the
-    bootloader again; it resumes where it is). Only after one worth another (``transient``), and
-    ``total`` times in all, the first included. Close it when done (or use it as a context manager)."""
+    bootloader again; it goes on from what it still holds). Only after one worth another
+    (``transient``), and ``total`` times in all, the first included. Close it when done (or use it as
+    a context manager)."""
 
     def __init__(self, stage: str, total: int = _native.VERISENSE_DFU_ATTEMPTS) -> None:
         if stage not in ("enter_dfu_mode", "transfer"):

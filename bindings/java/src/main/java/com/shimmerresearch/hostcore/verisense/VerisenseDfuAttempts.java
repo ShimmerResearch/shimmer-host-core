@@ -23,7 +23,7 @@ public final class VerisenseDfuAttempts implements AutoCloseable {
 	public enum Stage {
 		/** The buttonless entry: drop the link altogether and connect again before another. */
 		ENTER_DFU_MODE,
-		/** The transfer: connect to the bootloader again, and it resumes where it is. */
+		/** The transfer: connect to the bootloader again, and it goes on from what it still holds. */
 		TRANSFER
 	}
 
