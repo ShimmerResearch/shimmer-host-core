@@ -59,10 +59,10 @@ export interface GattDevice {
   /** Whether the host is a Mac, where a Shimmer3R's first command waits for the link's quiet spell
    * (`Link.firstStreamQuiet`); absent where the platform cannot say, which is taken as not. */
   readonly firstStreamQuiet?: boolean;
-  /** Set where the platform can keep hold of a connection that drops, as Chrome on Windows does
-   * (`webGatt`): the longest it may take to end one that it has been made to let go of, in ms. A link
-   * whose services could not be found is then let go of, and the next attempt waits for its end. Absent
-   * where a drop leaves nothing held. */
+  /** Set where the platform can keep a connection up after it drops or is closed, as Chrome on Windows
+   * does (`webGatt`): the longest it may take to end one that it has been made to let go of, in ms. A link
+   * whose services could not be found is then let go of, and the next attempt waits for the end of that
+   * one, or of one that was closed. Absent where neither leaves anything up. */
   readonly letGoMs?: number;
 }
 
@@ -73,8 +73,8 @@ export interface OpenOptions {
   retryMs?: number;
   /** How long one attempt may take before it is abandoned and the next begins. Default 20 s: Windows can
    * leave a connect pending for far longer than the device needs, and a pending connect never retries.
-   * Waiting for a link the platform held to end (`GattDevice.letGoMs`) comes before it, and is not
-   * counted. */
+   * Waiting for the last link to end, where the platform keeps it up (`GattDevice.letGoMs`), comes
+   * before it, and is not counted. */
   openTimeoutMs?: number;
   /** Each failed attempt, for a log. */
   onRetry?: (error: unknown, attempt: number) => void;
@@ -97,6 +97,10 @@ const LET_GO_TRIES = 3;
 /** Between a held link's end and the next connection, so that links which end as they open are not asked
  * for without a pause. */
 const LINK_ENDED_PAUSE_MS = 50;
+/** How long a link that was closed may stay up before it is let go of, as one the platform holds needs.
+ * One that is ending does so 3.0 to 3.4 s after it was closed, or later where another program has the
+ * device open, and is none the worse for it. */
+const STILL_UP_MS = 4000;
 
 /** A connection made in less than this was up already. After a drop, one the platform held took 0 to
  * 21 ms, 51 times in 51, and one it had to make took 57 ms or more, 190 times, but for two of 23 and
@@ -116,8 +120,9 @@ interface HeldLink {
    * it, and mostly is not. Letting go costs seconds, so it is done only for a connection that is there at
    * once and does not find its services. */
   dropped: boolean;
-  /** The platform has been made to let go of a link, which is not known to have ended yet. */
-  ending: boolean;
+  /** The platform has been made to let go of a link, or a good one was closed, and it is not known to have
+   * ended yet. */
+  ending: "letGo" | "closed" | null;
 }
 
 /** By `GattDevice.lease`. */
@@ -125,8 +130,16 @@ const heldLinks = new WeakMap<object, HeldLink>();
 
 function heldLink(gatt: GattDevice): HeldLink {
   let link = heldLinks.get(gatt.lease);
-  if (!link) heldLinks.set(gatt.lease, (link = { user: null, lettingGo: null, dropped: false, ending: false }));
+  if (!link) heldLinks.set(gatt.lease, (link = { user: null, lettingGo: null, dropped: false, ending: null }));
   return link;
+}
+
+/** Closes the host's side of the link, if it is up. The link itself can stay up in the platform for
+ * seconds more, or be opened again by it: the next attempt waits for its end (`untilLinkEnds`). */
+function closeLink(gatt: GattDevice, how: "letGo" | "closed" = "closed"): void {
+  if (!gatt.connected) return;
+  if (gatt.letGoMs !== undefined) heldLink(gatt).ending = how;
+  gatt.disconnect();
 }
 
 /** The services were not found in time: the connection is up, as far as the platform says. */
@@ -227,7 +240,7 @@ export class GattLink implements Link {
         if (last) this.gaveUp = true;
         // On the last attempt too, not waited for: the device is out of reach while it is held.
         if (held && this.gatt.letGoMs !== undefined) this.letGo();
-        else if (this.gatt.connected) this.gatt.disconnect();
+        else closeLink(this.gatt);
         if (last) throw e;
         try {
           this.options.onRetry?.(e, attempt);
@@ -293,8 +306,19 @@ export class GattLink implements Link {
       this.teardown?.();
       this.teardown = null;
     // Still opening: the attempt sees `closed` and undoes itself, and a connect still pending is
-    // ended, which a platform can otherwise hold forever (a reconnect's try, abandoned).
-    } else if (this.opened) this.gatt.disconnect();
+    // ended, which a platform can otherwise hold forever (a reconnect's try, abandoned). Not the one
+    // made to let go of the device, until that is over: cut short, it leaves the link held.
+    } else if (this.opened) {
+      const { gatt } = this;
+      const link = heldLink(gatt);
+      const end = (): void => {
+        if (link.user !== this) return;
+        if (gatt.connected) closeLink(gatt, link.ending ?? "closed");
+        else gatt.disconnect();
+      };
+      if (link.lettingGo) void link.lettingGo.then(end);
+      else end();
+    }
   }
 
   /** The Bluetooth module's update channel on this device. */
@@ -317,21 +341,24 @@ export class GattLink implements Link {
         await gatt.connect();
         await sleep(LET_GO_HOLD_MS);
       }
-      if (!gatt.connected || !unused()) return;
-      link.ending = true;
-      gatt.disconnect();
+      if (unused()) closeLink(gatt, "letGo");
     })().catch(() => {});
     link.lettingGo = Promise.race([disconnected, sleep(LET_GO_CONNECT_MS)]).then(() => {
       link.lettingGo = null;
     });
   }
 
-  /** Waits for the end of a link the platform was made to let go of, which only the platform can end, once
-   * every program on the computer has let go of the device. Windows took 3.1 to 3.5 s on a device that is
-   * not paired, and up to 57 s on one that is, with another program holding it.
+  /** Waits for the end of a link that was closed or let go of, which only the platform can end, once every
+   * program on the computer has let go of the device. Windows took 3.1 to 3.5 s on a device that is not
+   * paired, and up to 58 s on one that is, with another program holding it.
    *
    * Until then `connect()` is there at once, on the old link, and good for one thing: a lookup on it is
-   * refused when that link ends. It keeps nothing open, as Chrome takes no handle of its own for it. */
+   * refused when that link ends. It keeps nothing open, as Chrome takes no handle of its own for it.
+   *
+   * A link that was closed can also have been opened again by Windows, as a Verisense ends its own side
+   * when it is told of the disconnect: in 21 of 135 cycles on one that is paired, and 3 of 26 on one that is
+   * not. Such a link looks the same, and some do not end by themselves, so one still up after
+   * `STILL_UP_MS` is let go of. */
   private async untilLinkEnds(attemptNo: number, connectTimeoutMs: number, why: string): Promise<void> {
     const { gatt } = this;
     const link = heldLink(gatt);
@@ -339,22 +366,46 @@ export class GattLink implements Link {
     const [profile] = this.options.profiles ?? [SHIMMER3R_GATT];
     // From when the device is connected to: one out of reach fails the attempt as it always does.
     let until = 0;
-    for (let first = true; ; first = false) {
-      const made = await within(this.connect(attemptNo), connectTimeoutMs, why);
-      // The old link has ended, and this is a new one. The first is not judged by that: just after a
-      // link was let go of, one on it took 4 to 430 ms, and over AT_ONCE_MS in 5 of 10.
-      if (made && !first) break;
+    // How long the next connection takes says nothing: just after the host closed its side, one on the
+    // old link took 4 to 430 ms, and over AT_ONCE_MS in 5 of 10.
+    let justClosed = true;
+    let refused = false;
+    for (;;) {
+      let made: boolean;
+      try {
+        made = await within(this.connect(attemptNo), connectTimeoutMs, why);
+      } catch (e) {
+        // The old link has ended, and the device missed the start of the new one before the platform
+        // could say it was connected. That was over in 0.3 s, and the next one good: once is no failure.
+        if (refused || this.closed || attemptNo !== this.attemptNo || e instanceof NotFoundInTime) throw e;
+        refused = true;
+        justClosed = false;
+        await sleep(LINK_ENDED_PAUSE_MS);
+        continue;
+      }
+      if (made && !justClosed) break; // the old link has ended, and this is a new one
       until ||= performance.now() + limitMs;
-      const looked = gatt.service(profile!.service).then(() => {}, () => {});
+      let waitMs = until - performance.now();
+      // One that was not there at once can be a new link, with someone typing a passkey: it has as long
+      // as any other.
+      if (link.ending === "closed") waitMs = Math.min(waitMs, made ? connectTimeoutMs : STILL_UP_MS);
+      const looked = gatt.service(profile!.service).then(() => true, () => true);
       let timer: ReturnType<typeof setTimeout> | undefined;
-      const late = new Promise<void>((r) => (timer = setTimeout(r, until - performance.now())));
-      await Promise.race([looked, late]); // close() disconnects, which refuses the lookup
+      const late = new Promise<boolean>((r) => (timer = setTimeout(() => r(false), waitMs)));
+      const answered = await Promise.race([looked, late]); // close() disconnects, which refuses the lookup
       clearTimeout(timer);
       if (this.closed) throw new Error("the link was closed while it opened");
-      if (performance.now() >= until) {
-        throw new Error(`the computer still holds the last connection to ${this.name}, after ${limitMs / 1000} s`);
+      if (!answered) {
+        closeLink(gatt, "letGo");
+        if (performance.now() >= until) {
+          throw new Error(`the computer still holds the last connection to ${this.name}, after ${limitMs / 1000} s`);
+        }
+        justClosed = true;
+        await sleep(LINK_ENDED_PAUSE_MS);
+        continue;
       }
-      if (gatt.connected) break; // the lookup was answered: a good link after all
+      if (gatt.connected) break; // the service was found: a good link after all
+      justClosed = false;
       await sleep(LINK_ENDED_PAUSE_MS);
       if (made) {
         // Or this was a new link, and it dropped as it opened: the platform can hold that.
@@ -362,7 +413,7 @@ export class GattLink implements Link {
         break;
       }
     }
-    link.ending = false;
+    link.ending = null;
   }
 
   /** Connects, and says whether the connection had to be made, or was there at once. */
@@ -373,7 +424,7 @@ export class GattLink implements Link {
     const made = performance.now() - asked >= AT_ONCE_MS;
     if (attemptNo === this.attemptNo) return made;
     // Connected after it was abandoned: with no later attempt to use the connection, let it go.
-    if ((this.closed || this.gaveUp) && heldLink(gatt).user === this && gatt.connected) gatt.disconnect();
+    if ((this.closed || this.gaveUp) && heldLink(gatt).user === this) closeLink(gatt);
     throw new Error("this attempt was abandoned");
   }
 
@@ -406,7 +457,8 @@ export class GattLink implements Link {
     const found = await (maybeHeld ? within(find(), FIND_IF_HELD_MS, why) : find());
     stale();
     this.finding = false;
-    link.dropped = link.ending = false;
+    link.dropped = false;
+    link.ending = null;
     if (!found) {
       const asked = this.options.profiles?.map((p) => p.service).join(" or ");
       throw new Error(
@@ -440,7 +492,7 @@ export class GattLink implements Link {
     });
     this.teardown = () => {
       detach();
-      if (gatt.connected) gatt.disconnect();
+      closeLink(gatt);
     };
     await notifyChar.startNotifications();
     stale();
@@ -541,7 +593,7 @@ class GattUpdateChannel implements UpdateChannel {
     this.detach?.();
     this.detach = null;
     this.control = this.data = null;
-    if (this.gatt.connected) this.gatt.disconnect();
+    closeLink(this.gatt);
   }
 
   async close(): Promise<void> {
