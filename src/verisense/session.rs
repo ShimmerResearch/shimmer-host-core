@@ -12,14 +12,16 @@
 //!   configuration is erased too, as it is on a unit never provisioned; otherwise the bootstrap
 //!   fails. Each read waits `REQUEST_TIMEOUT_MS`; a reply of another property fails it too.
 //!   `ConnectRetry` says whether the host tries again.
-//! - **Streaming**: the start waits for its ACK. The stop does not: at a high rate its ACK can be
-//!   lost, or buried in the stream's tail, so the stop is written with response (reliable at the
-//!   ATT layer) and the session is READY again at once. Stream payloads after it are discarded.
+//! - **Streaming**: the start waits `SENSORS_START_TIMEOUT_MS` for its ACK, which the firmware
+//!   sends once the sensors are up. The stop does not: at a high rate its ACK can be lost, or
+//!   buried in the stream's tail, so the stop is written with response (reliable at the ATT layer)
+//!   and the session is READY again at once. Stream payloads after it are discarded.
 //! - **The operational configuration's write**: the firmware's comms interlock, and Bluetooth kept
 //!   on for firmware that cannot be reached over USB with it off (DEV-1096), applied to the bytes
 //!   written, with the version the device reported; a write that would turn Bluetooth off when
 //!   none is known reads the production configuration first. A write that keeps Bluetooth on reads
-//!   nothing.
+//!   nothing. Its ACK is waited for `SENSORS_START_TIMEOUT_MS`: the firmware applies the new
+//!   settings to the sensors before it sends it.
 //! - **The logged data's transfer** (`sync`): each data response's CRC checked; one that passes
 //!   handed over (its whole payload, as the Java writes it to its file) and acknowledged, one that
 //!   fails refused; a repeat of the last index taken (its ACK lost) acknowledged again but not
@@ -63,7 +65,7 @@
 //!   firmware is not known). Each is written, then its reply waited for `REQUEST_TIMEOUT_MS`; a
 //!   NACK of its property ends it refused. Its end is one `QueryResult` in `Output::queries`, with
 //!   the reply's payload for `payloads` to read. They run from READY, as the operations do, and
-//!   leave the state as it was. The library has them; the C ABI does not carry them yet.
+//!   leave the state as it was.
 
 use super::calibration::{self, CalibrationBlob};
 use super::factory_test_run::{Phase, ReportRun, REPORT_MAX_BYTES};
@@ -81,6 +83,13 @@ use crate::common::factory_test::FactoryTestOutcome;
 
 /// How long a request waits for its reply.
 pub const REQUEST_TIMEOUT_MS: u64 = 3000;
+/// How long the stream's start and the operational configuration's write wait for their ACK. The
+/// firmware queues it behind the sensors' start (main.c runs TASK_CONFIG_OPER_PARSE and
+/// TASK_CONFIG_OPER_WRITE before TASK_SEND_RESPONSE), so it comes once they are up. Measured from
+/// the start's request to its ACK on v2.02.000: 0.39 s on an SR61-6 with its IMU on; on an
+/// SR68-10, whose algorithm hub takes most of it, 2.7 s, and 3.1 s with its IMU on as well. A
+/// session of the firmware's own PPG before it makes that 3.7 s, for either request (DEV-1784).
+pub const SENSORS_START_TIMEOUT_MS: u64 = 10_000;
 /// How long the calibration's read waits for the whole blob, a kilobyte that can take many
 /// notifications.
 pub const CALIBRATION_READ_TIMEOUT_MS: u64 = 8000;
@@ -425,7 +434,7 @@ pub struct Output {
     /// The operations' events (`read_calibration`, `write_calibration`, `max86xxx_led_test`,
     /// `debug_command`, `run_factory_test_report`).
     pub operations: Vec<OperationEvent>,
-    /// The queries' ends (`query`). The C ABI does not carry them yet.
+    /// The queries' ends (`query`).
     pub queries: Vec<QueryResult>,
 }
 
@@ -629,16 +638,22 @@ impl VerisenseSession {
             // A report's deadlines are its own, above.
             Some(Awaiting::FactoryTestReport) => {}
             Some(Awaiting::StreamStart) => {
-                let why = "no ACK to the stream's start within 3000 ms";
-                self.result(Request::StartStreaming, false, why, &mut out);
+                let why = format!(
+                    "no ACK to the stream's start within {} ms",
+                    SENSORS_START_TIMEOUT_MS
+                );
+                self.result(Request::StartStreaming, false, &why, &mut out);
             }
             Some(Awaiting::VersionFor(bytes, notes)) => {
                 // The version could not be read: Bluetooth kept on, as for a version not known.
                 self.write_config(bytes, notes, None, true, now, &mut out);
             }
             Some(Awaiting::ConfigWrite(..)) => {
-                let why = "no ACK to the operational configuration's write within 3000 ms";
-                self.result(Request::WriteOperationalConfig, false, why, &mut out);
+                let why = format!(
+                    "no ACK to the operational configuration's write within {} ms",
+                    SENSORS_START_TIMEOUT_MS
+                );
+                self.result(Request::WriteOperationalConfig, false, &why, &mut out);
             }
             Some(Awaiting::CalibrationRead) => {
                 let why = format!(
@@ -727,6 +742,7 @@ impl VerisenseSession {
             now,
             &mut out,
         );
+        self.deadline = Some(now + SENSORS_START_TIMEOUT_MS);
         out
     }
 
@@ -1296,7 +1312,7 @@ impl VerisenseSession {
             Ok(w) => {
                 out.writes.push(plain(w));
                 self.awaiting = Some(Awaiting::ConfigWrite(bytes, notes));
-                self.deadline = Some(now + REQUEST_TIMEOUT_MS);
+                self.deadline = Some(now + SENSORS_START_TIMEOUT_MS);
             }
             Err(why) => {
                 self.deadline = None;

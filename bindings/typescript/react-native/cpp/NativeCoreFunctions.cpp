@@ -4001,6 +4001,13 @@ jsi::Value verisenseSessionRunFactoryTestReport(jsi::Runtime& rt, Handles& h, co
   return number(shimmer_host_core_verisense_session_run_factory_test_report(session_, args.u32(1), args.u32(2), args.u32(3), args.u32(4), args.u64(5), args.u64(6)));
 }
 
+// int32_t shimmer_host_core_verisense_session_query(ShimmerVerisenseSession *session, uint32_t query, int64_t time_ms, uint64_t monotonic_ms)
+jsi::Value verisenseSessionQuery(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseSessionQuery", a, n, 4);
+  auto* session_ = static_cast<ShimmerVerisenseSession*>(h.get(args, 0, Kind::VerisenseSession));
+  return number(shimmer_host_core_verisense_session_query(session_, args.u32(1), args.i64(2), args.u64(3)));
+}
+
 // int32_t shimmer_host_core_logandstream_button_mode_records_presses(uint32_t raw)
 jsi::Value logandstreamButtonModeRecordsPresses(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "logandstreamButtonModeRecordsPresses", a, n, 1);
@@ -5969,6 +5976,7 @@ const CoreFunction kCoreFunctions[] = {
     {"verisenseSessionMax86xxxLedTest", 3, verisenseSessionMax86xxxLedTest},
     {"verisenseSessionDebugCommand", 5, verisenseSessionDebugCommand},
     {"verisenseSessionRunFactoryTestReport", 7, verisenseSessionRunFactoryTestReport},
+    {"verisenseSessionQuery", 4, verisenseSessionQuery},
     {"logandstreamButtonModeRecordsPresses", 1, logandstreamButtonModeRecordsPresses},
     {"logandstreamButtonModeLogging", 1, logandstreamButtonModeLogging},
     {"logandstreamJoinButtonMode", 2, logandstreamJoinButtonMode},
@@ -6164,7 +6172,7 @@ const CoreFunction kCoreFunctions[] = {
     {"neurolynqPortProbeStepText", 3, neurolynqPortProbeStepText},
 };
 
-const size_t kCoreFunctionCount = 728;
+const size_t kCoreFunctionCount = 729;
 
 void freeOwned(Kind kind, void* ptr) {
   switch (kind) {

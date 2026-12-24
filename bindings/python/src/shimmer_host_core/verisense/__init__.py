@@ -16,8 +16,10 @@ configuration's write and the logged data's transfer), its connection retried by
 blob read by ``VerisenseCalibration``, which a stream and a file's reader then calibrate with. From
 READY a session also reads and writes the calibration blob, runs the MAX86xxx PPG LED test, sends
 the debug commands (``VerisenseDebugCommand``) and runs the factory test report, each ending with
-an OPERATION_RESULT. What a host does around a Verisense (its advertised name, its pairing PIN, the
-names of the files it syncs) is in ``utilities``.
+an OPERATION_RESULT; and it asks the device for its status, its clock and its BLE link's parameters
+(``VerisenseQuery``) and sets its clock, each ending with a QUERY_RESULT. What a host does around a
+Verisense (its advertised name, its pairing PIN, the names of the files it syncs) is in
+``utilities``.
 
 The modules: ``messages`` (the protocol's messages, the operational configuration, the data and
 the calibration), ``session``, ``dfu`` and ``utilities``.
@@ -54,6 +56,7 @@ from .session import (
     VerisenseEventType,
     VerisenseOperation,
     VerisensePpgLedTestFailure,
+    VerisenseQuery,
     VerisenseRetry,
     VerisenseSession,
     VerisenseSessionEvent,
@@ -88,6 +91,7 @@ __all__ = [
     "VerisensePayload",
     "VerisensePayloadKind",
     "VerisensePpgLedTestFailure",
+    "VerisenseQuery",
     "VerisenseReceived",
     "VerisenseRequest",
     "VerisenseRetry",

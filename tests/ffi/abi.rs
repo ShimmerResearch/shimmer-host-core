@@ -1508,7 +1508,7 @@ fn the_handshake_checksum_mode_is_set_and_a_mode_above_2_refused() {
 
 #[test]
 fn the_abi_reports_its_version() {
-    assert_eq!(shimmer_host_core_abi_version(), 50);
+    assert_eq!(shimmer_host_core_abi_version(), 51);
     assert_eq!(
         text(shimmer_host_core_version()),
         env!("CARGO_PKG_VERSION")
@@ -4465,6 +4465,73 @@ fn a_verisense_sessions_operations_refuse_what_they_cannot_take() {
     }
 }
 
+/// A session's query refuses a null handle and a code that is not a query, the session left as it
+/// was; out of place, it fails it. The header gives the codes the library uses.
+#[test]
+fn a_verisense_sessions_query_refuses_what_it_cannot_take() {
+    unsafe {
+        assert_eq!(
+            shimmer_host_core_verisense_session_query(std::ptr::null_mut(), 0, 0, 0),
+            SHIMMER_ERROR_ARGUMENT
+        );
+        let s = shimmer_host_core_verisense_session_new();
+        for query in [6, u32::MAX] {
+            assert_eq!(
+                shimmer_host_core_verisense_session_query(s, query, 0, 0),
+                SHIMMER_ERROR_ARGUMENT
+            );
+        }
+        assert_eq!(verisense_session_drain(s), ["deadline\tnone"]);
+        assert_eq!(shimmer_host_core_verisense_session_state(s), 0);
+        // Before the bootstrap, a query is out of place: the session fails.
+        assert_eq!(
+            shimmer_host_core_verisense_session_query(s, 0, 0, 0),
+            SHIMMER_OK
+        );
+        assert_eq!(shimmer_host_core_verisense_session_state(s), 6, "FAILED");
+        shimmer_host_core_verisense_session_free(s);
+    }
+
+    let header = fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("include/shimmer_host_core.h"),
+    )
+    .unwrap();
+    for (name, code) in [
+        (
+            "SHIMMER_EVENT_VERISENSE_QUERY_RESULT",
+            SHIMMER_EVENT_VERISENSE_QUERY_RESULT,
+        ),
+        (
+            "SHIMMER_VERISENSE_QUERY_STATUS",
+            SHIMMER_VERISENSE_QUERY_STATUS,
+        ),
+        (
+            "SHIMMER_VERISENSE_QUERY_STATUS2",
+            SHIMMER_VERISENSE_QUERY_STATUS2,
+        ),
+        ("SHIMMER_VERISENSE_QUERY_TIME", SHIMMER_VERISENSE_QUERY_TIME),
+        (
+            "SHIMMER_VERISENSE_QUERY_SET_TIME",
+            SHIMMER_VERISENSE_QUERY_SET_TIME,
+        ),
+        (
+            "SHIMMER_VERISENSE_QUERY_BLE_LINK_PARAMETERS",
+            SHIMMER_VERISENSE_QUERY_BLE_LINK_PARAMETERS,
+        ),
+        (
+            "SHIMMER_VERISENSE_QUERY_BLE_LINK_OPTIMISATION",
+            SHIMMER_VERISENSE_QUERY_BLE_LINK_OPTIMISATION,
+        ),
+    ] {
+        let line = header
+            .lines()
+            .find(|l| l.starts_with("#define") && l.split_whitespace().nth(1) == Some(name))
+            .unwrap_or_else(|| panic!("the header does not define {}", name));
+        let value: i32 = line.split_whitespace().nth(2).unwrap().parse().unwrap();
+        assert_eq!(value, code, "{}", name);
+    }
+}
+
 /// Every Verisense vector, replayed through the C ABI: one messages handle per file, and an
 /// operational configuration, a stream and files each from the call that makes it to the next;
 /// what each call gives must be the file's lines up to the next call.
@@ -5979,6 +6046,15 @@ const VERISENSE_OPERATIONS: [&str; 6] = [
     "debug_command",
     "factory_test_report",
 ];
+/// A session's queries by their codes, as the traces name them (ABI 51).
+const VERISENSE_QUERIES: [&str; 6] = [
+    "status",
+    "status2",
+    "time",
+    "set_time",
+    "ble_link_parameters",
+    "ble_link_optimisation",
+];
 /// Why the PPG LED test did not pass, by its code, as the traces name it.
 const PPG_LED_TEST_FAILURES: [&str; 4] = ["ppg-comms", "not-supported", "no-response", "unknown"];
 
@@ -6065,10 +6141,8 @@ unsafe fn verisense_session_drain(s: *mut ShimmerVerisenseSession) -> Vec<String
         );
         let event_text = || text(shimmer_host_core_verisense_session_event_text(s));
         let mut len = 0;
-        let bytes = buffer(
-            shimmer_host_core_verisense_session_event_bytes(s, &mut len),
-            len,
-        );
+        let ptr = shimmer_host_core_verisense_session_event_bytes(s, &mut len);
+        let bytes = buffer(ptr, len);
         match kind {
             SHIMMER_EVENT_STATE_CHANGED => {
                 let state = shimmer_host_core_verisense_session_event_state(s);
@@ -6179,6 +6253,22 @@ unsafe fn verisense_session_drain(s: *mut ShimmerVerisenseSession) -> Vec<String
                     event_text()
                 ))
             }
+            SHIMMER_EVENT_VERISENSE_QUERY_RESULT => {
+                // Null where the device gave no payload, and only then.
+                assert_eq!(ptr.is_null(), values[2] == 0.0);
+                let payload = if ptr.is_null() {
+                    "none".to_string()
+                } else {
+                    hex(&bytes)
+                };
+                lines.push(format!(
+                    "event\tquery\t{}\t{}\t{}\t{}",
+                    VERISENSE_QUERIES[values[0] as usize],
+                    values[1],
+                    payload,
+                    event_text()
+                ))
+            }
             other => panic!("unknown event {}", other),
         }
     }
@@ -6264,6 +6354,16 @@ fn verisense_session_replay(name: &str, trace: &str) {
                     let (command, arg0, arg1) = debug_command_arguments(&unhex(call[3]));
                     input(shimmer_host_core_verisense_session_debug_command(
                         s, command, arg0, arg1, t(),
+                    ))
+                }
+                "query" => {
+                    let query = VERISENSE_QUERIES.iter().position(|&q| q == call[3]);
+                    let time_ms = call.get(4).map_or(0, |t| t.parse().unwrap());
+                    input(shimmer_host_core_verisense_session_query(
+                        s,
+                        query.unwrap() as u32,
+                        time_ms,
+                        t(),
                     ))
                 }
                 "factorytestreport" => {
@@ -9340,7 +9440,7 @@ fn the_header_gives_the_abi_47_codes_the_library_uses() {
     ] {
         assert_eq!(number(name), i64::from(code), "{}", name);
     }
-    assert_eq!(number("SHIMMER_HOST_CORE_ABI_VERSION"), 50);
+    assert_eq!(number("SHIMMER_HOST_CORE_ABI_VERSION"), 51);
 }
 
 /// A host replaces an ExG register bank in the configuration handle it is editing, which keeps

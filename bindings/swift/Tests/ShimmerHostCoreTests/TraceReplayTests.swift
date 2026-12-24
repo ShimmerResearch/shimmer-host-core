@@ -856,7 +856,8 @@ func eventLines(_ events: [Event], _ channels: [Channel]) -> [String] {
         case .linkLost: lines.append("event\tlinklost\t\(message)")
         case .verisenseReady, .verisenseResult, .verisenseStream, .verisenseSyncData, .verisenseSyncResult,
             .verisenseCalibration, .verisensePpgLedTestFailed, .verisenseDebugReply, .verisensePayloadCrcErrors,
-            .verisenseFactoryTestReportText, .verisenseFactoryTestReport, .verisenseOperationResult:
+            .verisenseFactoryTestReportText, .verisenseFactoryTestReport, .verisenseOperationResult,
+            .verisenseQueryResult:
             // A Verisense session's own, which a protocol, a reader and a dock never make.
             lines += verisenseEventLines(e, nil)
         // A Span's (C ABI 41), each from its typed fields, so that their reading is checked too.
@@ -1008,6 +1009,12 @@ let verisenseSessionRequests: [VerisenseSessionRequest: String] = [
     .writeOperationalConfig: "write_operational_config",
 ]
 
+/// A session's queries (C ABI 51) by the traces' names: the test's own table, not the binding's names.
+let verisenseQueries: [String: VerisenseQuery] = [
+    "status": .status, "status2": .status2, "time": .time, "set_time": .setTime,
+    "ble_link_parameters": .bleLinkParameters, "ble_link_optimisation": .bleLinkOptimisation,
+]
+
 /// A Verisense session's event in the trace's form; READY's production and operational configurations
 /// read from the session, which holds them until its next call.
 func verisenseEventLines(_ e: Event, _ s: VerisenseSession?) -> [String] {
@@ -1056,6 +1063,11 @@ func verisenseEventLines(_ e: Event, _ s: VerisenseSession?) -> [String] {
         let name = r.operation == .debugCommand ? r.command!.name : r.operation.name
         #expect(r.operation == .debugCommand || r.command == nil)
         return ["event\toperation\t\(name)\t\(r.complete ? 1 : 0)\t\(r.message)"]
+    case .verisenseQueryResult:
+        let r = e.verisenseQueryResult!
+        #expect(verisenseQueries[r.query.name] == r.query)
+        let payload = r.payload.map(hex) ?? "none"
+        return ["event\tquery\t\(r.query.name)\t\(r.complete ? 1 : 0)\t\(payload)\t\(r.message)"]
     default: return ["event\t\(e.type)\t\(message)"]
     }
 }
@@ -1105,6 +1117,9 @@ func replayVerisenseSession(_ lines: [String]) throws {
             out = try s.runFactoryTestReport(
                 hardwareMajor: n(3), hardwareMinor: n(4), hardwareInternal: n(5), suite: n(6),
                 quietMs: UInt64(f[7])!, monotonicMs: t())
+        case "query":
+            out = f[3] == "set_time"
+                ? try s.setTime(Int64(f[4])!, monotonicMs: t()) : try s.query(verisenseQueries[f[3]]!, monotonicMs: t())
         case "new": s = VerisenseSession()
         case "retry": retry = VerisenseConnectRetry(retries: UInt32(f[2])!)
         case "retrybegin": try retry!.begin()

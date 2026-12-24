@@ -157,6 +157,9 @@ public enum EventType: Int32, Sendable {
     case powerOnReset = 48
     /// How a `SpanProtocol` request ended; see `Event.span`.
     case spanResult = 49
+    /// How a `VerisenseSession` query ended (C ABI 51); each ends with exactly one, the state left as
+    /// it was. See `Event.verisenseQueryResult`.
+    case verisenseQueryResult = 62
 }
 
 /// How a factory test ended: FACTORY_TEST_RESULT's second value.

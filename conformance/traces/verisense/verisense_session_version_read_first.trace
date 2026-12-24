@@ -18,7 +18,7 @@ write	0	130000
 deadline	4050
 call	receive	1070	3338005a312f674523e14409020103000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01
 write	0	2448005a0b0000000020007f00000000000000800000000000000000000000000003f4183c000a0f00183c000a0f00183c000a0f0000ffffffff3c000e00006328cccc1e000a0000000001
-deadline	4070
+deadline	11070
 call	receive	1090	440000
 event	result	write_operational_config	1	the operational configuration written
 deadline	none

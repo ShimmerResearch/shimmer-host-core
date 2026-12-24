@@ -1255,7 +1255,7 @@ namespace ShimmerResearch.HostCore.Tests
         {
             var header = File.ReadAllText(Path.Combine(TraceReplayTests.Root, "include", "shimmer_host_core.h"));
             int Defined(string name) => int.Parse(Regex.Match(header, $@"^#define {name} (\d+)", RegexOptions.Multiline).Groups[1].Value);
-            Assert.Equal(50, Defined("SHIMMER_HOST_CORE_ABI_VERSION"));
+            Assert.Equal(51, Defined("SHIMMER_HOST_CORE_ABI_VERSION"));
             Assert.Equal((int)Imu.Shimmer3, Defined("SHIMMER_LOGANDSTREAM_IMU_SHIMMER3"));
             Assert.Equal((int)Imu.Shimmer3NewImu, Defined("SHIMMER_LOGANDSTREAM_IMU_SHIMMER3_NEW_IMU"));
             Assert.Equal((int)Imu.Shimmer3R, Defined("SHIMMER_LOGANDSTREAM_IMU_SHIMMER3R"));

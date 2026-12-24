@@ -106,11 +106,21 @@ namespace ShimmerResearch.HostCore.Tests
             using var sensor = new RecordedSensor(new[] { recorded });
             var received = new List<byte>();
             await sensor.OpenAsync(b => { lock (received) received.AddRange(b); }, _ => { });
+            // Waits for the bytes, however slow the machine, then a little longer for any that should not come.
+            async Task Received(int count)
+            {
+                for (var waited = 0; waited < 5000; waited += 20)
+                {
+                    lock (received) if (received.Count >= count) break;
+                    await Task.Delay(20);
+                }
+                await Task.Delay(60);
+            }
             await sensor.WriteAsync(new byte[] { 0x07 });
-            await Task.Delay(100);
+            await Received(1 + 20 * 5);
             lock (received) Assert.Equal(1 + 20 * 5, received.Count); // the ACK and 20 whole packets
             await sensor.WriteAsync(new byte[] { 0x20 });
-            await Task.Delay(60);
+            await Received(1 + 20 * 5 + 1);
             // The STOP's ACK, not the rest of a packet. A bare ff: this link never turned the link checksum
             // on, where the old replay sent ff f4, the ACK under the recorded handshake's 1-byte checksum.
             lock (received) Assert.Equal(new byte[] { 0xCC, 0xFF }, received.Skip(received.Count - 2));

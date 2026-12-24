@@ -1,8 +1,9 @@
 // A Verisense on one link, and its firmware update (C ABI 20): the session the core runs (its
 // bootstrap, streaming, the operational configuration's write and the logged data's transfer, and
 // from C ABI 23 its operations: the calibration blob, the PPG LED test, the debug commands and the
-// factory test report), the retries of a connection, Nordic's Secure DFU against its bootloader,
-// and the attempts at it.
+// factory test report, and from C ABI 51 its queries: the device's status, its clock and its BLE
+// link's parameters), the retries of a connection, Nordic's Secure DFU against its bootloader, and
+// the attempts at it.
 
 import 'dart:ffi';
 import 'dart:typed_data';
@@ -64,6 +65,40 @@ enum VerisenseOperation {
   final String libraryName;
 
   static VerisenseOperation? fromCode(int code) => values.where((o) => o.code == code).firstOrNull;
+}
+
+/// What [VerisenseSession.query] asks the device for (C ABI 51; SHIMMER_VERISENSE_QUERY_*), with its
+/// name in the library's words. Each one's reply is read with `VerisenseMessages.parsePayload`, as the
+/// kind named here.
+enum VerisenseQuery {
+  /// The device's status (`VerisensePayloadKind.status`): its battery as the device measured it once
+  /// this connection, the same on every later read, its storage and its state.
+  status(SHIMMER_VERISENSE_QUERY_STATUS, 'status'),
+
+  /// The same status, the battery measured afresh: what a host that shows the battery while connected
+  /// asks for.
+  status2(SHIMMER_VERISENSE_QUERY_STATUS2, 'status2'),
+
+  /// The device's clock (`VerisensePayloadKind.time`).
+  time(SHIMMER_VERISENSE_QUERY_TIME, 'time'),
+
+  /// The clock set, by [VerisenseSession.setTime]: ACKed, with no payload.
+  setTime(SHIMMER_VERISENSE_QUERY_SET_TIME, 'set_time'),
+
+  /// The BLE link's ATT MTU, data length, connection interval and PHYs
+  /// (`VerisensePayloadKind.bleLinkParameters`). Not sent before firmware v1.04.023, nor where the
+  /// firmware is not known; over USB the device refuses it.
+  bleLinkParameters(SHIMMER_VERISENSE_QUERY_BLE_LINK_PARAMETERS, 'ble_link_parameters'),
+
+  /// Asks the device to speed the BLE link up: answered with the parameters as they still are and what
+  /// was asked for, so read them again for what the link then has. Sent as [bleLinkParameters] is.
+  bleLinkOptimisation(SHIMMER_VERISENSE_QUERY_BLE_LINK_OPTIMISATION, 'ble_link_optimisation');
+
+  const VerisenseQuery(this.code, this.libraryName);
+  final int code;
+  final String libraryName;
+
+  static VerisenseQuery? fromCode(int code) => values.where((q) => q.code == code).firstOrNull;
 }
 
 /// A debug command [VerisenseSession.debugCommand] sends (C ABI 23): its code, the firmware's own
@@ -224,6 +259,21 @@ final class VerisenseOperationResult {
   final String message;
 }
 
+/// How a [VerisenseSession] query ended: VERISENSE_QUERY_RESULT's ([Event.verisenseQueryResult],
+/// C ABI 51). Every query ends with exactly one, the state left as it was.
+final class VerisenseQueryResult {
+  const VerisenseQueryResult(this.query, this.complete, this.payload, this.message);
+  final VerisenseQuery query;
+  final bool complete;
+
+  /// The reply's payload, to read with `VerisenseMessages.parsePayload`; null where the device gave
+  /// none: a clock set, or a query not complete.
+  final Uint8List? payload;
+
+  /// What was read, or why not.
+  final String message;
+}
+
 /// What one [VerisenseSession] call produced: the writes to make, then the events, both in order.
 final class VerisenseOutput {
   const VerisenseOutput(this.writes, this.events);
@@ -259,6 +309,10 @@ final _sessionFinalizer = NativeFinalizer(
 /// ([Event.verisenseOperationResult]), the state left as it was; its other events come before the
 /// result, after the session's own events of the same call. Another call while one runs, or one out
 /// of READY, fails the session, as any call out of place does.
+///
+/// And from READY, one at a time with the operations, [query] asks the device for what it answers at
+/// once (C ABI 51): its status, its clock, its BLE link's parameters; [setTime] sets its clock. Each
+/// ends with one VERISENSE_QUERY_RESULT ([Event.verisenseQueryResult]), the state left as it was.
 ///
 /// One object serves one link, from one isolate. Its native memory is freed by [dispose], or when
 /// it is garbage collected.
@@ -411,6 +465,25 @@ final class VerisenseSession implements Finalizable {
       argument: what,
     );
   }
+
+  /// Asks the device for what it answers at once, from READY (C ABI 51): one VERISENSE_QUERY_RESULT
+  /// ([Event.verisenseQueryResult]), on its reply, on a NACK, or with nothing for 3 s. Throws
+  /// [InvalidArgument] for [VerisenseQuery.setTime], which takes a time: [setTime].
+  VerisenseOutput query(VerisenseQuery query, {int? monotonicMs}) {
+    if (query == VerisenseQuery.setTime) {
+      throw const InvalidArgument('a clock is set with setTime, which takes the time');
+    }
+    return _call(monotonicMs, (s, m) => shimmer_host_core_verisense_session_query(s, query.code, 0, m));
+  }
+
+  /// Sets the device's clock, from READY (C ABI 51), to [timeMs]: milliseconds since 1970 on the clock
+  /// the host means the device to keep, which its files are named and stamped by. One
+  /// VERISENSE_QUERY_RESULT ([Event.verisenseQueryResult]), on its ACK, a NACK, or with nothing for
+  /// 3 s; a time before 1970 is not sent, the result saying so.
+  VerisenseOutput setTime(int timeMs, {int? monotonicMs}) => _call(
+    monotonicMs,
+    (s, m) => shimmer_host_core_verisense_session_query(s, SHIMMER_VERISENSE_QUERY_SET_TIME, timeMs, m),
+  );
 
   /// Throws [InvalidArgument] for a number the C ABI's 32-bit field would not carry as it is.
   static void _fits(List<int> numbers, String what) {
@@ -1015,6 +1088,15 @@ extension VerisenseEvent on Event {
     if (operation == null) return null;
     final command = values[2] < 0 ? null : VerisenseDebugCommand.fromCode(values[2].toInt());
     return VerisenseOperationResult(operation, command, values[1] == 1, message ?? '');
+  }
+
+  /// VERISENSE_QUERY_RESULT's (C ABI 51).
+  VerisenseQueryResult? get verisenseQueryResult {
+    if (type != EventType.verisenseQueryResult || values.length < 3) return null;
+    final query = VerisenseQuery.fromCode(values[0].toInt());
+    if (query == null) return null;
+    final payload = values[2] == 1 ? packet ?? Uint8List(0) : null;
+    return VerisenseQueryResult(query, values[1] == 1, payload, message ?? '');
   }
 
   /// A [VerisenseSession]'s ERROR's cause.

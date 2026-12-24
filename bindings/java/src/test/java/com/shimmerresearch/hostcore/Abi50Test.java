@@ -54,10 +54,10 @@ public class Abi50Test {
 
 	@Test
 	public void theBindingIsAtAbi50AndItsCodesAreTheHeaders() throws IOException {
-		assertEquals(50, NativeLibrary.ABI_VERSION);
-		assertEquals(50, NativeLibrary.Holder.LIB.shimmer_host_core_abi_version());
+		assertEquals(51, NativeLibrary.ABI_VERSION);
+		assertEquals(51, NativeLibrary.Holder.LIB.shimmer_host_core_abi_version());
 		String header = header();
-		assertTrue(header.contains("#define SHIMMER_HOST_CORE_ABI_VERSION 50"));
+		assertTrue(header.contains("#define SHIMMER_HOST_CORE_ABI_VERSION 51"));
 		Map<String, Integer> defined = new TreeMap<String, Integer>();
 		Matcher define = Pattern.compile("(?m)^#define SHIMMER_CLOCK_DRIFT_(\\w+) +(\\d+)\\b").matcher(header);
 		while (define.find()) {

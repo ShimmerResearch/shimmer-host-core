@@ -177,7 +177,8 @@ test build's image and the module's label (`if820_unsupported_reason_for`, `if82
 configuration given a docked unit's calibration file, a calibration typed for a range, and the dump
 to write back (`logandstream_config_apply_calibration_dump`, `_set_calibration_for_range`,
 `_calibration_dump`): 713 functions; C ABI 50 the clock drift (`clock_drift_*`, Kind::ClockDrift;
-the binding's `ClockDriftMonitor`): 728 functions; each regenerated with `node scripts/generate-core.mjs`
+the binding's `ClockDriftMonitor`): 728 functions; and C ABI 51 a Verisense session's queries
+(`verisense_session_query`): 729 functions. Each was regenerated with `node scripts/generate-core.mjs`
 and checked by `npm test` against the header and `Core`; likewise called on the WebAssembly core only, not yet on a device. On
 React Native a `ReconnectingSession` takes a factory of `BlePlxLink`s to the same device, each made
 once `whenModuleUpdateIdle(device)` has resolved.

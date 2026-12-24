@@ -3,9 +3,10 @@
 A Verisense does not speak LogAndStream. It has its own protocol of request and response messages
 over BLE, a 92-byte operational configuration, data in payloads of sensor blocks, and a Nordic
 Secure DFU bootloader. The library implements all of it in `src/verisense/`, for the SR61, SR62,
-SR63, SR64 and SR68 boards, and every binding carries it through the C ABI. Whether a binding has
-a Verisense link yet, and when its Verisense support is released, is in
-[bindings/HOST.md](../bindings/HOST.md#a-verisense-c-abi-20) and [RELEASING.md](RELEASING.md).
+SR63, SR64 and SR68 boards, and every binding carries it through the C ABI. TypeScript has a
+Verisense's Bluetooth and USB links as well. What a link must do is in
+[bindings/HOST.md](../bindings/HOST.md#a-verisense-c-abi-20), and when Verisense support is released
+is in [RELEASING.md](RELEASING.md).
 
 The firmware's documents are in verisense-firmware's `docs/` (a private repository):
 [communication protocol](https://github.com/ShimmerResearch/verisense-firmware/blob/main/docs/VERISENSE_COMMUNICATION_PROTOCOL.md),
@@ -390,13 +391,16 @@ the host calls in with the time, and takes writes and events out.
   configuration is erased too (a unit never provisioned). `ConnectRetry` retries a connection
   twice after a timeout, a lost link or an unexpected reply, and never once the host has
   disconnected mid-attempt.
-- **Streaming:** the start waits for its ACK. The stop is written with response and the session is
+- **Streaming:** the start waits up to 10 s for its ACK, which the firmware sends once the sensors
+  are up. That took 0.4 s on an SR61-6, and 2.7 to 3.7 s on an SR68-10, whose algorithm hub is slow
+  to start (DEV-1784). The stop is written with response and the session is
   READY at once, the stop's ACK not waited for, since at a high rate it is lost or buried in the
   stream's tail.
 - **The operational configuration's write** applies the firmware's comms interlock and the
   Bluetooth-off guard (DEV-1096) to the bytes written, with the version the device reported. The
   version is read first when none is known and the write would turn Bluetooth off, and Bluetooth
-  is kept on if it cannot be read. `operational_config` has the interlock and the guard as
+  is kept on if it cannot be read. Its ACK is waited for up to 10 s too, since the firmware
+  applies the new settings to the sensors before it sends it. `operational_config` has the interlock and the guard as
   functions of the bytes too.
 - **The logged data's transfer** (`sync`) checks each data response's CRC, and hands the response
   over whole and acknowledges it, or refuses it. A repeat after a lost ACK is acknowledged but not
@@ -448,8 +452,9 @@ against the firmware's replies and reports cut at every byte, and writes three s
 ### The queries
 
 `query` sends a `Query`, a request the device answers at once, from READY, its reply waited for 3 s.
-The firmware is the reference (asm_payload_parse.c, VERISENSE_COMMUNICATION_PROTOCOL.md 7.2, 7.3
-and 7.10). They are in the library only, not yet in the C ABI.
+A host uses them to show a unit's battery and storage, to keep its clock right and to get a faster
+BLE link. The firmware is the reference (asm_payload_parse.c, VERISENSE_COMMUNICATION_PROTOCOL.md
+7.2, 7.3 and 7.10).
 
 - **STATUS**, the battery as measured once a connection, and **STATUS2**, measured afresh.
 - **The clock,** read, and set (ACKed; a time before 1970 not sent).
@@ -458,14 +463,19 @@ and 7.10). They are in the library only, not yet in the C ABI.
   known.
 
 A NACK of the query's property refuses it. Its end is one `QueryResult` in `Output::queries`,
-apart from the operations, so the C ABI's matches are unchanged. It is complete when the reply
-reads as what was asked (`payloads`' `StatusPayload`, `TimePayload` or `BleLinkParameters`), with
-the reply's payload.
+apart from the operations. It is complete when the reply reads as what was asked (`payloads`'
+`StatusPayload`, `TimePayload` or `BleLinkParameters`), with the reply's payload.
 
-*Tests: `tests/verisense/session_queries.rs` drives them against the firmware's replies and writes
-five traces into `conformance/library-traces/`, which no binding replays until the C ABI carries
-the calls. One of them, `verisense_session_host_view`, is what a host does on connecting, for the
-recorded sensor (which answers from traces) to answer.*
+Through the C ABI, `verisense_session_query` takes the query as a code
+(`SHIMMER_VERISENSE_QUERY_*`), with the time to set for the clock's. The end is one event,
+`SHIMMER_EVENT_VERISENSE_QUERY_RESULT`. Each binding has `query` and `setTime` in its own spelling;
+`query` refuses the clock set, which needs its time.
+
+*Added in C ABI 51 (DEV-1842), in every binding. Tests: `tests/verisense/session_queries.rs` drives
+them against the firmware's replies and writes five session traces every binding replays. One of
+them, `verisense_session_host_view`, is what a host does on connecting, for the recorded sensor to
+answer. All but the clock set have run on an SR61-6 (v2.01.006) and an SR68-10 (v2.02.000), over BLE
+from TypeScript.*
 
 ## The session's operations
 
@@ -641,8 +651,7 @@ replays.*
 ## Not yet supported
 
 - **Through the session:** reading the pending events, and a host's own stop of a report under way.
-- **Through the C ABI:** the session's queries ([above](#the-queries)), the debug commands' request
-  builders, the PPG LED test's and the
+- **Through the C ABI:** the debug commands' request builders, the PPG LED test's and the
   calibration blob's requests, and the operational configuration's interlock and guard as functions
   of the bytes (the session sends them).
 - **At all:** the algorithm hub's blocks, the MAX86150, payload designs before v8, a file's header

@@ -330,6 +330,9 @@ bytes in the edit, which keeps the unit's calibrations and the button mode it wa
 CRC a module image is checked against; `if820_unsupported_reason` gives why a module may not be
 updated as an `if820.Unsupported`; and `names_platform`, on the protocol and the dock, gives the
 `NamePlatform` that wrote the name record read.
+C ABI 51: `VerisenseSession.query(query)` asks a Verisense for its status, its clock or its BLE
+link's parameters, or for a faster BLE link, and `set_time(time_ms)` sets its clock. Each ends
+with one VERISENSE_QUERY_RESULT.
 C ABI 48: `bluetooth_module_label(text)`, on the protocol and the dock, names the Bluetooth module
 as every app shows it (`IF820 v1.4.18.18 test_249`); `if820_module_build(banner)` reads the
 Infineon test build the module runs; `shimmer_host_core.if820.update_offered(banner, version, build,

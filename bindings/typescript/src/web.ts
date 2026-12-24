@@ -2,9 +2,10 @@
  * The links a browser has, as bindings/HOST.md defines a link: a Shimmer over Web Bluetooth
  * (`BleLink`, with its Bluetooth module's update channel) and over Web Serial, for Bluetooth
  * Classic (`SerialLink`) and for the dock protocol over USB (`UsbSerialLink`, a Shimmer3R's USB-C
- * port or a dock's, or a base's two ports, `requestSmartDockPort`), and a NeuroLynQ Span's port
- * (`SpanSerialLink`, `requestSpanPort`). The package's `/web`, apart from what every platform
- * shares.
+ * port or a dock's, or a base's two ports, `requestSmartDockPort`), a NeuroLynQ Span's port
+ * (`SpanSerialLink`, `requestSpanPort`), and a Verisense over either (`VerisenseBleLink`,
+ * `requestVerisense`; `VerisenseUsbLink`, `requestVerisensePort`). The package's `/web`, apart from
+ * what every platform shares.
  *
  *     import { ShimmerSession } from "@shimmerresearch/host-core";
  *     import { BleLink, requestShimmer } from "@shimmerresearch/host-core/web";
@@ -13,9 +14,12 @@
 
 export {
   SHIMMER_REQUEST_OPTIONS,
+  VERISENSE_REQUEST_OPTIONS,
   BleLink,
+  VerisenseBleLink,
   bleLinkFactory,
   requestShimmer,
+  requestVerisense,
   whenModuleUpdateIdle,
   type BleDevice,
   type OpenOptions,
@@ -35,9 +39,13 @@ export {
   SerialLink,
   SpanSerialLink,
   UsbSerialLink,
+  VERISENSE_SERIAL_REQUEST_OPTIONS,
+  VERISENSE_USB_IDS,
+  VerisenseUsbLink,
   allowedSerialPorts,
   allowedSpanPorts,
   allowedUsbSerialPorts,
+  allowedVerisensePorts,
   dockDataTerminalReady,
   notASpanPort,
   requestNodePort,
@@ -45,6 +53,7 @@ export {
   requestSmartDockPort,
   requestSpanPort,
   requestUsbSerialPort,
+  requestVerisensePort,
   type SerialOpenOptions,
   type SerialOpenSettings,
   type SerialPortLike,

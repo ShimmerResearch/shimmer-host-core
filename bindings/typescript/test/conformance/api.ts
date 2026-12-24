@@ -45,7 +45,9 @@ import {
   VerisenseDfuAttempts,
   VerisenseMessages,
   VerisenseOperation,
+  VerisensePayloadKind,
   VerisensePpgLedTestFailure,
+  VerisenseQuery,
   VerisenseRequest,
   VerisenseSession,
   VerisenseUtilities,
@@ -57,6 +59,7 @@ import {
   verisenseFirmwareHasCalibration,
   verisenseOperationName,
   verisensePpgLedTestFailureName,
+  verisenseQueryName,
   verisenseUsbDfuRefused,
 } from "../../src/verisense.ts";
 import {
@@ -725,6 +728,63 @@ export function apiTests(lib: HostCore, traces: Traces, assert: Assert): SharedT
           [VERISENSE_PAYLOAD_CRC_CHECK_MOST, VERISENSE_REPORT_QUIET_MS, VERISENSE_REPORT_QUIET_MIN_MS],
           [4, 120000, 1000],
         );
+      },
+    ],
+    [
+      "a Verisense session's queries: the reply read as fields, the clock set, and what each refuses",
+      () => {
+        // C ABI 51. Every query is replayed from the traces.
+        const range = (e: unknown): boolean => e instanceof RangeError;
+        const s = new VerisenseSession(lib);
+        for (const refused of [
+          () => s.query(VerisenseQuery.SET_TIME, 0), // It takes a time.
+          () => s.query(6 as VerisenseQuery, 0),
+          () => s.query(-1 as VerisenseQuery, 0),
+          () => s.setTime(1.5, 0),
+          () => s.setTime(Number.NaN, 0),
+          () => s.setTime(2 ** 53, 0),
+        ]) {
+          assert.throws(refused, range);
+        }
+        assert.deepEqual([s.state, s.nextDeadline], [State.DISCONNECTED, null]);
+        // The clock trace's unit, through its bootstrap.
+        const received = traces["verisense_session_clock_read_and_set.trace"]!
+          .split("\n")
+          .map((line) => line.split("\t"))
+          .filter(([kind, op]) => kind === "call" && op === "receive");
+        s.connect(1000);
+        for (const [, , t, data] of received.slice(0, 2)) s.receive(unhex(data!), Number(t));
+        assert.equal(s.state, State.READY);
+        assert.deepEqual(s.query(VerisenseQuery.TIME, 1040).writes.map((w) => w.bytes), [unhex("150000")]);
+        const [read] = s.receive(unhex("350700f888c801ae0700"), 1060).events;
+        if (read?.type !== "queryResult") throw new Error(`the clock's read ended with ${read?.type}`);
+        assert.deepEqual([read.query, read.complete], [VerisenseQuery.TIME, true]);
+        const m = new VerisenseMessages(lib);
+        const clock = m.parsePayload(VerisensePayloadKind.TIME, read.payload!);
+        assert.deepEqual([clock.fields["minutes"], clock.fields["ticks"]], [29919480, 1966]);
+        m.close();
+        assert.deepEqual(s.setTime(1795172400000, 1080).writes.map((w) => w.bytes), [unhex("2507003489c801000000")]);
+        assert.deepEqual(s.receive(unhex("450000"), 1100).events, [
+          { type: "queryResult", query: VerisenseQuery.SET_TIME, complete: true, payload: null, message: "the clock set" },
+        ]);
+        const early = s.setTime(-1, 1120);
+        assert.deepEqual([early.writes.length, early.events.length, s.state], [0, 1, State.READY]);
+        s.close();
+        assert.deepEqual(Object.values(VerisenseQuery).map(verisenseQueryName), [
+          "status",
+          "status2",
+          "time",
+          "set_time",
+          "ble_link_parameters",
+          "ble_link_optimisation",
+        ]);
+        // Before the bootstrap a query is out of place: the session fails, as for any call.
+        const fresh = new VerisenseSession(lib);
+        assert.deepEqual(fresh.query(VerisenseQuery.STATUS2, 0).events, [
+          { type: "error", cause: VerisenseCause.REFUSED, message: "query() called in state Disconnected" },
+          { type: "state", state: State.FAILED },
+        ]);
+        fresh.close();
       },
     ],
     [

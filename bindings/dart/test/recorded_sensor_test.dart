@@ -4,7 +4,6 @@
 // LED, a status it pushes and its configuration read back as written. As the TypeScript binding's
 // traceSensor tests check it.
 
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:shimmer_host_core/logandstream.dart';
@@ -13,8 +12,7 @@ import 'package:test/test.dart';
 
 import 'trace_format.dart';
 
-String trace(String name, [String dir = 'traces']) =>
-    (dir == 'traces' ? traceFile(name) : File('../../conformance/$dir/$name.trace')).readAsStringSync();
+String trace(String name) => traceFile(name).readAsStringSync();
 
 Future<void> sleep(int ms) => Future.delayed(Duration(milliseconds: ms));
 
@@ -37,7 +35,7 @@ Future<bool> eventually(bool Function() done, {int ms = 2000}) async {
 /// What the recorded Verisense answers a host from: what a host does on connecting first, then the
 /// bootstrap, the calibration read and the stream.
 RecordedSensor verisense() => RecordedSensor([
-  trace('verisense_session_host_view', 'library-traces'),
+  trace('verisense_session_host_view'),
   trace('verisense_session_bootstrap'),
   trace('verisense_session_calibration_read'),
   trace('verisense_session_streaming'),

@@ -128,8 +128,8 @@ use crate::verisense::payloads::{self, ProductionConfig};
 use crate::verisense::ppg_led_test::PpgLedTestFailure;
 use crate::verisense::session::{
     self, AttemptEnd, Cause, ConnectRetry, DebugCommand, Event as VEvent, Operation,
-    OperationEvent, Output as VOutput, Request as VRequest, Retry as VRetry, State as VState,
-    VerisenseSession, Write as VWrite,
+    OperationEvent, Output as VOutput, Query, QueryResult, Request as VRequest, Retry as VRetry,
+    State as VState, VerisenseSession, Write as VWrite,
 };
 use crate::verisense::{FirmwareVersion, HardwareVersion};
 
@@ -256,7 +256,10 @@ use crate::verisense::{FirmwareVersion, HardwareVersion};
 /// DEV-1833): readings of a device's clock against the host's, their fit in ppm, the host's and
 /// the device's clock steps told apart, a new baseline for when the device's clock is written, and
 /// the readings as CSV rows.
-pub const ABI_VERSION: u32 = 50;
+/// 51: a Verisense session's queries, its status, its clock read and set, and its BLE link's
+/// parameters read and its optimisation asked for (verisense_session_query,
+/// VERISENSE_QUERY_RESULT).
+pub const ABI_VERSION: u32 = 51;
 
 pub const SHIMMER_OK: i32 = 0;
 /// A null handle or pointer.

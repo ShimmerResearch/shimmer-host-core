@@ -14,6 +14,7 @@ import { after, test } from "node:test";
 import { TraceSensor, UpdateChannelError, type UpdateChannel } from "@shimmerresearch/host-core";
 import { IF820_UPDATE_GATT } from "@shimmerresearch/host-core/if820";
 import { SHIMMER3R_GATT, SHIMMER3_GATT, ShimmerSession } from "@shimmerresearch/host-core/logandstream";
+import { VERISENSE_GATT } from "@shimmerresearch/host-core/verisense";
 import { loadWasm } from "@shimmerresearch/host-core/wasm";
 
 import { fromBase64, toBase64 } from "../src/base64.ts";
@@ -266,6 +267,30 @@ test("it finds the Shimmer3's service, writing to one characteristic and notifie
   fake.notify(SHIMMER3_GATT.service, SHIMMER3_GATT.notify, [0xff]);
   assert.deepEqual(fake.writesTo(SHIMMER3_GATT.write), [[0x3f]]);
   assert.deepEqual(got, [[0xff]]);
+  await link.close();
+});
+
+test("given a Verisense's service it finds that one, and never cuts a request: one that does not fit is refused", async () => {
+  const fake = new FakePlxShimmer("3r");
+  fake.services = async () => [{ uuid: VERISENSE_GATT.service }];
+  fake.characteristicsForService = async () => [{ uuid: VERISENSE_GATT.write }, { uuid: VERISENSE_GATT.notify }];
+  fake.grantedMtu = 23; // 20 bytes a write
+  const link = new BlePlxLink(fake, { profiles: [VERISENSE_GATT] });
+  const got: number[][] = [];
+  await link.open((b) => got.push([...b]), () => {});
+  assert.equal(link.isBle, true);
+  await link.write(new Uint8Array([0x11, 0x00, 0x00]));
+  await link.write(new Uint8Array([0x2a, 0x01, 0x00, 0x02]), true);
+  fake.notify(VERISENSE_GATT.service, VERISENSE_GATT.notify, [0x41, 0x00, 0x00]);
+  await assert.rejects(link.write(image(21)), /21 bytes does not fit the link, which carries 20 a write/);
+  assert.deepEqual(
+    fake.written.map((w) => [w.characteristic, w.withResponse, w.bytes]),
+    [
+      [VERISENSE_GATT.write, false, [0x11, 0x00, 0x00]],
+      [VERISENSE_GATT.write, true, [0x2a, 0x01, 0x00, 0x02]],
+    ],
+  );
+  assert.deepEqual(got, [[0x41, 0x00, 0x00]]);
   await link.close();
 });
 

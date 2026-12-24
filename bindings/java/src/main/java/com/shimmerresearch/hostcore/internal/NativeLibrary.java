@@ -1195,6 +1195,10 @@ public interface NativeLibrary extends Library {
 	int shimmer_host_core_verisense_session_run_factory_test_report(Pointer session, int hardwareMajor,
 			int hardwareMinor, int hardwareInternal, int suite, long quietMs, long monotonicMs);
 
+	// A Verisense session's queries (ABI 51)
+
+	int shimmer_host_core_verisense_session_query(Pointer session, int query, long timeMs, long monotonicMs);
+
 	// The button mode in two parts (ABI 23)
 
 	int shimmer_host_core_logandstream_button_mode_records_presses(int raw);
@@ -1458,7 +1462,8 @@ public interface NativeLibrary extends Library {
 	// An Infineon test build's image, and the Bluetooth module's label (ABI 48).
 	// A docked configuration given the card's calibration file, and a calibration typed for any range (ABI 49).
 	// The clock drift, a device's clock against the host's over a live link, on a handle of its own (ABI 50).
-	int ABI_VERSION = 50;
+	// A Verisense session's queries (ABI 51): its status, its clock read and set, its BLE link.
+	int ABI_VERSION = 51;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;
@@ -1523,6 +1528,8 @@ public interface NativeLibrary extends Library {
 	int EVENT_NEUROLYNQ_RADIO_FRAME = 47;
 	int EVENT_NEUROLYNQ_POWER_ON_RESET = 48;
 	int EVENT_NEUROLYNQ_SPAN_RESULT = 49;
+	/** A Verisense session's query's end (ABI 51). */
+	int EVENT_VERISENSE_QUERY_RESULT = 62;
 
 	/** neurolynq_span_settings's items (ABI 41). */
 	int NEUROLYNQ_SPAN_SETTING_CHANNEL = 0;

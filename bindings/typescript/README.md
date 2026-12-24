@@ -64,10 +64,13 @@ family shares is the package's root:
   React Native's use it.
 - `@shimmerresearch/host-core/gatt`: `GattLink`, a Shimmer3's or Shimmer3R's BLE link and its
   module update channel over any platform's Bluetooth (a `GattDevice`), which `/web`'s `BleLink` and
-  React Native's `BlePlxLink` are. A transport, outside the root because it serves the Shimmer3 and
-  Shimmer3R only: it finds `/logandstream`'s serial services and `/if820`'s update services.
+  React Native's `BlePlxLink` are. A transport, outside the root because it knows a family's
+  services: it finds `/logandstream`'s serial services and `/if820`'s update services, or the serial
+  services `OpenOptions.profiles` names (a Verisense's is `/verisense`'s `VERISENSE_GATT`).
 - `@shimmerresearch/host-core/web`: the browser's links, `BleLink` with `requestShimmer` (Web
-  Bluetooth) and `SerialLink` with `requestSerialPort` (Web Serial).
+  Bluetooth) and `SerialLink` with `requestSerialPort` (Web Serial); and a Verisense's,
+  `VerisenseBleLink` with `requestVerisense`, and `VerisenseUsbLink` with `requestVerisensePort` and
+  `allowedVerisensePorts`.
 
 Each subpath is in `exports`, and in `typesVersions` for a project still on `moduleResolution:
 node`, which reads no `exports`.
@@ -255,7 +258,17 @@ const problems = f.problems.map((p) => p["kind"]);  // CUT_SHORT, CRC, ...
 The package carries a host too, so that a page handles samples and states rather than bytes and
 timers: a link and a session, as `bindings/HOST.md` defines them in every binding. `BleLink` is a
 Shimmer3R's or a Shimmer3's serial service, found by its UUID rather than its name. Opening it
-tries again when an attempt fails, as one does while the previous link is still closing. Its rules
+tries again when an attempt fails, as one does while the previous link is still closing. In Chrome on
+Windows, a connection that drops before its services are found stays held, and every later attempt
+fails, so the link first has it let go, and the next attempt waits for Windows to end it: 3 to 4 s, or up
+to a minute for a sensor that is paired and that another program on the computer has open. After 75 s
+that attempt fails (`GattDevice.letGoMs`), and the one after it goes on waiting. Windows sometimes holds
+a link that had been up in the same way. After such a drop, a connection that is there at once has 3 s
+to find its services, not the attempt's 20 s, and is then let go of. A link that the page closed stays up
+as long, or is opened again by Windows, so a link opened soon after `close()` waits for its end too, and
+lets go of one still up after 4 s. If another link to the device begins to open during such a wait, that
+one has the connection, and the earlier `open()` fails and leaves it alone. A host that disconnects the
+device itself ends the wait, and `open()` fails without another attempt. Its rules
 are the shared link's (`src/gatt.ts`, `GattLink` over a `GattDevice`, the package's `/gatt`), which React Native's
 `BlePlxLink` runs too (`react-native/`): `BleLink` is that link over Web Bluetooth.
 `ShimmerSession` opens the link and drives the protocol over it, each step a promise:
@@ -305,12 +318,59 @@ the device keeping what a device keeps across them: its memory as written, its c
 and its link checksum as asked (`test/traceSensor.test.ts`). `new TraceSensor(lib, traces)` is a
 sensor and its one link (`test/session.test.ts`). Given Verisense session traces it answers as a
 Verisense (`verisense` is then true): start it with `verisense_session_host_view` from
-`conformance/library-traces/`, which holds what a host asks on connecting, then the bootstrap, the
+`conformance/traces/verisense/`, which holds what a host asks on connecting, then the bootstrap, the
 calibration read and the stream. Its test hooks (`bindings/HOST.md`) are the device's:
 `holdReplies(match)`, `failNext(match, reply)`, `push(bytes)` and `drop(reason)`, kept across a
 page's reconnects.
 
-**The Bluetooth module's update** (a Shimmer3R's IF820, on LogAndStream v1.01.022 or later):
+### A Verisense
+
+`VerisenseConnection` (`/verisense`) is a Verisense's host, over Bluetooth or its USB port:
+
+```ts
+import { VerisenseConnection, VerisenseQuery } from "@shimmerresearch/host-core/verisense";
+import { VerisenseBleLink, requestVerisense } from "@shimmerresearch/host-core/web";
+
+const device = await requestVerisense();   // from a click: the browser's chooser
+const verisense = new VerisenseConnection(lib, () => new VerisenseBleLink(device), {
+  onEvent: (e) => { if (e.type === "stream") decode(e.payload); },   // yours, catching what it cannot decode
+  onRetry: (r) => { if (r.kind === "pairing") say("Accept the computer's pairing prompt."); },
+  onEnded: (why) => say(why),
+});
+const { production, operational } = await verisense.connect();   // both configurations read
+const { payload } = await verisense.query(VerisenseQuery.STATUS2);
+await verisense.setTime(Date.now());
+await verisense.startStreaming();
+await verisense.stopStreaming();
+await verisense.close();
+```
+
+- **It takes a function that makes a link,** not a link, because each attempt at connecting needs a
+  new one. Over USB, choose the port first (`const port = await requestVerisensePort()`), then pass
+  `() => new VerisenseUsbLink(port)`.
+- **Every request is a promise of how it ended.** `result.complete` says whether it did what was
+  asked, and `result.message` why not. The promise rejects only where the request could not be made:
+  not connected, or a call the session does not take in its state. Requests run one at a time, in the
+  order made.
+- **The requests:** `query`, `setTime`, `startStreaming`, `stopStreaming`, `sync`,
+  `writeOperationalConfig`, `readCalibration`, `writeCalibration`, `max86xxxLedTest`, `debugCommand`
+  and `runFactoryTestReport`.
+- **Pairing:** a unit with a passkey answers nothing until the computer has paired with it.
+  Connecting then says so once through `onRetry`, and keeps asking over the same link for 45 s
+  (`pairingMs`).
+- **An error thrown in `onEvent` or `onEnded`** does not reach the connection, which carries on. It is
+  reported as an uncaught error, and one of those ends a Node program that does not listen for them.
+  So catch what decoding throws for a payload it cannot decode.
+- **It does not reconnect** once connected. A lost link is `onEnded`, and a new connection is a new
+  `VerisenseConnection`.
+
+`examples/browser/verisense.html` is a page on it, at `http://localhost:8080/browser/verisense.html`
+once `npm run example:browser` is running. `examples/verisense-hil.mjs` runs that page against a
+unit in Chrome, answering the Bluetooth chooser itself.
+
+### The Bluetooth module's update
+
+A Shimmer3R's IF820 is updated over its own BLE link, on LogAndStream v1.01.022 or later:
 `session.updateModule(image, { onProgress, onStatus, signal })` runs the library's update
 (`If820Update`) over the link's update channel (`BleLink.moduleUpdate()`, Infineon's OTA service
 beside the serial one: `bindings/HOST.md`), and resolves with its result, complete or not; an
@@ -451,6 +511,9 @@ test build the module runs; `if820UpdateOffered(lib, banner, version, build, rep
 and when the module runs it; and `p.if820UnsupportedFor(testBuild)` and
 `p.if820UnsupportedReasonFor(testBuild)` refuse a test build's image to a Shimmer3R before
 LogAndStream v1.01.027 (`BUILD_NOT_REPORTED`).
+C ABI 51: `VerisenseSession`'s `query(query, t)` asks a Verisense for its status, its clock or its
+BLE link's parameters, or for a faster BLE link, and `setTime(timeMs, t)` sets its clock. Each ends
+with one "queryResult" event.
 
 C ABI 49: a docked unit gives its configuration and no calibrations, which are on its card, in
 `/Calibration/calib_<the last four hex digits of its MAC>`, a calibration dump byte for byte.
@@ -757,7 +820,8 @@ opens the link and resolves once the Span is identified and its settings read (`
 `version`, `settings`). Each command resolves with a `SpanReply`: its `result`, the radio `frames`
 that came while it was under way (for a command to every node, the nodes' answers in its sweep),
 and `sentMs`, when the port took its write, which a node's slot is measured from. Calls made while
-one is under way wait their turn. Every event also goes to `onEvent`; the port lost ends what is
+one is under way wait their turn. Every event also goes to `onEvent`, and what that throws is reported
+as an uncaught error, while the session carries on. The port lost ends what is
 awaited UNFINISHED and calls `onEnded`. So does a port that has not taken a write within 2 s, the
 Span's reply time: a Span's port takes a frame at once, and one that does not is no longer being
 read, so a write to it may never end. `close()` does not wait on such a write. In a browser the link is `/web`'s `SpanSerialLink`

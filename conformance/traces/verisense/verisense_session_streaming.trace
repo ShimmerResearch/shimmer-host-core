@@ -38,7 +38,7 @@ operational	5a1b0000000020007f00000000000000800000000000000000000000000003f4183c
 deadline	none
 call	start	1050
 write	0	2a010001
-deadline	4050
+deadline	11050
 call	receive	1070	4a0000
 event	state	STREAMING
 event	result	start_streaming	1	streaming
@@ -78,7 +78,7 @@ event	discarded	a message not asked for (header 0x4A)
 deadline	none
 call	start	1110
 write	0	2a010001
-deadline	4110
-call	tick	4110
-event	result	start_streaming	0	no ACK to the stream's start within 3000 ms
+deadline	11110
+call	tick	11110
+event	result	start_streaming	0	no ACK to the stream's start within 10000 ms
 deadline	none

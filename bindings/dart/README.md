@@ -210,11 +210,11 @@ after that file, so the functions find the core without naming it. It was last g
 calls, by `dart run tool/ffigen.dart` on Windows with LLVM's libclang (`LIBCLANG`) and, where Visual Studio's headers
 are not installed, MinGW-w64 GCC's include folders on `CPATH` to find `stdint.h`; it changed nothing
 of the C ABI 47 file but those calls. The C ABI 48 calls were written by hand, in the form ffigen
-writes, and so were the C ABI 50 calls, after that generation. CI regenerates the file and fails on any difference. The clang options `-ffreestanding` and `-resource-dir`
+writes, and so were the C ABI 50 and 51 calls, after that generation. CI regenerates the file and fails on any difference. The clang options `-ffreestanding` and `-resource-dir`
 (LLVM's `lib/clang/<version>`) do the same from a scratch package
 (`test-runs/2026-12-11-windows11-laptop-dart-native-regenerated.md`).
 
-The binding is at C ABI 50 (`bindingAbiVersion`), and refuses a library of any other version: each
+The binding is at C ABI 51 (`bindingAbiVersion`), and refuses a library of any other version: each
 class that makes a handle in the core checks it first. Beside `LogAndStreamProtocol`,
 `SdDataFile`, `If820Update` and the Verisense classes, it has:
 
@@ -279,6 +279,9 @@ class that makes a handle in the core checks it first. Beside `LogAndStreamProto
   offset:, sensitivity:, alignment:, calibTimeMs:)` types a calibration for any range, held over a
   file given later; and `calibrationDump`, null until a file was given, is the dump to write back
   to that file after a docked configuration write;
+- C ABI 51. `VerisenseSession`'s `query(query)` asks a Verisense for its status, its clock or its
+  BLE link's parameters, or for a faster BLE link, and `setTime(timeMs)` sets its clock. Each ends
+  with one `EventType.verisenseQueryResult`.
 - the files written beside a data file (C ABI 22). `FileRecords.parseEventFile`,
   `parseAudioWavHeader` and `parseAudioFingerprintFile` read each into records of named fields,
   and throw `Refused` with the reason for a file that does not read. `SdCompanionKind.all` lists

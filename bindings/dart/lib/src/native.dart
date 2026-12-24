@@ -4221,6 +4221,14 @@ external ffi.Pointer<ffi.Char> shimmer_host_core_verisense_session_production_fi
   int i,
 );
 
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerVerisenseSession>, ffi.Uint32, ffi.Int64, ffi.Uint64)>()
+external int shimmer_host_core_verisense_session_query(
+  ffi.Pointer<ShimmerVerisenseSession> session,
+  int query,
+  int time_ms,
+  int monotonic_ms,
+);
+
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<ShimmerVerisenseSession>, ffi.Uint64)>()
 external int shimmer_host_core_verisense_session_read_calibration(
   ffi.Pointer<ShimmerVerisenseSession> session,
@@ -4394,7 +4402,7 @@ final class ShimmerVerisenseSession extends ffi.Opaque {}
 final class ShimmerVerisenseStream extends ffi.Opaque {}
 
 // The header's constants.
-const int SHIMMER_HOST_CORE_ABI_VERSION = 50;
+const int SHIMMER_HOST_CORE_ABI_VERSION = 51;
 const int SHIMMER_OK = 0;
 const int SHIMMER_ERROR_ARGUMENT = -1;
 const int SHIMMER_ERROR_INTERNAL = -2;
@@ -4664,6 +4672,13 @@ const int SHIMMER_VERISENSE_DEBUG_DELETE_ALL_BONDS = 0x15;
 const int SHIMMER_VERISENSE_PAYLOAD_CRC_CHECK_MOST = 4;
 const int SHIMMER_VERISENSE_REPORT_QUIET_MS = 120000;
 const int SHIMMER_VERISENSE_REPORT_QUIET_MIN_MS = 1000;
+const int SHIMMER_EVENT_VERISENSE_QUERY_RESULT = 62;
+const int SHIMMER_VERISENSE_QUERY_STATUS = 0;
+const int SHIMMER_VERISENSE_QUERY_STATUS2 = 1;
+const int SHIMMER_VERISENSE_QUERY_TIME = 2;
+const int SHIMMER_VERISENSE_QUERY_SET_TIME = 3;
+const int SHIMMER_VERISENSE_QUERY_BLE_LINK_PARAMETERS = 4;
+const int SHIMMER_VERISENSE_QUERY_BLE_LINK_OPTIMISATION = 5;
 const int SHIMMER_LOGANDSTREAM_BUTTON_MODE_LEGACY = 0;
 const int SHIMMER_LOGANDSTREAM_BUTTON_MODE_DISABLED = 1;
 const int SHIMMER_LOGANDSTREAM_BUTTON_MODE_SINGLE_PRESS = 2;

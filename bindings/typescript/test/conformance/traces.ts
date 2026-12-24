@@ -70,8 +70,10 @@ import {
   verisenseDebugCommandName,
   verisenseOperationName,
   verisensePpgLedTestFailureName,
+  verisenseQueryName,
   type VerisenseDebugCommand,
   type VerisenseDfuStep,
+  type VerisenseQuery,
   type VerisenseSessionOutput,
 } from "../../src/verisense.ts";
 import { ActiveSlot, SmartDockProtocol, SmartDockResult } from "../../src/smartdock.ts";
@@ -1211,6 +1213,8 @@ function replayButtonMode(lib: HostCore, lines: string[], equal: Equal): void {
 
 const CAUSES = ["timeout", "linklost", "unexpectedreply", "refused"];
 const SESSION_REQUESTS = ["start_streaming", "stop_streaming", "write_operational_config"];
+/** A session's queries (C ABI 51) by their codes: the test's own table, not the binding's names. */
+const QUERIES = ["status", "status2", "time", "set_time", "ble_link_parameters", "ble_link_optimisation"];
 
 /** A trace's debug command request bytes as the call's arguments: the debug mode after the header
  * and the length, then the first argument (one byte, or two LSB first) and the second (two). */
@@ -1284,6 +1288,12 @@ function verisenseSessionLines(out: VerisenseSessionOutput, s: VerisenseSession)
         lines.push(`event\toperation\t${name}\t${e.complete ? 1 : 0}\t${e.message}`);
         break;
       }
+      case "queryResult": {
+        const name = QUERIES[e.query];
+        if (name !== verisenseQueryName(e.query)) throw new Error(`query ${e.query} is named ${verisenseQueryName(e.query)}`);
+        lines.push(`event\tquery\t${name}\t${e.complete ? 1 : 0}\t${e.payload ? hex(e.payload) : "none"}\t${e.message}`);
+        break;
+      }
     }
   }
   lines.push(`deadline\t${s.nextDeadline ?? "none"}`);
@@ -1318,6 +1328,9 @@ function replayVerisenseSession(lib: HostCore, lines: string[], equal: Equal): v
         const [command, arg0, arg1] = debugCommandArguments(unhex(arg));
         got = output(s.debugCommand(command, arg0, arg1, ms));
       } else if (op === "factorytestreport") got = output(s.runFactoryTestReport(n(3), n(4), n(5), n(6), n(7), ms));
+      else if (op === "query") {
+        got = output(arg === "set_time" ? s.setTime(n(4), ms) : s.query(QUERIES.indexOf(arg) as VerisenseQuery, ms));
+      }
       else if (op === "new") {
         s.close();
         s = new VerisenseSession(lib);

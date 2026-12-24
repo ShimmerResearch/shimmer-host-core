@@ -47,7 +47,7 @@ A link moves bytes. It does no protocol work: no framing, no ACKs, no retries of
 | Classic | The serial port the operating system makes for a paired device, where the platform has one (not iOS, not a browser without Web Serial). **On Android it turns on the streaming keep-alive** (below) |
 | USB | A serial port that speaks the dock protocol: a Shimmer3R's USB-C port, or a Shimmer3's dock (below). Not iOS, not Android yet (it needs a USB serial driver) |
 | Base | Two USB serial ports of a multi-slot base (Base6, Base15): its command port, and the Shimmer's UART, a USB link to the slot it selects (below). Where the platform has USB serial ports |
-| Recorded | The recorded sensor, the core's (C ABI 25, `recorded_*`; below): answers from the conformance traces `CAPTURE.md` names. A stream is cut to a whole number of packets, so that a STOP sent once the recording has run out is still acknowledged. On USB, it answers the dock protocol from the dock traces, a frame recorded with another clock or configuration answered as one of its command, length, component and property. Given Verisense session traces (`library-traces/` among them), it is a Verisense on BLE: a request recorded with another clock or configuration answered as one of its header (and for a debug command, its debug mode); a stream cut to whole messages, and a stop answered after the message in flight. Its test hooks, and the state it keeps, are below |
+| Recorded | The recorded sensor, the core's (C ABI 25, `recorded_*`; below): answers from the conformance traces `CAPTURE.md` names. A stream is cut to a whole number of packets, so that a STOP sent once the recording has run out is still acknowledged. On USB, it answers the dock protocol from the dock traces, a frame recorded with another clock or configuration answered as one of its command, length, component and property. Given Verisense session traces, it is a Verisense on BLE: a request recorded with another clock or configuration answered as one of its header (and for a debug command, its debug mode); a stream cut to whole messages, and a stop answered after the message in flight. Its test hooks, and the state it keeps, are below |
 
 **The streaming keep-alive on an Android Classic link.** Android puts a Bluetooth Classic link into
 sniff mode once the phone has written nothing to it for 5 s, and data arriving from the device does
@@ -448,12 +448,35 @@ chosen, or the page cannot reach them.
 
 ### A Verisense (C ABI 20)
 
-A Verisense speaks its own protocol, not LogAndStream, and no binding has a link for it yet. A host
-runs `VerisenseSession` over its BLE link (or the application's USB serial port) as it runs a
-protocol: every notification, as it arrived, to `receive`; each write it gives, in order, made
-without response but where it says with response (a stream's stop); `tick` at its deadline;
-`link_lost` when the link goes. Each attempt at a connection is a session of its own, and
-`VerisenseConnectRetry` says whether to make another.
+A Verisense speaks its own protocol, not LogAndStream. TypeScript has its links and a host over
+them (`VerisenseConnection`); the other bindings have the session and no link yet. A host runs
+`VerisenseSession` over the unit's BLE link, or the application's USB serial port, as it runs a
+protocol:
+
+- every notification, as it arrived, to `receive`;
+- each write it gives, in order;
+- `tick` at its deadline;
+- `link_lost` when the link goes.
+
+Each attempt at a connection is a session of its own, and `VerisenseConnectRetry` says whether to
+make another.
+
+A Verisense's link differs from a Shimmer's in these ways:
+
+| | Rule |
+|---|---|
+| Finding it over BLE | The Nordic UART service, `6e400001-b5a3-f393-e0a9-e50e24dcca9e`: write to `6e400002-…`, notifications on `6e400003-…`. A name starts with `Verisense` unless its production configuration says otherwise, so a chooser offers units by that name or by the service |
+| Finding it over USB | The serial port of vendor `0x1915`, product `0x520F`. The bootloader's is `0x521F` and takes no session. DTR is asserted: the firmware sends nothing without it |
+| A write | One write is one whole request to the firmware. Never cut a request to the link's size: refuse one that does not fit |
+| With or without response | Without, but where the session says with response (a stream's stop) |
+| A unit with a passkey | It asks to pair 400 ms after the link opens, and answers nothing until it has. The computer's prompt goes with the link. So on a BLE link that is still up, a host asks again over the same link while a person reads the prompt (TypeScript: for 45 s in all), before it counts the attempt as failed |
+| Closing over BLE | Ask the unit to end the link (the disconnect request, `2b 00 00`), then close it. A computer can keep the link up after a program lets it go, and the unit does not advertise meanwhile |
+| Closing over USB | Close the port, and do not send that request: the unit would end another host's BLE link |
+
+The queries (`query`, `set_time`; C ABI 51, in every binding) read the status, the clock and the BLE
+link's parameters, set the clock, and ask for a faster BLE link. Each runs from READY, one at a time,
+and ends with one query result, which carries the reply's payload when it is complete. A query of
+STATUS2 measures the battery afresh; STATUS gives it as measured once a connection.
 
 The calibration blob read and written over the link, the MAX86xxx PPG LED test and the debug
 commands are the session's operations (`read_calibration`, `write_calibration`,
@@ -714,7 +737,7 @@ had the monitor.
 
 | Binding | Link | Session |
 |---|---|---|
-| TypeScript | `Link` meets it: `BleLink` (Web Bluetooth, with the update channel), `SerialLink` (Web Serial), `UsbSerialLink` (Web Serial, the USB link, and both of a base's ports, `requestSmartDockPort`), `TraceSensor` (with a recorded update channel; on USB, the dock traces; as a base, the smart dock traces) | `ShimmerSession` meets it (opening is `start()`); over USB, `DockSession` runs `DockProtocol` the same way, and `SmartDockSession` a base's `SmartDockProtocol`. `ReconnectingSession` reconnects a lost link (C ABI 33), a new `ShimmerSession` on each try's link (`bleLinkFactory` over Web Bluetooth), tested against the recorded sensor, not yet on a device |
+| TypeScript | `Link` meets it: `BleLink` (Web Bluetooth, with the update channel), `SerialLink` (Web Serial), `UsbSerialLink` (Web Serial, the USB link, and both of a base's ports, `requestSmartDockPort`), `TraceSensor` (with a recorded update channel; on USB, the dock traces; as a base, the smart dock traces). A Verisense's: `VerisenseBleLink` (Web Bluetooth) and `VerisenseUsbLink` (Web Serial) | `ShimmerSession` meets it (opening is `start()`); over USB, `DockSession` runs `DockProtocol` the same way, and `SmartDockSession` a base's `SmartDockProtocol`. `ReconnectingSession` reconnects a lost link (C ABI 33), a new `ShimmerSession` on each try's link (`bleLinkFactory` over Web Bluetooth), tested against the recorded sensor, not yet on a device. `VerisenseConnection` runs `VerisenseSession` |
 | Python | `BleLink` meets it (with the update channel), and `SerialLink` (Classic) and `UsbSerialLink` (the USB link) in `shimmer_host_core.serial`, through pyserial, as an informal shape: to be a named `typing.Protocol`. The trace link is in the tests, on the package's `TraceSensor` | `Session` meets it, as blocking calls (`Session.ble`, `Session.serial`); over USB, `DockSession` runs `DockProtocol` the same way (`DockSession.usb`), tested against the dock traces, not yet on a device; the capture example's `DockDeviceSession` runs it in the app |
 | Java | The update's handle (`If820Update`) and `DockProtocol`, but no link to run them over. `LogAndStreamSession.Transport` only writes: the application opens the link, passes bytes in (`onBytes`) and reports a loss (`onLinkLost`). To become a link with `open` and `close`. Java Shimmer Capture (`examples/capture`) has a `Link` with `open` and `close`: a serial port (Bluetooth Classic, or the USB link) over the shared `SerialLink`, and the recorded sensor (on USB, the dock traces): to move into the binding | Commands return nothing; results come only as events. To return futures with their results. Java Shimmer Capture's own `Session` waits for each command's result, and runs `DockProtocol` the same way over USB: the shape to move into the binding |
 | Android | `GattLink` is in the example app, not the AAR: to move into the AAR as its BLE link | Java's |

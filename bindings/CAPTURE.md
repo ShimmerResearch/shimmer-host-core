@@ -794,7 +794,7 @@ Importing the SD card's files as recordings
 (`SdDataFile`, which the apps use only to verify a download; and `SdSession`, a session's files read
 as one, C ABI 19); showing the factory test's report test by test (`FactoryTestReport`, C ABI 19:
 each test's verdict, values and text, and the tests that failed), where the apps show the report as
-the device printed it; and a Verisense, which no app connects to yet: its session,
+the device printed it; and a Verisense, which no Capture app connects to yet: its session,
 its firmware update, its calibration blob and its factory test report (`VerisenseSession`,
 `VerisenseDfu`, `VerisenseCalibration`, `FactoryTestReport`, C ABI 20); and C ABI 21's other small
 commands: the calibration dump applied again (`update_calibration_dump`), memory read and written by

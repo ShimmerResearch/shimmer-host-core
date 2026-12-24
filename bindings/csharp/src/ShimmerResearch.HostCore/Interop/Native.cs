@@ -14,7 +14,7 @@ namespace ShimmerResearch.HostCore.Interop
     public static class Abi
     {
         /// <summary>The ABI version this binding declares (SHIMMER_HOST_CORE_ABI_VERSION).</summary>
-        public const uint Version = 50;
+        public const uint Version = 51;
 
         public const int Ok = 0;
         public const int ErrorArgument = -1;
@@ -201,6 +201,15 @@ namespace ShimmerResearch.HostCore.Interop
         /// <summary>The factory test report's quiet period by default, and the shortest it takes.</summary>
         public const long VerisenseReportQuietMs = 120000;
         public const long VerisenseReportQuietMinMs = 1000;
+
+        // A Verisense session's queries (ABI 51)
+        public const int EventVerisenseQueryResult = 62;
+        public const int VerisenseQueryStatus = 0;
+        public const int VerisenseQueryStatus2 = 1;
+        public const int VerisenseQueryTime = 2;
+        public const int VerisenseQuerySetTime = 3;
+        public const int VerisenseQueryBleLinkParameters = 4;
+        public const int VerisenseQueryBleLinkOptimisation = 5;
 
         public const int ButtonModeLegacy = 0;
         public const int ButtonModeDisabled = 1;
@@ -1117,6 +1126,9 @@ namespace ShimmerResearch.HostCore.Interop
         [DllImport(Lib)] public static extern int shimmer_host_core_verisense_session_max86xxx_led_test(VerisenseSessionHandle s, uint start, ulong monotonicMs);
         [DllImport(Lib)] public static extern int shimmer_host_core_verisense_session_debug_command(VerisenseSessionHandle s, uint command, uint arg0, uint arg1, ulong monotonicMs);
         [DllImport(Lib)] public static extern int shimmer_host_core_verisense_session_run_factory_test_report(VerisenseSessionHandle s, uint hardwareMajor, uint hardwareMinor, uint hardwareInternal, uint suite, ulong quietMs, ulong monotonicMs);
+
+        // A Verisense session's queries (ABI 51)
+        [DllImport(Lib)] public static extern int shimmer_host_core_verisense_session_query(VerisenseSessionHandle s, uint query, long timeMs, ulong monotonicMs);
 
         // The button mode in two parts (ABI 23)
         [DllImport(Lib)] public static extern int shimmer_host_core_logandstream_button_mode_records_presses(uint raw);

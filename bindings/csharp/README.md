@@ -181,6 +181,9 @@ C ABI 22 adds the event channel and audio recording:
   for any range, which a file given later does not replace; and `CalibrationDump`, null until a
   dump was given, is the dump to write back to the same file after the configuration is written.
   `Abi49Tests` checks them on the recorded Shimmer3's dock.
+- **C ABI 51:** `VerisenseSession.Query(query, monotonicMs)` asks a Verisense for its status, its clock or its
+  BLE link's parameters, or for a faster BLE link, and `SetTime(timeMs, monotonicMs)` sets its clock. Each ends
+  with one VERISENSE_QUERY_RESULT.
 - **The files beside a data file:** `FileRecords` reads an event file, an audio WAV's header (with
   the file's length, where the host knows it) and an audio fingerprint file. `SdCompanionKind.All`
   lists the kinds; the protocol's `SdCompanionPath` and `SdDataPathForCompanion` give a data path's

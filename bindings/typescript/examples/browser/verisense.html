@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Verisense over Web Bluetooth and USB</title>
+    <style>
+      :root {
+        --bg: #ffffff;
+        --fg: #1d2330;
+        --muted: #5b6475;
+        --line: #d9dde5;
+        --accent: #1f6feb;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #15181e;
+          --fg: #e6e9ef;
+          --muted: #9aa3b2;
+          --line: #2c323c;
+          --accent: #4c8dff;
+        }
+      }
+      body {
+        margin: 0;
+        padding: 24px 16px;
+        background: var(--bg);
+        color: var(--fg);
+        font: 15px/1.5 system-ui, sans-serif;
+      }
+      main {
+        max-width: 880px;
+        margin: 0 auto;
+      }
+      h1 {
+        font-size: 1.4rem;
+        margin: 0 0 4px;
+      }
+      p.lead {
+        color: var(--muted);
+        margin: 0 0 20px;
+      }
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        align-items: center;
+        margin-bottom: 16px;
+      }
+      button {
+        font: inherit;
+        padding: 8px 14px;
+        border-radius: 6px;
+        border: 1px solid var(--accent);
+        background: var(--accent);
+        color: #fff;
+        cursor: pointer;
+      }
+      button.secondary {
+        background: transparent;
+        color: var(--accent);
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      input[type="number"] {
+        width: 5em;
+        font: inherit;
+      }
+      pre {
+        background: color-mix(in srgb, var(--fg) 6%, transparent);
+        padding: 12px;
+        border-radius: 6px;
+        max-height: 320px;
+        overflow: auto;
+        white-space: pre-wrap;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Verisense over Web Bluetooth and USB</h1>
+      <p class="lead">
+        A Verisense connected, asked for its status and streamed through the shimmer-host-core library, built as
+        WebAssembly. Nothing on it is changed. Chrome or Edge.
+      </p>
+      <div class="controls">
+        <label>Seconds of stream <input id="seconds" type="number" min="0" value="10" /></label>
+        <button id="ble" disabled>Connect over Bluetooth</button>
+        <button id="usb" disabled>Connect over USB</button>
+        <button id="stop" class="secondary" disabled>Stop</button>
+      </div>
+      <pre id="log"></pre>
+      <details>
+        <summary>The result, as JSON</summary>
+        <pre id="result"></pre>
+      </details>
+    </main>
+    <script type="module" src="../build/examples/browser/verisense-page.js"></script>
+  </body>
+</html>

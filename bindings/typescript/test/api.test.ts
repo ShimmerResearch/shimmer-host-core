@@ -207,6 +207,7 @@ const traces = Object.fromEntries(
       "calibration_warning_none.trace",
       "sd_calibration_warning_stale_ln_accel_default.trace",
       "if820_shimmer3r_v1_01_022.trace",
+      "verisense_session_clock_read_and_set.trace",
       "if820_refused_on_shimmer3.trace",
       "if820_refused_before_v1_01_022.trace",
       "dock_connect_shimmer3.trace",

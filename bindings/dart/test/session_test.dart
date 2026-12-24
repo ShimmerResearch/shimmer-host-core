@@ -139,11 +139,19 @@ void main() {
     final link = TraceSensor([recorded]);
     final received = <int>[];
     await link.open(received.addAll, (_) {});
+    // Waits for the bytes, however slow the machine, then a little longer for any that should not come.
+    Future<void> arrived(int count) async {
+      for (var waited = 0; received.length < count && waited < 5000; waited += 20) {
+        await sleep(20);
+      }
+      await sleep(40);
+    }
+
     await link.write(Uint8List.fromList([0x07]));
-    await sleep(60);
+    await arrived(1 + 20 * 5);
     expect(received.length, 1 + 20 * 5, reason: 'the ACK and 20 whole packets');
     await link.write(Uint8List.fromList([0x20]));
-    await sleep(40);
+    await arrived(1 + 20 * 5 + 1);
     // The STOP's ACK, not the rest of a packet; with no checksum asked for on this link, a bare ACK.
     expect(received.sublist(1 + 20 * 5), [0xff], reason: "the STOP's ACK, not the rest of a packet");
     await link.close();

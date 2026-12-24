@@ -844,6 +844,7 @@ export interface Exports {
     quietMs: Time,
     mono: Time,
   ): number;
+  shimmer_host_core_verisense_session_query(s: Handle, query: number, timeMs: Time, mono: Time): number;
   shimmer_host_core_verisense_connect_retry_new(retries: number): Handle;
   shimmer_host_core_verisense_connect_retry_free(r: Handle): void;
   shimmer_host_core_verisense_connect_retry_begin(r: Handle): number;
@@ -4034,6 +4035,10 @@ export class WasmCore implements Core {
       BigInt(quietMs),
       BigInt(monotonicMs),
     );
+  }
+
+  verisenseSessionQuery(s: Handle, query: number, timeMs: number, monotonicMs: number): number {
+    return this.x.shimmer_host_core_verisense_session_query(s, query, BigInt(timeMs), BigInt(monotonicMs));
   }
 
   verisenseConnectRetryNew(retries: number): Handle {

@@ -139,6 +139,9 @@ input's edges, each with its own time) and a Shimmer3R's audio recording:
   clock runs against the phone's. `add(hostS, deviceS, roundTripMs, monotonicMs)` takes each
   reading of the device's clock and says whether it showed the phone's clock being set or the
   device's clock stepping; the fit is in ppm. `bindings/java/README.md` has the rest.
+- **C ABI 51,** shared with the Java binding: `VerisenseSession.query(query, nowMs)` asks a Verisense
+  for its status, its clock or its BLE link's parameters, or for a faster BLE link, and
+  `setTime(timeMs, nowMs)` sets its clock. Each ends with one VERISENSE_QUERY_RESULT.
 - **The files written beside a data file:** `FileRecords.parseEventFile`, `parseAudioWavHeader`
   (with the whole file's length, where it is known) and `parseAudioFingerprintFile` give a file's
   records with their fields by key, or `getRefusal()` for a file that does not read.

@@ -10,19 +10,16 @@ import ShimmerHostCore
 import ShimmerIf820
 import Testing
 
-/// A trace's text, from conformance/traces or another folder of conformance/.
-private func recordedTrace(_ name: String, _ folder: String = "traces") throws -> String {
-    let file = folder == "traces"
-        ? traces.appendingPathComponent(tracePath(name))
-        : repository.appendingPathComponent("conformance/\(folder)/\(name).trace")
-    return try String(contentsOf: file, encoding: .utf8)
+/// A trace's text, from conformance/traces.
+private func recordedTrace(_ name: String) throws -> String {
+    try String(contentsOf: traces.appendingPathComponent(tracePath(name)), encoding: .utf8)
 }
 
 /// What the recorded Verisense answers a host from: what a host does on connecting first, then the
 /// bootstrap, the calibration read and the stream.
 private func recordedVerisense() throws -> RecordedSensor {
     try RecordedSensor(traces: [
-        recordedTrace("verisense_session_host_view", "library-traces"),
+        recordedTrace("verisense_session_host_view"),
         recordedTrace("verisense_session_bootstrap"),
         recordedTrace("verisense_session_calibration_read"),
         recordedTrace("verisense_session_streaming"),

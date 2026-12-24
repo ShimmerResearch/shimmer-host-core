@@ -47,6 +47,35 @@ export function verisenseOperationName(operation: VerisenseOperation): string {
   return nameOf(VerisenseOperation, operation).toLowerCase();
 }
 
+/** What `VerisenseSession.query` asks the device for, as its "queryResult" event names it
+ * (SHIMMER_VERISENSE_QUERY_, C ABI 51). Each one's reply is read with
+ * `VerisenseMessages.parsePayload`, as the kind named here. */
+export const VerisenseQuery = {
+  /** The device's status (`VerisensePayloadKind.STATUS`): its battery as the device measured it once
+   * this connection, the same on every later read, its storage and its state. */
+  STATUS: 0,
+  /** The same status, the battery measured afresh: what a host that shows the battery while connected
+   * asks for. */
+  STATUS2: 1,
+  /** The device's clock (`VerisensePayloadKind.TIME`). */
+  TIME: 2,
+  /** The clock set, by `VerisenseSession.setTime`: ACKed, with no payload. */
+  SET_TIME: 3,
+  /** The BLE link's ATT MTU, data length, connection interval and PHYs
+   * (`VerisensePayloadKind.BLE_LINK_PARAMETERS`). Not sent before firmware v1.04.023, nor where the
+   * firmware is not known; over USB the device refuses it. */
+  BLE_LINK_PARAMETERS: 4,
+  /** Asks the device to speed the BLE link up: answered with the parameters as they still are and what
+   * was asked for, so read them again for what the link then has. Sent as BLE_LINK_PARAMETERS is. */
+  BLE_LINK_OPTIMISATION: 5,
+} as const;
+export type VerisenseQuery = (typeof VerisenseQuery)[keyof typeof VerisenseQuery];
+
+/** A query's name in the library: "ble_link_parameters". */
+export function verisenseQueryName(query: VerisenseQuery): string {
+  return nameOf(VerisenseQuery, query).toLowerCase();
+}
+
 /** A debug command, its code the firmware's debug mode (SHIMMER_VERISENSE_DEBUG_, C ABI 23):
  * `VerisenseSession.debugCommand`. */
 export const VerisenseDebugCommand = {
@@ -173,6 +202,16 @@ export type VerisenseSessionEvent =
       readonly command: VerisenseDebugCommand | null;
       readonly complete: boolean;
       readonly message: string;
+    }
+  /** A query's end (C ABI 51): the reply's payload, null where the device gave none (a clock set, or a
+   * query not complete), and what was read, or why not. The session goes on either way, its state
+   * left as it was. */
+  | {
+      readonly type: "queryResult";
+      readonly query: VerisenseQuery;
+      readonly complete: boolean;
+      readonly payload: Uint8Array<ArrayBuffer> | null;
+      readonly message: string;
     };
 
 /** What one call produced: the writes to make, in order, then the events. */
@@ -196,6 +235,7 @@ const EVENT_PAYLOAD_CRC_ERRORS = 38;
 const EVENT_FACTORY_TEST_REPORT_TEXT = 39;
 const EVENT_FACTORY_TEST_REPORT = 40;
 const EVENT_OPERATION_RESULT = 41;
+const EVENT_QUERY_RESULT = 62;
 
 /**
  * A Verisense on one BLE link (or a USB serial port), as the library runs it: its bootstrap (the
@@ -204,7 +244,8 @@ const EVENT_OPERATION_RESULT = 41;
  * logged data's transfer, each data response checked by its CRC, and its operations (C ABI 23):
  * the calibration read and written, the PPG LED test, the debug commands and the factory test
  * report, one at a time from READY, each ending with an "operationResult" event, the state left as
- * it was.
+ * it was; and its queries (C ABI 51), one at a time with the operations: the device's status, its
+ * clock read and set, and its BLE link's parameters, each ending with a "queryResult".
  *
  * Driven as `LogAndStreamProtocol` is, on the monotonic clock alone: the host calls `connect()` once
  * the link is open, passes every notification to `receive()`, calls `tick()` when `nextDeadline` is
@@ -331,6 +372,24 @@ export class VerisenseSession {
     );
   }
 
+  /** Asks the device for what it answers at once, from READY: one "queryResult", on its reply, on a
+   * NACK, or with nothing for 3 s. Throws a RangeError for a code that is not a query, and for
+   * SET_TIME, which takes a time: `setTime`. */
+  query(query: VerisenseQuery, t = monotonicMs()): VerisenseSessionOutput {
+    if (query === VerisenseQuery.SET_TIME) throw new RangeError("a clock is set with setTime, which takes the time");
+    return this.operation(this.core.verisenseSessionQuery(this.handle(), query, 0, t), `query(${query})`);
+  }
+
+  /** Sets the device's clock, from READY, to `timeMs`: milliseconds since 1970 on the clock the host
+   * means the device to keep, which its files are named and stamped by. One "queryResult", on its
+   * ACK, a NACK, or with nothing for 3 s; a time before 1970 is not sent, the result saying so. Throws
+   * a RangeError for a time that is not a whole number. */
+  setTime(timeMs: number, t = monotonicMs()): VerisenseSessionOutput {
+    if (!Number.isSafeInteger(timeMs)) throw new RangeError(`${timeMs} is not a whole number of milliseconds`);
+    const code = this.core.verisenseSessionQuery(this.handle(), VerisenseQuery.SET_TIME, timeMs, t);
+    return this.operation(code, `setTime(${timeMs})`);
+  }
+
   get state(): State {
     const code = this.core.verisenseSessionState(this.handle());
     check(code, "VerisenseSession");
@@ -437,6 +496,14 @@ export class VerisenseSession {
           operation: v(0) as VerisenseOperation,
           command: v(0) === VerisenseOperation.DEBUG_COMMAND ? (v(2) as VerisenseDebugCommand) : null,
           complete: v(1) === 1,
+          message: message(),
+        });
+      } else if (kind === EVENT_QUERY_RESULT) {
+        events.push({
+          type: "queryResult",
+          query: v(0) as VerisenseQuery,
+          complete: v(1) === 1,
+          payload: core.verisenseSessionEventBytes(s),
           message: message(),
         });
       } else throw new Error(`unknown Verisense session event ${kind} from the shimmer-host-core library`);

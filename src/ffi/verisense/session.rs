@@ -60,11 +60,13 @@ fn cause_code(cause: Cause) -> i32 {
     }
 }
 
-/// What a session produced for the host to drain as an event: one of the session's own, or one of
-/// an operation's (ABI 23), in the order they came, an input call's events before its operations'.
+/// What a session produced for the host to drain as an event: one of the session's own, one of an
+/// operation's (ABI 23) or a query's end (ABI 51), in the order they came, an input call's events
+/// before its operations' and its queries'.
 enum SessionEvent {
     Session(VEvent),
     Operation(OperationEvent),
+    Query(QueryResult),
 }
 
 /// One Verisense on one link, what it has produced but the host has not yet drained, and the
@@ -134,6 +136,8 @@ fn verisense_session_input(
             .extend(out.events.into_iter().map(SessionEvent::Session));
         s.events
             .extend(out.operations.into_iter().map(SessionEvent::Operation));
+        s.events
+            .extend(out.queries.into_iter().map(SessionEvent::Query));
         s.production = s
             .session
             .production()
@@ -373,6 +377,10 @@ pub extern "C" fn shimmer_host_core_verisense_session_next_event(
                 s.current_kind = verisense_operation_event(s, event);
                 return s.current_kind;
             }
+            Some(SessionEvent::Query(result)) => {
+                s.current_kind = verisense_query_result(s, result);
+                return s.current_kind;
+            }
             Some(SessionEvent::Session(event)) => event,
         };
         s.current_kind = match event {
@@ -464,7 +472,8 @@ pub unsafe extern "C" fn shimmer_host_core_verisense_session_event_values(
 }
 
 /// The current VERISENSE_STREAM's or VERISENSE_SYNC_DATA's payload, `len` bytes; from ABI 23 also
-/// VERISENSE_CALIBRATION's blob and VERISENSE_DEBUG_REPLY's reply; null for other events.
+/// VERISENSE_CALIBRATION's blob and VERISENSE_DEBUG_REPLY's reply; from ABI 51 a
+/// VERISENSE_QUERY_RESULT's reply, where the device gave one; null for other events.
 ///
 /// # Safety
 /// `len` must be a valid pointer.
@@ -478,14 +487,16 @@ pub unsafe extern "C" fn shimmer_host_core_verisense_session_event_bytes(
     };
     *len = 0;
     with(s, ptr::null(), |s| {
-        let streamed = matches!(
-            s.current_kind,
+        let has_bytes = match s.current_kind {
             SHIMMER_EVENT_VERISENSE_STREAM
-                | SHIMMER_EVENT_VERISENSE_SYNC_DATA
-                | SHIMMER_EVENT_VERISENSE_CALIBRATION
-                | SHIMMER_EVENT_VERISENSE_DEBUG_REPLY
-        );
-        if !streamed {
+            | SHIMMER_EVENT_VERISENSE_SYNC_DATA
+            | SHIMMER_EVENT_VERISENSE_CALIBRATION
+            | SHIMMER_EVENT_VERISENSE_DEBUG_REPLY => true,
+            // Its third value: whether the device answered with a payload.
+            SHIMMER_EVENT_VERISENSE_QUERY_RESULT => s.current_values[2] == 1.0,
+            _ => false,
+        };
+        if !has_bytes {
             return ptr::null();
         }
         *len = s.current_bytes.len() as u32;
@@ -774,6 +785,88 @@ pub extern "C" fn shimmer_host_core_verisense_session_run_factory_test_report(
     verisense_session_input(s, |v| {
         v.run_factory_test_report(hardware, internal, suite, quiet_ms, monotonic_ms)
     })
+}
+
+// --- A Verisense session's queries (ABI 51) ----------------------------------------------------
+//
+// What a host asks a Verisense from READY that the device answers at once (`session::Query`): its
+// status, its clock read or set, its BLE link's parameters read or its optimisation asked for. Each
+// ends with one VERISENSE_QUERY_RESULT, the state left as it was.
+
+/// ABI 51: a query's end: `event_values` `[query, complete, answered]`, the query a
+/// `SHIMMER_VERISENSE_QUERY_*` and whether the device answered with a payload (a clock set is only
+/// ACKed); `event_text` what was read, or why not; `verisense_session_event_bytes` the payload, to
+/// read with `verisense_parse_payload`: null where it gave none. 61 is another change's.
+pub const SHIMMER_EVENT_VERISENSE_QUERY_RESULT: i32 = 62;
+
+/// ABI 51: STATUS: the battery as measured once this connection, repeated on every later read. Its
+/// payload is a `SHIMMER_VERISENSE_PAYLOAD_STATUS`.
+pub const SHIMMER_VERISENSE_QUERY_STATUS: i32 = 0;
+/// STATUS2: the same status, the battery measured afresh.
+pub const SHIMMER_VERISENSE_QUERY_STATUS2: i32 = 1;
+/// The device's clock: a `SHIMMER_VERISENSE_PAYLOAD_TIME`.
+pub const SHIMMER_VERISENSE_QUERY_TIME: i32 = 2;
+/// Sets the device's clock to `time_ms`. ACKed, with no payload; not sent before 1970.
+pub const SHIMMER_VERISENSE_QUERY_SET_TIME: i32 = 3;
+/// The BLE link's parameters: a `SHIMMER_VERISENSE_PAYLOAD_BLE_LINK_PARAMETERS`. Not sent before
+/// firmware v1.04.023, or with none known.
+pub const SHIMMER_VERISENSE_QUERY_BLE_LINK_PARAMETERS: i32 = 4;
+/// Asks the device to speed the BLE link up: answered with the parameters as they still are, and
+/// what was asked for. From firmware v1.04.023, as the read.
+pub const SHIMMER_VERISENSE_QUERY_BLE_LINK_OPTIMISATION: i32 = 5;
+
+/// The query a host asks for by its code; None for a code that is not one.
+fn verisense_query(query: u32, time_ms: i64) -> Option<Query> {
+    Some(match i32::try_from(query).ok()? {
+        SHIMMER_VERISENSE_QUERY_STATUS => Query::Status,
+        SHIMMER_VERISENSE_QUERY_STATUS2 => Query::Status2,
+        SHIMMER_VERISENSE_QUERY_TIME => Query::Time,
+        SHIMMER_VERISENSE_QUERY_SET_TIME => Query::SetTime(time_ms),
+        SHIMMER_VERISENSE_QUERY_BLE_LINK_PARAMETERS => Query::BleLinkParameters,
+        SHIMMER_VERISENSE_QUERY_BLE_LINK_OPTIMISATION => Query::BleLinkOptimisation,
+        _ => return None,
+    })
+}
+
+fn verisense_query_code(query: Query) -> i32 {
+    match query {
+        Query::Status => SHIMMER_VERISENSE_QUERY_STATUS,
+        Query::Status2 => SHIMMER_VERISENSE_QUERY_STATUS2,
+        Query::Time => SHIMMER_VERISENSE_QUERY_TIME,
+        Query::SetTime(_) => SHIMMER_VERISENSE_QUERY_SET_TIME,
+        Query::BleLinkParameters => SHIMMER_VERISENSE_QUERY_BLE_LINK_PARAMETERS,
+        Query::BleLinkOptimisation => SHIMMER_VERISENSE_QUERY_BLE_LINK_OPTIMISATION,
+    }
+}
+
+/// Makes a query's end current, and gives its kind.
+fn verisense_query_result(s: &mut ShimmerVerisenseSession, result: QueryResult) -> i32 {
+    let flag = |b: bool| if b { 1.0 } else { 0.0 };
+    s.current_values = vec![
+        f64::from(verisense_query_code(result.query)),
+        flag(result.complete),
+        flag(result.payload.is_some()),
+    ];
+    s.current_text = Some(c_string(&result.message));
+    s.current_bytes = result.payload.unwrap_or_default();
+    SHIMMER_EVENT_VERISENSE_QUERY_RESULT
+}
+
+/// Asks the device, from READY, for what it answers at once, a `SHIMMER_VERISENSE_QUERY_*`:
+/// `time_ms` the time SET_TIME sets, milliseconds since 1970 on the clock the host means the device
+/// to keep; the others ignore it. One VERISENSE_QUERY_RESULT ends it: on the reply, a NACK, or
+/// nothing for 3 s. A code that is not one of these is SHIMMER_ERROR_ARGUMENT.
+#[no_mangle]
+pub extern "C" fn shimmer_host_core_verisense_session_query(
+    s: *mut ShimmerVerisenseSession,
+    query: u32,
+    time_ms: i64,
+    monotonic_ms: u64,
+) -> i32 {
+    let Some(query) = verisense_query(query, time_ms) else {
+        return SHIMMER_ERROR_ARGUMENT;
+    };
+    verisense_session_input(s, |v| v.query(query, monotonic_ms))
 }
 
 /// Whether a host tries a Verisense connection again (`ConnectRetry`), across the sessions of each

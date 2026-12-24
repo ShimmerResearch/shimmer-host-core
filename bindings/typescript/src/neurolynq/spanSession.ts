@@ -14,6 +14,7 @@
  * Every radio frame is also an event as it comes (`onEvent`), whether a command is under way or not.
  */
 
+import { callHost } from "../hostHandler.ts";
 import type { HostCore } from "../library.ts";
 import type { Link } from "../link.ts";
 import { SPAN_REPLY_TIMEOUT_MS, SpanProtocol, type SpanTest } from "./span.ts";
@@ -39,6 +40,8 @@ export interface SpanReply {
   readonly sentMs: number | null;
 }
 
+/** What `onEvent` or `onEnded` throws is reported as an uncaught error, and the session carries on as
+ * if it had returned. */
 export interface SpanSessionHandlers {
   /** Every event, as it happens: each radio frame (NODE_DATA, NODE_STATUS, RADIO_FRAME) among them,
    * and the Span's restart (POWER_ON_RESET). */
@@ -295,20 +298,16 @@ export class SpanSession {
         // The protocol runs one request at a time, in the order made: the first is the one under way.
         this.pending[0]?.frames.push(e);
         break;
-    }
-    // Nothing is heard of a session once it is closed.
-    if (!this.closed) this.handlers.onEvent?.(e, this);
-    switch (e.type) {
       case EventType.SPAN_RESULT: {
+        // Before the handler hears of it: a command made there is then the one under way.
         const p = this.pending.shift();
         p?.resolve({ result: SpanResult.of(e), frames: p.frames, sentMs: p.sentMs });
         break;
       }
-      case EventType.ERROR:
-      case EventType.LINK_LOST:
-        this.end(e.message);
-        break;
     }
+    // Nothing is heard of a session once it is closed.
+    if (!this.closed) callHost(() => this.handlers.onEvent?.(e, this));
+    if (e.type === EventType.ERROR || e.type === EventType.LINK_LOST) this.end(e.message);
   }
 
   private schedule(): void {
@@ -326,7 +325,7 @@ export class SpanSession {
     if (this.ended !== null || this.closed) return;
     this.ended = reason;
     this.fail(new Error(reason));
-    this.handlers.onEnded?.(reason, this);
+    callHost(() => this.handlers.onEnded?.(reason, this));
     void this.close();
   }
 
