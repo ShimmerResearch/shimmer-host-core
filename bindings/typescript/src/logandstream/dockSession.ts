@@ -16,6 +16,7 @@
 import { boardValues } from "../core.ts";
 import type { Configuration } from "./configuration.ts";
 import { DockProtocol, NAME_RECORD_OFFSET, NAME_RECORD_SIZE } from "./dock.ts";
+import { callHost } from "../hostHandler.ts";
 import type { HostCore } from "../library.ts";
 import type { Link } from "../link.ts";
 import { EventType, State, monotonicMs, nameOf, type Battery, type Event, type Output } from "../types.ts";
@@ -33,6 +34,8 @@ import {
 } from "./types.ts";
 import { srBoards } from "./expansionBoard.ts";
 
+/** What a handler throws is reported as an uncaught error, and the session carries on as if it had
+ * returned. */
 export interface DockSessionHandlers {
   /** Every event, as it happens. */
   onEvent?: (event: Event, session: DockSession) => void;
@@ -430,7 +433,7 @@ export class DockSession {
   }
 
   private onEvent(e: Event): void {
-    this.handlers.onEvent?.(e, this);
+    callHost(() => this.handlers.onEvent?.(e, this));
     switch (e.type) {
       case EventType.INITIALISED:
         this.identity = e.message;
@@ -474,7 +477,7 @@ export class DockSession {
     if (this.ended !== null || this.closed) return;
     this.ended = reason;
     this.fail(new Error(reason));
-    this.handlers.onEnded?.(reason, this);
+    callHost(() => this.handlers.onEnded?.(reason, this));
     void this.close();
   }
 

@@ -29,6 +29,7 @@ import {
   type ReconnectingSessionOptions,
   type StatusAfter,
 } from "../src/logandstream.ts";
+import { reportedErrors } from "./reportedErrors.ts";
 import { traceUrl } from "./traceFiles.ts";
 
 const root = new URL("../../../", import.meta.url);
@@ -486,4 +487,62 @@ test("a BLE link closed while it connects ends the connect, and its open() rejec
   await link.close();
   await assert.rejects(opening, /aborted|closed while it opened/);
   assert.equal(slow.disconnects(), 1);
+});
+
+// --- What a host's handlers throw --------------------------------------------------------------
+
+/** Handlers that note each call, then throw. */
+function throwing(name: string, seen: string[]): ReconnectingSessionOptions {
+  const fail = (what: string) => {
+    seen.push(what);
+    throw new Error(`${name}: ${what}`);
+  };
+  return {
+    onDisconnected: () => fail("disconnected"),
+    onReconnecting: (attempt) => fail(`reconnecting ${attempt}`),
+    onAttemptFailed: (attempt) => fail(`failed ${attempt}`),
+    onReconnected: () => fail("reconnected"),
+    onGaveUp: () => fail("gave up"),
+    onEnded: () => fail("ended"),
+  };
+}
+
+test("a reconnect whose handlers throw every time is reported, and still connects", async () => {
+  const reported = reportedErrors();
+  const sensor = await device();
+  const seen: string[] = [];
+  let opened = 0;
+  const rs = new ReconnectingSession(lib, () => (++opened === 2 ? refusingLink() : sensor.link()), {
+    ...throwing("reconnecting", seen),
+    policy: QUICK,
+  });
+  try {
+    await rs.start();
+    sensor.drop("out of range");
+    await until(() => seen.includes("reconnected"));
+    const told = ["disconnected", "reconnecting 1", "failed 1", "reconnecting 2", "reconnected"];
+    assert.deepEqual(seen, told);
+    assert.deepEqual(reported("reconnecting: "), told.map((what) => `reconnecting: ${what}`));
+    assert.equal(rs.session?.state, State.READY);
+  } finally {
+    await rs.close();
+  }
+});
+
+test("a reconnect that gives up says that it ended, though onGaveUp throws", async () => {
+  const reported = reportedErrors();
+  const sensor = await device();
+  const seen: string[] = [];
+  let opened = 0;
+  const rs = new ReconnectingSession(lib, () => (++opened === 1 ? sensor.link() : refusingLink()), {
+    ...throwing("giving up", seen),
+    policy: { ...QUICK, maxAttempts: 1 },
+  });
+  await rs.start();
+  sensor.drop("switched off");
+  await until(() => seen.includes("ended"));
+  assert.deepEqual(seen, ["disconnected", "reconnecting 1", "failed 1", "gave up", "ended"]);
+  assert.equal(reported("giving up: ").length, 5);
+  assert.match(rs.ended ?? "", /^gave up reconnecting after 1 try/);
+  await rs.close();
 });

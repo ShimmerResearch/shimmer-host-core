@@ -12,6 +12,7 @@
  * A ShimmerGQ is reached in its dock (the dock's second port); a Verisense node over its USB port.
  */
 
+import { callHost } from "../hostHandler.ts";
 import type { HostCore } from "../library.ts";
 import type { Link } from "../link.ts";
 import { NODE_REPLY_TIMEOUT_MS, NodeProtocol, type NodeBoard } from "./node.ts";
@@ -76,6 +77,8 @@ export interface NodeReply {
   readonly downloaded: readonly NodeDownloadedFile[];
 }
 
+/** What a handler throws is reported as an uncaught error, and the session carries on as if it had
+ * returned. */
 export interface NodeSessionHandlers {
   /** Every event, as it happens; the node's power-on notice (POWER_ON_RESET) among them. */
   onEvent?: (event: Event, session: NodeSession) => void;
@@ -424,7 +427,7 @@ export class NodeSession {
         break;
     }
     // Nothing is heard of a session once it is closed.
-    if (!this.closed) this.handlers.onEvent?.(e, this);
+    if (!this.closed) callHost(() => this.handlers.onEvent?.(e, this));
     switch (e.type) {
       case EventType.NODE_RESULT: {
         const done = this.pending.shift();
@@ -466,7 +469,7 @@ export class NodeSession {
     if (this.ended !== null || this.closed) return;
     this.ended = reason;
     this.fail(new Error(reason));
-    this.handlers.onEnded?.(reason, this);
+    callHost(() => this.handlers.onEnded?.(reason, this));
     void this.close();
   }
 

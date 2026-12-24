@@ -17,12 +17,15 @@
  *     }
  */
 
+import { callHost } from "../hostHandler.ts";
 import type { HostCore } from "../library.ts";
 import type { Link } from "../link.ts";
 import { EventType, State, monotonicMs, nameOf, type Event, type Output } from "../types.ts";
 import { SmartDockProtocol } from "./protocol.ts";
 import { ActiveSlot, SmartDockResult, type SlotAccess, type SmartDockVersion } from "./types.ts";
 
+/** What a handler throws is reported as an uncaught error, and the session carries on as if it had
+ * returned. */
 export interface SmartDockSessionHandlers {
   /** Every event, as it happens: the slots as the base reports them among them (OCCUPANCY,
    * ACTIVE_SLOT, SMARTDOCK_RESTARTED). */
@@ -183,7 +186,7 @@ export class SmartDockSession {
         this.activeSlot = null;
         break;
     }
-    this.handlers.onEvent?.(e, this);
+    callHost(() => this.handlers.onEvent?.(e, this));
     switch (e.type) {
       case EventType.SMARTDOCK_RESULT:
         // The protocol ends its requests in the order they were made.
@@ -211,7 +214,7 @@ export class SmartDockSession {
     if (this.ended !== null || this.closed) return;
     this.ended = reason;
     this.fail(new Error(reason));
-    this.handlers.onEnded?.(reason, this);
+    callHost(() => this.handlers.onEnded?.(reason, this));
     void this.close();
   }
 

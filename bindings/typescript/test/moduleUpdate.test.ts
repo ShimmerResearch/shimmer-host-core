@@ -22,6 +22,7 @@ import {
 } from "../src/web.ts";
 import { SHIMMER3R_GATT, ShimmerSession } from "../src/logandstream.ts";
 import { IF820_UPDATE_GATT } from "../src/if820.ts";
+import { reportedErrors } from "./reportedErrors.ts";
 import { traceUrl } from "./traceFiles.ts";
 
 const root = new URL("../../../", import.meta.url);
@@ -409,4 +410,21 @@ describe("a link that stalls on large writes", { concurrency: true }, () => {
     await settled;
     assert.equal(fake.control.listeners.size, 0, "the late reconnect opened nothing");
   });
+});
+
+test("an update whose handlers throw every time is reported, and still sent whole", async () => {
+  const reported = reportedErrors();
+  const { s, fake } = await session();
+  const r = await s.updateModule(image(1300), {
+    onProgress: () => {
+      throw new Error("an update's onProgress");
+    },
+    onStatus: () => {
+      throw new Error("an update's onStatus");
+    },
+  });
+  assert.equal(r.complete, true, r.message);
+  assert.deepEqual(Array.from(fake.received), Array.from(image(1300)));
+  assert.equal(reported("an update's onProgress").length, 4);
+  assert.ok(reported("an update's onStatus").length > 0);
 });

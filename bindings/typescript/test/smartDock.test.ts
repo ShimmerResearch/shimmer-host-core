@@ -20,12 +20,14 @@ import {
   SmartDockRequest,
   SmartDockSession,
 } from "../src/smartdock.ts";
+import { reportedErrors } from "./reportedErrors.ts";
 
 const root = new URL("../../../", import.meta.url);
 const wasm =
   process.env.SHIMMER_HOST_CORE_WASM ??
   new URL("target/wasm32-unknown-unknown/release/shimmer_host_core.wasm", root);
 const lib = await loadWasm(await readFile(wasm));
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const recordedBase = async () =>
   new TraceSensor(lib, [await readFile(new URL("conformance/traces/smartdock/smart_dock_capture_view.trace", root), "utf8")], {
     name: "Base6 (recorded)",
@@ -78,4 +80,30 @@ test("the recorded base: identified, a slot selected once settled, then every sl
   } finally {
     await s.close();
   }
+});
+
+test("a base's handler that throws at every event is reported, and every request still ends", async () => {
+  const reported = reportedErrors();
+  const base = await recordedBase();
+  let heard = 0;
+  const s = new SmartDockSession(lib, base, {
+    onEvent: () => {
+      heard++;
+      throw new Error("a base handler's own");
+    },
+    onEnded: (reason) => {
+      throw new Error(`a base's onEnded: ${reason}`);
+    },
+  });
+  await s.start();
+  for (let n = 0; n < 2; n++) {
+    const read = await Promise.race([s.readActiveSlot(), sleep(3000).then(() => null)]);
+    assert.equal(read?.request, SmartDockRequest.READ_ACTIVE_SLOT);
+  }
+  assert.ok(heard > 0);
+  assert.equal(reported("a base handler's own").length, heard);
+  base.drop("unplugged");
+  await sleep(20);
+  assert.deepEqual(reported("a base's onEnded"), ["a base's onEnded: unplugged"]);
+  assert.throws(() => s.protocol.readActiveSlot(), /closed/);
 });

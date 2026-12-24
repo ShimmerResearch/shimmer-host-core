@@ -22,6 +22,7 @@ import {
 import { loadWasm } from "../src/wasm.ts";
 import { BleLink, type BleDevice } from "../src/web.ts";
 import { EventRecord, SdCommand, ShimmerSession, TimelineSource, audioModeRecordsSpeech } from "../src/logandstream.ts";
+import { reportedErrors } from "./reportedErrors.ts";
 import { traceUrl } from "./traceFiles.ts";
 
 const root = new URL("../../../", import.meta.url);
@@ -995,4 +996,82 @@ test("BleLink tears down if closed while opening and stops if onRetry throws", a
   await slow.close();
   assert.equal(closedEarly, true);
   void slowOpen.catch(() => {});
+});
+
+// --- What a host's handlers throw --------------------------------------------------------------
+
+test("a session's handlers that throw every time are reported, and every step still ends", async () => {
+  const reported = reportedErrors();
+  const link = await sensor();
+  let heard = 0;
+  let samples = 0;
+  const s = new ShimmerSession(lib, link, {
+    onEvent: () => {
+      heard++;
+      throw new Error("a session handler's own");
+    },
+    onSample: () => {
+      samples++;
+      throw new Error("a sample handler's own");
+    },
+    onEnded: (reason) => {
+      throw new Error(`a session's onEnded: ${reason}`);
+    },
+  });
+  const within = <T>(work: Promise<T>) => Promise.race([work, sleep(5000).then(() => null)]);
+  assert.notEqual(await within(s.start()), null);
+  assert.equal(s.state, State.READY);
+  assert.match(s.identity ?? "", /^Shimmer3R /);
+  for (let n = 0; n < 2; n++) assert.ok((await within(s.readBattery()))!.volts > 3);
+  assert.notEqual(await within(s.startStreaming()), null);
+  await sleep(1000);
+  assert.ok(samples > 20, `${samples} samples`);
+  assert.equal(reported("a session handler's own").length, heard);
+  assert.equal(reported("a sample handler's own").length, samples);
+  link.drop("out of range");
+  assert.deepEqual(reported("a session's onEnded"), ["a session's onEnded: out of range"]);
+  await sleep(5);
+  assert.throws(() => s.protocol.readBattery(), /closed/);
+});
+
+test("what a factory test's onText throws rejects the test, once the device has ended it", async () => {
+  const s = new ShimmerSession(lib, new TraceSensor(lib, [await trace("factory_test_split_with_a_status_after_it")]));
+  try {
+    await s.start();
+    let called = 0;
+    const run = s.factoryTest(2, {
+      onText: () => {
+        called++;
+        throw new Error("nowhere to show it");
+      },
+    });
+    await assert.rejects(Promise.race([run, sleep(5000)]), /nowhere to show it/);
+    assert.equal(called, 1);
+    assert.equal(s.state, State.READY);
+  } finally {
+    await s.close();
+  }
+});
+
+test("what a download's onData throws stops the download and rejects it, and the session goes on", async () => {
+  const link = new TraceSensor(lib, [await trace("sd_download_two_windows"), await trace("sd_free_space")]);
+  const s = new ShimmerSession(lib, link);
+  const path = "data/DefaultTrial_1790927000/Shimmer_2F31-000/002";
+  try {
+    await s.start();
+    let called = 0;
+    const run = s.sdDownload(path, {
+      onData: () => {
+        called++;
+        throw new Error("the disk is full");
+      },
+    });
+    await assert.rejects(Promise.race([run, sleep(5000)]), /the disk is full/);
+    assert.equal(called, 1);
+    assert.equal(s.state, State.READY);
+    assert.equal(link.writes.filter((w) => w[0] === 0xc7).length, 1, "SD_TRANSFER_ABORT, once");
+    assert.equal((await s.sdFreeSpace()).complete, true);
+  } finally {
+    await s.close();
+  }
 });

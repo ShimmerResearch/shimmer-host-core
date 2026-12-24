@@ -41,6 +41,7 @@ export class SdListingError extends Error {
 
 import type { Configuration } from "./configuration.ts";
 import { If820Update, type ModuleUpdateResult, type UpdateStep } from "../if820/update.ts";
+import { callHost } from "../hostHandler.ts";
 import type { HostCore } from "../library.ts";
 import { UpdateChannelError, type Link } from "../link.ts";
 import { EventType, State, monotonicMs, nameOf, type Battery, type Event, type Output } from "../types.ts";
@@ -69,6 +70,8 @@ import { srBoards } from "./expansionBoard.ts";
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
+/** What a handler throws is reported as an uncaught error, and the session carries on as if it had
+ * returned. */
 export interface SessionHandlers {
   /** Every event, as it happens, before the session acts on it: the event channel's records among
    * them (EVENT_RECORD), once `setEventStream` has opted in. */
@@ -153,7 +156,8 @@ export interface DataRateResult extends DataRate {
   readonly message: string;
 }
 
-/** What `updateModule` reports as it goes, and how it is stopped. */
+/** What `updateModule` reports as it goes, and how it is stopped. What `onProgress` or `onStatus` throws is
+ * reported as an uncaught error, and the update carries on. */
 export interface ModuleUpdateOptions {
   /** The first write's size (512 if not given; 20 at the least). */
   firstChunk?: number;
@@ -171,6 +175,21 @@ const HANDSHAKE_MS = 30000;
 const STEP_MS = 10000;
 /** The free space is given 20 s by the protocol. */
 const SD_FREE_SPACE_MS = 30000;
+
+/** One call's own callback, called until it throws: what it threw is kept, for the call to reject with
+ * once the device is done, as the session itself has to carry on. */
+class CallsBack {
+  threw: { readonly error: unknown } | null = null;
+
+  call(callback: () => void): void {
+    if (this.threw) return;
+    try {
+      callback();
+    } catch (error) {
+      this.threw = { error };
+    }
+  }
+}
 
 /** Why the library did not send a call, where it refused it: the call wrote nothing, and its
  * DISCARDED says why (the session's state cannot take it, or the device lacks what it needs). No
@@ -515,21 +534,24 @@ export class ShimmerSession {
   /** The firmware's factory test (`LogAndStreamProtocol.startFactoryTest`); resolves with its result
    * once the session is READY again: a report given up is swallowed to its end first. The
    * everything and chips suites (0 and 2) write a test file to the device's SD card, and delete
-   * it. `onText` gets the report as it comes (C ABI 27); `signal` stops waiting for it, while the
+   * it. `onText` gets the report as it comes (C ABI 27), and is called no more once it throws: the
+   * promise then rejects with that, once the test is over. `signal` stops waiting for it, while the
    * device finishes its report (`FactoryTestOptions`, `whenFactoryTestIdle`). */
   factoryTest(suite: number, { onText, signal }: FactoryTestOptions = {}): Promise<FactoryTestResult> {
     if (signal?.aborted) return Promise.reject(signal.reason);
     let result: FactoryTestResult | null = null;
+    const text = new CallsBack();
     return this.step(
       () =>
         this.wait<FactoryTestResult>(
           FACTORY_TEST_MS,
           "the factory test",
-          (event, resolve) => {
-            if (event?.type === EventType.FACTORY_TEST_REPORT_TEXT) onText?.(event.message);
+          (event, resolve, reject) => {
+            if (event?.type === EventType.FACTORY_TEST_REPORT_TEXT) text.call(() => onText?.(event.message));
             if (event?.type === EventType.FACTORY_TEST_RESULT) result = FactoryTestResult.of(event);
             if (result === null || this.protocol.state === State.FACTORY_TESTING) return false;
-            resolve(result);
+            if (text.threw) reject(text.threw.error);
+            else resolve(result);
             return true;
           },
           signal,
@@ -635,19 +657,25 @@ export class ShimmerSession {
   /** Downloads a file from `offset` to its end (`LogAndStreamProtocol.sdDownload`): `onData` gets
    * each verified run of bytes, in order, with its offset in the file; resolves with the result
    * once READY again. The protocol ends every download itself (a stalled window is asked for
-   * again, three times in a row at most), so this does not time out. `sdAbort` stops it. */
+   * again, three times in a row at most), so this does not time out. `sdAbort` stops it. So does
+   * `onData` throwing, as the file is then not whole: the promise rejects with that. */
   sdDownload(
     path: string,
     { offset = 0, onData }: { offset?: number; onData?: (offset: number, bytes: Uint8Array<ArrayBuffer>) => void } = {},
   ): Promise<SdResult> {
     let result: SdResult | null = null;
+    const data = new CallsBack();
     return this.step(
       () =>
-        this.wait<SdResult>(null, `the SD download of ${path}`, (event, resolve) => {
-          if (event?.type === EventType.SD_DATA) onData?.(event.offset, event.bytes);
+        this.wait<SdResult>(null, `the SD download of ${path}`, (event, resolve, reject) => {
+          if (event?.type === EventType.SD_DATA && !data.threw) {
+            data.call(() => onData?.(event.offset, event.bytes));
+            if (data.threw) this.sdAbort();
+          }
           if (event?.type === EventType.SD_RESULT) result = SdResult.of(event);
           if (result === null || this.protocol.state === State.TRANSFERRING) return false;
-          resolve(result);
+          if (data.threw) reject(data.threw.error);
+          else resolve(result);
           return true;
         }),
       () => this.protocol.sdDownload(path, offset),
@@ -911,10 +939,10 @@ export class ShimmerSession {
               break;
             }
             case "progress":
-              options.onProgress?.(s.sent, s.total);
+              callHost(() => options.onProgress?.(s.sent, s.total));
               break;
             case "status":
-              options.onStatus?.(s.text);
+              callHost(() => options.onStatus?.(s.text));
               break;
             case "finished":
               finish(s.result);
@@ -1080,10 +1108,10 @@ export class ShimmerSession {
   }
 
   private onEvent(e: Event): void {
-    this.handlers.onEvent?.(e, this);
+    callHost(() => this.handlers.onEvent?.(e, this));
     switch (e.type) {
       case EventType.SAMPLE:
-        this.handlers.onSample?.(e.values, this);
+        callHost(() => this.handlers.onSample?.(e.values, this));
         break;
       case EventType.INITIALISED:
         this.identity = e.message;
@@ -1117,7 +1145,7 @@ export class ShimmerSession {
     if (this.ended !== null || this.closed) return;
     this.ended = reason;
     this.failWaiters(new Error(reason));
-    this.handlers.onEnded?.(reason, this);
+    callHost(() => this.handlers.onEnded?.(reason, this));
     // An update runs on: it may have dropped the link itself, and reconnects on its own. The link
     // is closed once it has ended.
     if (this.updating) this.closeAfterUpdate = true;
@@ -1155,7 +1183,7 @@ export class ShimmerSession {
   private wait<T>(
     ms: number | null,
     what: string,
-    settle: (event: Event | null, resolve: (value: T) => void, reject: (error: Error) => void) => boolean,
+    settle: (event: Event | null, resolve: (value: T) => void, reject: (error: unknown) => void) => boolean,
     signal?: AbortSignal,
   ): Promise<T> {
     if (this.ended !== null) return Promise.reject(new Error(this.ended));
@@ -1173,7 +1201,7 @@ export class ShimmerSession {
               done();
               reject(new Error(`${what} did not finish within ${ms / 1000} s (the protocol is ${nameOf(State, this.protocol.state)})`));
             }, ms);
-      const fail = (error: Error): void => {
+      const fail = (error: unknown): void => {
         done();
         reject(error);
       };

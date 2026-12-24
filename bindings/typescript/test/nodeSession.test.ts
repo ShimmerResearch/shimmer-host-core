@@ -28,6 +28,7 @@ import {
   NodeStorageProgress,
   PROBE_TIMEOUT_MS,
 } from "../src/neurolynq.ts";
+import { reportedErrors } from "./reportedErrors.ts";
 
 const root = new URL("../../../", import.meta.url);
 const wasm =
@@ -397,4 +398,30 @@ test("close() delivers no events", async () => {
   const seen = events.length;
   await node.close();
   assert.equal(events.length, seen);
+});
+
+test("a node session's handler that throws at every event is reported, and every request still ends", async () => {
+  const reported = reportedErrors();
+  const link = capturedGq();
+  let heard = 0;
+  const node = new NodeSession(lib, link, {
+    onEvent: () => {
+      heard++;
+      throw new Error("a node handler's own");
+    },
+    onEnded: (reason) => {
+      throw new Error(`a node's onEnded: ${reason}`);
+    },
+  });
+  await node.start();
+  for (let n = 0; n < 2; n++) {
+    const read = await Promise.race([node.readBattery(), sleep(3000).then(() => null)]);
+    assert.equal(read?.result.request, NodeRequest.READ_BATTERY);
+  }
+  assert.ok(heard > 0);
+  assert.equal(reported("a node handler's own").length, heard);
+  link.lose("unplugged");
+  await sleep(5);
+  assert.ok(link.closed);
+  assert.deepEqual(reported("a node's onEnded"), ["a node's onEnded: unplugged"]);
 });

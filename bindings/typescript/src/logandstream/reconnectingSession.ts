@@ -18,6 +18,7 @@
  * update holds the device, then opens a new `BleLink` to it, with no chooser.
  */
 
+import { callHost } from "../hostHandler.ts";
 import type { HostCore } from "../library.ts";
 import type { Link } from "../link.ts";
 import {
@@ -62,6 +63,8 @@ export interface Reconnected {
   readonly resumeError: Error | null;
 }
 
+/** What a handler throws is reported as an uncaught error, and the session, or the reconnect, carries on
+ * as if it had returned. */
 export interface ReconnectingSessionOptions extends Omit<SessionOptions, "onEnded"> {
   /** The tries' policy; the library's default if not given (`DEFAULT_RECONNECT_POLICY`). */
   policy?: ReconnectPolicy;
@@ -232,7 +235,7 @@ export class ReconnectingSession {
     if (this.closed || session !== this.current) return;
     this.current = null;
     this.before = { streaming: this.streaming, sdLogging: session.status?.sdLogging ?? false };
-    this.options.onDisconnected?.(reason);
+    callHost(() => this.options.onDisconnected?.(reason));
     if (!this.enabled) {
       this.end(reason);
       return;
@@ -260,7 +263,7 @@ export class ReconnectingSession {
           break;
         case "failed":
           if (a.timedOut) this.lastError = `try ${a.attempt} took too long, and was abandoned`;
-          this.options.onAttemptFailed?.(a.attempt, this.lastError);
+          callHost(() => this.options.onAttemptFailed?.(a.attempt, this.lastError));
           break;
         case "finished":
           this.finished(r, a.outcome);
@@ -275,7 +278,7 @@ export class ReconnectingSession {
     const t: Try = { attempt, session: null, abandoned: false };
     this.tries.set(attempt, t);
     this.attempts = Math.max(this.attempts, attempt);
-    this.options.onReconnecting?.(attempt);
+    callHost(() => this.options.onReconnecting?.(attempt));
     const run = async (): Promise<ShimmerSession> => {
       const session = new ShimmerSession(this.lib, await this.makeLink(), this.sessionOptions());
       t.session = session;
@@ -331,7 +334,7 @@ export class ReconnectingSession {
     } else if (outcome === "gaveUp") {
       const n = this.attempts;
       const reason = `gave up reconnecting after ${n} ${n === 1 ? "try" : "tries"}: ${this.lastError}`;
-      this.options.onGaveUp?.(reason);
+      callHost(() => this.options.onGaveUp?.(reason));
       this.end(reason);
     } else if (!this.closed) {
       this.endedReason = "the reconnect was cancelled";
@@ -366,14 +369,14 @@ export class ReconnectingSession {
     }
     // Lost again on the way: the next reconnect is under way, and this one is not told.
     if (session !== this.current) return;
-    this.options.onReconnected?.({ session, attempt, before, resume, resumeError });
+    callHost(() => this.options.onReconnected?.({ session, attempt, before, resume, resumeError }));
   }
 
   /** It is over without close(). */
   private end(reason: string): void {
     if (this.closed) return;
     this.endedReason = reason;
-    this.options.onEnded?.(reason);
+    callHost(() => this.options.onEnded?.(reason));
   }
 
   private schedule(): void {

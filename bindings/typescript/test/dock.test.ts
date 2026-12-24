@@ -19,6 +19,7 @@ import {
   type SerialPortLike,
 } from "../src/web.ts";
 import { DockOutcome, DockSession, NameField, srBoards } from "../src/logandstream.ts";
+import { reportedErrors } from "./reportedErrors.ts";
 import { traceUrl } from "./traceFiles.ts";
 
 const root = new URL("../../../", import.meta.url);
@@ -356,4 +357,29 @@ test("the docked device's calibrations, their warnings and the bytes its firmwar
     );
     assert.ok(s.calibrations.some((c) => c.sensor === "accel_ln" && c.own));
   });
+});
+
+test("a docked session's handler that throws at every event is reported, and every request still ends", async () => {
+  const reported = reportedErrors();
+  const fake = fakePort(await recordedUsb());
+  let heard = 0;
+  const s = new DockSession(lib, new UsbSerialLink(fake.port), {
+    onEvent: () => {
+      heard++;
+      throw new Error("a docked handler's own");
+    },
+    onEnded: (reason) => {
+      throw new Error(`a docked session's onEnded: ${reason}`);
+    },
+  });
+  const within = <T>(work: Promise<T>) => Promise.race([work, new Promise<null>((r) => setTimeout(r, 3000, null))]);
+  assert.notEqual(await within(s.start()), null);
+  assert.match(s.identity ?? "", /^Shimmer3R /);
+  for (let n = 0; n < 2; n++) assert.ok((await within(s.readBattery()))!.volts > 3);
+  assert.ok(heard > 0);
+  assert.equal(reported("a docked handler's own").length, heard);
+  fake.end();
+  await new Promise((r) => setTimeout(r, 50));
+  assert.match(reported("a docked session's onEnded").join(), /^a docked session's onEnded: .*the serial port closed/);
+  assert.equal(fake.port.readable, null, "the port is closed");
 });

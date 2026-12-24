@@ -296,6 +296,13 @@ await session.toggleLed();             // and updateSdLogConfig() likewise; read
 await session.close();
 ```
 
+What a session's `onEvent`, `onSample` or `onEnded` throws is reported as an uncaught error, and the
+session carries on as if it had returned. So it is for `DockSession`, `ReconnectingSession`,
+`NodeSession` and `SmartDockSession`, and for `updateModule`'s `onProgress` and `onStatus`. One of those
+errors ends a Node program that does not listen for them. A callback that takes what one call reads is
+that call's own: once `sdDownload`'s `onData` throws, the download is stopped and its promise rejects with
+that error, and once `factoryTest`'s `onText` does, its promise rejects when the test is over.
+
 The session also has a promise for each of these protocol calls. `writeCalibrationDump(bytes)`
 resolves with its `ConfigurationResult`, as `writeCalibration` does, and so does
 `writeConfigurationMemory(address, data)`, which puts the bytes into the configuration at that
