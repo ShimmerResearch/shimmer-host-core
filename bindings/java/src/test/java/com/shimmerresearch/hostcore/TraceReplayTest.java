@@ -1497,6 +1497,8 @@ public class TraceReplayTest {
 		VERISENSE_QUERIES.put("record_buffer_details", VerisenseSession.Query.RECORD_BUFFER_DETAILS);
 		VERISENSE_QUERIES.put("rwc_schedule", VerisenseSession.Query.RWC_SCHEDULE);
 		VERISENSE_QUERIES.put("flash_lookup_table", VerisenseSession.Query.FLASH_LOOKUP_TABLE);
+		VERISENSE_QUERIES.put("production_config", VerisenseSession.Query.PRODUCTION_CONFIG);
+		VERISENSE_QUERIES.put("operational_config", VerisenseSession.Query.OPERATIONAL_CONFIG);
 	}
 
 	/** A trace's link (C ABI 53): 0 for BLE, 1 for USB. */

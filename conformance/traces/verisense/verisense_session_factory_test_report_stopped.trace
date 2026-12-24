@@ -41,14 +41,15 @@ event	factorytestreporttext	0d0a454550524f4d092d20504153530d0a
 deadline	11340
 call	stopfactorytestreport	1440
 write	0	28050000440a0000
-deadline	4440
+write	0	150000
+deadline	61340
 call	stopfactorytestreport	1450
-deadline	4440
+deadline	61340
 call	receive	1460	4e414e44092d20504153530d0a
-deadline	4460
+deadline	61460
 call	receive	1480	480000
-deadline	4480
-call	tick	4480
+deadline	61480
+call	receive	31040	3507000200000000460f
 event	factorytestreport	3	0d0a2f2f2a2a2a2a2054455354205354415254202a2a2a2a2f2f0d0a0d0a454550524f4d092d20504153530d0a
 event	operation	factory_test_report	0	not finished: stopped by the host
 deadline	none

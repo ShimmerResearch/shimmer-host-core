@@ -8,9 +8,11 @@
 //! retry a connection), each item's doc gives the choice made. The behaviour:
 //!
 //! - **The bootstrap** (`connect`): the production configuration read, then the operational one.
-//!   An operational configuration that is not valid is taken for an erased one when the production
-//!   configuration is erased too, as it is on a unit never provisioned; otherwise the bootstrap
-//!   fails. Each read waits `REQUEST_TIMEOUT_MS`; a reply of another property fails it too.
+//!   Either can be erased (its first byte 0xFF): READY says so, and a host can write one. The
+//!   device records nothing without an operational configuration. One that is neither valid nor
+//!   erased fails the bootstrap, unless the production configuration is erased too, as it is on a
+//!   unit never provisioned. Each read waits `REQUEST_TIMEOUT_MS`; a reply of another property
+//!   fails it too.
 //!   `ConnectRetry` says whether the host tries again.
 //! - **Streaming**: the start waits `SENSORS_START_TIMEOUT_MS` for its ACK, which the firmware
 //!   sends once the sensors are up. The stop does not: at a high rate its ACK can be lost, or
@@ -43,8 +45,9 @@
 //!
 //! - **The debug commands** (`debug_command`, a `DebugCommand`): each written, then its ACK
 //!   waited for `REQUEST_TIMEOUT_MS`, or for the two that are answered, the reply: the payload
-//!   CRC check's bank indexes, and the test lookup table. The logged data's erase is ACKed once
-//!   it is done, and waited for `ERASE_LOGGED_DATA_TIMEOUT_MS`. A NACK ends it refused, saying
+//!   CRC check's bank indexes, waited for `PAYLOAD_CRC_CHECK_TIMEOUT_MS`, and the test lookup
+//!   table. The logged data's erase is ACKed once it is done, and waited for
+//!   `ERASE_LOGGED_DATA_TIMEOUT_MS`. A NACK ends it refused, saying
 //!   what the firmware refuses it for. The system reset is complete on its ACK: the device resets
 //!   when the link next closes. An erased configuration is erased here too.
 //!
@@ -53,7 +56,8 @@
 //!   text, however the link cuts it, until the end of its `TEST END` line. It is given up when
 //!   the link has been quiet for the quiet period, counted from the last bytes received, never
 //!   from the start; the device is then told to stop (test mode 0x00), and what it still sends is
-//!   swallowed before the result is given.
+//!   swallowed until it is free again, which can take it half a minute, before the result is
+//!   given.
 //!
 //!   A host stops a report itself with `stop_factory_test_report`, which ends the same way.
 //!
@@ -98,7 +102,7 @@ use super::operational_config::{
 use super::payloads::{
     is_passkey, parse_event_log, payload_crc_error_bank_indexes, BleLinkParameters,
     MemoryLookupTable, PendingEvents, ProductionConfig, RecordBufferDetails, RwcSchedule,
-    StatusPayload, TimePayload, VALID_CONFIG_BYTE,
+    StatusPayload, TimePayload, ERASED_CONFIG_BYTE, VALID_CONFIG_BYTE,
 };
 use super::ppg_led_test::{self, PpgLedTestFailure};
 use super::throughput_test::{self, Throughput, ThroughputRun};
@@ -120,6 +124,9 @@ pub const CALIBRATION_READ_TIMEOUT_MS: u64 = 8000;
 /// How long the logged data's erase waits for its ACK, which the firmware sends once every block
 /// is erased (main.c, taskDebugMode): 4096 of them on the 4 Gbit flash.
 pub const ERASE_LOGGED_DATA_TIMEOUT_MS: u64 = 60_000;
+/// How long the payload CRC check waits for its answer: the device reads every logged payload back
+/// from its flash first, so the more it holds the longer it takes.
+pub const PAYLOAD_CRC_CHECK_TIMEOUT_MS: u64 = 60_000;
 /// How long the flash's lookup table waits for its reply: up to 50 KB of it, over BLE.
 pub const LOOKUP_TABLE_TIMEOUT_MS: u64 = 30_000;
 /// How long a single hardware test waits for its answer, sent once the test is over.
@@ -258,6 +265,9 @@ pub enum DebugCommand {
     /// `message::write_erase_logged_data`: **erases all the logged data**, for good. ACKed once
     /// it is done.
     EraseLoggedData,
+    /// `message::write_retire_flash_block`: the block of the flash that holds this bank taken out
+    /// of use, **what is logged in it erased**, for good.
+    RetireFlashBlock { bank_index: u16 },
 }
 
 impl DebugCommand {
@@ -284,6 +294,9 @@ impl DebugCommand {
             DebugCommand::EraseProductionConfig => message::write_erase_production_configuration(),
             DebugCommand::ClearPendingEvents => message::write_clear_pending_events(),
             DebugCommand::EraseLoggedData => message::write_erase_logged_data(),
+            DebugCommand::RetireFlashBlock { bank_index } => {
+                message::write_retire_flash_block(bank_index)
+            }
         }
     }
 
@@ -291,6 +304,7 @@ impl DebugCommand {
     pub fn timeout_ms(self) -> u64 {
         match self {
             DebugCommand::EraseLoggedData => ERASE_LOGGED_DATA_TIMEOUT_MS,
+            DebugCommand::CheckPayloadCrcErrors => PAYLOAD_CRC_CHECK_TIMEOUT_MS,
             _ => REQUEST_TIMEOUT_MS,
         }
     }
@@ -321,6 +335,7 @@ impl DebugCommand {
             DebugCommand::EraseProductionConfig => "erase_production_config",
             DebugCommand::ClearPendingEvents => "clear_pending_events",
             DebugCommand::EraseLoggedData => "erase_logged_data",
+            DebugCommand::RetireFlashBlock { .. } => "retire_flash_block",
         }
     }
 
@@ -346,6 +361,9 @@ impl DebugCommand {
             }
             DebugCommand::ClearPendingEvents => "the pending events cleared",
             DebugCommand::EraseLoggedData => "all the logged data erased",
+            DebugCommand::RetireFlashBlock { .. } => {
+                "the flash block taken out of use, and what was logged in it erased"
+            }
             _ => "done",
         }
     }
@@ -360,6 +378,9 @@ impl DebugCommand {
             | DebugCommand::EraseShortTermFlash1
             | DebugCommand::EraseShortTermFlash2 => "the firmware does not run it",
             DebugCommand::LoadTestLookupTable => "firmware built without the test lookup table",
+            DebugCommand::RetireFlashBlock { .. } => {
+                "the flash has no such bank, or the block could not be marked"
+            }
             _ => "firmware without it",
         }
     }
@@ -471,6 +492,12 @@ pub enum Query {
     /// The flash's banks and what each holds (`message::read_flash_lookup_table`), waited for
     /// `LOOKUP_TABLE_TIMEOUT_MS`.
     FlashLookupTable,
+    /// The production configuration, read again (`message::read_production_config`): the session's
+    /// own (`VerisenseSession::production`) is then this one.
+    ProductionConfig,
+    /// The operational configuration, read again (`message::read_operational_config`): the
+    /// session's own (`VerisenseSession::operational`) is then this one.
+    OperationalConfig,
 }
 
 impl Query {
@@ -488,6 +515,8 @@ impl Query {
             Query::RecordBufferDetails => "record_buffer_details",
             Query::RwcSchedule => "rwc_schedule",
             Query::FlashLookupTable => "flash_lookup_table",
+            Query::ProductionConfig => "production_config",
+            Query::OperationalConfig => "operational_config",
         }
     }
 
@@ -514,6 +543,8 @@ impl Query {
             Query::RecordBufferDetails => Ok(message::read_record_buffer_details()),
             Query::RwcSchedule => Ok(message::read_rwc_schedule()),
             Query::FlashLookupTable => Ok(message::read_flash_lookup_table()),
+            Query::ProductionConfig => Ok(message::read_production_config()),
+            Query::OperationalConfig => Ok(message::read_operational_config()),
         }
     }
 
@@ -530,6 +561,8 @@ impl Query {
             | Query::RecordBufferDetails
             | Query::RwcSchedule
             | Query::FlashLookupTable => Property::FwDebug,
+            Query::ProductionConfig => Property::ConfigProd,
+            Query::OperationalConfig => Property::ConfigOper,
         }
     }
 
@@ -1010,7 +1043,8 @@ impl VerisenseSession {
     }
 
     /// Stops the factory test report under way: the device told to stop, what it still sends
-    /// swallowed, then the report as far as it came and its result, not complete. Nothing is done
+    /// swallowed, then the report as far as it came and its result, not complete. The device ends
+    /// the group of tests it is in first, half a minute for the flash's. Nothing is done
     /// where no report is under way, or one is already being stopped, as a report can end of
     /// itself just before a host stops it.
     pub fn stop_factory_test_report(&mut self, now: u64) -> Output {
@@ -1268,6 +1302,35 @@ impl VerisenseSession {
         self.deadline = Some(now + REQUEST_TIMEOUT_MS);
     }
 
+    /// The production configuration a device sent, kept. Erased is its first byte 0xFF, as on a
+    /// unit never provisioned, and is no error; one that cannot be read is, and is not kept.
+    fn take_production(&mut self, payload: &[u8]) -> Result<(), String> {
+        self.production_erased = erased(payload);
+        self.production = None;
+        match ProductionConfig::parse(payload) {
+            Ok(p) => {
+                self.firmware = Some(p.firmware);
+                self.production = Some(p);
+                Ok(())
+            }
+            Err(_) if self.production_erased => Ok(()),
+            Err(why) => Err(why.to_string()),
+        }
+    }
+
+    /// The operational configuration a device sent, kept. Erased is its first byte 0xFF, and is no
+    /// error: the device runs without one, recording nothing, until one is written. Any other
+    /// first byte but 0x5A is a configuration that is not valid, and is not kept.
+    fn take_operational(&mut self, payload: Vec<u8>) -> Result<(), String> {
+        let valid = payload.first() == Some(&VALID_CONFIG_BYTE);
+        let known = valid || payload.first() == Some(&ERASED_CONFIG_BYTE);
+        self.operational = valid.then_some(payload);
+        match known {
+            true => Ok(()),
+            false => Err("operational configuration is not valid".into()),
+        }
+    }
+
     fn on_message(&mut self, m: Message, now: u64, out: &mut Output) {
         if self.transfer.is_some() && m.property() == Some(Property::Data) {
             self.on_data(m, now, out);
@@ -1307,23 +1370,12 @@ impl VerisenseSession {
         match awaiting {
             Awaiting::Production | Awaiting::VersionFor(..) if m.header == PRODUCTION => {
                 self.deadline = None;
-                // Erased: its first byte 0xFF, as a unit never provisioned. Not read (too short, or
-                // not valid): no version known, to be read again before a write that needs one.
-                self.production_erased = m.payload.first().is_none_or(|&b| b == 0xFF);
-                match ProductionConfig::parse(&m.payload) {
-                    Ok(p) => {
-                        self.firmware = Some(p.firmware);
-                        self.production = Some(p);
-                    }
-                    Err(why) => {
-                        self.firmware = None;
-                        self.production = None;
-                        if !self.production_erased {
-                            let what =
-                                format!("the production configuration could not be read: {}", why);
-                            discard(out, what);
-                        }
-                    }
+                // Not read (too short, or not valid): no version known, to be read again before a
+                // write that needs one.
+                self.firmware = None;
+                if let Err(why) = self.take_production(&m.payload) {
+                    let what = format!("the production configuration could not be read: {}", why);
+                    discard(out, what);
                 }
                 match awaiting {
                     Awaiting::VersionFor(bytes, notes) => {
@@ -1340,15 +1392,12 @@ impl VerisenseSession {
             }
             Awaiting::Operational if m.header == OPERATIONAL => {
                 self.deadline = None;
-                if m.payload.first() == Some(&VALID_CONFIG_BYTE) {
-                    self.operational = Some(m.payload);
-                } else if self.production_erased {
-                    // A unit never provisioned: its operational configuration is erased too.
-                    self.operational = None;
-                } else {
-                    let why = "the device's operational configuration is not valid".to_string();
-                    self.fail(Cause::Refused, why, out);
-                    return;
+                if let Err(why) = self.take_operational(m.payload) {
+                    // A unit never provisioned has no configuration of either kind.
+                    if !self.production_erased {
+                        self.fail(Cause::Refused, format!("the device's {}", why), out);
+                        return;
+                    }
                 }
                 self.set_state(State::Ready, out);
                 out.events.push(Event::Ready {
@@ -1502,7 +1551,12 @@ impl VerisenseSession {
             }
             Awaiting::Query(query) if m.header == query.reply() => {
                 self.deadline = None;
-                query_answered(query, m.payload, out);
+                let kept = match query {
+                    Query::ProductionConfig => self.take_production(&m.payload),
+                    Query::OperationalConfig => self.take_operational(m.payload.clone()),
+                    _ => Ok(()),
+                };
+                query_answered(query, m.payload, kept, out);
             }
             Awaiting::Query(query) if nack && m.property() == Some(query.property()) => {
                 self.deadline = None;
@@ -1672,7 +1726,8 @@ impl VerisenseSession {
     }
 
     /// A factory test report given up: the device told to stop (TEST_EXIT, which it does not
-    /// answer), and what it still sends swallowed before the result is given.
+    /// answer) and asked for its clock, whose reply says it has, and what it still sends swallowed
+    /// before the result is given.
     fn stop_report(
         &mut self,
         outcome: FactoryTestOutcome,
@@ -1684,6 +1739,7 @@ impl VerisenseSession {
             return;
         };
         out.writes.push(plain(run.stop.clone()));
+        out.writes.push(plain(message::read_time()));
         run.drain(outcome, message, now);
         self.deadline = run.deadline();
     }
@@ -2154,12 +2210,31 @@ fn query_result(
     });
 }
 
+/// Whether a production configuration a device sent is an erased one: its first byte 0xFF.
+fn erased(payload: &[u8]) -> bool {
+    payload.first().is_none_or(|&b| b == ERASED_CONFIG_BYTE)
+}
+
 /// A query's reply: complete when its payload reads as what was asked for, the result saying what
-/// it read; the payload given either way.
-fn query_answered(query: Query, payload: Vec<u8>, out: &mut Output) {
-    let read = match query {
+/// it read; the payload given either way. `kept` is why the session could not keep a configuration
+/// it asked for again.
+fn query_answered(query: Query, payload: Vec<u8>, kept: Result<(), String>, out: &mut Output) {
+    let read = kept.and_then(|()| query_message(query, &payload));
+    let payload = (!matches!(query, Query::SetTime(_))).then_some(payload);
+    match read {
+        Ok(message) => query_result(query, true, payload, message, out),
+        Err(why) => {
+            let why = format!("the reply could not be read: {}", why);
+            query_result(query, false, payload, why, out)
+        }
+    }
+}
+
+/// What a query's reply says, or why it cannot be read.
+fn query_message(query: Query, payload: &[u8]) -> Result<String, String> {
+    match query {
         Query::SetTime(_) => Ok("the clock set".to_string()),
-        Query::Status | Query::Status2 => StatusPayload::parse(&payload).map(|s| {
+        Query::Status | Query::Status2 => StatusPayload::parse(payload).map(|s| {
             let when = if query == Query::Status2 {
                 "measured afresh"
             } else {
@@ -2170,17 +2245,17 @@ fn query_answered(query: Query, payload: Vec<u8>, out: &mut Output) {
                 s.battery_level_millivolts, s.battery_percentage, when
             )
         }),
-        Query::Time => TimePayload::parse(&payload).map(|t| {
+        Query::Time => TimePayload::parse(payload).map(|t| {
             format!(
                 "the clock read: {} minutes and {} ticks since 1970",
                 t.minutes, t.ticks
             )
         }),
         Query::BleLinkParameters | Query::BleLinkOptimisation => {
-            BleLinkParameters::parse(&payload).map(|p| ble_link_message(query, &p))
+            BleLinkParameters::parse(payload).map(|p| ble_link_message(query, &p))
         }
         Query::PendingEvents => {
-            let pending = PendingEvents::parse(&payload);
+            let pending = PendingEvents::parse(payload);
             let names: Vec<&str> = [
                 (pending.status, "status"),
                 (pending.data, "data"),
@@ -2196,27 +2271,30 @@ fn query_answered(query: Query, payload: Vec<u8>, out: &mut Output) {
                 format!("pending: {}", names.join(", "))
             })
         }
-        Query::EventLog => parse_event_log(&payload).map(|entries| {
+        Query::EventLog => parse_event_log(payload).map(|entries| {
             format!(
                 "the event log read, and emptied on the device: {} entries",
                 entries.len()
             )
         }),
-        Query::RecordBufferDetails => RecordBufferDetails::parse(&payload)
+        Query::RecordBufferDetails => RecordBufferDetails::parse(payload)
             .map(|buffers| format!("the record buffers read: {}", buffers.len())),
         Query::RwcSchedule => {
-            RwcSchedule::parse(&payload).map(|_| "the wake-up schedule read".to_string())
+            RwcSchedule::parse(payload).map(|_| "the wake-up schedule read".to_string())
         }
-        Query::FlashLookupTable => MemoryLookupTable::parse(&payload)
+        Query::FlashLookupTable => MemoryLookupTable::parse(payload)
             .map(|t| format!("the lookup table read: {} banks", t.banks.len())),
-    };
-    let payload = (!matches!(query, Query::SetTime(_))).then_some(payload);
-    match read {
-        Ok(message) => query_result(query, true, payload, message, out),
-        Err(why) => {
-            let why = format!("the reply could not be read: {}", why);
-            query_result(query, false, payload, why, out)
-        }
+        Query::ProductionConfig => Ok(configuration_message("production", payload)),
+        Query::OperationalConfig => Ok(configuration_message("operational", payload)),
+    }
+}
+
+/// What the read of a configuration, "production" or "operational", found.
+fn configuration_message(which: &str, payload: &[u8]) -> String {
+    if erased(payload) {
+        format!("the device has no {} configuration: it is erased", which)
+    } else {
+        format!("the {} configuration read", which)
     }
 }
 

@@ -37,6 +37,7 @@ private func readySession() throws -> VerisenseSession {
         #expect(VerisenseQuery.allCases.map(\.name) == [
             "status", "status2", "time", "set_time", "ble_link_parameters", "ble_link_optimisation",
             "pending_events", "event_log", "record_buffer_details", "rwc_schedule", "flash_lookup_table",  // C ABI 53
+            "production_config", "operational_config",
         ])
         for query in VerisenseQuery.allCases {
             #expect(query.rawValue == defined("SHIMMER_VERISENSE_QUERY_\(query.name.uppercased())"))

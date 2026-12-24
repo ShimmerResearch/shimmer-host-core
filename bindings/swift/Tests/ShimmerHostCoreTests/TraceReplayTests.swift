@@ -1016,6 +1016,7 @@ let verisenseQueries: [String: VerisenseQuery] = [
     "ble_link_parameters": .bleLinkParameters, "ble_link_optimisation": .bleLinkOptimisation,
     "pending_events": .pendingEvents, "event_log": .eventLog, "record_buffer_details": .recordBufferDetails,
     "rwc_schedule": .rwcSchedule, "flash_lookup_table": .flashLookupTable,
+    "production_config": .productionConfig, "operational_config": .operationalConfig,
 ]
 
 /// The link a session runs over (C ABI 53), by the traces' numbers.

@@ -386,6 +386,23 @@ describe("a Verisense's firmware update", { concurrency: true }, () => {
     assert.deepEqual([outcome.complete, outcome.transient, outcome.message], [false, false, why]);
   });
 
+  test("a package whose manifest names more than an application is refused, whatever the two files are", async () => {
+    const files = { bin_file: "a.bin", dat_file: "a.dat" };
+    const refusal = (parts: unknown) => verisensePackageRefusal(lib, { ...PACKAGE, manifest: { manifest: parts } });
+    assert.equal(refusal({ application: files }), null);
+    assert.equal(refusal({ application: files, dfu_version: 0.5 }), null);
+    assert.match(refusal({ application: files, softdevice_bootloader: files }) ?? "", /more than an application \(softdevice_bootloader\)/);
+    assert.match(refusal({ application: files, bootloader: files, softdevice: files }) ?? "", /\(bootloader, softdevice\)/);
+    assert.match(refusal({ dfu_version: 0.5 }) ?? "", /holds no application/);
+    for (const manifest of [null, "text", {}, { manifest: null }]) {
+      assert.match(verisensePackageRefusal(lib, { ...PACKAGE, manifest }) ?? "", /not a DFU package's/);
+    }
+    const combined = { ...PACKAGE, manifest: { manifest: { application: files, bootloader: files } } };
+    const outcome = await updateVerisenseFirmware(lib, () => assert.fail("no link is made"), combined);
+    assert.deepEqual([outcome.complete, outcome.transient], [false, false]);
+    assert.match(outcome.message, /more than an application/);
+  });
+
   test("an application's USB port is refused, unopened", async () => {
     const { port, seen } = usbPort(new Bootloader(PACKAGE.image.length), 0x520f);
     const link = () => new VerisenseBootloaderUsbLink(port);

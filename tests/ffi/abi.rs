@@ -4475,7 +4475,7 @@ fn a_verisense_sessions_query_refuses_what_it_cannot_take() {
             SHIMMER_ERROR_ARGUMENT
         );
         let s = shimmer_host_core_verisense_session_new();
-        for query in [11, u32::MAX] {
+        for query in [13, u32::MAX] {
             assert_eq!(
                 shimmer_host_core_verisense_session_query(s, query, 0, 0),
                 SHIMMER_ERROR_ARGUMENT
@@ -6052,7 +6052,7 @@ const VERISENSE_OPERATIONS: [&str; 11] = [
     "upload_hub_firmware",
 ];
 /// A session's queries by their codes, as the traces name them (ABI 51).
-const VERISENSE_QUERIES: [&str; 11] = [
+const VERISENSE_QUERIES: [&str; 13] = [
     "status",
     "status2",
     "time",
@@ -6064,6 +6064,8 @@ const VERISENSE_QUERIES: [&str; 11] = [
     "record_buffer_details",
     "rwc_schedule",
     "flash_lookup_table",
+    "production_config",
+    "operational_config",
 ];
 /// Why the PPG LED test did not pass, by its code, as the traces name it.
 const PPG_LED_TEST_FAILURES: [&str; 4] = ["ppg-comms", "not-supported", "no-response", "unknown"];
@@ -6086,6 +6088,7 @@ fn debug_command_name(code: i32) -> &'static str {
         SHIMMER_VERISENSE_DEBUG_SYSTEM_RESET => "system_reset",
         SHIMMER_VERISENSE_DEBUG_IC_POWER_CONSUMPTION_TEST => "ic_power_consumption_test",
         SHIMMER_VERISENSE_DEBUG_DELETE_ALL_BONDS => "delete_all_bonds",
+        SHIMMER_VERISENSE_DEBUG_RETIRE_FLASH_BLOCK => "retire_flash_block",
         other => panic!("no debug command {}", other),
     }
 }
@@ -7435,7 +7438,7 @@ fn a_verisense_sessions_service_calls_refuse_what_they_cannot_take() {
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("include/shimmer_host_core.h"),
     )
     .unwrap();
-    let codes: [(&str, i32); 28] = [
+    let codes: [(&str, i32); 31] = [
         ("SHIMMER_EVENT_VERISENSE_THROUGHPUT", 63),
         ("SHIMMER_EVENT_VERISENSE_HUB_FIRMWARE_PROGRESS", 64),
         ("SHIMMER_EVENT_VERISENSE_HUB_FIRMWARE_VERSION", 65),
@@ -7451,6 +7454,8 @@ fn a_verisense_sessions_service_calls_refuse_what_they_cannot_take() {
         ("SHIMMER_VERISENSE_QUERY_RECORD_BUFFER_DETAILS", 8),
         ("SHIMMER_VERISENSE_QUERY_RWC_SCHEDULE", 9),
         ("SHIMMER_VERISENSE_QUERY_FLASH_LOOKUP_TABLE", 10),
+        ("SHIMMER_VERISENSE_QUERY_PRODUCTION_CONFIG", 11),
+        ("SHIMMER_VERISENSE_QUERY_OPERATIONAL_CONFIG", 12),
         (
             "SHIMMER_VERISENSE_DEBUG_ERASE_OPERATIONAL_CONFIG",
             SHIMMER_VERISENSE_DEBUG_ERASE_OPERATIONAL_CONFIG,
@@ -7466,6 +7471,10 @@ fn a_verisense_sessions_service_calls_refuse_what_they_cannot_take() {
         (
             "SHIMMER_VERISENSE_DEBUG_ERASE_LOGGED_DATA",
             SHIMMER_VERISENSE_DEBUG_ERASE_LOGGED_DATA,
+        ),
+        (
+            "SHIMMER_VERISENSE_DEBUG_RETIRE_FLASH_BLOCK",
+            SHIMMER_VERISENSE_DEBUG_RETIRE_FLASH_BLOCK,
         ),
         (
             "SHIMMER_VERISENSE_HARDWARE_TEST_SHORT_TERM_FLASH_1",

@@ -1228,6 +1228,8 @@ const QUERIES = [
   "record_buffer_details",
   "rwc_schedule",
   "flash_lookup_table",
+  "production_config",
+  "operational_config",
 ];
 
 /** A trace's debug command request bytes as the call's arguments: the debug mode after the header

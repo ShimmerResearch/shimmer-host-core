@@ -1479,10 +1479,11 @@
  *   VERISENSE_READY: the bootstrap read the production configuration, then the operational one.
  *     verisense_session_production_field_* then give the production configuration's fields, read
  *     as verisense_parse_payload reads one (none where it is erased), and
- *     verisense_session_operational its operational configuration (none where it is erased: a
- *     unit never provisioned has both erased). An operational configuration not valid on a unit
- *     provisioned, a read unanswered for 3 s, a reply of another property, or the link lost, fails
- *     the bootstrap (an ERROR whose cause a ShimmerVerisenseConnectRetry weighs).
+ *     verisense_session_operational its operational configuration (none where it is erased: the
+ *     device records nothing until one is written). A unit never provisioned has both erased. An
+ *     operational configuration neither valid nor erased on a unit provisioned, a read unanswered
+ *     for 3 s, a reply of another property, or the link lost, fails the bootstrap (an ERROR whose
+ *     cause a ShimmerVerisenseConnectRetry weighs). Before ABI 53 an erased one failed it too.
  *   VERISENSE_RESULT [request, complete] and its text: the end of verisense_session_start_streaming
  *     (from READY; its ACK makes it STREAMING, none within 3 s is not complete),
  *     verisense_session_stop_streaming (written with response, READY at once, its ACK not waited
@@ -1619,8 +1620,11 @@
  *     (SHIMMER_VERISENSE_REPORT_QUIET_MS unless the host has another; at least
  *     SHIMMER_VERISENSE_REPORT_QUIET_MIN_MS), counted from the last bytes received, never from the
  *     start, so a long report that keeps printing runs to its end: the device is then told to stop
- *     (test mode 0x00), and what it still sends is swallowed until its TEST END line or 3 s of
- *     quiet before the result, INCOMPLETE. A NACK ends it REFUSED (the firmware runs no test while
+ *     (test mode 0x00), and what it still sends is swallowed before the result, INCOMPLETE. That
+ *     can take half a minute, as the device ends the group of tests it is in first, over BLE with
+ *     nothing more said: a read of its clock is written with the stop, and its reply says that the
+ *     device is free (ABI 53; 3 s of quiet did before). A device silent for 60 s is not waited for
+ *     any longer. A NACK ends it REFUSED (the firmware runs no test while
  *     a sensor records or streams); a start never ACKed is stopped all the same, UNANSWERED; the
  *     link lost ends it LINK_LOST with what came, and no stop.
  * Another call while one runs, or one out of READY, fails the session, as any call out of place
@@ -1629,9 +1633,9 @@
  * A Verisense session's operations for production and service (ABI 53). Operations as those of ABI
  * 23 are, for a bench or a service tool:
  *   verisense_session_stop_factory_test_report stops the report under way: the device told to stop,
- *     then, once it is quiet, the report as far as it came (INCOMPLETE) and the result, not
- *     complete. It does nothing where no report is under way, as one can end of itself just before
- *     a host stops it.
+ *     then, once it is free again (which can take it half a minute, as above), the report as far as
+ *     it came (INCOMPLETE) and the result, not complete. It does nothing where no report is under
+ *     way, as one can end of itself just before a host stops it.
  *   verisense_session_write_production_config writes the production configuration, 11 to 56 bytes,
  *     its ACK waited for 3 s; the device then resets when the link next closes, and reports its own
  *     firmware version whatever is written. verisense_build_production_config builds one from its
@@ -1642,8 +1646,10 @@
  *     SHIMMER_VERISENSE_HARDWARE_TEST_*, for the board whose hardware version is given, the
  *     device's own: complete if it passed, answered once the test is over and waited for 30 s. A
  *     NACK is a failure or a refusal, which the firmware answers alike while a sensor records or
- *     streams. LONG_TERM_FLASH, and so ALL, erases a block of the logged data. The factory test
- *     report tests more, and says what it found.
+ *     streams. LONG_TERM_FLASH, and so ALL, erases a block of the logged data. A test of a part the
+ *     board does not have can restart the device, and firmware v2.01.006 can stop answering at any
+ *     of them for 5 minutes (docs/VERISENSE.md). The factory test report tests more, and says what
+ *     it found.
  *   verisense_session_enter_dfu_mode asks the device to take a firmware update, over the
  *     SHIMMER_VERISENSE_LINK_* the session runs on: complete on its ACK. Over BLE its DFU service
  *     is there from the next connection; over USB it restarts in its bootloader about 300 ms later,
@@ -1686,7 +1692,10 @@
  *     the device; RECORD_BUFFER_DETAILS (PAYLOAD_RECORD_BUFFER_DETAILS); RWC_SCHEDULE
  *     (PAYLOAD_RWC_SCHEDULE) the clock and the wake-ups scheduled on it; and FLASH_LOOKUP_TABLE
  *     (PAYLOAD_FLASH_LOOKUP_TABLE) the flash's banks and what each holds, up to 50 KB, waited for
- *     30 s.
+ *     30 s. And the two configurations read again, as after an erase or a write:
+ *     PRODUCTION_CONFIG (PAYLOAD_PRODUCTION_CONFIG) and OPERATIONAL_CONFIG (its payload the
+ *     configuration's bytes), which verisense_session_production_field_* and
+ *     verisense_session_operational then give. One that is erased is complete, its text saying so.
  * One not sent, refused (a NACK) or unanswered is not complete, its text saying which; the session
  * goes on. Like an operation, a query out of READY or while another call runs fails it.
  *
@@ -3580,11 +3589,12 @@ int32_t shimmer_host_core_logandstream_sd_session_audio_mode(ShimmerLogAndStream
 #define SHIMMER_VERISENSE_DEBUG_ERASE_LOGGED_DATA 0x0A        /* ABI 53: all of it, for good; waited for 60 s */
 #define SHIMMER_VERISENSE_DEBUG_LOAD_TEST_LOOKUP_TABLE 0x0C   /* erases the logged data; answered */
 #define SHIMMER_VERISENSE_DEBUG_LED_TEST 0x0D                 /* arg0: the status LED, 0xFF all off */
-#define SHIMMER_VERISENSE_DEBUG_CHECK_PAYLOAD_CRC_ERRORS 0x0F /* answered */
+#define SHIMMER_VERISENSE_DEBUG_CHECK_PAYLOAD_CRC_ERRORS 0x0F /* answered; waited for 60 s */
 #define SHIMMER_VERISENSE_DEBUG_POWER_PROFILER 0x11           /* run once the link closes */
 #define SHIMMER_VERISENSE_DEBUG_SYSTEM_RESET 0x13             /* made when the link next closes */
 #define SHIMMER_VERISENSE_DEBUG_IC_POWER_CONSUMPTION_TEST 0x14 /* arg0: loops; arg1: stage interval, ms */
 #define SHIMMER_VERISENSE_DEBUG_DELETE_ALL_BONDS 0x15         /* every bonded host must pair again */
+#define SHIMMER_VERISENSE_DEBUG_RETIRE_FLASH_BLOCK 0x19 /* ABI 53: arg0: a bank; its block erased, and never used again */
 #define SHIMMER_VERISENSE_PAYLOAD_CRC_CHECK_MOST 4 /* the most bank indexes the check's reply holds */
 #define SHIMMER_VERISENSE_REPORT_QUIET_MS 120000   /* the factory test report's quiet period by default */
 #define SHIMMER_VERISENSE_REPORT_QUIET_MIN_MS 1000 /* and the shortest it takes */
@@ -3601,7 +3611,7 @@ int32_t shimmer_host_core_verisense_session_max86xxx_led_test(ShimmerVerisenseSe
                                                                  uint32_t start,
                                                                  uint64_t monotonic_ms);
 /* ABI 23. command: a SHIMMER_VERISENSE_DEBUG_*; arg0 and arg1 as it says (0 to 255 for the LED,
-   0 to 65535 each for the power-consumption test), else ignored. SHIMMER_ERROR_ARGUMENT for
+   0 to 65535 each for the power-consumption test and a bank), else ignored. SHIMMER_ERROR_ARGUMENT for
    another code or an argument out of range */
 int32_t shimmer_host_core_verisense_session_debug_command(ShimmerVerisenseSession *session,
                                                              uint32_t command, uint32_t arg0,
@@ -3674,6 +3684,8 @@ int32_t shimmer_host_core_verisense_session_upload_hub_firmware(ShimmerVerisense
 #define SHIMMER_VERISENSE_QUERY_RECORD_BUFFER_DETAILS 8
 #define SHIMMER_VERISENSE_QUERY_RWC_SCHEDULE 9
 #define SHIMMER_VERISENSE_QUERY_FLASH_LOOKUP_TABLE 10 /* up to 50 KB, waited for 30 s */
+#define SHIMMER_VERISENSE_QUERY_PRODUCTION_CONFIG 11  /* read again, the session's own then this one */
+#define SHIMMER_VERISENSE_QUERY_OPERATIONAL_CONFIG 12 /* as the production one; its bytes the payload */
 
 /* ABI 51. From READY, ending with one VERISENSE_QUERY_RESULT. query: a SHIMMER_VERISENSE_QUERY_*;
    time_ms: what SET_TIME sets, milliseconds since 1970, else ignored. SHIMMER_ERROR_ARGUMENT for

@@ -412,9 +412,10 @@ SR61-5-0 reports and a capture), reports built from its source, and malformed on
 `verisense::session` drives a Verisense on one link, as `LogAndStreamProtocol` drives a Shimmer3:
 the host calls in with the time, and takes writes and events out.
 
-- **The bootstrap** reads the production configuration, then the operational one. An operational
-  configuration that is not valid is taken for an erased one only when the production
-  configuration is erased too (a unit never provisioned). `ConnectRetry` retries a connection
+- **The bootstrap** reads the production configuration, then the operational one. Either can be
+  erased (its first byte 0xFF): the session is READY without it, and a host can write one. A device
+  with no operational configuration runs, and records nothing. One that is neither valid (0x5A) nor
+  erased fails the bootstrap, unless the production configuration is erased too. `ConnectRetry` retries a connection
   twice after a timeout, a lost link or an unexpected reply, and never once the host has
   disconnected mid-attempt.
 - **Streaming:** the start waits up to 10 s for its ACK, which the firmware sends once the sensors
@@ -460,9 +461,13 @@ not sent.
 - **Given up** when the link has been quiet for the quiet period (120 s unless the host gives
   another, at least 1 s). The period counts from the last bytes received, never from the start, so
   a long report that keeps printing is not cut off. The device is then told to stop (test mode 0x00,
-  TEST_EXIT, which the firmware acts on as it is received and does not answer). What it still
-  sends (over USB, its closing lines) is swallowed until its `TEST END` line or 3 s of quiet, and
-  only then is the result given, incomplete, with the report as far as it came.
+  TEST_EXIT, which the firmware acts on as it is received and does not answer). It ends the group
+  of tests it is in first: on a unit whose flash is empty the flash's takes 35 s, the first 4 of
+  them silent, and over BLE nothing more is printed at all. So a read of the clock is written with
+  the stop: the device answers it from its main loop, once the suite is over. What comes before the
+  reply (over USB, the rest of the group and the closing lines) is swallowed, and only then is the
+  result given, incomplete, with the report as far as it came. With no reply, it is given 3 s after
+  the `TEST END` line, or once the device has been silent for 60 s.
 - **A NACK** ends it refused, nothing to stop: the firmware runs no test while a sensor is
   recording or streaming.
 - **A start never ACKed** is stopped all the same, the ACK perhaps what was lost.
@@ -475,7 +480,9 @@ comes, the report whole with its outcome, and the result.
 
 *Added in C ABI 23, in every binding. Tests: `tests/verisense/factory_test_run.rs` drives it
 against the firmware's replies and reports cut at every byte, and writes three session traces
-(`verisense_session_factory_test_report*`) every binding replays. Not yet run on a device.*
+(`verisense_session_factory_test_report*`) every binding replays. Stopped 3 s in on an SR61-6, over USB
+with firmware v2.01.006 and over BLE with v2.02.000: the result came 35 s after the stop each time,
+and the device answered the next request at once.*
 
 ### The queries
 
@@ -493,7 +500,9 @@ BLE link. The firmware is the reference (asm_payload_parse.c, VERISENSE_COMMUNIC
   - the event log, which reading empties on the device;
   - the record buffers' state;
   - the clock, and the wake-ups scheduled on it;
-  - the flash lookup table, up to 50 KB, waited for 30 s.
+  - the flash lookup table, up to 50 KB, waited for 30 s;
+  - either configuration, read again: the session's own is then this one. One that is erased is a
+    complete answer, its message saying so.
 
 A NACK of the query's property refuses it. Its end is one `QueryResult` in `Output::queries`,
 apart from the operations. It is complete when the reply reads as what was asked (`payloads`'
@@ -565,7 +574,7 @@ without one, and when it does not know the test. So the board decides what a NAC
 | 0x13 | the system reset | ACK at once; the reset made when the link next closes |
 | 0x14 | the ICs' power-consumption test, with its loops and stage interval | ACK |
 | 0x15 | every BLE bond deleted | ACK; refused while a DFU request is pending |
-| 0x0F | the payload CRC check | the bank indexes that fail, at most 4 (the firmware's limit, so a full list may leave some out) |
+| 0x0F | the payload CRC check, waited for 60 s, as the device reads every payload back first | the bank indexes that fail, at most 4 (the firmware's limit, so a full list may leave some out) |
 | 0x0C | the test lookup table, which erases the logged data | an answer; run only by firmware built with the table |
 | 0x07 | the operational configuration's erase: the device records nothing until one is written | ACK |
 | 0x08 | the production configuration's erase: the unit has no ID, name or passkey until one is written. It resets when the link closes | ACK |
@@ -608,6 +617,10 @@ change or erase what the unit holds, so a host asks its user first.
   - **The long-term flash's test, and so `All`, erases a block of the logged data.**
   - A NACK is a failure or a refusal: the firmware answers the two alike, and refuses while a sensor
     records or streams.
+  - **Ask only for the parts the board has.** Test 0x05, of an accelerometer that an SR61-6 does not
+    have, restarted one on firmware v2.02.000 at once, 4 times of 4.
+  - **On firmware v2.01.006 a single test stops an SR61-6 answering** until its watchdog restarts it,
+    5 minutes later: tests 0x04 and 0x07 both did. On v2.02.000 they pass.
   - The firmware's protocol document lists tests 0x0A, 0x0C and 0x0D as well. The firmware has no
     code for them and answers each as passed, so the library does not offer them.
 - **`enter_dfu_mode`** asks for [the firmware update](#the-firmware-update). Over BLE the DFU service
@@ -639,7 +652,9 @@ against a Verisense scripted after the firmware's handlers, and writes their tra
 (bootloader v3) and over BLE (v2 and v3).
 
 **The library sends application-only packages and nothing else.** An init packet whose type is not
-APPLICATION, or that carries a SoftDevice or a bootloader, is refused before anything is sent.
+APPLICATION, or that carries a SoftDevice or a bootloader, is refused before anything is sent. The
+library is given one init packet and its image, so what else a package's zip holds is the host's to
+check, in its manifest (bindings/HOST.md).
 Fielded units pin their bootloader at 0xF8000, and one linked for the other track's address is
 copied there all the same, bricking the unit (verisense-firmware,
 `docs/VERISENSE_DFU_AND_PROGRAMMING.md`). The combined package, for migrating units still on S140

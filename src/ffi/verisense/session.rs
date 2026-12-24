@@ -596,7 +596,8 @@ pub const SHIMMER_VERISENSE_DEBUG_ERASE_LOGGED_DATA: i32 = 0x0A;
 pub const SHIMMER_VERISENSE_DEBUG_LOAD_TEST_LOOKUP_TABLE: i32 = 0x0C;
 /// The status LED at `arg0` lit, the others off; 0xFF all off.
 pub const SHIMMER_VERISENSE_DEBUG_LED_TEST: i32 = 0x0D;
-/// Answered with the bank indexes whose payload fails its CRC.
+/// Answered with the bank indexes whose payload fails its CRC, and waited for 60 s: the device
+/// reads every logged payload back first.
 pub const SHIMMER_VERISENSE_DEBUG_CHECK_PAYLOAD_CRC_ERRORS: i32 = 0x0F;
 /// Run once the link closes.
 pub const SHIMMER_VERISENSE_DEBUG_POWER_PROFILER: i32 = 0x11;
@@ -606,6 +607,9 @@ pub const SHIMMER_VERISENSE_DEBUG_SYSTEM_RESET: i32 = 0x13;
 pub const SHIMMER_VERISENSE_DEBUG_IC_POWER_CONSUMPTION_TEST: i32 = 0x14;
 /// Every BLE bond deleted: every bonded host must pair again.
 pub const SHIMMER_VERISENSE_DEBUG_DELETE_ALL_BONDS: i32 = 0x15;
+/// ABI 53: the block of the logged data's flash that holds bank `arg0` taken out of use, for good,
+/// and what is logged in it erased.
+pub const SHIMMER_VERISENSE_DEBUG_RETIRE_FLASH_BLOCK: i32 = 0x19;
 
 /// ABI 23: the most bank indexes a payload CRC check's reply holds (`PAYLOAD_CRC_CHECK_MOST`).
 pub const SHIMMER_VERISENSE_PAYLOAD_CRC_CHECK_MOST: i32 = session::PAYLOAD_CRC_CHECK_MOST as i32;
@@ -643,6 +647,9 @@ fn debug_command(command: u32, arg0: u32, arg1: u32) -> Option<DebugCommand> {
             stage_interval_ms: u16::try_from(arg1).ok()?,
         },
         mode::DELETE_ALL_BONDS => DebugCommand::DeleteAllBonds,
+        mode::RETIRE_FLASH_BLOCK => DebugCommand::RetireFlashBlock {
+            bank_index: u16::try_from(arg0).ok()?,
+        },
         _ => return None,
     })
 }
@@ -791,8 +798,8 @@ pub extern "C" fn shimmer_host_core_verisense_session_max86xxx_led_test(
 }
 
 /// Sends a debug command, a `SHIMMER_VERISENSE_DEBUG_*`, from READY: `arg0` the LED test's index
-/// (0 to 255) or the power-consumption test's loops (0 to 65535), `arg1` that test's stage
-/// interval in ms (0 to 65535); the others take none and ignore them. The result complete on its
+/// (0 to 255), the power-consumption test's loops or a bank of the block to retire (0 to 65535
+/// each), `arg1` that power test's stage interval in ms (0 to 65535); the others take none and ignore them. The result complete on its
 /// ACK, or for one the device answers, on its reply, a VERISENSE_DEBUG_REPLY first. A code that
 /// is not one of these, or an argument out of its range, is SHIMMER_ERROR_ARGUMENT.
 #[no_mangle]
@@ -896,9 +903,9 @@ fn verisense_link(link: u32) -> Option<VLink> {
     }
 }
 
-/// Stops the factory test report under way: the device told to stop, then, once it is quiet, the
-/// report as far as it came (INCOMPLETE) and the result, not complete. Nothing is done where no
-/// report is under way, as one can end of itself just before a host stops it.
+/// Stops the factory test report under way: the device told to stop, then, once it is free
+/// again (which can take it half a minute), the report as far as it came (INCOMPLETE) and the
+/// result, not complete. Nothing is done where no report is under way, as one can end of itself just before a host stops it.
 #[no_mangle]
 pub extern "C" fn shimmer_host_core_verisense_session_stop_factory_test_report(
     s: *mut ShimmerVerisenseSession,
@@ -1053,6 +1060,12 @@ pub const SHIMMER_VERISENSE_QUERY_RWC_SCHEDULE: i32 = 9;
 /// ABI 53: the flash's banks: a `SHIMMER_VERISENSE_PAYLOAD_FLASH_LOOKUP_TABLE`, up to 50 KB,
 /// waited for 30 s.
 pub const SHIMMER_VERISENSE_QUERY_FLASH_LOOKUP_TABLE: i32 = 10;
+/// ABI 53: the production configuration read again: a `SHIMMER_VERISENSE_PAYLOAD_PRODUCTION_CONFIG`,
+/// which the session's own fields then are. Complete for one that is erased too, its text saying so.
+pub const SHIMMER_VERISENSE_QUERY_PRODUCTION_CONFIG: i32 = 11;
+/// ABI 53: the operational configuration read again, its bytes the payload, which
+/// `verisense_session_operational` then gives. Complete for one that is erased too.
+pub const SHIMMER_VERISENSE_QUERY_OPERATIONAL_CONFIG: i32 = 12;
 
 /// The query a host asks for by its code; None for a code that is not one.
 fn verisense_query(query: u32, time_ms: i64) -> Option<Query> {
@@ -1068,6 +1081,8 @@ fn verisense_query(query: u32, time_ms: i64) -> Option<Query> {
         SHIMMER_VERISENSE_QUERY_RECORD_BUFFER_DETAILS => Query::RecordBufferDetails,
         SHIMMER_VERISENSE_QUERY_RWC_SCHEDULE => Query::RwcSchedule,
         SHIMMER_VERISENSE_QUERY_FLASH_LOOKUP_TABLE => Query::FlashLookupTable,
+        SHIMMER_VERISENSE_QUERY_PRODUCTION_CONFIG => Query::ProductionConfig,
+        SHIMMER_VERISENSE_QUERY_OPERATIONAL_CONFIG => Query::OperationalConfig,
         _ => return None,
     })
 }
@@ -1085,6 +1100,8 @@ fn verisense_query_code(query: Query) -> i32 {
         Query::RecordBufferDetails => SHIMMER_VERISENSE_QUERY_RECORD_BUFFER_DETAILS,
         Query::RwcSchedule => SHIMMER_VERISENSE_QUERY_RWC_SCHEDULE,
         Query::FlashLookupTable => SHIMMER_VERISENSE_QUERY_FLASH_LOOKUP_TABLE,
+        Query::ProductionConfig => SHIMMER_VERISENSE_QUERY_PRODUCTION_CONFIG,
+        Query::OperationalConfig => SHIMMER_VERISENSE_QUERY_OPERATIONAL_CONFIG,
     }
 }
 

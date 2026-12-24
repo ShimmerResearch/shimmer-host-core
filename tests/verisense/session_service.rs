@@ -294,6 +294,14 @@ impl Sensor {
                 self.pending_events.clear();
                 Self::debug(Command::Ack, &[])
             }
+            (0x29, debug_mode::RETIRE_FLASH_BLOCK) => {
+                let bank = usize::from(u16::from_le_bytes([w.bytes[4], w.bytes[5]]));
+                let command = match bank < BANKS {
+                    true => Command::Ack,
+                    false => Command::NackGeneric,
+                };
+                Self::debug(command, &[])
+            }
             (0x29, debug_mode::ERASE_FLASH_AND_LOOKUP) => {
                 let mut ack = Self::debug(Command::Ack, &[]);
                 ack[0].0 = self.erase_ms;
@@ -351,6 +359,9 @@ fn rwc_schedule() -> Vec<u8> {
     }
     p
 }
+
+/// The banks of the flash `lookup_table` gives.
+const BANKS: usize = 2;
 
 /// The tail, the head and two banks, one full and one empty.
 fn lookup_table() -> Vec<u8> {
@@ -733,6 +744,95 @@ fn the_erases_are_sent_and_what_is_erased_is_erased_here_too() {
     assert_eq!(s.firmware(), Some(CURRENT));
     let out = s.query(Query::BleLinkParameters, t);
     assert_eq!(out.writes.len(), 1);
+}
+
+/// Either configuration read again is the session's own from then on: as written, and as erased,
+/// which is an answer and not a failure.
+#[test]
+fn the_configurations_are_read_again() {
+    let mut sensor = current();
+    let (mut s, mut t) = ready("", &mut sensor);
+    let firmware = s.firmware();
+    for (query, request) in [
+        (Query::ProductionConfig, 0x13),
+        (Query::OperationalConfig, 0x14),
+    ] {
+        let valid = match query {
+            Query::ProductionConfig => sensor.production_read(),
+            _ => sensor.operational.clone(),
+        };
+        let what = query.name().replace("_config", "");
+        for (bytes, complete, message) in [
+            (
+                valid.clone(),
+                true,
+                format!("the {} configuration read", what),
+            ),
+            (
+                vec![0xFF; valid.len()],
+                true,
+                format!("the device has no {} configuration: it is erased", what),
+            ),
+            (
+                vec![0x00; valid.len()],
+                false,
+                "the reply could not be read: ".into(),
+            ),
+            (valid, true, format!("the {} configuration read", what)),
+        ] {
+            match query {
+                Query::ProductionConfig => sensor.production.clone_from(&bytes),
+                _ => sensor.operational.clone_from(&bytes),
+            }
+            let out = s.query(query, t);
+            assert_eq!(out.writes[0].bytes, [request, 0, 0]);
+            let r = run(&mut s, &mut sensor, out, t);
+            let result = &r.queries[0];
+            assert_eq!(result.complete, complete, "{}", result.message);
+            assert!(result.message.starts_with(&message), "{}", result.message);
+            assert_eq!(result.payload.as_deref(), Some(&bytes[..]));
+            let held = match query {
+                Query::ProductionConfig => s.production().is_some(),
+                _ => s.operational() == Some(&bytes[..]),
+            };
+            assert_eq!(held, bytes[0] == 0x5A);
+            assert_eq!(s.state(), State::Ready);
+            // The device runs the firmware it ran, whatever its configuration says.
+            assert_eq!(s.firmware(), firmware);
+            t = r.end;
+        }
+    }
+}
+
+/// A block of the flash retired by a bank in it, and a bank the flash does not have refused.
+#[test]
+fn a_flash_block_is_retired_by_its_bank() {
+    let mut sensor = current();
+    let (mut s, t) = ready("", &mut sensor);
+    let last = u16::try_from(BANKS - 1).unwrap();
+    let retire = DebugCommand::RetireFlashBlock { bank_index: last };
+    let out = s.debug_command(retire, t);
+    let [b0, b1] = last.to_le_bytes();
+    assert_eq!(out.writes[0].bytes, [0x29, 0x03, 0x00, 0x19, b0, b1]);
+    let r = run(&mut s, &mut sensor, out, t);
+    let done = "the flash block taken out of use, and what was logged in it erased";
+    assert_eq!(r.result(), (Operation::Debug(retire), true, done));
+    let beyond = DebugCommand::RetireFlashBlock {
+        bank_index: last + 1,
+    };
+    let out = s.debug_command(beyond, r.end);
+    let r = run(&mut s, &mut sensor, out, r.end);
+    assert!(!r.result().1);
+    assert!(r.result().2.contains("no such bank"), "{}", r.result().2);
+}
+
+/// The payload CRC check has the time to read a full flash back.
+#[test]
+fn the_payload_crc_check_is_waited_for_as_long_as_a_full_flash_takes() {
+    let mut sensor = current();
+    let (mut s, t) = ready("", &mut sensor);
+    s.debug_command(DebugCommand::CheckPayloadCrcErrors, t);
+    assert_eq!(s.next_deadline(), Some(t + PAYLOAD_CRC_CHECK_TIMEOUT_MS));
 }
 
 /// With the production configuration erased, a write of one that turns Bluetooth off is still
@@ -1390,13 +1490,15 @@ fn report_stopped(s: &mut TracedVerisenseSession, t: u64) -> Run {
     r.add(s.receive(b"\r\n//**** TEST START ****//\r\n", t + 40));
     r.add(s.receive(b"\r\nEEPROM\t- PASS\r\n", t + 300));
     let stopped = s.stop_factory_test_report(t + 400);
-    assert_eq!(stopped.writes.len(), 1);
+    // Told to stop, and asked for its clock, which it answers once it is free.
+    assert_eq!(stopped.writes.len(), 2);
     r.add(stopped);
     let again = s.stop_factory_test_report(t + 410);
     assert_eq!(again, Output::default());
     r.add(again);
     r.add(s.receive(b"NAND\t- PASS\r\n", t + 420));
     r.add(s.receive(&encode(0x48, &[]), t + 440));
+    r.add(s.receive(&encode(0x35, &[2, 0, 0, 0, 0, 0x46, 0x0F]), t + 30_000));
     while let Some(d) = s.next_deadline() {
         r.add(s.tick(d));
         r.end = d;
@@ -1420,15 +1522,26 @@ fn provisioning_trace() {
     for command in [
         DebugCommand::ClearPendingEvents,
         DebugCommand::EraseLoggedData,
+        DebugCommand::RetireFlashBlock { bank_index: 1 },
         DebugCommand::EraseOperationalConfig,
         DebugCommand::EraseProductionConfig,
     ] {
         let out = s.debug_command(command, t);
         t = run(&mut s, &mut sensor, out, t).end;
     }
+    let both = [Query::ProductionConfig, Query::OperationalConfig];
+    for query in both {
+        let out = s.query(query, t);
+        t = run(&mut s, &mut sensor, out, t).end;
+    }
     let out = s.write_production_config(&provisioned("123456"), t);
-    let r = run(&mut s, &mut sensor, out, t);
+    let mut r = run(&mut s, &mut sensor, out, t);
     assert!(r.result().1);
+    for query in both {
+        let out = s.query(query, r.end);
+        let end = r.end;
+        r = run(&mut s, &mut sensor, out, end);
+    }
     // As it reads back, its passkey masked: not one to write.
     let read_back = sensor.production_read();
     let out = s.write_production_config(&read_back, r.end);

@@ -7,7 +7,7 @@
 //! CMD_AR_TEST_MODE and isReceivedCommandTestModeStop; Test/shimmer_test.c, ShimFactoryTest_run;
 //! Test/hal_factoryTest.c, ShimFactoryTest_sendReportImpl): the test mode's write ACKed, or NACKed
 //! while a sensor runs; then the report as plain text, from its `TEST START` banner to its
-//! `TEST END` banner; TEST_EXIT answered by nothing.
+//! `TEST END` banner; TEST_EXIT answered by nothing, and the clock read once the suite is over.
 //!
 //! The last tests write the run's traces (conformance/README.md), which every binding replays
 //! through the C ABI (from ABI 23).
@@ -21,7 +21,7 @@ use shimmer_host_core::common::factory_test::{
 };
 use shimmer_host_core::verisense::factory_test_report::FactoryTestReport;
 use shimmer_host_core::verisense::factory_test_run::{
-    REPORT_DRAIN_MS, REPORT_QUIET_MIN_MS, REPORT_QUIET_MS,
+    REPORT_DRAIN_MS, REPORT_QUIET_MIN_MS, REPORT_QUIET_MS, REPORT_SILENCE_MS,
 };
 use shimmer_host_core::verisense::message::{encode, Command, Property};
 use shimmer_host_core::verisense::payloads::ProductionConfig;
@@ -89,6 +89,27 @@ fn started(quiet_ms: u64) -> VerisenseSession {
     let out = s.receive(&ack(), T0);
     assert_eq!(out, Output::default());
     s
+}
+
+/// The reply to a read of the clock.
+fn clock() -> Vec<u8> {
+    message(
+        Command::Response,
+        Property::Time,
+        &[2, 0, 0, 0, 0, 0x46, 0x0F],
+    )
+}
+
+/// Whether these are the writes that stop a report: TEST_EXIT with the board's version, which the
+/// device does not answer, then a read of its clock, which it answers once it is free.
+fn is_stop(out: &Output) -> bool {
+    let bytes: Vec<&[u8]> = out.writes.iter().map(|w| &w.bytes[..]).collect();
+    bytes
+        == [
+            &[0x28, 0x05, 0x00, 0x00, 68, 9, 0x02, 0x01][..],
+            &[0x15, 0x00, 0x00][..],
+        ]
+        && out.writes.iter().all(|w| !w.with_response)
 }
 
 /// The report's text among an output's events, joined.
@@ -235,23 +256,16 @@ fn a_report_is_given_up_after_the_quiet_period_with_no_data_counted_from_the_las
     assert_eq!(s.tick(T0 + 7000), Output::default());
     assert_eq!(s.tick(T0 + 7999), Output::default());
 
-    // 5 s since the last chunk: the device is told to stop the report no one is reading any
-    // more, TEST_EXIT with the board's version, which it does not answer.
+    // 5 s since the last chunk: the device is told to stop the report no one is reading any more.
     let out = s.tick(T0 + 8100);
-    let stop = vec![0x28, 0x05, 0x00, 0x00, 68, 9, 0x02, 0x01];
-    assert_eq!(
-        out.writes,
-        vec![Write {
-            bytes: stop,
-            with_response: false
-        }]
-    );
-    // The result waits until the link has stayed quiet after the stop.
+    assert!(is_stop(&out), "{:?}", out.writes);
+    // The result waits for the clock, for as long as a device can be silent in one group of tests.
     assert!(out.operations.is_empty());
-    assert_eq!(s.next_deadline(), Some(T0 + 8100 + REPORT_DRAIN_MS));
-    assert_eq!(s.tick(T0 + 8100 + REPORT_DRAIN_MS - 1), Output::default());
+    let last = T0 + 3000 + REPORT_SILENCE_MS;
+    assert_eq!(s.next_deadline(), Some(last));
+    assert_eq!(s.tick(last - 1), Output::default());
 
-    let out = s.tick(T0 + 8100 + REPORT_DRAIN_MS);
+    let out = s.tick(last);
     assert!(out.writes.is_empty());
     let (outcome, text, complete, message) = end_of(&out).expect("the report's end");
     assert_eq!(outcome, FactoryTestOutcome::Incomplete);
@@ -273,8 +287,8 @@ fn a_report_that_never_says_anything_is_given_up_a_quiet_period_after_its_ack() 
     s.receive(&ack(), T0 + 30);
     assert_eq!(s.next_deadline(), Some(T0 + 30 + 120_000));
     let out = s.tick(T0 + 30 + 120_000);
-    assert_eq!(out.writes.len(), 1);
-    assert_eq!(out.writes[0].bytes[3], 0x00);
+    assert!(is_stop(&out), "{:?}", out.writes);
+    // Silent for longer than any test already: the clock is not waited for as a busy device's.
     let out = s.tick(T0 + 30 + 120_000 + REPORT_DRAIN_MS);
     let (outcome, text, _, message) = end_of(&out).expect("the report's end");
     assert_eq!(outcome, FactoryTestOutcome::Incomplete);
@@ -290,7 +304,7 @@ fn a_quiet_period_shorter_than_a_second_is_a_second() {
     let mut s = started(10);
     assert_eq!(s.next_deadline(), Some(T0 + REPORT_QUIET_MIN_MS));
     assert_eq!(s.tick(T0 + 999), Output::default());
-    assert_eq!(s.tick(T0 + 1000).writes.len(), 1);
+    assert!(is_stop(&s.tick(T0 + 1000)));
 }
 
 #[test]
@@ -399,11 +413,7 @@ fn a_start_never_acked_is_stopped_all_the_same() {
     assert_eq!(s.tick(T0 + REQUEST_TIMEOUT_MS - 1), Output::default());
 
     let out = s.tick(T0 + REQUEST_TIMEOUT_MS);
-    assert_eq!(out.writes.len(), 1);
-    assert_eq!(
-        out.writes[0].bytes,
-        vec![0x28, 0x05, 0x00, 0x00, 68, 9, 0x02, 0x01]
-    );
+    assert!(is_stop(&out), "{:?}", out.writes);
     assert!(out.operations.is_empty());
 
     let out = s.tick(T0 + REQUEST_TIMEOUT_MS + REPORT_DRAIN_MS);
@@ -417,24 +427,105 @@ fn a_start_never_acked_is_stopped_all_the_same() {
     );
 }
 
+/// The start's ACK lost, and the report running: its text says so, and the device is waited for as
+/// one that is busy.
 #[test]
-fn what_a_report_given_up_still_sends_is_swallowed_until_its_last_line() {
+fn a_start_whose_ack_was_lost_waits_for_the_device_too() {
+    let mut s = ready();
+    s.run_factory_test_report(BOARD, INTERNAL, FACTORY_TEST_MAIN, REPORT_QUIET_MS, T0);
+    s.tick(T0 + REQUEST_TIMEOUT_MS);
+    let at = T0 + REQUEST_TIMEOUT_MS + 500;
+    assert_eq!(
+        s.receive(b"      NAND health: testing", at),
+        Output::default()
+    );
+    assert_eq!(s.next_deadline(), Some(at + REPORT_SILENCE_MS));
+    let out = s.receive(&clock(), at + 30_000);
+    let (outcome, text, _, _) = end_of(&out).expect("the report's end");
+    assert_eq!(outcome, FactoryTestOutcome::Unanswered);
+    assert_eq!(text, "");
+}
+
+/// As a sensor was measured: stopped in the flash's tests, it is silent for 5 s, prints a dot
+/// every 2 s until the tests are over, then its closing lines, and answers the clock. The result
+/// comes then and no sooner, and the next request is answered.
+#[test]
+fn a_report_stopped_hands_the_link_back_once_the_device_is_free() {
+    let mut s = started(REPORT_QUIET_MS);
+    s.receive(b" - WS_TEST_0015 - ", T0 + 1980);
+    let out = s.stop_factory_test_report(T0 + 3000);
+    assert!(is_stop(&out), "{:?}", out.writes);
+    let mut t = T0 + 7300;
+    assert_eq!(s.tick(t - 1), Output::default());
+    assert_eq!(
+        s.receive(b"PASS\r\n      NAND health: testing", t),
+        Output::default()
+    );
+    for _ in 0..15 {
+        t += 2000;
+        assert_eq!(s.tick(t - 1), Output::default());
+        assert_eq!(s.receive(b".", t), Output::default());
+    }
+    let mut last = END.as_bytes().to_vec();
+    last.extend(clock());
+    let out = s.receive(&last, t + 50);
+    let (outcome, text, complete, message) = end_of(&out).expect("the report's end");
+    assert_eq!(outcome, FactoryTestOutcome::Incomplete);
+    assert!(!complete);
+    assert_eq!(text, " - WS_TEST_0015 - ");
+    assert_eq!(message, "not finished: stopped by the host");
+    assert!(out.events.is_empty(), "{:?}", out.events);
+    assert_eq!(s.next_deadline(), None);
+}
+
+/// Over BLE a report stopped prints nothing more: the clock alone says when the device is free,
+/// however the link cuts its reply, and with a `5` of the text before it.
+#[test]
+fn a_report_stopped_over_ble_is_silent_until_the_clock() {
+    let mut reply = b"15 of 5".to_vec();
+    reply.extend(clock());
+    reply.extend(message(Command::Ack, Property::Time, &[]));
+    for cut in 0..reply.len() {
+        let mut s = started(REPORT_QUIET_MS);
+        s.receive(START.as_bytes(), T0 + 100);
+        s.stop_factory_test_report(T0 + 200);
+        assert_eq!(s.next_deadline(), Some(T0 + 100 + REPORT_SILENCE_MS));
+        assert_eq!(s.tick(T0 + 40_000), Output::default());
+        let (a, b) = reply.split_at(cut);
+        let mut all = s.receive(a, T0 + 41_000);
+        let rest = s.receive(b, T0 + 41_010);
+        all.operations.extend(rest.operations);
+        all.events.extend(rest.events);
+        let (outcome, text, _, _) = end_of(&all).expect("the report's end");
+        assert_eq!(outcome, FactoryTestOutcome::Incomplete);
+        assert_eq!(text, START, "cut at {}", cut);
+        // What follows the reply is a message again.
+        let asked = "a message not asked for (header 0x45)";
+        assert_eq!(all.events, [Event::Discarded(asked.into())]);
+    }
+}
+
+#[test]
+fn what_a_report_given_up_still_sends_is_swallowed_until_the_clock_s_reply() {
     let mut s = started(5000);
     s.receive(START.as_bytes(), T0 + 100);
     s.receive(b"MCU:\r\n", T0 + 200);
     let out = s.tick(T0 + 5200);
-    assert_eq!(out.writes.len(), 1);
+    assert!(is_stop(&out), "{:?}", out.writes);
 
     // Over USB the firmware still prints its closing lines after the stop. They are no part of
     // the report given, and no messages; each puts the hand-back off.
     let out = s.receive(b"\r\nOverall Result = FAIL (0x00000040)\r\n", T0 + 5300);
     assert_eq!(out, Output::default());
-    assert_eq!(s.next_deadline(), Some(T0 + 5300 + REPORT_DRAIN_MS));
+    assert_eq!(s.next_deadline(), Some(T0 + 5300 + REPORT_SILENCE_MS));
 
-    // The `TEST END` line ends it at once, and what follows it is a message again.
-    let mut last = END.as_bytes().to_vec();
+    // After the `TEST END` line the clock's reply is due at once; it ends it, and what follows it
+    // is a message again.
+    assert_eq!(s.receive(END.as_bytes(), T0 + 5400), Output::default());
+    assert_eq!(s.next_deadline(), Some(T0 + 5400 + REPORT_DRAIN_MS));
+    let mut last = clock();
     last.extend(message(Command::Ack, Property::Time, &[]));
-    let out = s.receive(&last, T0 + 5400);
+    let out = s.receive(&last, T0 + 5420);
     let (outcome, text, complete, message) = end_of(&out).expect("the report's end");
     assert_eq!(outcome, FactoryTestOutcome::Incomplete);
     assert!(!complete);
@@ -451,6 +542,18 @@ fn what_a_report_given_up_still_sends_is_swallowed_until_its_last_line() {
         )]
     );
     assert_eq!(s.next_deadline(), None);
+}
+
+/// The closing line come and the clock never answered: the result is given all the same.
+#[test]
+fn a_report_stopped_whose_clock_never_comes_still_ends() {
+    let mut s = started(REPORT_QUIET_MS);
+    s.stop_factory_test_report(T0 + 200);
+    s.receive(END.as_bytes(), T0 + 5400);
+    assert_eq!(s.tick(T0 + 5400 + REPORT_DRAIN_MS - 1), Output::default());
+    let out = s.tick(T0 + 5400 + REPORT_DRAIN_MS);
+    let (outcome, _, _, _) = end_of(&out).expect("the report's end");
+    assert_eq!(outcome, FactoryTestOutcome::Incomplete);
 }
 
 #[test]
@@ -550,7 +653,7 @@ fn the_factory_test_report_is_traced() {
 }
 
 /// A report given up after a quiet period of 5 s, with what the device still sends swallowed
-/// until its last line; a start never ACKed, stopped all the same; and a quiet period shorter
+/// until it answers the clock; a start never ACKed, stopped all the same; and a quiet period shorter
 /// than a second taken as a second.
 #[test]
 fn the_factory_test_report_given_up_is_traced() {
@@ -562,8 +665,11 @@ fn the_factory_test_report_given_up_is_traced() {
     s.tick(T0 + 5200);
     s.receive(b"\r\nOverall Result = FAIL (0x00000040)\r\n", T0 + 5300);
     let mut last = END.as_bytes().to_vec();
+    last.extend(&clock()[..4]);
+    s.receive(&last, T0 + 5400);
+    let mut last = clock()[4..].to_vec();
     last.extend(message(Command::Ack, Property::Time, &[]));
-    let out = s.receive(&last, T0 + 5400);
+    let out = s.receive(&last, T0 + 5420);
     let (outcome, _, _, _) = end_of(&out).expect("the report's end");
     assert_eq!(outcome, FactoryTestOutcome::Incomplete);
 
@@ -579,7 +685,8 @@ fn the_factory_test_report_given_up_is_traced() {
     s.receive(&ack(), t);
     assert_eq!(s.next_deadline(), Some(t + REPORT_QUIET_MIN_MS));
     s.tick(t + REPORT_QUIET_MIN_MS);
-    s.tick(t + REPORT_QUIET_MIN_MS + REPORT_DRAIN_MS);
+    assert_eq!(s.next_deadline(), Some(t + REPORT_SILENCE_MS));
+    s.tick(t + REPORT_SILENCE_MS);
 }
 
 /// The link lost with a report under way: it ends with what came, and no stop.

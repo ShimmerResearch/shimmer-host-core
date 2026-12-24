@@ -121,7 +121,8 @@ public final class VerisenseSession implements AutoCloseable {
 		LED_TEST(0x0D, "led_test"),
 		/**
 		 * Answered with the bank indexes whose payload fails its CRC: a {@link Event.Kind#DEBUG_REPLY},
-		 * then a {@link Event.Kind#PAYLOAD_CRC_ERRORS}.
+		 * then a {@link Event.Kind#PAYLOAD_CRC_ERRORS}. Waited for 60 s: the device reads every logged
+		 * payload back first.
 		 */
 		CHECK_PAYLOAD_CRC_ERRORS(0x0F, "check_payload_crc_errors"),
 		/** Run once the link closes. */
@@ -131,7 +132,13 @@ public final class VerisenseSession implements AutoCloseable {
 		/** arg0 loops of its stages (0 to 65535), each arg1 ms long (0 to 65535). */
 		IC_POWER_CONSUMPTION_TEST(0x14, "ic_power_consumption_test"),
 		/** Every BLE bond deleted: every bonded host must pair again. */
-		DELETE_ALL_BONDS(0x15, "delete_all_bonds");
+		DELETE_ALL_BONDS(0x15, "delete_all_bonds"),
+		/**
+		 * Takes the block of the logged data's flash that holds bank arg0 (0 to 65535) out of use, for good,
+		 * and erases what is logged in it (C ABI 53): for a block that reads back wrongly. Refused for a bank
+		 * the flash does not have.
+		 */
+		RETIRE_FLASH_BLOCK(0x19, "retire_flash_block");
 
 		/** The firmware's debug mode, which the request carries after its header and length. */
 		public final int code;
@@ -285,7 +292,14 @@ public final class VerisenseSession implements AutoCloseable {
 		 * The flash's banks and what each holds ({@link VerisensePayload.Kind#FLASH_LOOKUP_TABLE}): up to
 		 * 50 KB, waited for 30 s.
 		 */
-		FLASH_LOOKUP_TABLE("flash_lookup_table");
+		FLASH_LOOKUP_TABLE("flash_lookup_table"),
+		/**
+		 * The production configuration read again ({@link VerisensePayload.Kind#PRODUCTION_CONFIG}): the
+		 * session's own is then this one. One that is erased is complete too, the message saying so.
+		 */
+		PRODUCTION_CONFIG("production_config"),
+		/** The operational configuration read again, its bytes the payload; as {@link #PRODUCTION_CONFIG}. */
+		OPERATIONAL_CONFIG("operational_config");
 
 		/** Its name in the library, the same in every binding. */
 		public final String libraryName;
@@ -648,12 +662,12 @@ public final class VerisenseSession implements AutoCloseable {
 	}
 
 	/**
-	 * Sends a debug command, from READY, waited for 3 s (60 s for ERASE_LOGGED_DATA): complete on its
-	 * ACK, or for the two the device answers, on its reply, a DEBUG_REPLY first (and for the payload CRC
+	 * Sends a debug command, from READY, waited for 3 s (60 s for ERASE_LOGGED_DATA and
+	 * CHECK_PAYLOAD_CRC_ERRORS): complete on its ACK, or for the two the device answers, on its reply, a DEBUG_REPLY first (and for the payload CRC
 	 * check, a PAYLOAD_CRC_ERRORS).
 	 * A NACK ends it, saying why the firmware refuses it. {@code arg0} is the LED test's LED (0 to 255)
-	 * or the power-consumption test's loops (0 to 65535), {@code arg1} that test's stage interval in ms
-	 * (0 to 65535); the other commands ignore them.
+	 * or the power-consumption test's loops or a bank of the block to retire (0 to 65535 each),
+	 * {@code arg1} that power test's stage interval in ms (0 to 65535); the other commands ignore them.
 	 *
 	 * @throws IllegalArgumentException for an argument out of its range
 	 */
@@ -693,7 +707,7 @@ public final class VerisenseSession implements AutoCloseable {
 
 	/**
 	 * Stops the factory test report under way (C ABI 53): the device told to stop, then, once it is
-	 * quiet, the FACTORY_TEST_REPORT as far as it came
+	 * free again (it ends the tests it is in first, which can take half a minute), the FACTORY_TEST_REPORT as far as it came
 	 * ({@link com.shimmerresearch.hostcore.Event#FACTORY_TEST_INCOMPLETE}) and the result, not complete.
 	 * Nothing is done where no report is under way, as one can end of itself just before a host stops it.
 	 */

@@ -1128,6 +1128,7 @@ const verisenseDebugCommands = {
   VerisenseDebugCommand.systemReset: (0x13, 'system_reset'),
   VerisenseDebugCommand.icPowerConsumptionTest: (0x14, 'ic_power_consumption_test'),
   VerisenseDebugCommand.deleteAllBonds: (0x15, 'delete_all_bonds'),
+  VerisenseDebugCommand.retireFlashBlock: (0x19, 'retire_flash_block'),
 };
 
 /// A session's queries (C ABI 51) by the traces' names: the test's own table, not the binding's names.
@@ -1144,6 +1145,8 @@ const verisenseQueries = {
   'record_buffer_details': VerisenseQuery.recordBufferDetails,
   'rwc_schedule': VerisenseQuery.rwcSchedule,
   'flash_lookup_table': VerisenseQuery.flashLookupTable,
+  'production_config': VerisenseQuery.productionConfig,
+  'operational_config': VerisenseQuery.operationalConfig,
 };
 
 /// The links by their codes in the traces (C ABI 53).

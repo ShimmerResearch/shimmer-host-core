@@ -39,10 +39,13 @@ event	factorytestreporttext	4d43553a0d0a
 deadline	15200
 call	tick	15200
 write	0	2805000044090201
-deadline	18200
+write	0	150000
+deadline	70200
 call	receive	15300	0d0a4f766572616c6c20526573756c74203d204641494c202830783030303030303430290d0a
-deadline	18300
-call	receive	15400	2f2f2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a205445535420454e44202a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2f2f0d0a450000
+deadline	75300
+call	receive	15400	2f2f2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a205445535420454e44202a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2f2f0d0a35070002
+deadline	18400
+call	receive	15420	00000000460f450000
 event	discarded	a message not asked for (header 0x45)
 event	factorytestreport	3	2f2f2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2054455354205354415254202a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2f2f0d0a4d43553a0d0a
 event	operation	factory_test_report	0	not finished: no report data for 5000 ms; the device was told to stop
@@ -52,6 +55,7 @@ write	0	280600fe4409020100
 deadline	23000
 call	tick	23000
 write	0	2805000044090201
+write	0	150000
 deadline	26000
 call	tick	26000
 event	factorytestreport	2	
@@ -64,8 +68,9 @@ call	receive	30000	480000
 deadline	31000
 call	tick	31000
 write	0	2805000044090201
-deadline	34000
-call	tick	34000
+write	0	150000
+deadline	90000
+call	tick	90000
 event	factorytestreport	3	
 event	operation	factory_test_report	0	not finished: no report data for 1000 ms; the device was told to stop
 deadline	none

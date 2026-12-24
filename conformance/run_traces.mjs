@@ -1671,6 +1671,10 @@ const VERISENSE_EVENT = {
   OPERATION_RESULT: 41,
   // The session's queries (ABI 51).
   QUERY_RESULT: 62,
+  // The session's operations for production and service (ABI 53).
+  THROUGHPUT: 63,
+  HUB_FIRMWARE_PROGRESS: 64,
+  HUB_FIRMWARE_VERSION: 65,
 };
 // An operation by its code, as the traces name it; a debug command by its own name instead.
 const VERISENSE_OPERATIONS = [
@@ -1680,10 +1684,30 @@ const VERISENSE_OPERATIONS = [
   "stop_ppg_led_test",
   "debug_command",
   "factory_test_report",
+  "write_production_config",
+  "hardware_test",
+  "enter_dfu_mode",
+  "throughput_test",
+  "upload_hub_firmware",
 ];
+const VERISENSE_OPERATION_HARDWARE_TEST = 7;
 const VERISENSE_OPERATION_DEBUG_COMMAND = 4;
 // A query by its code, as the traces name it.
-const VERISENSE_QUERIES = ["status", "status2", "time", "set_time", "ble_link_parameters", "ble_link_optimisation"];
+const VERISENSE_QUERIES = [
+  "status",
+  "status2",
+  "time",
+  "set_time",
+  "ble_link_parameters",
+  "ble_link_optimisation",
+  "pending_events",
+  "event_log",
+  "record_buffer_details",
+  "rwc_schedule",
+  "flash_lookup_table",
+  "production_config",
+  "operational_config",
+];
 const PPG_LED_TEST_FAILURES = ["ppg-comms", "not-supported", "no-response", "unknown"];
 // A debug command's name by its code, the firmware's debug mode.
 const DEBUG_COMMANDS = {
@@ -1691,6 +1715,10 @@ const DEBUG_COMMANDS = {
   0x04: "erase_long_term_flash",
   0x05: "erase_short_term_flash_1",
   0x06: "erase_short_term_flash_2",
+  0x07: "erase_operational_config",
+  0x08: "erase_production_config",
+  0x09: "clear_pending_events",
+  0x0a: "erase_logged_data",
   0x0c: "load_test_lookup_table",
   0x0d: "led_test",
   0x0f: "check_payload_crc_errors",
@@ -1698,6 +1726,7 @@ const DEBUG_COMMANDS = {
   0x13: "system_reset",
   0x14: "ic_power_consumption_test",
   0x15: "delete_all_bonds",
+  0x19: "retire_flash_block",
 };
 
 /** A trace's debug command request bytes as the call's arguments: the debug mode after the header
@@ -1771,8 +1800,9 @@ function verisenseSessionDrain(s) {
     } else if (kind === VERISENSE_EVENT.FACTORY_TEST_REPORT) {
       lines.push(`event\tfactorytestreport\t${values[0]}\t${hex(encoder.encode(eventText()))}`);
     } else if (kind === VERISENSE_EVENT.OPERATION_RESULT) {
-      const operation =
-        values[0] === VERISENSE_OPERATION_DEBUG_COMMAND ? DEBUG_COMMANDS[values[2]] : VERISENSE_OPERATIONS[values[0]];
+      let operation = VERISENSE_OPERATIONS[values[0]];
+      if (values[0] === VERISENSE_OPERATION_DEBUG_COMMAND) operation = DEBUG_COMMANDS[values[2]];
+      if (values[0] === VERISENSE_OPERATION_HARDWARE_TEST) operation += `_${values[2]}`;
       lines.push(`event\toperation\t${operation}\t${values[1]}\t${eventText()}`);
     } else if (kind === VERISENSE_EVENT.QUERY_RESULT) {
       // Null where the device gave no payload, and only then.
@@ -1780,7 +1810,11 @@ function verisenseSessionDrain(s) {
       if ((ptr === 0) !== (values[2] === 0)) throw new Error(`a query's bytes at ${ptr}, answered ${values[2]}`);
       const payload = ptr ? hex(bytesAt(ptr)) : "none";
       lines.push(`event\tquery\t${VERISENSE_QUERIES[values[0]]}\t${values[1]}\t${payload}\t${eventText()}`);
-    } else throw new Error(`unknown event ${kind}`);
+    } else if (kind === VERISENSE_EVENT.THROUGHPUT) lines.push(`event\tthroughput\t${values.map(doubleBits).join(" ")}`);
+    else if (kind === VERISENSE_EVENT.HUB_FIRMWARE_PROGRESS) {
+      lines.push(`event\thubfirmwareprogress\t${values[0]}\t${values[1]}`);
+    } else if (kind === VERISENSE_EVENT.HUB_FIRMWARE_VERSION) lines.push(`event\thubfirmwareversion\t${eventText()}`);
+    else throw new Error(`unknown event ${kind}`);
   }
   const deadline = x.shimmer_host_core_verisense_session_next_deadline(s);
   lines.push(`deadline\t${deadline < 0n ? "none" : deadline}`);
@@ -1840,6 +1874,25 @@ function verisenseSessionReplay(name, trace) {
       } else if (op === "query") {
         const query = VERISENSE_QUERIES.indexOf(args[1]);
         got = input(x.shimmer_host_core_verisense_session_query(s, query, BigInt(args[2] ?? 0), t()));
+      } else if (op === "stopfactorytestreport") {
+        got = input(x.shimmer_host_core_verisense_session_stop_factory_test_report(s, t()));
+      } else if (op === "writeproductionconfig") {
+        got = input(
+          withBytes(unhex(args[1]), (p, n) => x.shimmer_host_core_verisense_session_write_production_config(s, p, n, t())),
+        );
+      } else if (op === "hardwaretest") {
+        const [test, major, minor, internal] = args.slice(1, 5).map(Number);
+        got = input(x.shimmer_host_core_verisense_session_run_hardware_test(s, test, major, minor, internal, t()));
+      } else if (op === "enterdfumode") {
+        got = input(x.shimmer_host_core_verisense_session_enter_dfu_mode(s, Number(args[1]), t()));
+      } else if (op === "throughputtest") {
+        got = input(x.shimmer_host_core_verisense_session_run_throughput_test(s, Number(args[1]), t()));
+      } else if (op === "uploadhubfirmware") {
+        got = input(
+          withBytes(unhex(args[2]), (p, n) =>
+            x.shimmer_host_core_verisense_session_upload_hub_firmware(s, p, n, Number(args[1]), t()),
+          ),
+        );
       } else if (op === "new") {
         x.shimmer_host_core_verisense_session_free(s);
         s = x.shimmer_host_core_verisense_session_new();

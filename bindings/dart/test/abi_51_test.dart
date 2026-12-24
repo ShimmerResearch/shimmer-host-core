@@ -46,6 +46,8 @@ void main() {
         'record_buffer_details',
         'rwc_schedule',
         'flash_lookup_table',
+        'production_config',
+        'operational_config',
       ]);
       for (final q in VerisenseQuery.values) {
         expect(q.code, defined('SHIMMER_VERISENSE_QUERY_${q.libraryName.toUpperCase()}'), reason: q.name);

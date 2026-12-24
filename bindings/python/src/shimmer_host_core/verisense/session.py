@@ -24,7 +24,8 @@ class VerisenseEventType(enum.Enum):
     """The state changed; see ``state``."""
     READY = _native.EVENT_VERISENSE_READY
     """The bootstrap read both configurations: see ``production`` (None where erased) and
-    ``operational`` (None where erased: a unit never provisioned has both erased)."""
+    ``operational`` (None where erased: the device records nothing until one is written). A unit never
+    provisioned has both erased."""
     RESULT = _native.EVENT_VERISENSE_RESULT
     """A request's end: see ``request``, ``complete`` and ``message``."""
     STREAM = _native.EVENT_VERISENSE_STREAM
@@ -141,6 +142,11 @@ class VerisenseQuery(enum.IntEnum):
     FLASH_LOOKUP_TABLE = _native.VERISENSE_QUERY_FLASH_LOOKUP_TABLE
     """The flash's banks and what each holds (``VerisensePayloadKind.FLASH_LOOKUP_TABLE``): up to 50
     KB, waited for 30 s."""
+    PRODUCTION_CONFIG = _native.VERISENSE_QUERY_PRODUCTION_CONFIG
+    """The production configuration read again (``VerisensePayloadKind.PRODUCTION_CONFIG``): the
+    session's own is then this one. One that is erased is complete too, the message saying so."""
+    OPERATIONAL_CONFIG = _native.VERISENSE_QUERY_OPERATIONAL_CONFIG
+    """The operational configuration read again, its bytes the payload; as PRODUCTION_CONFIG."""
 
     @property
     def library_name(self) -> str:
@@ -177,7 +183,8 @@ class VerisenseDebugCommand(enum.IntEnum):
     LED_TEST = _native.VERISENSE_DEBUG_LED_TEST
     """The status LED at ``arg0`` lit, the others off; 0xFF all off."""
     CHECK_PAYLOAD_CRC_ERRORS = _native.VERISENSE_DEBUG_CHECK_PAYLOAD_CRC_ERRORS
-    """Answered with the bank indexes whose payload fails its CRC (a PAYLOAD_CRC_ERRORS)."""
+    """Answered with the bank indexes whose payload fails its CRC (a PAYLOAD_CRC_ERRORS), waited for
+    60 s: the device reads every logged payload back first."""
     POWER_PROFILER = _native.VERISENSE_DEBUG_POWER_PROFILER
     """Run once the link closes."""
     SYSTEM_RESET = _native.VERISENSE_DEBUG_SYSTEM_RESET
@@ -186,6 +193,10 @@ class VerisenseDebugCommand(enum.IntEnum):
     """``arg0`` loops of its stages, each ``arg1`` ms long."""
     DELETE_ALL_BONDS = _native.VERISENSE_DEBUG_DELETE_ALL_BONDS
     """Every BLE bond deleted: every bonded host must pair again."""
+    RETIRE_FLASH_BLOCK = _native.VERISENSE_DEBUG_RETIRE_FLASH_BLOCK
+    """Takes the block of the logged data's flash that holds bank ``arg0`` (0 to 65535) out of use, for
+    good, and erases what is logged in it (C ABI 53): for a block that reads back wrongly. Refused for
+    a bank the flash does not have."""
 
     @property
     def library_name(self) -> str:
@@ -465,8 +476,8 @@ class VerisenseSession:
         monotonic_ms: Optional[int] = None,
     ) -> VerisenseSessionOutput:
         """Sends a debug command, waited for 3 s (the logged data's erase for 60 s): ``arg0`` the LED
-        test's LED (0 to 255) or the power-consumption test's loops (0 to 65535), ``arg1`` that test's
-        stage interval in ms (0 to 65535); the others take none and ignore them. Several erase what the
+        test's LED (0 to 255), the power-consumption test's loops or a bank of the block to retire (0 to
+        65535 each), ``arg1`` that power test's stage interval in ms (0 to 65535); the others take none and ignore them. Several erase what the
         device holds: ``VerisenseDebugCommand`` says what. Complete on its ACK, or for the two the
         device answers, on its reply, a DEBUG_REPLY first (and for the payload CRC check a
         PAYLOAD_CRC_ERRORS). A NACK ends one, saying why the firmware refuses it. Raises ValueError
@@ -529,8 +540,8 @@ class VerisenseSession:
         )
 
     def stop_factory_test_report(self, monotonic_ms: Optional[int] = None) -> VerisenseSessionOutput:
-        """Stops the factory test report under way: the device is told to stop, then, once it is quiet,
-        a FACTORY_TEST_REPORT with the report as far as it came (INCOMPLETE) and the result, not
+        """Stops the factory test report under way: the device is told to stop, then, once it is free
+        again (it ends the tests it is in first, which can take half a minute), a FACTORY_TEST_REPORT with the report as far as it came (INCOMPLETE) and the result, not
         complete. Nothing is done where no report is under way, as one can end of itself just before
         a host stops it (C ABI 53)."""
         return self._call(self._lib.shimmer_host_core_verisense_session_stop_factory_test_report, monotonic_ms)

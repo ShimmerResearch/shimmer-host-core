@@ -5,7 +5,7 @@
  * bootloader is.
  *
  *     // Before the unit is touched: is this a package it can take?
- *     const why = verisensePackageRefusal(lib, { init, image });
+ *     const why = verisensePackageRefusal(lib, { init, image, manifest });
  *
  *     // Over USB, a unit on bootloader v3. The connection goes as the unit restarts.
  *     await verisense.enterDfuMode();
@@ -43,6 +43,9 @@ export interface VerisenseBootloaderLink extends Link {
 export interface VerisenseFirmwarePackage {
   readonly init: Uint8Array;
   readonly image: Uint8Array;
+  /** The package's `manifest.json`, parsed. The two files say nothing of what else the zip holds, so with
+   * it a package that also carries a SoftDevice or a bootloader is refused, and not sent in part. */
+  readonly manifest?: unknown;
 }
 
 export interface VerisenseBootloaderEntryOptions {
@@ -98,7 +101,10 @@ const cancelled = (): VerisenseDfuOutcome => ended("cancelled", { cancelled: tru
  * application and nothing else. One with a SoftDevice or a bootloader in it can stop a unit starting for
  * good, so no attempt sends one. Ask it before the unit is restarted in its bootloader.
  */
-export function verisensePackageRefusal(lib: HostCore, { init, image }: VerisenseFirmwarePackage): string | null {
+export function verisensePackageRefusal(lib: HostCore, firmware: VerisenseFirmwarePackage): string | null {
+  const { init, image, manifest } = firmware;
+  const why = manifest === undefined ? null : manifestRefusal(manifest);
+  if (why) return why;
   const dfu = new VerisenseDfu(lib, { transport: { kind: "serial" }, init, image });
   try {
     for (const step of dfu.start(0)) if (step.kind === "finished") return step.outcome.message;
@@ -106,6 +112,18 @@ export function verisensePackageRefusal(lib: HostCore, { init, image }: Verisens
   } finally {
     dfu.close();
   }
+}
+
+/** Why a package whose manifest is this is not sent: it names more than an application, or none. */
+function manifestRefusal(manifest: unknown): string | null {
+  const parts = (manifest as { manifest?: unknown } | null)?.manifest;
+  if (typeof parts !== "object" || parts === null) return "refused: the package's manifest is not a DFU package's";
+  const names = Object.keys(parts).filter((name) => name !== "dfu_version");
+  const others = names.filter((name) => name !== "application");
+  if (others.length > 0) {
+    return `refused: the package holds more than an application (${others.join(", ")}), and only an application on its own is sent`;
+  }
+  return names.length > 0 ? null : "refused: the package holds no application";
 }
 
 /** One attempt over one link. */
@@ -264,7 +282,7 @@ export function updateVerisenseFirmware(
 ): Promise<VerisenseDfuOutcome> {
   const init = Uint8Array.from(firmware.init);
   const image = Uint8Array.from(firmware.image);
-  const refused = verisensePackageRefusal(lib, { init, image });
+  const refused = verisensePackageRefusal(lib, { ...firmware, init, image });
   if (refused !== null) return Promise.resolve(ended(refused, {}));
   const attempts = new VerisenseDfuAttempts(lib, "transfer", options.attempts);
   const make = (over: VerisenseBootloaderLink): VerisenseDfu => {

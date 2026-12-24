@@ -65,6 +65,7 @@ public class Abi53Test {
 		assertEquals(VerisenseSession.DebugCommand.ERASE_PRODUCTION_CONFIG, VerisenseSession.DebugCommand.of(0x08));
 		assertEquals(VerisenseSession.DebugCommand.CLEAR_PENDING_EVENTS, VerisenseSession.DebugCommand.of(0x09));
 		assertEquals(VerisenseSession.DebugCommand.ERASE_LOGGED_DATA, VerisenseSession.DebugCommand.of(0x0A));
+		assertEquals(VerisenseSession.DebugCommand.RETIRE_FLASH_BLOCK, VerisenseSession.DebugCommand.of(0x19));
 	}
 
 	@Test

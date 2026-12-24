@@ -58,7 +58,7 @@ event	operation	delete_all_bonds	1	the bonds are deleted once advertising stops;
 deadline	none
 call	debugcommand	1200	2901000f
 write	0	2901000f
-deadline	4200
+deadline	61200
 call	receive	1220	39040003000201
 event	debugreply	check_payload_crc_errors	03000201
 event	payloadcrcerrors	2	3,258

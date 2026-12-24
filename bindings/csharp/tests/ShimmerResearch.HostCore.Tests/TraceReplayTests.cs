@@ -1284,6 +1284,7 @@ namespace ShimmerResearch.HostCore.Tests
         {
             "status", "status2", "time", "set_time", "ble_link_parameters", "ble_link_optimisation",
             "pending_events", "event_log", "record_buffer_details", "rwc_schedule", "flash_lookup_table",
+            "production_config", "operational_config",
         };
 
         private static string Number(double v) => v.ToString(System.Globalization.CultureInfo.InvariantCulture);

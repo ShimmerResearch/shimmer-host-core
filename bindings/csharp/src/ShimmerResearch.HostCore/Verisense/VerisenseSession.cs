@@ -105,6 +105,13 @@ namespace ShimmerResearch.HostCore.Verisense
         RwcSchedule = Abi.VerisenseQueryRwcSchedule,
         /// <summary>The flash's banks and what each holds: up to 50 KB, waited for 30 s.</summary>
         FlashLookupTable = Abi.VerisenseQueryFlashLookupTable,
+        /// <summary>
+        /// The production configuration read again: the session's own is then this one. One that is erased is
+        /// complete too, the message saying so.
+        /// </summary>
+        ProductionConfig = Abi.VerisenseQueryProductionConfig,
+        /// <summary>The operational configuration read again, its bytes the payload; as the production one.</summary>
+        OperationalConfig = Abi.VerisenseQueryOperationalConfig,
     }
 
     /// <summary>A Verisense session's operation (C ABI 23), as its <see cref="VerisenseEventKind.OperationResult"/> names it.</summary>
@@ -203,7 +210,7 @@ namespace ShimmerResearch.HostCore.Verisense
         LoadTestLookupTable = Abi.VerisenseDebugLoadTestLookupTable,
         /// <summary>The status LED at arg0 lit, the others off; 0xFF all off.</summary>
         LedTest = Abi.VerisenseDebugLedTest,
-        /// <summary>Answered with the bank indexes whose payload fails its CRC (<see cref="VerisenseEventKind.PayloadCrcErrors"/>).</summary>
+        /// <summary>Answered with the bank indexes whose payload fails its CRC (<see cref="VerisenseEventKind.PayloadCrcErrors"/>), waited for 60 s: the device reads every logged payload back first.</summary>
         CheckPayloadCrcErrors = Abi.VerisenseDebugCheckPayloadCrcErrors,
         /// <summary>Run once the link closes.</summary>
         PowerProfiler = Abi.VerisenseDebugPowerProfiler,
@@ -213,6 +220,12 @@ namespace ShimmerResearch.HostCore.Verisense
         IcPowerConsumptionTest = Abi.VerisenseDebugIcPowerConsumptionTest,
         /// <summary>Every BLE bond deleted: every bonded host must pair again.</summary>
         DeleteAllBonds = Abi.VerisenseDebugDeleteAllBonds,
+        /// <summary>
+        /// Takes the block of the logged data's flash that holds bank arg0 (0 to 65535) out of use, for good, and
+        /// erases what is logged in it (C ABI 53): for a block that reads back wrongly. Refused for a bank the
+        /// flash does not have.
+        /// </summary>
+        RetireFlashBlock = Abi.VerisenseDebugRetireFlashBlock,
     }
 
     /// <summary>The library's names of a Verisense session's operations, debug commands and PPG LED test failures (C ABI 23), its queries (C ABI 51) and its hardware tests (C ABI 53), the same in every binding.</summary>
@@ -235,7 +248,7 @@ namespace ShimmerResearch.HostCore.Verisense
             _ => throw new ArgumentOutOfRangeException(nameof(operation)),
         };
 
-        /// <summary>The query's name: "status", ..., "flash_lookup_table".</summary>
+        /// <summary>The query's name: "status", ..., "operational_config".</summary>
         public static string Name(this VerisenseQuery query) => query switch
         {
             VerisenseQuery.Status => "status",
@@ -249,6 +262,8 @@ namespace ShimmerResearch.HostCore.Verisense
             VerisenseQuery.RecordBufferDetails => "record_buffer_details",
             VerisenseQuery.RwcSchedule => "rwc_schedule",
             VerisenseQuery.FlashLookupTable => "flash_lookup_table",
+            VerisenseQuery.ProductionConfig => "production_config",
+            VerisenseQuery.OperationalConfig => "operational_config",
             _ => throw new ArgumentOutOfRangeException(nameof(query)),
         };
 
@@ -287,6 +302,7 @@ namespace ShimmerResearch.HostCore.Verisense
             VerisenseDebugCommand.SystemReset => "system_reset",
             VerisenseDebugCommand.IcPowerConsumptionTest => "ic_power_consumption_test",
             VerisenseDebugCommand.DeleteAllBonds => "delete_all_bonds",
+            VerisenseDebugCommand.RetireFlashBlock => "retire_flash_block",
             _ => throw new ArgumentOutOfRangeException(nameof(command)),
         };
 
@@ -471,7 +487,8 @@ namespace ShimmerResearch.HostCore.Verisense
 
         /// <summary>
         /// Sends a debug command that takes no arguments, waited for 3 s
-        /// (<see cref="VerisenseDebugCommand.EraseLoggedData"/> for 60 s): complete on its ACK, or for the
+        /// (<see cref="VerisenseDebugCommand.EraseLoggedData"/> and
+        /// <see cref="VerisenseDebugCommand.CheckPayloadCrcErrors"/> for 60 s): complete on its ACK, or for the
         /// two the device answers, on its reply, a <see cref="VerisenseEventKind.DebugReply"/> first. A NACK
         /// ends it, saying why the firmware refuses it.
         /// </summary>
@@ -481,7 +498,8 @@ namespace ShimmerResearch.HostCore.Verisense
         /// Sends a debug command with its arguments: for <see cref="VerisenseDebugCommand.LedTest"/>
         /// <paramref name="arg0"/> the LED (0 to 255, 0xFF all off); for
         /// <see cref="VerisenseDebugCommand.IcPowerConsumptionTest"/> the loops and the stage interval in ms
-        /// (0 to 65535 each). The others ignore them.
+        /// (0 to 65535 each); for <see cref="VerisenseDebugCommand.RetireFlashBlock"/> <paramref name="arg0"/>
+        /// a bank (0 to 65535). The others ignore them.
         /// </summary>
         /// <exception cref="ShimmerLibraryException">A command that is not one, or an argument out of its range.</exception>
         public VerisenseOutput DebugCommand(VerisenseDebugCommand command, int arg0, int arg1, long monotonicMs) =>
@@ -518,7 +536,8 @@ namespace ShimmerResearch.HostCore.Verisense
         public const int ThroughputMaxDurationMs = Abi.VerisenseThroughputMaxDurationMs;
 
         /// <summary>
-        /// Stops the factory test report under way: the device told to stop, then, once it is quiet, a
+        /// Stops the factory test report under way: the device told to stop, then, once it is free
+        /// again (it ends the tests it is in first, which can take half a minute), a
         /// <see cref="VerisenseEventKind.FactoryTestReport"/> with the report as far as it came
         /// (<see cref="FactoryTestOutcome.Incomplete"/>) and the result, not complete. Nothing is done where
         /// no report is under way, as one can end of itself just before a host stops it.

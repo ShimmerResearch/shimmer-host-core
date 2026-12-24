@@ -1376,8 +1376,9 @@ fn a_debug_command_unanswered_or_cut_by_the_link_is_not_complete() {
     let ack = encode(header(Command::Ack, Property::FwDebug), &[]);
     let out = s.receive(&ack, t + 10);
     assert!(out.operations.is_empty());
-    let out = s.tick(t + REQUEST_TIMEOUT_MS);
-    assert_eq!(result(&out.operations).2, "no reply within 3000 ms");
+    let t = t + PAYLOAD_CRC_CHECK_TIMEOUT_MS;
+    let out = s.tick(t);
+    assert_eq!(result(&out.operations).2, "no reply within 60000 ms");
 
     s.debug_command(DebugCommand::PowerProfiler, t + 4000);
     let out = s.tick(t + 4000 + REQUEST_TIMEOUT_MS);

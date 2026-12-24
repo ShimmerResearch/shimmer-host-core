@@ -50,7 +50,8 @@ public class Abi51Test {
 		assertEquals(NativeLibrary.EVENT_VERISENSE_QUERY_RESULT,
 				VerisenseSessionTest.defined(header, "SHIMMER_EVENT_VERISENSE_QUERY_RESULT"));
 		String[] names = { "status", "status2", "time", "set_time", "ble_link_parameters", "ble_link_optimisation",
-				"pending_events", "event_log", "record_buffer_details", "rwc_schedule", "flash_lookup_table" };
+				"pending_events", "event_log", "record_buffer_details", "rwc_schedule", "flash_lookup_table",
+				"production_config", "operational_config" };
 		assertEquals(names.length, VerisenseSession.Query.values().length);
 		for (VerisenseSession.Query q : VerisenseSession.Query.values()) {
 			assertEquals(q.ordinal(), VerisenseSessionTest.defined(header, "SHIMMER_VERISENSE_QUERY_" + q.name()));

@@ -106,6 +106,8 @@ interface Script {
   answersBacklog?: boolean;
   /** Never answers these. */
   ignores?: readonly string[];
+  /** Answers these as told, not as recorded: read at each request. */
+  answers?: Record<string, string>;
   /** Fails to open, saying this. */
   openFails?: string;
   /** Opens only when this resolves. */
@@ -179,7 +181,8 @@ class ScriptedVerisense implements Link {
 
   private answer(request: string): void {
     if (this.script.ignores?.includes(request)) return;
-    for (const reply of REPLIES.get(request) ?? []) setTimeout(() => this.onBytes(unhex(reply)), 2);
+    const told = this.script.answers?.[request];
+    for (const reply of told ? [told] : (REPLIES.get(request) ?? [])) setTimeout(() => this.onBytes(unhex(reply)), 2);
   }
 }
 
@@ -422,6 +425,26 @@ describe("a Verisense connected", { concurrency: true }, () => {
     assert.equal(c.state, State.DISCONNECTED);
     await c.close();
     assert.equal(links.length, 1, "it does not reconnect");
+  });
+
+  test("each configuration read again is the connection's own from then on, one erased being none", async () => {
+    const answers: Record<string, string> = {};
+    const { c } = connection([{ answers }]);
+    const { production, operational } = await c.connect();
+    const again = await c.query(VerisenseQuery.PRODUCTION_CONFIG);
+    assert.deepEqual([again.result.complete, again.payload?.fields], [true, production]);
+    assert.deepEqual((await c.query(VerisenseQuery.OPERATIONAL_CONFIG)).result.payload, operational);
+
+    answers[READ_PRODUCTION] = "333800" + "ff".repeat(56);
+    answers[READ_OPERATIONAL] = "345c00" + "ff".repeat(92);
+    for (const query of [VerisenseQuery.PRODUCTION_CONFIG, VerisenseQuery.OPERATIONAL_CONFIG]) {
+      const erased = await c.query(query);
+      assert.deepEqual([erased.result.complete, erased.payload], [true, null]);
+      assert.match(erased.result.message, /erased/);
+    }
+    assert.deepEqual([c.production, c.operational], [null, null]);
+    await assert.rejects(c.runHardwareTest(VerisenseHardwareTest.EEPROM), /the production configuration is erased/);
+    await c.close();
   });
 
   test("a query unanswered is not complete, and the next one runs", async () => {

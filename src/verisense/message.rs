@@ -192,6 +192,8 @@ pub mod debug_mode {
     pub const BLE_LINK_OPTIMIZE: u8 = 0x17;
     /// DEBUG_HUB_FW_UPLOAD: a stage of the algorithm hub's firmware upload (`hub_firmware`).
     pub const HUB_FW_UPLOAD: u8 = 0x18;
+    /// DEBUG_RETIRE_FLASH_BLOCK: takes a block of the logged data's flash out of use, for good.
+    pub const RETIRE_FLASH_BLOCK: u8 = 0x19;
 }
 
 /// `VerisenseMessage.STREAMING_COMMAND`: the payload of a STREAMING write.
@@ -766,6 +768,20 @@ pub fn write_load_test_lookup_table() -> Vec<u8> {
 /// (`payloads::payload_crc_error_bank_indexes`), none if every one passes.
 pub fn read_payload_crc_errors() -> Vec<u8> {
     debug_request(debug_mode::CHECK_PAYLOADS_FOR_CRC_ERRORS)
+}
+
+/// Takes the block of the logged data's flash that holds this bank out of use
+/// (`debug_mode::RETIRE_FLASH_BLOCK`, the bank's index u16 LSB first): for a block that writes and
+/// erases well but reads back wrongly, which the firmware does not find by itself. **What is
+/// logged in the block is erased,** and the block is marked bad on the flash itself, so it stays
+/// out of use (databanks.c, AppRetireFlashBlock). NACKed for a bank the flash does not have.
+pub fn write_retire_flash_block(bank_index: u16) -> Vec<u8> {
+    let [b0, b1] = bank_index.to_le_bytes();
+    request(
+        Command::Write,
+        Property::FwDebug,
+        &[debug_mode::RETIRE_FLASH_BLOCK, b0, b1],
+    )
 }
 
 /// Has the device send dummy data as fast as the link takes it for `duration_ms`

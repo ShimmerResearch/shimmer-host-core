@@ -62,6 +62,7 @@ def test_the_service_codes_and_names_are_the_library_s() -> None:
     assert longest == VerisenseSession.THROUGHPUT_MAX_DURATION_MS == 60000
     assert VerisenseOperation.UPLOAD_HUB_FIRMWARE.library_name == "upload_hub_firmware"
     assert VerisenseDebugCommand.ERASE_LOGGED_DATA.library_name == "erase_logged_data"
+    assert VerisenseDebugCommand.RETIRE_FLASH_BLOCK.library_name == "retire_flash_block"
     assert VerisenseHardwareTest.USB_POWER.library_name == "usb_power"
 
 

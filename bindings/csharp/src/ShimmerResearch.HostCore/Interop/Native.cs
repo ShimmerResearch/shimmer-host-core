@@ -216,6 +216,8 @@ namespace ShimmerResearch.HostCore.Interop
         public const int VerisenseQueryRecordBufferDetails = 8;
         public const int VerisenseQueryRwcSchedule = 9;
         public const int VerisenseQueryFlashLookupTable = 10;
+        public const int VerisenseQueryProductionConfig = 11;
+        public const int VerisenseQueryOperationalConfig = 12;
 
         // A Verisense session's operations for production and service (ABI 53)
         public const int EventVerisenseThroughput = 63;
@@ -232,6 +234,7 @@ namespace ShimmerResearch.HostCore.Interop
         public const int VerisenseDebugEraseProductionConfig = 0x08;
         public const int VerisenseDebugClearPendingEvents = 0x09;
         public const int VerisenseDebugEraseLoggedData = 0x0A;
+        public const int VerisenseDebugRetireFlashBlock = 0x19;
 
         public const int VerisenseLinkBle = 0;
         public const int VerisenseLinkUsb = 1;

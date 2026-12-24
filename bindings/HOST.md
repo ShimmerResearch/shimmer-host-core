@@ -513,6 +513,8 @@ What such a host does around it:
 
 - **It asks about the package before it touches the unit.** Starting a `VerisenseDfu` and dropping its
   steps says whether the package is refused, with nothing sent (`verisensePackageRefusal`).
+  It sees the application's two files alone, so the host also refuses a package whose manifest names
+  anything but an application, which the TypeScript host does where it is given the manifest.
 - **Each attempt is a new link and a new `VerisenseDfu`.** A link that does not open counts as an
   attempt, worth another.
 - **A packet write is no longer than the link carries:** the ATT MTU less 3, up to 244 bytes. Where the
@@ -538,7 +540,8 @@ bytes received, so a host sets no limit of its own on the whole report: a long o
 printing runs to its end. The text comes as the device prints it, for a host to show as it goes,
 then whole with the result, to read with `FactoryTestReport`, as a Verisense's. A report given up
 has had the device told to stop before its result comes, and the session takes the next request
-only after that result.
+only after that result. That can take half a minute, as the device ends the group of tests it is in
+first, so a host says that it is stopping.
 
 ## The session
 

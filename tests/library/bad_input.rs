@@ -342,8 +342,10 @@ fn a_report_that_never_ends_is_given_up_at_one_mebibyte() {
     }
     assert_eq!(stopped_at, Some(LIMIT + line.len()), "told to stop once past the limit");
     assert_eq!(text, LIMIT, "the text given stops at the limit");
-    // What still comes is swallowed; the result is given once the link is quiet.
-    let end = s.tick(t + 3000).operations.clone();
+    // What still comes is swallowed; with no clock's reply, the result is given once the device has been
+    // silent for a minute.
+    assert!(s.tick(t + 59_999).operations.is_empty());
+    let end = s.tick(t + 60_000).operations.clone();
     let out = VOutput {
         operations: end,
         ..Default::default()

@@ -42,6 +42,7 @@ def test_the_queries_codes_and_names_are_the_library_s() -> None:
     assert [q.library_name for q in VerisenseQuery] == [
         "status", "status2", "time", "set_time", "ble_link_parameters", "ble_link_optimisation",
         "pending_events", "event_log", "record_buffer_details", "rwc_schedule", "flash_lookup_table",  # C ABI 53
+        "production_config", "operational_config",
     ]
 
 
@@ -71,7 +72,7 @@ def test_what_a_query_refuses_leaves_the_session_as_it_was() -> None:
     with VerisenseSession() as s:
         for call in (
             lambda: s.query(VerisenseQuery.SET_TIME, 0),  # it takes a time
-            lambda: s.query(11, 0),
+            lambda: s.query(13, 0),
             lambda: s.query(-1, 0),
             lambda: s.set_time(1 << 63, 0),
         ):

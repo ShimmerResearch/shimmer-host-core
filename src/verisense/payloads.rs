@@ -23,6 +23,8 @@ pub const TICKS_PER_SECOND: f64 = 32768.0;
 /// `AbstractPayload.VALID_CONFIG_BYTE`: the first byte of a production configuration that has
 /// been written.
 pub const VALID_CONFIG_BYTE: u8 = 0x5A;
+/// The first byte of a configuration, production or operational, that has been erased.
+pub const ERASED_CONFIG_BYTE: u8 = 0xFF;
 
 fn short(p: &[u8], end: usize) -> String {
     format!(

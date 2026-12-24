@@ -724,7 +724,9 @@ QUERIES = {"status": VerisenseQuery.STATUS, "status2": VerisenseQuery.STATUS2, "
            "ble_link_optimisation": VerisenseQuery.BLE_LINK_OPTIMISATION,
            "pending_events": VerisenseQuery.PENDING_EVENTS, "event_log": VerisenseQuery.EVENT_LOG,
            "record_buffer_details": VerisenseQuery.RECORD_BUFFER_DETAILS,
-           "rwc_schedule": VerisenseQuery.RWC_SCHEDULE, "flash_lookup_table": VerisenseQuery.FLASH_LOOKUP_TABLE}
+           "rwc_schedule": VerisenseQuery.RWC_SCHEDULE, "flash_lookup_table": VerisenseQuery.FLASH_LOOKUP_TABLE,
+           "production_config": VerisenseQuery.PRODUCTION_CONFIG,
+           "operational_config": VerisenseQuery.OPERATIONAL_CONFIG}
 
 # The link a session runs over (C ABI 53), by the traces' numbers.
 LINKS = {"0": VerisenseLink.BLE, "1": VerisenseLink.USB}

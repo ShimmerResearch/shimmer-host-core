@@ -180,7 +180,8 @@ const BULK: readonly VerisenseSessionEvent["type"][] = [
   "hubFirmwareProgress",
 ];
 
-/** What each query's reply reads as; SET_TIME's has nothing to read. */
+/** What each query's reply reads as. SET_TIME's has nothing to read, and OPERATIONAL_CONFIG's bytes are an
+ * `OperationalConfig`'s. */
 const PAYLOAD_OF: Partial<Record<VerisenseQuery, VerisensePayloadKind>> = {
   [VerisenseQuery.STATUS]: VerisensePayloadKind.STATUS,
   [VerisenseQuery.STATUS2]: VerisensePayloadKind.STATUS,
@@ -192,6 +193,7 @@ const PAYLOAD_OF: Partial<Record<VerisenseQuery, VerisensePayloadKind>> = {
   [VerisenseQuery.RECORD_BUFFER_DETAILS]: VerisensePayloadKind.RECORD_BUFFER_DETAILS,
   [VerisenseQuery.RWC_SCHEDULE]: VerisensePayloadKind.RWC_SCHEDULE,
   [VerisenseQuery.FLASH_LOOKUP_TABLE]: VerisensePayloadKind.FLASH_LOOKUP_TABLE,
+  [VerisenseQuery.PRODUCTION_CONFIG]: VerisensePayloadKind.PRODUCTION_CONFIG,
 };
 
 /** One connection to a Verisense, over BLE or its USB port, through its own protocol
@@ -397,13 +399,15 @@ export class VerisenseConnection {
     return this.request("uploadHubFirmware", State.READY, "operationResult", (s) => s.uploadHubFirmware(file, this.over()));
   }
 
-  /** Asks the device for its status, its clock, its BLE link's parameters or its debug reads, and reads
-   * the answer. **Reading the EVENT_LOG empties it on the device.** */
+  /** Asks the device for its status, its clock, its BLE link's parameters, its debug reads or either
+   * configuration, and reads the answer. **Reading the EVENT_LOG empties it on the device.** A
+   * configuration that is erased is a complete reply too, its `payload` null. */
   async query(query: VerisenseQuery): Promise<VerisenseQueryReply> {
     const reply = await this.request("query", State.READY, "queryResult", (s) => s.query(query));
     const { complete, payload } = reply.result;
     const kind = PAYLOAD_OF[query];
-    const read = complete && payload && kind !== undefined ? this.read(kind, payload) : null;
+    const isErased = kind === VerisensePayloadKind.PRODUCTION_CONFIG && payload?.[0] === 0xff;
+    const read = complete && payload && kind !== undefined && !isErased ? this.read(kind, payload) : null;
     return { ...reply, payload: read };
   }
 

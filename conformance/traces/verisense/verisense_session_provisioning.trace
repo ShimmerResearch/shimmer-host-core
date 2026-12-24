@@ -50,24 +50,54 @@ deadline	64060
 call	receive	13060	490000
 event	operation	erase_logged_data	1	all the logged data erased
 deadline	none
-call	debugcommand	13060	29010007
-write	0	29010007
+call	debugcommand	13060	290300190100
+write	0	290300190100
 deadline	16060
 call	receive	13080	490000
-event	operation	erase_operational_config	1	the operational configuration erased
+event	operation	retire_flash_block	1	the flash block taken out of use, and what was logged in it erased
 deadline	none
-call	debugcommand	13080	29010008
-write	0	29010008
+call	debugcommand	13080	29010007
+write	0	29010007
 deadline	16080
 call	receive	13100	490000
+event	operation	erase_operational_config	1	the operational configuration erased
+deadline	none
+call	debugcommand	13100	29010008
+write	0	29010008
+deadline	16100
+call	receive	13120	490000
 event	operation	erase_production_config	1	the production configuration erased; the device resets when the link next closes
 deadline	none
-call	writeproductionconfig	13100	5a312f674523e1440a0100000001003031313233343536547269616cffffffffffffffffffffffffffffffffffffffffffffffffffffff00
+call	query	13120	production_config
+write	0	130000
+deadline	16120
+call	receive	13140	333800ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
+event	query	production_config	1	ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff	the device has no production configuration: it is erased
+deadline	none
+call	query	13140	operational_config
+write	0	140000
+deadline	16140
+call	receive	13160	344800ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
+event	query	operational_config	1	ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff	the device has no operational configuration: it is erased
+deadline	none
+call	writeproductionconfig	13160	5a312f674523e1440a0100000001003031313233343536547269616cffffffffffffffffffffffffffffffffffffffffffffffffffffff00
 write	0	2338005a312f674523e1440a0100000001003031313233343536547269616cffffffffffffffffffffffffffffffffffffffffffffffffffffff00
-deadline	16100
-call	receive	13120	430000
+deadline	16160
+call	receive	13180	430000
 event	operation	write_production_config	1	the production configuration written; the device resets when the link next closes
 deadline	none
-call	writeproductionconfig	13120	5a312f674523e1440a0202010001003031000000000000547269616cffffffffffffffffffffffffffffffffffffffffffffffffffffff00
+call	query	13180	production_config
+write	0	130000
+deadline	16180
+call	receive	13200	3338005a312f674523e1440a0202010001003031000000000000547269616cffffffffffffffffffffffffffffffffffffffffffffffffffffff00
+event	query	production_config	1	5a312f674523e1440a0202010001003031000000000000547269616cffffffffffffffffffffffffffffffffffffffffffffffffffffff00	the production configuration read
+deadline	none
+call	query	13200	operational_config
+write	0	140000
+deadline	16200
+call	receive	13220	344800ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
+event	query	operational_config	1	ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff	the device has no operational configuration: it is erased
+deadline	none
+call	writeproductionconfig	13220	5a312f674523e1440a0202010001003031000000000000547269616cffffffffffffffffffffffffffffffffffffffffffffffffffffff00
 event	operation	write_production_config	0	not sent: its passkey is six zero bytes, which is how a read gives one that is set, not the passkey itself; give the passkey, or none
 deadline	none

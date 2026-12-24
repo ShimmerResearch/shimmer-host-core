@@ -264,7 +264,9 @@ fails, so the link first has it let go, and the next attempt waits for Windows t
 to a minute for a sensor that is paired and that another program on the computer has open. After 75 s
 that attempt fails (`GattDevice.letGoMs`), and the one after it goes on waiting. Windows sometimes holds
 a link that had been up in the same way. After such a drop, a connection that is there at once has 3 s
-to find its services, not the attempt's 20 s, and is then let go of. Its rules
+to find its services, not the attempt's 20 s, and is then let go of. A link that the page closed stays up
+as long, or is opened again by Windows, so a link opened soon after `close()` waits for its end too, and
+lets go of one still up after 4 s. Its rules
 are the shared link's (`src/gatt.ts`, `GattLink` over a `GattDevice`, the package's `/gatt`), which React Native's
 `BlePlxLink` runs too (`react-native/`): `BleLink` is that link over Web Bluetooth.
 `ShimmerSession` opens the link and drives the protocol over it, each step a promise:
@@ -365,14 +367,15 @@ await verisense.close();
 
 `updateVerisenseFirmware(lib, link, { init, image }, options)` updates a unit that is in its
 bootloader, and resolves with how that ended. `init` and `image` are the `.dat` and `.bin` files a DFU
-package's manifest names for the application. Over USB (a unit on bootloader v3):
+package's manifest names for the application, and `manifest` that `manifest.json`, parsed. Over USB (a unit on bootloader v3):
 
 ```ts
-const why = verisensePackageRefusal(lib, { init, image });      // before the unit is touched
+const firmware = { init, image, manifest };
+const why = verisensePackageRefusal(lib, firmware);             // before the unit is touched
 if (why) throw new Error(why);
 await verisense.enterDfuMode();                                 // the unit restarts in its bootloader
 const port = await requestVerisenseBootloaderPort();            // from a click, about 2 s later
-const outcome = await updateVerisenseFirmware(lib, () => new VerisenseBootloaderUsbLink(port), { init, image }, {
+const outcome = await updateVerisenseFirmware(lib, () => new VerisenseBootloaderUsbLink(port), firmware, {
   onStatus: say,
   onProgress: (object, sent, total) => show(object, sent / total),
 });
@@ -386,11 +389,12 @@ await verisense.enterDfuMode();
 await verisense.close();
 await enterVerisenseBootloader(lib, () => new VerisenseButtonlessBleLink(device));
 const bootloader = await requestVerisenseBootloader();          // from a click
-await updateVerisenseFirmware(lib, () => new VerisenseBootloaderBleLink(bootloader), { init, image });
+await updateVerisenseFirmware(lib, () => new VerisenseBootloaderBleLink(bootloader), firmware);
 ```
 
 - **Only a package that is an application alone is sent.** `verisensePackageRefusal` says why another
-  is not.
+  is not. The two files say nothing of what else the zip holds: with `manifest` given, one that also
+  carries a SoftDevice or a bootloader is refused, and not sent in part.
 - **A link lost is made again,** 3 attempts in all (`attempts`), and the update goes on from where the
   bootloader is. A refusal by the bootloader is not tried again.
 - **Complete means the bootloader has the whole image, checked.** The unit then installs it and
@@ -555,8 +559,8 @@ BLE link's parameters, or for a faster BLE link, and `setTime(timeMs, t)` sets i
 with one "queryResult" event.
 C ABI 53: `VerisenseSession`'s operations for production and service (`writeProductionConfig`,
 `runHardwareTest`, `enterDfuMode`, `runThroughputTest`, `uploadHubFirmware`,
-`stopFactoryTestReport`), four debug commands that erase, five more queries, and
-`VerisenseMessages.buildProductionConfig`. An "operationResult" says which hardware test it was in
+`stopFactoryTestReport`), four debug commands that erase and one that retires a block of the flash,
+seven more queries, and `VerisenseMessages.buildProductionConfig`. An "operationResult" says which hardware test it was in
 `test`.
 
 C ABI 49: a docked unit gives its configuration and no calibrations, which are on its card, in

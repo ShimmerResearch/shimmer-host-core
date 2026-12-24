@@ -141,7 +141,8 @@ public enum VerisenseDebugCommand: Int32, CaseIterable, Sendable {
     case loadTestLookupTable = 0x0C
     /// The status LED at `arg0` lit, the others off; 0xFF all off.
     case ledTest = 0x0D
-    /// Answered with the bank indexes whose payload fails its CRC (`Event.payloadCrcErrors`).
+    /// Answered with the bank indexes whose payload fails its CRC (`Event.payloadCrcErrors`), waited for
+    /// 60 s: the device reads every logged payload back first.
     case checkPayloadCrcErrors = 0x0F
     /// Runs once the link closes.
     case powerProfiler = 0x11
@@ -151,6 +152,10 @@ public enum VerisenseDebugCommand: Int32, CaseIterable, Sendable {
     case icPowerConsumptionTest = 0x14
     /// Every BLE bond deleted: every bonded host must pair again.
     case deleteAllBonds = 0x15
+    /// Takes the block of the logged data's flash that holds bank `arg0` (0 to 65535) out of use, for
+    /// good, and erases what is logged in it (C ABI 53): for a block that reads back wrongly. Refused
+    /// for a bank the flash does not have.
+    case retireFlashBlock = 0x19
 
     /// The library's name for it: `led_test`, ...
     public var name: String {
@@ -170,6 +175,7 @@ public enum VerisenseDebugCommand: Int32, CaseIterable, Sendable {
         case .systemReset: "system_reset"
         case .icPowerConsumptionTest: "ic_power_consumption_test"
         case .deleteAllBonds: "delete_all_bonds"
+        case .retireFlashBlock: "retire_flash_block"
         }
     }
 }
@@ -283,6 +289,11 @@ public enum VerisenseQuery: Int32, CaseIterable, Sendable {
     /// The flash's banks and what each holds (`VerisensePayloadKind.flashLookupTable`): up to 50 KB,
     /// waited for 30 s.
     case flashLookupTable = 10
+    /// The production configuration read again (`VerisensePayloadKind.productionConfig`): the session's
+    /// own is then this one. One that is erased is complete too, the message saying so.
+    case productionConfig = 11
+    /// The operational configuration read again, its bytes the payload; as `productionConfig`.
+    case operationalConfig = 12
 
     /// The library's name for it: `ble_link_parameters`, ...
     public var name: String {
@@ -298,6 +309,8 @@ public enum VerisenseQuery: Int32, CaseIterable, Sendable {
         case .recordBufferDetails: "record_buffer_details"
         case .rwcSchedule: "rwc_schedule"
         case .flashLookupTable: "flash_lookup_table"
+        case .productionConfig: "production_config"
+        case .operationalConfig: "operational_config"
         }
     }
 }
@@ -599,9 +612,9 @@ public final class VerisenseSession {
     /// Sends a debug command, waited for 3 s (the logged data's erase for 60 s): complete on its ACK,
     /// or for the two the device answers, on its reply, a `.verisenseDebugReply` first (and for the
     /// payload CRC check a `.verisensePayloadCrcErrors`). Several erase what the device holds:
-    /// `VerisenseDebugCommand` says what. `arg0` is the LED test's index (0 to 255) or the
-    /// power-consumption test's loops (0 to 65535), `arg1` that test's stage interval in ms (0 to
-    /// 65535); the others take none and ignore them. A NACK ends it, saying why the firmware
+    /// `VerisenseDebugCommand` says what. `arg0` is the LED test's index (0 to 255), the
+    /// power-consumption test's loops or a bank of the block to retire (0 to 65535 each), `arg1` that
+    /// power test's stage interval in ms (0 to 65535); the others take none and ignore them. A NACK ends it, saying why the firmware
     /// refuses it. Throws `ShimmerLibraryError.invalidArgument` for an argument out of its range.
     public func debugCommand(
         _ command: VerisenseDebugCommand, arg0: Int = 0, arg1: Int = 0, monotonicMs: UInt64? = nil
@@ -642,8 +655,8 @@ public final class VerisenseSession {
     /// The longest a throughput test runs.
     public static let throughputMaxDurationMs = Int(SHIMMER_VERISENSE_THROUGHPUT_MAX_DURATION_MS)
 
-    /// Stops the factory test report under way: the device is told to stop, then, once it is quiet, a
-    /// `.verisenseFactoryTestReport` with the report as far as it came (`.incomplete`) and the result,
+    /// Stops the factory test report under way: the device is told to stop, then, once it is free
+    /// again (it ends the tests it is in first, which can take half a minute), a `.verisenseFactoryTestReport` with the report as far as it came (`.incomplete`) and the result,
     /// not complete. Nothing is done where no report is under way, as one can end of itself just
     /// before a host stops it.
     public func stopFactoryTestReport(monotonicMs: UInt64? = nil) throws -> Output {

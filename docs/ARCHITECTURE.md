@@ -54,7 +54,7 @@ itself. Every other language uses the C ABI's handle, which its binding wraps.
 | `DockProtocol` | A Shimmer3R's USB-C port, or a Shimmer3 in its dock | Serial | `src/logandstream/dock.rs` | `ShimmerLogAndStreamDock` |
 | `SmartDockProtocol` | A Base6 or Base15's command port | Serial | `src/smartdock/mod.rs` | `ShimmerSmartDock` |
 | `If820Update` | A Shimmer3R's Bluetooth module, updating it | BLE (the module's update service) | `src/if820/mod.rs` | `ShimmerIf820Update` |
-| `VerisenseSession` | A Verisense | BLE | `src/verisense/session.rs` | `ShimmerVerisenseSession` |
+| `VerisenseSession` | A Verisense | BLE, USB | `src/verisense/session.rs` | `ShimmerVerisenseSession` |
 | `SecureDfu` | A Verisense's bootloader, updating its firmware | BLE, USB | `src/verisense/dfu.rs` | `ShimmerVerisenseDfu` |
 | `Reconnector` | Nothing: when to try again after a lost link | The host's clock | `src/common/reconnect.rs` | `ShimmerReconnector` |
 | `ClockDriftMonitor` | Nothing: how fast a device's clock runs against the host's | The readings the host gives it | `src/common/clock_drift.rs` | `ShimmerClockDrift` |

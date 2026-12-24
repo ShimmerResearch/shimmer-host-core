@@ -187,8 +187,9 @@ C ABI 22 adds the event channel and audio recording:
 - **C ABI 53:** `VerisenseSession`'s operations for production and service: `WriteProductionConfig` (built by
   `VerisenseUtilities.BuildProductionConfig`), `RunHardwareTest`, `EnterDfuMode`, `RunThroughputTest`,
   `UploadHubFirmware` for a Pulse+'s algorithm hub, and `StopFactoryTestReport`; the debug commands that erase
-  the configurations, the pending events and the logged data; and the queries for the pending events, the event
-  log, the record buffers, the clock's schedule and the flash lookup table. Several erase what the unit holds:
+  the configurations, the pending events and the logged data, and that retire a block of its flash; and the
+  queries for the pending events, the event log, the record buffers, the clock's schedule, the flash lookup
+  table and either configuration again. Several erase what the unit holds:
   each one's docs say what.
 - **The files beside a data file:** `FileRecords` reads an event file, an audio WAV's header (with
   the file's length, where the host knows it) and an audio fingerprint file. `SdCompanionKind.All`

@@ -742,7 +742,7 @@ export function apiTests(lib: HostCore, traces: Traces, assert: Assert): SharedT
         const s = new VerisenseSession(lib);
         for (const refused of [
           () => s.query(VerisenseQuery.SET_TIME, 0), // It takes a time.
-          () => s.query(11 as VerisenseQuery, 0),
+          () => s.query(13 as VerisenseQuery, 0),
           () => s.query(-1 as VerisenseQuery, 0),
           () => s.setTime(1.5, 0),
           () => s.setTime(Number.NaN, 0),
@@ -786,6 +786,8 @@ export function apiTests(lib: HostCore, traces: Traces, assert: Assert): SharedT
           "record_buffer_details",
           "rwc_schedule",
           "flash_lookup_table",
+          "production_config",
+          "operational_config",
         ]);
         // Before the bootstrap a query is out of place: the session fails, as for any call.
         const fresh = new VerisenseSession(lib);

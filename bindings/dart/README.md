@@ -285,8 +285,9 @@ class that makes a handle in the core checks it first. Beside `LogAndStreamProto
 - C ABI 53. `VerisenseSession`'s operations for production and service: `writeProductionConfig` (built by
   `VerisenseMessages.buildProductionConfig`), `runHardwareTest`, `enterDfuMode`, `runThroughputTest`,
   `uploadHubFirmware` for a Pulse+'s algorithm hub, and `stopFactoryTestReport`; the debug commands that
-  erase the configurations, the pending events and the logged data; and the queries for the pending
-  events, the event log, the record buffers, the clock's schedule and the flash lookup table. Several
+  erase the configurations, the pending events and the logged data, and that retire a block of its
+  flash; and the queries for the pending events, the event log, the record buffers, the clock's
+  schedule, the flash lookup table and either configuration again. Several
   erase what the unit holds: each one's docs say what;
 - the files written beside a data file (C ABI 22). `FileRecords.parseEventFile`,
   `parseAudioWavHeader` and `parseAudioFingerprintFile` read each into records of named fields,

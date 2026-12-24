@@ -146,10 +146,10 @@ input's edges, each with its own time) and a Shimmer3R's audio recording:
   `VerisenseSession.writeProductionConfig` writes the unit's identity, which
   `VerisenseMessages.buildProductionConfig` builds from its fields; `runHardwareTest`,
   `enterDfuMode`, `runThroughputTest` and `uploadHubFirmware` are operations too, each ending with
-  an `OPERATION_RESULT`; and `stopFactoryTestReport` stops a report under way. There are four more
-  debug commands and five more queries. Several erase something, so ask the user first: the
+  an `OPERATION_RESULT`; and `stopFactoryTestReport` stops a report under way. There are five more
+  debug commands and seven more queries. Several erase something, so ask the user first: the
   long-term flash's hardware test, and so `ALL`, erases a block of the logged data,
-  `ERASE_LOGGED_DATA` all of it, `uploadHubFirmware` the algorithm hub's application until the
+  `ERASE_LOGGED_DATA` all of it, `RETIRE_FLASH_BLOCK` takes a block of its flash out of use for good, `uploadHubFirmware` the algorithm hub's application until the
   upload finishes, and reading the event log empties it on the device.
 - **The files written beside a data file:** `FileRecords.parseEventFile`, `parseAudioWavHeader`
   (with the whole file's length, where it is known) and `parseAudioFingerprintFile` give a file's

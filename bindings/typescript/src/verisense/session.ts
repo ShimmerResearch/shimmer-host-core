@@ -87,6 +87,11 @@ export const VerisenseQuery = {
   /** The flash's banks and what each holds (`VerisensePayloadKind.FLASH_LOOKUP_TABLE`): up to 50 KB,
    * waited for 30 s. */
   FLASH_LOOKUP_TABLE: 10,
+  /** The production configuration read again (`VerisensePayloadKind.PRODUCTION_CONFIG`): the session's own
+   * is then this one. One that is erased is complete too, the message saying so. */
+  PRODUCTION_CONFIG: 11,
+  /** The operational configuration read again, its bytes the payload; as PRODUCTION_CONFIG. */
+  OPERATIONAL_CONFIG: 12,
 } as const;
 export type VerisenseQuery = (typeof VerisenseQuery)[keyof typeof VerisenseQuery];
 
@@ -120,7 +125,8 @@ export const VerisenseDebugCommand = {
   LOAD_TEST_LOOKUP_TABLE: 0x0c,
   /** Lights a status LED, `arg0` its index (0 to 255), 0xFF all off. */
   LED_TEST: 0x0d,
-  /** Answered with a "debugReply", then the banks that fail ("payloadCrcErrors"). */
+  /** Answered with a "debugReply", then the banks that fail ("payloadCrcErrors"). Waited for 60 s: the
+   * device reads every logged payload back first. */
   CHECK_PAYLOAD_CRC_ERRORS: 0x0f,
   /** Run once the link closes. */
   POWER_PROFILER: 0x11,
@@ -130,6 +136,10 @@ export const VerisenseDebugCommand = {
   IC_POWER_CONSUMPTION_TEST: 0x14,
   /** Every bonded host must pair again. */
   DELETE_ALL_BONDS: 0x15,
+  /** Takes the block of the logged data's flash that holds bank `arg0` (0 to 65535) out of use, for good,
+   * and erases what is logged in it (C ABI 53): for a block that reads back wrongly. Refused for a bank
+   * the flash does not have. */
+  RETIRE_FLASH_BLOCK: 0x19,
 } as const;
 export type VerisenseDebugCommand = (typeof VerisenseDebugCommand)[keyof typeof VerisenseDebugCommand];
 
@@ -218,8 +228,8 @@ export type VerisenseSessionEvent =
    * transfer) or FAILED. */
   | { readonly type: "state"; readonly state: State }
   /** The bootstrap read both configurations: the production one's fields, as
-   * `VerisenseMessages.parsePayload` reads one, and the operational one's bytes; null where erased,
-   * as on a unit never provisioned. */
+   * `VerisenseMessages.parsePayload` reads one, and the operational one's bytes; null where erased:
+   * both are on a unit never provisioned, and without an operational one the device records nothing. */
   | {
       readonly type: "ready";
       readonly production: FieldRecord | null;
@@ -418,7 +428,8 @@ export class VerisenseSession {
   }
 
   /** Sends a debug command, with its arguments where it takes them (`LED_TEST`'s LED, 0 to 255;
-   * `IC_POWER_CONSUMPTION_TEST`'s loops and stage interval, 0 to 65535 each), waited for 3 s:
+   * `IC_POWER_CONSUMPTION_TEST`'s loops and stage interval, 0 to 65535 each; `RETIRE_FLASH_BLOCK`'s bank,
+   * 0 to 65535), waited for 3 s, or 60 s for `ERASE_LOGGED_DATA` and `CHECK_PAYLOAD_CRC_ERRORS`:
    * complete on its ACK, or for the two the device answers, on its "debugReply". A NACK ends it,
    * saying why the firmware refuses it. Throws a RangeError for a code that is not a debug command
    * or an argument out of its range. */
@@ -459,8 +470,9 @@ export class VerisenseSession {
     );
   }
 
-  /** Stops the factory test report under way: the device is told to stop, then comes the report as far
-   * as it came and the result, not complete. Does nothing where none is under way, as one can end of
+  /** Stops the factory test report under way: the device is told to stop, then, once it is free again
+   * (it ends the tests it is in first, which can take half a minute), comes the report as far as it came
+   * and the result, not complete. Does nothing where none is under way, as one can end of
    * itself just before a host stops it. */
   stopFactoryTestReport(t = monotonicMs()): VerisenseSessionOutput {
     return this.operation(this.core.verisenseSessionStopFactoryTestReport(this.handle(), t), "stopFactoryTestReport");

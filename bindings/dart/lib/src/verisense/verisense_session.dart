@@ -165,7 +165,14 @@ enum VerisenseQuery {
 
   /// The flash's banks and what each holds (`VerisensePayloadKind.flashLookupTable`): up to 50 KB,
   /// waited for 30 s.
-  flashLookupTable(SHIMMER_VERISENSE_QUERY_FLASH_LOOKUP_TABLE, 'flash_lookup_table');
+  flashLookupTable(SHIMMER_VERISENSE_QUERY_FLASH_LOOKUP_TABLE, 'flash_lookup_table'),
+
+  /// The production configuration read again (`VerisensePayloadKind.productionConfig`): the session's
+  /// own is then this one. One that is erased is complete too, the message saying so.
+  productionConfig(SHIMMER_VERISENSE_QUERY_PRODUCTION_CONFIG, 'production_config'),
+
+  /// The operational configuration read again, its bytes the payload; as [productionConfig].
+  operationalConfig(SHIMMER_VERISENSE_QUERY_OPERATIONAL_CONFIG, 'operational_config');
 
   const VerisenseQuery(this.code, this.libraryName);
   final int code;
@@ -209,7 +216,8 @@ enum VerisenseDebugCommand {
   /// The status LED at `arg0` lit and the others off; 0xFF all off.
   ledTest(SHIMMER_VERISENSE_DEBUG_LED_TEST, 'led_test'),
 
-  /// Answered with the bank indexes whose payload fails its CRC ([Event.verisensePayloadCrcErrors]).
+  /// Answered with the bank indexes whose payload fails its CRC ([Event.verisensePayloadCrcErrors]),
+  /// waited for 60 s: the device reads every logged payload back first.
   checkPayloadCrcErrors(SHIMMER_VERISENSE_DEBUG_CHECK_PAYLOAD_CRC_ERRORS, 'check_payload_crc_errors'),
 
   /// Run once the link closes.
@@ -222,7 +230,12 @@ enum VerisenseDebugCommand {
   icPowerConsumptionTest(SHIMMER_VERISENSE_DEBUG_IC_POWER_CONSUMPTION_TEST, 'ic_power_consumption_test'),
 
   /// Every BLE bond deleted: every bonded host must pair again.
-  deleteAllBonds(SHIMMER_VERISENSE_DEBUG_DELETE_ALL_BONDS, 'delete_all_bonds');
+  deleteAllBonds(SHIMMER_VERISENSE_DEBUG_DELETE_ALL_BONDS, 'delete_all_bonds'),
+
+  /// Takes the block of the logged data's flash that holds bank `arg0` (0 to 65535) out of use, for
+  /// good, and erases what is logged in it (C ABI 53): for a block that reads back wrongly. Refused
+  /// for a bank the flash does not have.
+  retireFlashBlock(SHIMMER_VERISENSE_DEBUG_RETIRE_FLASH_BLOCK, 'retire_flash_block');
 
   const VerisenseDebugCommand(this.code, this.libraryName);
   final int code;
@@ -530,11 +543,12 @@ final class VerisenseSession implements Finalizable {
       _call(monotonicMs, (s, m) => shimmer_host_core_verisense_session_max86xxx_led_test(s, start ? 1 : 0, m));
 
   /// Sends a debug command (FW_DEBUG), from READY (C ABI 23), waited for 3 s
-  /// ([VerisenseDebugCommand.eraseLoggedData] for 60 s): complete on its ACK,
-  /// or for the two the device answers, on its reply, a VERISENSE_DEBUG_REPLY
+  /// ([VerisenseDebugCommand.eraseLoggedData] and [VerisenseDebugCommand.checkPayloadCrcErrors] for
+  /// 60 s): complete on its ACK, or for the two the device answers, on its reply, a VERISENSE_DEBUG_REPLY
   /// ([Event.verisenseDebugReply]) first; the payload CRC check's then a VERISENSE_PAYLOAD_CRC_ERRORS
   /// ([Event.verisensePayloadCrcErrors]). [arg0] is the LED test's LED (0 to 255) or the power
-  /// consumption test's loops (0 to 65535), [arg1] that test's stage interval in ms (0 to 65535); the
+  /// consumption test's loops (0 to 65535) or a bank of the block to retire (0 to 65535), [arg1] that
+  /// power test's stage interval in ms (0 to 65535); the
   /// others take none and ignore them. A NACK ends it, saying why the firmware refuses it. Throws
   /// [InvalidArgument] for an argument out of its range.
   VerisenseOutput debugCommand(VerisenseDebugCommand command, {int arg0 = 0, int arg1 = 0, int? monotonicMs}) {
@@ -586,7 +600,7 @@ final class VerisenseSession implements Finalizable {
   }
 
   /// Stops the factory test report under way (C ABI 53): the device told to stop, then, once it is
-  /// quiet, the report as far as it came (VERISENSE_FACTORY_TEST_REPORT, INCOMPLETE) and the result, not
+  /// free again (it ends the tests it is in first, which can take half a minute), the report as far as it came (VERISENSE_FACTORY_TEST_REPORT, INCOMPLETE) and the result, not
   /// complete. Nothing is done where no report is under way, as one can end of itself just before a host
   /// stops it.
   VerisenseOutput stopFactoryTestReport({int? monotonicMs}) =>

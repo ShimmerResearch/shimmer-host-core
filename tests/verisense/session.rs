@@ -326,11 +326,27 @@ fn a_unit_never_provisioned_is_ready_with_both_erased() {
     assert_eq!((s.production(), s.operational()), (None, None));
 }
 
-/// An operational configuration not valid, the production one valid: the bootstrap fails.
+/// An operational configuration erased, the production one valid, as after its erase: READY with
+/// none, and one written to it is there.
+#[test]
+fn a_unit_whose_operational_configuration_is_erased_is_ready_without_one() {
+    let mut sensor = Sensor::new(fw(2, 1, 3));
+    sensor.operational = vec![0xFF; 92];
+    let (mut s, t) = ready(&mut sensor);
+    assert_eq!(s.firmware(), Some(fw(2, 1, 3)));
+    assert_eq!(s.operational(), None);
+    let out = s.write_operational_config(&operational(), t);
+    let r = run(&mut s, &mut sensor, out, t, is_result);
+    assert!(result(&r.events).1);
+    assert_eq!(s.operational(), Some(&operational()[..]));
+}
+
+/// An operational configuration neither valid nor erased, the production one valid: the bootstrap
+/// fails.
 #[test]
 fn an_operational_configuration_not_valid_fails_the_bootstrap() {
     let mut sensor = Sensor::new(fw(2, 1, 3));
-    sensor.operational = vec![0xFF; 92];
+    sensor.operational = vec![0; 92];
     let mut s = VerisenseSession::new();
     let out = s.connect(START);
     let r = run(&mut s, &mut sensor, out, START, is_error);
@@ -883,8 +899,9 @@ fn the_bootstrap_is_traced() {
     assert_eq!(s.firmware(), Some(fw(2, 1, 3)));
 }
 
-/// A unit never provisioned: READY with both configurations erased; and one whose operational
-/// configuration is not valid, which fails.
+/// A unit never provisioned: READY with both configurations erased; one whose operational
+/// configuration alone is erased, READY and given one; and one whose operational configuration is
+/// not valid, which fails.
 #[test]
 fn a_unit_never_provisioned_and_a_configuration_not_valid_are_traced() {
     let mut sensor = Sensor::new(fw(2, 1, 3));
@@ -895,6 +912,14 @@ fn a_unit_never_provisioned_and_a_configuration_not_valid_are_traced() {
 
     let mut sensor = Sensor::new(fw(2, 1, 3));
     sensor.operational = vec![0xFF; 92];
+    let (mut s, t) = traced_ready("verisense_session_operational_erased", &mut sensor);
+    assert!(s.production().is_some() && s.operational().is_none());
+    let out = s.write_operational_config(&operational(), t);
+    run(&mut s, &mut sensor, out, t, is_result);
+    assert!(s.operational().is_some());
+
+    let mut sensor = Sensor::new(fw(2, 1, 3));
+    sensor.operational = vec![0; 92];
     let mut s = TracedVerisenseSession::new("verisense_session_configuration_not_valid");
     let out = s.connect(START);
     run(&mut s, &mut sensor, out, START, is_error);
