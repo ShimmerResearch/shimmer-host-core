@@ -4,8 +4,9 @@
  * Classic (`SerialLink`) and for the dock protocol over USB (`UsbSerialLink`, a Shimmer3R's USB-C
  * port or a dock's, or a base's two ports, `requestSmartDockPort`), a NeuroLynQ Span's port
  * (`SpanSerialLink`, `requestSpanPort`), and a Verisense over either (`VerisenseBleLink`,
- * `requestVerisense`; `VerisenseUsbLink`, `requestVerisensePort`). The package's `/web`, apart from
- * what every platform shares.
+ * `requestVerisense`; `VerisenseUsbLink`, `requestVerisensePort`), and in its bootloader
+ * (`VerisenseBootloaderBleLink`, `VerisenseBootloaderUsbLink`). The package's `/web`, apart from what
+ * every platform shares.
  *
  *     import { ShimmerSession } from "@shimmerresearch/host-core";
  *     import { BleLink, requestShimmer } from "@shimmerresearch/host-core/web";
@@ -14,12 +15,16 @@
 
 export {
   SHIMMER_REQUEST_OPTIONS,
+  VERISENSE_BOOTLOADER_REQUEST_OPTIONS,
   VERISENSE_REQUEST_OPTIONS,
   BleLink,
   VerisenseBleLink,
+  VerisenseBootloaderBleLink,
+  VerisenseButtonlessBleLink,
   bleLinkFactory,
   requestShimmer,
   requestVerisense,
+  requestVerisenseBootloader,
   whenModuleUpdateIdle,
   type BleDevice,
   type OpenOptions,
@@ -39,12 +44,15 @@ export {
   SerialLink,
   SpanSerialLink,
   UsbSerialLink,
+  VERISENSE_BOOTLOADER_SERIAL_REQUEST_OPTIONS,
   VERISENSE_SERIAL_REQUEST_OPTIONS,
   VERISENSE_USB_IDS,
+  VerisenseBootloaderUsbLink,
   VerisenseUsbLink,
   allowedSerialPorts,
   allowedSpanPorts,
   allowedUsbSerialPorts,
+  allowedVerisenseBootloaderPorts,
   allowedVerisensePorts,
   dockDataTerminalReady,
   notASpanPort,
@@ -53,6 +61,7 @@ export {
   requestSmartDockPort,
   requestSpanPort,
   requestUsbSerialPort,
+  requestVerisenseBootloaderPort,
   requestVerisensePort,
   type SerialOpenOptions,
   type SerialOpenSettings,

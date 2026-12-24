@@ -16,7 +16,14 @@ import { GattLink, whenGattIdle, type GattCharacteristic, type GattDevice, type 
 import { IF820_UPDATE_GATT } from "./if820/gatt.ts";
 import { UpdateChannelError } from "./link.ts";
 import { SHIMMER3R_GATT, SHIMMER3_GATT, SHIMMER_NAME_PREFIXES } from "./logandstream/gatt.ts";
-import { VERISENSE_DFU_SERVICE, VERISENSE_GATT, VERISENSE_NAME_PREFIX } from "./verisense/gatt.ts";
+import {
+  VERISENSE_BOOTLOADER_GATT,
+  VERISENSE_BOOTLOADER_NAME_PREFIXES,
+  VERISENSE_BUTTONLESS_GATT,
+  VERISENSE_DFU_SERVICE,
+  VERISENSE_GATT,
+  VERISENSE_NAME_PREFIX,
+} from "./verisense/gatt.ts";
 
 export type { OpenOptions } from "./gatt.ts";
 
@@ -104,6 +111,23 @@ export function requestVerisense(
   return bluetooth.requestDevice(
     namePrefix ? { ...VERISENSE_REQUEST_OPTIONS, filters: [{ namePrefix }] } : VERISENSE_REQUEST_OPTIONS,
   );
+}
+
+/** The chooser lists the Verisenses that are in their bootloader, by its names
+ * (`VERISENSE_BOOTLOADER_NAME_PREFIXES`): to the browser it is another device than the application it
+ * was. */
+export const VERISENSE_BOOTLOADER_REQUEST_OPTIONS: RequestOptions = {
+  filters: VERISENSE_BOOTLOADER_NAME_PREFIXES.map((namePrefix) => ({ namePrefix })),
+  optionalServices: [VERISENSE_DFU_SERVICE],
+};
+
+/** Opens the browser's device chooser for a Verisense in its bootloader, for a
+ * `VerisenseBootloaderBleLink`. Call it from a click. */
+export function requestVerisenseBootloader(
+  bluetooth: BluetoothLike | undefined = (globalThis.navigator as { bluetooth?: BluetoothLike } | undefined)?.bluetooth,
+): Promise<BleDevice> {
+  if (!bluetooth) return Promise.reject(new Error("this browser has no Web Bluetooth: use Chrome or Edge"));
+  return bluetooth.requestDevice(VERISENSE_BOOTLOADER_REQUEST_OPTIONS);
 }
 
 /** Web Bluetooth's "no such service": a NotFoundError DOMException. */
@@ -232,6 +256,25 @@ export class BleLink extends GattLink {
 export class VerisenseBleLink extends BleLink {
   constructor(device: BleDevice, options: Omit<OpenOptions, "profiles" | "rxFlow"> = {}) {
     super(device, { ...options, profiles: [VERISENSE_GATT] });
+  }
+}
+
+/** A Verisense's bootloader over BLE, for one attempt of `updateVerisenseFirmware`, which makes the
+ * attempts: so the link opens once, unless it is told otherwise. */
+export class VerisenseBootloaderBleLink extends BleLink {
+  constructor(device: BleDevice, options: Omit<OpenOptions, "profiles" | "rxFlow"> = {}) {
+    super(device, { attempts: 1, ...options, profiles: [VERISENSE_BOOTLOADER_GATT] });
+  }
+}
+
+/** How long a link to the buttonless characteristic may take to open: a unit with a passkey asks the
+ * computer to pair as it does, and a person may have to type it. */
+const BUTTONLESS_OPEN_MS = 60_000;
+
+/** A Verisense's buttonless characteristic over BLE, for one attempt of `enterVerisenseBootloader`. */
+export class VerisenseButtonlessBleLink extends BleLink {
+  constructor(device: BleDevice, options: Omit<OpenOptions, "profiles" | "rxFlow"> = {}) {
+    super(device, { attempts: 1, openTimeoutMs: BUTTONLESS_OPEN_MS, ...options, profiles: [VERISENSE_BUTTONLESS_GATT] });
   }
 }
 

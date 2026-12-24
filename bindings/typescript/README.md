@@ -359,6 +359,48 @@ await verisense.close();
 - **It does not reconnect** once connected. A lost link is `onEnded`, and a new connection is a new
   `VerisenseConnection`.
 
+#### Its firmware update
+
+`updateVerisenseFirmware(lib, link, { init, image }, options)` updates a unit that is in its
+bootloader, and resolves with how that ended. `init` and `image` are the `.dat` and `.bin` files a DFU
+package's manifest names for the application. Over USB (a unit on bootloader v3):
+
+```ts
+const why = verisensePackageRefusal(lib, { init, image });      // before the unit is touched
+if (why) throw new Error(why);
+await verisense.enterDfuMode();                                 // the unit restarts in its bootloader
+const port = await requestVerisenseBootloaderPort();            // from a click, about 2 s later
+const outcome = await updateVerisenseFirmware(lib, () => new VerisenseBootloaderUsbLink(port), { init, image }, {
+  onStatus: say,
+  onProgress: (object, sent, total) => show(object, sent / total),
+});
+```
+
+Over BLE, which any unit takes, its application is asked twice, over two connections, and the
+bootloader is another device to the browser:
+
+```ts
+await verisense.enterDfuMode();
+await verisense.close();
+await enterVerisenseBootloader(lib, () => new VerisenseButtonlessBleLink(device));
+const bootloader = await requestVerisenseBootloader();          // from a click
+await updateVerisenseFirmware(lib, () => new VerisenseBootloaderBleLink(bootloader), { init, image });
+```
+
+- **Only a package that is an application alone is sent.** `verisensePackageRefusal` says why another
+  is not.
+- **A link lost is made again,** 3 attempts in all (`attempts`), and the update goes on from where the
+  bootloader is. A refusal by the bootloader is not tried again.
+- **Complete means the bootloader has the whole image, checked.** The unit then installs it and
+  restarts. Connect to it again and read its version to know that it runs it.
+- **Over BLE a browser does not say how much one write carries,** so packets are 20 bytes.
+  `packetSize` sends larger ones, on a link known to carry them. Keep the tab in front: a browser slows
+  a hidden tab's timers, which space the packets.
+- **An `AbortSignal` (`signal`) stops it.** The bootloader keeps what it has taken, and restarts in the
+  application it has after 2 minutes alone.
+- **On another platform,** a `GattLink` given `VERISENSE_BOOTLOADER_GATT` or `VERISENSE_BUTTONLESS_GATT`
+  is the link.
+
 `examples/browser/verisense.html` is a page on it, at `http://localhost:8080/browser/verisense.html`
 once `npm run example:browser` is running. `examples/verisense-hil.mjs` runs that page against a
 unit in Chrome, answering the Bluetooth chooser itself.

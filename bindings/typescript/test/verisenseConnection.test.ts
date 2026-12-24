@@ -839,7 +839,7 @@ test("VerisenseBleLink finds the Verisense's service alone, and writes with resp
   const other = fakeDevice(["49535343-fe7d-4ae5-8fa9-9fafd205e455"]);
   await assert.rejects(
     new VerisenseBleLink(other.device, { attempts: 1 }).open(() => {}, () => {}),
-    /does not offer the serial service 6e400001-/,
+    /does not offer the service 6e400001-/,
   );
 });
 

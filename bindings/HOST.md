@@ -507,6 +507,19 @@ control point's notifications on, and starts a `VerisenseDfu` over BLE. Writes g
 each reported with `written`. `VerisenseDfuAttempts` says whether to connect again and make another
 attempt, and when.
 
+TypeScript has a host for it, over a browser's links and any platform's (`updateVerisenseFirmware`,
+and `enterVerisenseBootloader` for the buttonless entry); the other bindings have the update alone.
+What such a host does around it:
+
+- **It asks about the package before it touches the unit.** Starting a `VerisenseDfu` and dropping its
+  steps says whether the package is refused, with nothing sent (`verisensePackageRefusal`).
+- **Each attempt is a new link and a new `VerisenseDfu`.** A link that does not open counts as an
+  attempt, worth another.
+- **A packet write is no longer than the link carries:** the ATT MTU less 3, up to 244 bytes. Where the
+  platform does not say, as Web Bluetooth does not, 20 bytes, which every link carries.
+- **Once the update is complete it leaves the link up** until the unit drops it, for up to 5 s, then
+  closes it. The bootloader answers before it has written down that the image is to be installed.
+
 What a host does around the link is named by the library too, so that every host does it the same
 (`verisense::identity` and `verisense::file_names`; C ABI 23, in every binding as
 `VerisenseUtilities`). Finding a unit by its advertised name, `<prefix>-<passkey ID>-<ID>`: the

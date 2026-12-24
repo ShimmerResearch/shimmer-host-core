@@ -18,8 +18,8 @@ DEV-1134 (DEV-1381 for Verisense). What has already run, binding by binding, is 
    - Publishing the packages: the jar, the wheels, the AAR, the npm package, the XCFramework and
      the NuGet package.
 4. **Verisense (DEV-1381):**
-   - A BLE link for a Verisense in each binding, driving `VerisenseSession` and `VerisenseDfu`, as
-     `bindings/HOST.md` has one for LogAndStream.
+   - A BLE link for a Verisense in each binding but TypeScript, which has one, driving
+     `VerisenseSession` and `VerisenseDfu`, as `bindings/HOST.md` has one for LogAndStream.
    - A file decoded with the calibration blob its payloads' CRC names.
    - C#'s Verisense messages, configuration, data and files classes, and its replay of the vectors
      besides `utilities`.

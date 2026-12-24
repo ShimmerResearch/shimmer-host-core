@@ -586,6 +586,19 @@ export function requestVerisensePort(
   return serial.requestPort(VERISENSE_SERIAL_REQUEST_OPTIONS);
 }
 
+/** For `requestPort`: a Verisense in its bootloader, version 3, which alone updates over USB. */
+export const VERISENSE_BOOTLOADER_SERIAL_REQUEST_OPTIONS = { filters: [VERISENSE_USB_IDS.BOOTLOADER] } as const;
+
+/** Opens the browser's chooser for the USB port of a Verisense in its bootloader, for a
+ * `VerisenseBootloaderUsbLink`: another port than its application's, there about 2 s after the unit was
+ * asked for DFU mode. Call it from a click. */
+export function requestVerisenseBootloaderPort(
+  serial: SerialLike | undefined = (globalThis.navigator as { serial?: SerialLike } | undefined)?.serial,
+): Promise<SerialPortLike> {
+  if (!serial) return Promise.reject(new Error("this browser has no Web Serial: use Chrome or Edge"));
+  return serial.requestPort(VERISENSE_BOOTLOADER_SERIAL_REQUEST_OPTIONS);
+}
+
 /** Whether `port` has these USB ids. */
 function hasUsbIds(port: SerialPortLike, ids: { readonly usbVendorId: number; readonly usbProductId: number }): boolean {
   const info = port.getInfo?.() ?? {};
@@ -598,6 +611,14 @@ export async function allowedVerisensePorts(
 ): Promise<SerialPortLike[]> {
   if (!serial?.getPorts) return [];
   return (await serial.getPorts()).filter((p) => hasUsbIds(p, VERISENSE_USB_IDS.APPLICATION));
+}
+
+/** The ports of Verisenses in their bootloader that this page is already allowed to open. */
+export async function allowedVerisenseBootloaderPorts(
+  serial: SerialLike | undefined = (globalThis.navigator as { serial?: SerialLike } | undefined)?.serial,
+): Promise<SerialPortLike[]> {
+  if (!serial?.getPorts) return [];
+  return (await serial.getPorts()).filter((p) => hasUsbIds(p, VERISENSE_USB_IDS.BOOTLOADER));
 }
 
 /** Why `port` is not a Verisense's application, or null if it is. */
@@ -625,6 +646,29 @@ export class VerisenseUsbLink extends SerialLink {
 
   override open(onBytes: (bytes: Uint8Array) => void, onLost: (reason: string) => void): Promise<void> {
     if (this.refusal !== null) return Promise.reject(new Error(`not opened: ${this.refusal}`));
+    return super.open(onBytes, onLost);
+  }
+
+  protected override openOptions(): SerialOpenSettings {
+    return DOCK_SERIAL_OPTIONS;
+  }
+}
+
+/** The USB port of a Verisense in its bootloader, for one attempt of `updateVerisenseFirmware`: a
+ * CDC-ACM port, DTR asserted. It refuses, unopened, a port that is not one. */
+export class VerisenseBootloaderUsbLink extends SerialLink {
+  override readonly description: string = "USB";
+  private readonly isBootloader: boolean;
+
+  constructor(port: SerialPortLike, options: SerialOpenOptions = {}) {
+    super(port, { name: options.name ?? "Verisense bootloader", timeoutMs: options.timeoutMs ?? 5000 });
+    this.isBootloader = hasUsbIds(port, VERISENSE_USB_IDS.BOOTLOADER);
+  }
+
+  override open(onBytes: (bytes: Uint8Array) => void, onLost: (reason: string) => void): Promise<void> {
+    if (!this.isBootloader) {
+      return Promise.reject(new Error("not opened: the port is not a Verisense's in its bootloader (USB 1915:521F)"));
+    }
     return super.open(onBytes, onLost);
   }
 

@@ -58,6 +58,9 @@ export interface GattProfile {
    * radio carries is refused rather than cut, since the device would read each piece as a request of
    * its own. Absent for a byte stream, which any cut leaves whole. */
   readonly wholeWrites?: boolean;
+  /** A second characteristic the host writes, without response: a Verisense bootloader's, which an
+   * object's bytes go to while its requests go to `write` (`GattLink.writePacket`). */
+  readonly packet?: string;
 }
 
 /**

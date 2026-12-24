@@ -662,6 +662,9 @@ bootloader's refusal ends it, named. Also there:
 - the bootloaders' names and USB port;
 - the attempts a host makes.
 
+`bindings/HOST.md` says what a host does around it. TypeScript has one that does
+(`updateVerisenseFirmware`).
+
 *Added in C ABI 20, in every binding, as `VerisenseDfu`, its secure attempt and its buttonless
 entry, and `VerisenseDfuAttempts`. Tests: every transfer runs against a bootloader played in
 Rust (`tests/verisense/dfu.rs`), and the tests write the DFU traces every binding replays. Not yet

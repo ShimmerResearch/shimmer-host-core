@@ -150,6 +150,8 @@ export class GattLink implements Link {
   private readonly gatt: GattDevice;
   private readonly options: OpenOptions;
   private writeChar: GattCharacteristic | null = null;
+  /** `GattProfile.packet`'s. */
+  private packetChar: GattCharacteristic | null = null;
   /** The device takes each write whole (`GattProfile.wholeWrites`). */
   private wholeWrites = false;
   /** The writes, one after another: the pieces of two never interleave. */
@@ -232,10 +234,27 @@ export class GattLink implements Link {
     }
     const one = (piece: Uint8Array<ArrayBuffer>): Promise<void> =>
       withResponse ? c.writeWithResponse(piece) : c.writeWithoutResponse(piece);
-    const send = async (): Promise<void> => {
+    return this.inTurn(async () => {
       if (max === null || bytes.length <= max) return one(bytes);
       for (let at = 0; at < bytes.length; at += max) await one(bytes.slice(at, at + max));
-    };
+    });
+  }
+
+  /** The most bytes one write without response carries, where the platform says; else null. */
+  get packetSize(): number | null {
+    return this.gatt.maxWriteWithoutResponse;
+  }
+
+  /** Writes to the profile's packet characteristic (`GattProfile.packet`), without response, in turn
+   * with the other writes. */
+  writePacket(bytes: Uint8Array<ArrayBuffer>): Promise<void> {
+    if (this.closed) return Promise.reject(new Error("the link is closed"));
+    const c = this.packetChar;
+    if (!c) return Promise.reject(new Error("the link is not open, or has no packet characteristic"));
+    return this.inTurn(() => c.writeWithoutResponse(bytes));
+  }
+
+  private inTurn(send: () => Promise<void>): Promise<void> {
     const done = this.writing.then(send, send);
     this.writing = done.catch(() => {});
     return done;
@@ -322,12 +341,13 @@ export class GattLink implements Link {
       throw new Error(
         asked === undefined
           ? `${this.name} offers neither the Shimmer3R's nor the Shimmer3's serial service`
-          : `${this.name} does not offer the serial service ${asked}`,
+          : `${this.name} does not offer the service ${asked}`,
       );
     }
     const { profile, service } = found;
     const writeChar = await service.characteristic(profile.write);
     const notifyChar = profile.notify === profile.write ? writeChar : await service.characteristic(profile.notify);
+    const packetChar = profile.packet === undefined ? null : await service.characteristic(profile.packet);
 
     stale();
     let removeDisconnected = (): void => {};
@@ -369,6 +389,7 @@ export class GattLink implements Link {
       throw e;
     }
     this.wholeWrites = profile.wholeWrites ?? false;
+    this.packetChar = packetChar;
     this.writeChar = writeChar;
   }
 }
