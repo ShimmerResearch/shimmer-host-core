@@ -99,8 +99,8 @@ const LET_GO_TRIES = 3;
 const LINK_ENDED_PAUSE_MS = 50;
 /** How long a link that was closed may stay up before it is let go of, as one the platform holds needs.
  * One that is ending does so 3.0 to 3.4 s after it was closed, or later where another program has the
- * device open, and is none the worse for it. Only once in an attempt, and for `GattDevice.letGoMs` after it
- * was closed: another link there at once is taken for a new one, quick to open. */
+ * device open, and is none the worse for it. Only once in an attempt, whenever that is: a new
+ * link is seldom there at once (1 of 590 on the bench), and has as long as any other the next time. */
 const STILL_UP_MS = 4000;
 
 /** A connection made in less than this was up already. After a drop, one the platform held took 0 to
@@ -124,8 +124,6 @@ interface HeldLink {
   /** The platform has been made to let go of a link, or a good one was closed, and it is not known to have
    * ended yet. */
   ending: "letGo" | "closed" | null;
-  /** When that was. */
-  endingSince: number;
 }
 
 /** By `GattDevice.lease`. */
@@ -134,7 +132,7 @@ const heldLinks = new WeakMap<object, HeldLink>();
 function heldLink(gatt: GattDevice): HeldLink {
   let link = heldLinks.get(gatt.lease);
   if (!link) {
-    link = { user: null, lettingGo: null, dropped: false, ending: null, endingSince: 0 };
+    link = { user: null, lettingGo: null, dropped: false, ending: null };
     heldLinks.set(gatt.lease, link);
   }
   return link;
@@ -144,13 +142,8 @@ function heldLink(gatt: GattDevice): HeldLink {
  * seconds more, or be opened again by it: the next attempt waits for its end (`untilLinkEnds`). */
 function closeLink(gatt: GattDevice, how: "letGo" | "closed" = "closed"): void {
   if (!gatt.connected) return;
-  if (gatt.letGoMs !== undefined) setEnding(heldLink(gatt), how);
+  if (gatt.letGoMs !== undefined) heldLink(gatt).ending = how;
   gatt.disconnect();
-}
-
-function setEnding(link: HeldLink, how: "letGo" | "closed"): void {
-  link.ending = how;
-  link.endingSince = performance.now();
 }
 
 /** The services were not found in time: the connection is up, as far as the platform says. */
@@ -407,9 +400,8 @@ export class GattLink implements Link {
         // It can be a new link, with someone typing a passkey: it has as long as any other.
         waitMs = link.ending === "closed" ? connectTimeoutMs : Math.max(waitMs, connectTimeoutMs);
       } else if (link.ending === "closed") {
-        const maybeHeld: boolean = !cutShort && now - link.endingSince < limitMs;
-        waitMs = maybeHeld ? STILL_UP_MS : connectTimeoutMs;
-        cutShort ||= maybeHeld;
+        waitMs = cutShort ? connectTimeoutMs : STILL_UP_MS;
+        cutShort = true;
       }
       const looked = gatt.service(profile!.service).then(() => true, () => true);
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -422,7 +414,7 @@ export class GattLink implements Link {
         if (gatt.connected) break; // the service was found: a good link
         // Lost: the next link there at once can be one that the platform opened by itself and holds, or
         // still the old one, which is none the worse for being let go of again.
-        setEnding(link, "closed");
+        link.ending = "closed";
       } else {
         closeLink(gatt, "letGo");
       }

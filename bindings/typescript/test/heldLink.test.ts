@@ -446,23 +446,22 @@ describe("a good link that is closed, in Chrome on Windows", () => {
     assert.equal(next.outcome(), "open");
   });
 
-  test("and that has ended, leaves that time to one that is quick to open too, after a while", async () => {
-    const { device, first, settings, calls } = await up();
+  test("and that Windows still holds minutes later, is let go of after 4 s", async () => {
+    const { device, first, drop } = await up();
     await first.link.close();
-    // Longer than Windows has been seen to keep the old link, so this is not that one.
-    await pass(75_000);
-    Object.assign(settings, { connectMs: 20, findMs: 19_800 });
-    calls.length = 0;
+    drop({ held: true });
+    await pass(100_000);
     const next = opening(device, { attempts: 1 });
-    await pass(20 + 19_800);
+    await pass(4000 + 3500 + REOPEN_MS - 1);
+    assert.equal(next.outcome(), null);
+    await pass(1);
     assert.equal(next.outcome(), "open");
-    assert.equal(calls.includes("disconnect"), false);
   });
 
   test("and that has ended, cuts a new one that is quick to open short no more than once", async () => {
     const { device, first, settings, calls } = await up();
     await first.link.close();
-    await pass(60_000); // soon enough for this to be the old link still
+    await pass(60_000);
     Object.assign(settings, { connectMs: 20, findMs: 19_800 });
     calls.length = 0;
     const next = opening(device, { attempts: 1 });
