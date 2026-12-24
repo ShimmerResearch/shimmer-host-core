@@ -157,6 +157,37 @@ public final class VerisenseMessages {
         try build(.writeOperationalConfig, 0, config)
     }
 
+    /// A production configuration to write, all 56 bytes, from its fields, for
+    /// `VerisenseSession.writeProductionConfig` (C ABI 53): the ID's 12 hex digits; the board's hardware
+    /// version and the firmware version (0 to 255, the internal ones to 65535); the passkey ID (2
+    /// characters), the passkey (6 digits) and the advertising name's prefix (up to 32 characters),
+    /// each nil or empty where it is not to be set; and whether its BLE DFU service is on at boot.
+    /// Throws `ShimmerLibraryError.refused`, with the library's reason, for a field that is not right,
+    /// and `ShimmerLibraryError.invalidArgument` for a number out of its range or text holding a NUL.
+    public func buildProductionConfig(
+        verisenseId: String, hardwareMajor: Int, hardwareMinor: Int, hardwareInternal: Int,
+        firmwareMajor: Int, firmwareMinor: Int, firmwareInternal: Int, passkeyId: String? = nil,
+        passkey: String? = nil, advertisingNamePrefix: String? = nil, dfuEnabled: Bool = true
+    ) throws -> Data {
+        let texts: [String] = [verisenseId, passkeyId ?? "", passkey ?? "", advertisingNamePrefix ?? ""]
+        for text in texts where text.utf8.contains(0) {
+            throw ShimmerLibraryError.invalidArgument("a production configuration's text cannot hold a NUL")
+        }
+        let numbers: [Int] = [
+            hardwareMajor, hardwareMinor, hardwareInternal, firmwareMajor, firmwareMinor, firmwareInternal,
+        ]
+        let versions: [UInt32] = numbers.map { UInt32(exactly: $0) ?? .max }
+        let code = shimmer_host_core_verisense_build_production_config(
+            m, texts[0], versions[0], versions[1], versions[2], versions[3], versions[4], versions[5],
+            texts[1], texts[2], texts[3], dfuEnabled ? 1 : 0)
+        if code == SHIMMER_ERROR_ARGUMENT {
+            throw ShimmerLibraryError.invalidArgument(
+                "a production configuration's hardware or firmware version is out of its range: \(numbers)")
+        }
+        try check(code)
+        return built()
+    }
+
     /// Reads the BLE link's parameters, from firmware v1.04.023 on: `productionConfig` is the
     /// production configuration the device sent, whose firmware decides; nil where it has not been
     /// read. Throws `ShimmerLibraryError.refused` before v1.04.023, or where the firmware is not known.
@@ -221,9 +252,14 @@ public final class VerisenseMessages {
 
     private func build(_ request: VerisenseRequest, _ timeMs: Int64, _ data: Data) throws -> Data {
         try check(withBytes(data) { shimmer_host_core_verisense_request(m, request.rawValue, timeMs, $0, $1) })
+        return built()
+    }
+
+    /// The request, or the production configuration, last built.
+    private func built() -> Data {
         var count: UInt32 = 0
         let bytes = shimmer_host_core_verisense_request_bytes(m, &count)
-        return ShimmerHostCore.data(bytes, count)
+        return data(bytes, count)
     }
 
     /// A call's outcome: a refusal throws with the core's reason, read at once.

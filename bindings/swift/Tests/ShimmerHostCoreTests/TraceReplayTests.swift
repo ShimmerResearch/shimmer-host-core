@@ -857,7 +857,7 @@ func eventLines(_ events: [Event], _ channels: [Channel]) -> [String] {
         case .verisenseReady, .verisenseResult, .verisenseStream, .verisenseSyncData, .verisenseSyncResult,
             .verisenseCalibration, .verisensePpgLedTestFailed, .verisenseDebugReply, .verisensePayloadCrcErrors,
             .verisenseFactoryTestReportText, .verisenseFactoryTestReport, .verisenseOperationResult,
-            .verisenseQueryResult:
+            .verisenseQueryResult, .verisenseThroughput, .verisenseHubFirmwareProgress, .verisenseHubFirmwareVersion:
             // A Verisense session's own, which a protocol, a reader and a dock never make.
             lines += verisenseEventLines(e, nil)
         // A Span's (C ABI 41), each from its typed fields, so that their reading is checked too.
@@ -1009,11 +1009,17 @@ let verisenseSessionRequests: [VerisenseSessionRequest: String] = [
     .writeOperationalConfig: "write_operational_config",
 ]
 
-/// A session's queries (C ABI 51) by the traces' names: the test's own table, not the binding's names.
+/// A session's queries (C ABI 51 and 53) by the traces' names: the test's own table, not the binding's
+/// names.
 let verisenseQueries: [String: VerisenseQuery] = [
     "status": .status, "status2": .status2, "time": .time, "set_time": .setTime,
     "ble_link_parameters": .bleLinkParameters, "ble_link_optimisation": .bleLinkOptimisation,
+    "pending_events": .pendingEvents, "event_log": .eventLog, "record_buffer_details": .recordBufferDetails,
+    "rwc_schedule": .rwcSchedule, "flash_lookup_table": .flashLookupTable,
 ]
+
+/// The link a session runs over (C ABI 53), by the traces' numbers.
+let verisenseLinks: [String: VerisenseLink] = ["0": .ble, "1": .usb]
 
 /// A Verisense session's event in the trace's form; READY's production and operational configurations
 /// read from the session, which holds them until its next call.
@@ -1059,15 +1065,32 @@ func verisenseEventLines(_ e: Event, _ s: VerisenseSession?) -> [String] {
         return ["event\tfactorytestreport\t\(r.outcome.rawValue)\t\(hex(Data(r.report.utf8)))"]
     case .verisenseOperationResult:
         let r = e.verisenseOperationResult!
-        // A debug command by its own name; the other operations carry no command.
-        let name = r.operation == .debugCommand ? r.command!.name : r.operation.name
+        // A debug command by its own name, a hardware test (C ABI 53) by its number; the other
+        // operations carry neither.
+        let name: String
+        switch r.operation {
+        case .debugCommand: name = r.command!.name
+        case .hardwareTest: name = "hardware_test_\(r.test!.rawValue)"
+        default: name = r.operation.name
+        }
         #expect(r.operation == .debugCommand || r.command == nil)
+        #expect(r.operation == .hardwareTest || r.test == nil)
         return ["event\toperation\t\(name)\t\(r.complete ? 1 : 0)\t\(r.message)"]
     case .verisenseQueryResult:
         let r = e.verisenseQueryResult!
         #expect(verisenseQueries[r.query.name] == r.query)
         let payload = r.payload.map(hex) ?? "none"
         return ["event\tquery\t\(r.query.name)\t\(r.complete ? 1 : 0)\t\(payload)\t\(r.message)"]
+    // An operation's for production and service (C ABI 53), from the typed fields too.
+    case .verisenseThroughput:
+        let c = e.verisenseThroughput!
+        let values: [Double] = [Double(c.bytes), Double(c.chunks), Double(c.elapsedMs), c.bytesPerSecond]
+        return ["event\tthroughput\t\(values.map(bits).joined(separator: " "))"]
+    case .verisenseHubFirmwareProgress:
+        let p = e.verisenseHubFirmwareProgress!
+        return ["event\thubfirmwareprogress\t\(p.page)\t\(p.pages)"]
+    case .verisenseHubFirmwareVersion:
+        return ["event\thubfirmwareversion\t\(e.verisenseHubFirmwareVersion!)"]
     default: return ["event\t\(e.type)\t\(message)"]
     }
 }
@@ -1120,6 +1143,19 @@ func replayVerisenseSession(_ lines: [String]) throws {
         case "query":
             out = f[3] == "set_time"
                 ? try s.setTime(Int64(f[4])!, monotonicMs: t()) : try s.query(verisenseQueries[f[3]]!, monotonicMs: t())
+        // The operations for production and service (C ABI 53).
+        case "stopfactorytestreport": out = try s.stopFactoryTestReport(monotonicMs: t())
+        case "writeproductionconfig": out = try s.writeProductionConfig(bytes(hex: f[3]), monotonicMs: t())
+        case "hardwaretest":
+            // The test's number, then the board's hardware major, minor and internal version.
+            let test = try #require(VerisenseHardwareTest(rawValue: Int32(f[3])!), "hardware test \(f[3])")
+            out = try s.runHardwareTest(
+                test, hardwareMajor: Int(f[4])!, hardwareMinor: Int(f[5])!, hardwareInternal: Int(f[6])!,
+                monotonicMs: t())
+        case "enterdfumode": out = try s.enterDfuMode(verisenseLinks[f[3]]!, monotonicMs: t())
+        case "throughputtest": out = try s.runThroughputTest(durationMs: Int(f[3])!, monotonicMs: t())
+        case "uploadhubfirmware":
+            out = try s.uploadHubFirmware(bytes(hex: f[4]), link: verisenseLinks[f[3]]!, monotonicMs: t())
         case "new": s = VerisenseSession()
         case "retry": retry = VerisenseConnectRetry(retries: UInt32(f[2])!)
         case "retrybegin": try retry!.begin()

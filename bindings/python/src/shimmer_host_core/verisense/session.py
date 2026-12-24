@@ -2,7 +2,9 @@
 through its C ABI (C ABI 20): its bootstrap, streaming, the operational configuration's write and
 the logged data's transfer; and from C ABI 23 its operations: the calibration blob read and
 written, the MAX86xxx PPG LED test, the debug commands and the factory test report's run; and from
-C ABI 51 its queries: the device's status, its clock read and set, and its BLE link's parameters."""
+C ABI 51 its queries: the device's status, its clock read and set, and its BLE link's parameters;
+and from C ABI 53 its operations for production and service: the production configuration written,
+the single hardware tests, DFU mode, the link's throughput and the algorithm hub's firmware."""
 
 from __future__ import annotations
 
@@ -58,11 +60,19 @@ class VerisenseEventType(enum.Enum):
     read with ``FactoryTestReport.parse_verisense``."""
     OPERATION_RESULT = _native.EVENT_VERISENSE_OPERATION_RESULT
     """An operation's end, after its other events: the ``operation`` (and for a debug command its
-    ``debug_command``), ``complete`` and ``message``, what happened or why not."""
+    ``debug_command``, for a hardware test its ``test``), ``complete`` and ``message``, what
+    happened or why not."""
     QUERY_RESULT = _native.EVENT_VERISENSE_QUERY_RESULT
     """A query's end: the ``query``, ``complete``, the reply's ``payload`` (None where the device gave
     none: a clock set, or a query not complete) and ``message``, what was read or why not. The
     session goes on either way."""
+    THROUGHPUT = _native.EVENT_VERISENSE_THROUGHPUT
+    """What the throughput test counted (``throughput``), before its result (C ABI 53)."""
+    HUB_FIRMWARE_PROGRESS = _native.EVENT_VERISENSE_HUB_FIRMWARE_PROGRESS
+    """The algorithm hub took a page of its firmware: ``page`` (from 1) of ``pages`` (C ABI 53)."""
+    HUB_FIRMWARE_VERSION = _native.EVENT_VERISENSE_HUB_FIRMWARE_VERSION
+    """The algorithm hub runs its new firmware: its version, as the hub gives it (``text``), before
+    the upload's result (C ABI 53)."""
 
 
 class VerisenseSessionRequest(enum.IntEnum):
@@ -83,6 +93,13 @@ class VerisenseOperation(enum.IntEnum):
     DEBUG_COMMAND = _native.VERISENSE_OPERATION_DEBUG_COMMAND
     """The result's ``debug_command`` says which."""
     FACTORY_TEST_REPORT = _native.VERISENSE_OPERATION_FACTORY_TEST_REPORT
+    WRITE_PRODUCTION_CONFIG = _native.VERISENSE_OPERATION_WRITE_PRODUCTION_CONFIG
+    """C ABI 53, as those below."""
+    HARDWARE_TEST = _native.VERISENSE_OPERATION_HARDWARE_TEST
+    """Complete if the test passed; the result's ``test`` says which."""
+    ENTER_DFU_MODE = _native.VERISENSE_OPERATION_ENTER_DFU_MODE
+    THROUGHPUT_TEST = _native.VERISENSE_OPERATION_THROUGHPUT_TEST
+    UPLOAD_HUB_FIRMWARE = _native.VERISENSE_OPERATION_UPLOAD_HUB_FIRMWARE
 
     @property
     def library_name(self) -> str:
@@ -112,6 +129,18 @@ class VerisenseQuery(enum.IntEnum):
     """Asks the device to speed the BLE link up: answered with the parameters as they still are and
     what was asked for, so read them again for what the link then has. Sent as BLE_LINK_PARAMETERS
     is."""
+    PENDING_EVENTS = _native.VERISENSE_QUERY_PENDING_EVENTS
+    """Which properties the device has news of (``VerisensePayloadKind.PENDING_EVENTS``) (C ABI 53,
+    as those below)."""
+    EVENT_LOG = _native.VERISENSE_QUERY_EVENT_LOG
+    """The event log (``VerisensePayloadKind.EVENT_LOG``). Reading it empties it on the device."""
+    RECORD_BUFFER_DETAILS = _native.VERISENSE_QUERY_RECORD_BUFFER_DETAILS
+    """The record buffers the sensors write (``VerisensePayloadKind.RECORD_BUFFER_DETAILS``)."""
+    RWC_SCHEDULE = _native.VERISENSE_QUERY_RWC_SCHEDULE
+    """The clock, and the wake-ups scheduled on it (``VerisensePayloadKind.RWC_SCHEDULE``)."""
+    FLASH_LOOKUP_TABLE = _native.VERISENSE_QUERY_FLASH_LOOKUP_TABLE
+    """The flash's banks and what each holds (``VerisensePayloadKind.FLASH_LOOKUP_TABLE``): up to 50
+    KB, waited for 30 s."""
 
     @property
     def library_name(self) -> str:
@@ -126,11 +155,22 @@ class VerisenseDebugCommand(enum.IntEnum):
     ERASE_FLASH_LOOKUP_TABLE = _native.VERISENSE_DEBUG_ERASE_FLASH_LOOKUP_TABLE
     """Refused by the firmware (its handler is disabled): there for completeness."""
     ERASE_LONG_TERM_FLASH = _native.VERISENSE_DEBUG_ERASE_LONG_TERM_FLASH
-    """Refused by the firmware: ``VerisenseRequest.WRITE_ERASE_LOGGED_DATA`` is the erase it runs."""
+    """Refused by the firmware: ERASE_LOGGED_DATA is the erase it runs."""
     ERASE_SHORT_TERM_FLASH_1 = _native.VERISENSE_DEBUG_ERASE_SHORT_TERM_FLASH_1
     """Refused by the firmware: it has no handler."""
     ERASE_SHORT_TERM_FLASH_2 = _native.VERISENSE_DEBUG_ERASE_SHORT_TERM_FLASH_2
     """Refused by the firmware: it has no handler."""
+    ERASE_OPERATIONAL_CONFIG = _native.VERISENSE_DEBUG_ERASE_OPERATIONAL_CONFIG
+    """Erases the operational configuration: the device records nothing until one is written (C ABI
+    53)."""
+    ERASE_PRODUCTION_CONFIG = _native.VERISENSE_DEBUG_ERASE_PRODUCTION_CONFIG
+    """Erases the production configuration: the device has no ID, board version, Bluetooth name or
+    passkey until one is written (``VerisenseSession.write_production_config``). It resets when the
+    link next closes (C ABI 53)."""
+    CLEAR_PENDING_EVENTS = _native.VERISENSE_DEBUG_CLEAR_PENDING_EVENTS
+    """Erases the pending events: what the device has news of (C ABI 53)."""
+    ERASE_LOGGED_DATA = _native.VERISENSE_DEBUG_ERASE_LOGGED_DATA
+    """Erases all the logged data, for good. ACKed once it is done, waited for 60 s (C ABI 53)."""
     LOAD_TEST_LOOKUP_TABLE = _native.VERISENSE_DEBUG_LOAD_TEST_LOOKUP_TABLE
     """Erases all the logged data, and is answered with the test lookup table; only firmware built
     with the table runs it."""
@@ -150,6 +190,46 @@ class VerisenseDebugCommand(enum.IntEnum):
     @property
     def library_name(self) -> str:
         """The library's name for it ("led_test"), the same in every binding."""
+        return self.name.lower()
+
+
+class VerisenseLink(enum.IntEnum):
+    """The link a session runs over, for the operations whose meaning or limits are the link's own
+    (C ABI 53)."""
+
+    BLE = _native.VERISENSE_LINK_BLE
+    USB = _native.VERISENSE_LINK_USB
+
+
+class VerisenseHardwareTest(enum.IntEnum):
+    """One of the firmware's single hardware tests, which ``VerisenseSession.run_hardware_test`` runs,
+    its value the firmware's own number (C ABI 53). LONG_TERM_FLASH, and so ALL, erases a block of
+    the logged data."""
+
+    SHORT_TERM_FLASH_1 = _native.VERISENSE_HARDWARE_TEST_SHORT_TERM_FLASH_1
+    SHORT_TERM_FLASH_2 = _native.VERISENSE_HARDWARE_TEST_SHORT_TERM_FLASH_2
+    LONG_TERM_FLASH = _native.VERISENSE_HARDWARE_TEST_LONG_TERM_FLASH
+    """The flash the logged data is kept in. Erases a block of the logged data: for a device whose
+    data is already read."""
+    EEPROM = _native.VERISENSE_HARDWARE_TEST_EEPROM
+    ACCEL1 = _native.VERISENSE_HARDWARE_TEST_ACCEL1
+    """The LIS2DW12."""
+    BATTERY_VOLTAGE = _native.VERISENSE_HARDWARE_TEST_BATTERY_VOLTAGE
+    USB_POWER = _native.VERISENSE_HARDWARE_TEST_USB_POWER
+    """Fails on a unit not plugged in."""
+    GYRO_ACCEL2 = _native.VERISENSE_HARDWARE_TEST_GYRO_ACCEL2
+    """The LSM6DS3."""
+    PPG = _native.VERISENSE_HARDWARE_TEST_PPG
+    """The MAX86xxx."""
+    BIOZ = _native.VERISENSE_HARDWARE_TEST_BIOZ
+    """The MAX30002."""
+    ALL = _native.VERISENSE_HARDWARE_TEST_ALL
+    """Each the board has in turn, to the first that fails. LONG_TERM_FLASH is among them, so it
+    erases a block of the logged data."""
+
+    @property
+    def library_name(self) -> str:
+        """The library's name for it ("usb_power"), the same in every binding."""
         return self.name.lower()
 
 
@@ -188,10 +268,24 @@ class VerisenseCause(enum.IntEnum):
 
 @dataclass(frozen=True)
 class VerisenseWrite:
-    """A write to make, as one write: with response (a stream's stop) or without."""
+    """A write to make, as one write: with response (a stream's stop, and the algorithm hub's
+    firmware) or without."""
 
     data: bytes
     with_response: bool
+
+
+@dataclass(frozen=True)
+class VerisenseThroughput:
+    """What ``VerisenseSession.run_throughput_test`` counted (C ABI 53)."""
+
+    bytes: int
+    """The dummy data's bytes that arrived."""
+    chunks: int
+    """The chunks the link gave them in: over BLE, its notifications."""
+    elapsed_ms: int
+    """From the first chunk to the last; the time asked for where one chunk alone came."""
+    bytes_per_second: float
 
 
 @dataclass(frozen=True)
@@ -217,6 +311,8 @@ class VerisenseSessionEvent:
     """OPERATION_RESULT's operation."""
     debug_command: Optional[VerisenseDebugCommand] = None
     """DEBUG_REPLY's command, and OPERATION_RESULT's where the operation is a debug command."""
+    test: Optional[VerisenseHardwareTest] = None
+    """OPERATION_RESULT's test, where the operation is a hardware test."""
     blocks: Optional[int] = None
     """CALIBRATION's block count; None where the bytes do not read as a blob."""
     failure: Optional[VerisensePpgLedTestFailure] = None
@@ -226,11 +322,18 @@ class VerisenseSessionEvent:
     bank_indexes: Optional[tuple[int, ...]] = None
     """PAYLOAD_CRC_ERRORS' bank indexes."""
     text: Optional[str] = None
-    """FACTORY_TEST_REPORT_TEXT's next part of the report; FACTORY_TEST_REPORT's whole report."""
+    """FACTORY_TEST_REPORT_TEXT's next part of the report; FACTORY_TEST_REPORT's whole report;
+    HUB_FIRMWARE_VERSION's version."""
     outcome: Optional[FactoryTestOutcome] = None
     """FACTORY_TEST_REPORT's outcome."""
     query: Optional[VerisenseQuery] = None
     """QUERY_RESULT's query."""
+    throughput: Optional[VerisenseThroughput] = None
+    """THROUGHPUT's count."""
+    page: Optional[int] = None
+    """HUB_FIRMWARE_PROGRESS's page, from 1."""
+    pages: Optional[int] = None
+    """HUB_FIRMWARE_PROGRESS's pages in all."""
 
 
 @dataclass
@@ -267,6 +370,11 @@ class VerisenseSession:
     device for what it answers at once (its status, its clock, its BLE link's parameters) and
     ``set_time`` sets its clock. Each ends with one QUERY_RESULT, the state left as it was.
 
+    For production and service, operations as those above are (C ABI 53): ``write_production_config``,
+    ``run_hardware_test``, ``enter_dfu_mode``, ``run_throughput_test`` and ``upload_hub_firmware``;
+    and ``stop_factory_test_report`` stops the report under way. Several change or erase what the
+    device holds, each saying what: ask the user first.
+
     Not thread-safe: one thread at a time. One object serves one link; close it when done (or use
     it as a context manager)."""
 
@@ -276,6 +384,8 @@ class VerisenseSession:
     """The quiet period after which the factory test report is given up, by default."""
     REPORT_QUIET_MIN_MS = _native.VERISENSE_REPORT_QUIET_MIN_MS
     """The shortest quiet period the report's run takes."""
+    THROUGHPUT_MAX_DURATION_MS = _native.VERISENSE_THROUGHPUT_MAX_DURATION_MS
+    """The longest a throughput test runs (C ABI 53)."""
 
     def __init__(self) -> None:
         self._lib = _native.lib()
@@ -354,9 +464,10 @@ class VerisenseSession:
         arg1: int = 0,
         monotonic_ms: Optional[int] = None,
     ) -> VerisenseSessionOutput:
-        """Sends a debug command, waited for 3 s: ``arg0`` the LED test's LED (0 to 255) or the
-        power-consumption test's loops (0 to 65535), ``arg1`` that test's stage interval in ms (0 to
-        65535); the others take none and ignore them. Complete on its ACK, or for the two the
+        """Sends a debug command, waited for 3 s (the logged data's erase for 60 s): ``arg0`` the LED
+        test's LED (0 to 255) or the power-consumption test's loops (0 to 65535), ``arg1`` that test's
+        stage interval in ms (0 to 65535); the others take none and ignore them. Several erase what the
+        device holds: ``VerisenseDebugCommand`` says what. Complete on its ACK, or for the two the
         device answers, on its reply, a DEBUG_REPLY first (and for the payload CRC check a
         PAYLOAD_CRC_ERRORS). A NACK ends one, saying why the firmware refuses it. Raises ValueError
         for a code that is not a command, or an argument out of its range."""
@@ -413,6 +524,92 @@ class VerisenseSession:
         return self._call(
             lambda s, m: self._lib.shimmer_host_core_verisense_session_query(
                 s, int(VerisenseQuery.SET_TIME), time_ms, m
+            ),
+            monotonic_ms,
+        )
+
+    def stop_factory_test_report(self, monotonic_ms: Optional[int] = None) -> VerisenseSessionOutput:
+        """Stops the factory test report under way: the device is told to stop, then, once it is quiet,
+        a FACTORY_TEST_REPORT with the report as far as it came (INCOMPLETE) and the result, not
+        complete. Nothing is done where no report is under way, as one can end of itself just before
+        a host stops it (C ABI 53)."""
+        return self._call(self._lib.shimmer_host_core_verisense_session_stop_factory_test_report, monotonic_ms)
+
+    def write_production_config(self, config: bytes, monotonic_ms: Optional[int] = None) -> VerisenseSessionOutput:
+        """Writes the production configuration, 11 to 56 bytes
+        (``VerisenseMessages.build_production_config`` builds one): the unit's ID, its board's version,
+        its Bluetooth name and its passkey, in place of those it had. Its ACK is waited for 3 s; the
+        device then resets when the link next closes, and reports its own firmware version whatever is
+        written. A configuration read from the device gives a passkey that is set as six zero bytes, so
+        one written back would leave a unit that nobody can pair with: it is not sent, the result
+        saying why, until its passkey is six digits, or 0xFF for none (C ABI 53)."""
+        config = bytes(config)
+        return self._call(
+            lambda s, m: self._lib.shimmer_host_core_verisense_session_write_production_config(
+                s, config, len(config), m
+            ),
+            monotonic_ms,
+        )
+
+    def run_hardware_test(
+        self,
+        test: VerisenseHardwareTest,
+        hardware_major: int,
+        hardware_minor: int,
+        hardware_internal: int,
+        monotonic_ms: Optional[int] = None,
+    ) -> VerisenseSessionOutput:
+        """Runs one of the firmware's single hardware tests, for the board whose hardware version is given
+        (the device's own, as ``run_factory_test_report`` takes it): complete if it passed, answered once
+        the test is over and waited for 30 s. LONG_TERM_FLASH, and so ALL, erases a block of the logged
+        data. A NACK is a failure or a refusal, which the firmware answers alike while a sensor records
+        or streams. The factory test report tests more, and says what it found. Raises ValueError for a
+        code that is not a test, a hardware major or minor over 255 or an internal version over 65535
+        (C ABI 53)."""
+        numbers = [_native.unsigned(n) for n in (test, hardware_major, hardware_minor, hardware_internal)]
+        return self._call(
+            lambda s, m: self._lib.shimmer_host_core_verisense_session_run_hardware_test(s, *numbers, m),
+            monotonic_ms,
+        )
+
+    def enter_dfu_mode(self, link: VerisenseLink, monotonic_ms: Optional[int] = None) -> VerisenseSessionOutput:
+        """Asks the device to take a firmware update, over the ``link`` the session runs on: complete on
+        its ACK. Over BLE its DFU service is there from the next connection; over USB it restarts in its
+        bootloader about 300 ms later, as another USB device, and this link goes. The update is then a
+        ``VerisenseDfu``'s. Raises ValueError for a code that is not a link (C ABI 53)."""
+        code = _native.unsigned(link)
+        return self._call(
+            lambda s, m: self._lib.shimmer_host_core_verisense_session_enter_dfu_mode(s, code, m), monotonic_ms
+        )
+
+    def run_throughput_test(self, duration_ms: int, monotonic_ms: Optional[int] = None) -> VerisenseSessionOutput:
+        """Has the device send dummy data for ``duration_ms`` (1 to ``THROUGHPUT_MAX_DURATION_MS``), and
+        counts it: a THROUGHPUT, then the result, once the link has been quiet for a second after the
+        time asked for. 0, or a longer test, is not sent, the result saying why. Raises ValueError for
+        one over 65535 (C ABI 53)."""
+        duration = _native.unsigned(duration_ms)
+        return self._call(
+            lambda s, m: self._lib.shimmer_host_core_verisense_session_run_throughput_test(s, duration, m),
+            monotonic_ms,
+        )
+
+    def upload_hub_firmware(
+        self, image: bytes, link: VerisenseLink, monotonic_ms: Optional[int] = None
+    ) -> VerisenseSessionOutput:
+        """Gives a Pulse+'s algorithm hub a new application, ``image`` a .msbl file's bytes, over the
+        ``link`` the session runs on: a HUB_FIRMWARE_PROGRESS as it takes each page, a
+        HUB_FIRMWARE_VERSION once it runs, then the result. A page refused, or not answered in 30 s, is
+        sent again, up to 5 times. The hub's application is erased at the start, so an upload that does
+        not finish leaves it with none, and the unit without PPG and heart rate, until one does. Not
+        sent, the result saying why: a file that is not the hub's, a board known to have no hub, and
+        over USB unless the device reports firmware v2.02.001 or later, as earlier firmware loses part
+        of it. Its writes are made with response, in order. Raises ValueError for a code that is not a
+        link (C ABI 53)."""
+        image = bytes(image)
+        code = _native.unsigned(link)
+        return self._call(
+            lambda s, m: self._lib.shimmer_host_core_verisense_session_upload_hub_firmware(
+                s, image, len(image), code, m
             ),
             monotonic_ms,
         )
@@ -539,9 +736,16 @@ class VerisenseSession:
         if t is VerisenseEventType.OPERATION_RESULT:
             operation = VerisenseOperation(int(v[0]))
             command = VerisenseDebugCommand(int(v[2])) if operation is VerisenseOperation.DEBUG_COMMAND else None
+            test = VerisenseHardwareTest(int(v[2])) if operation is VerisenseOperation.HARDWARE_TEST else None
             return VerisenseSessionEvent(
-                t, operation=operation, debug_command=command, complete=v[1] == 1, message=message
+                t, operation=operation, debug_command=command, test=test, complete=v[1] == 1, message=message
             )
+        if t is VerisenseEventType.THROUGHPUT:
+            return VerisenseSessionEvent(t, throughput=VerisenseThroughput(int(v[0]), int(v[1]), int(v[2]), v[3]))
+        if t is VerisenseEventType.HUB_FIRMWARE_PROGRESS:
+            return VerisenseSessionEvent(t, page=int(v[0]), pages=int(v[1]))
+        if t is VerisenseEventType.HUB_FIRMWARE_VERSION:
+            return VerisenseSessionEvent(t, text=message)
         if t is VerisenseEventType.QUERY_RESULT:
             return VerisenseSessionEvent(
                 t, query=VerisenseQuery(int(v[0])), complete=v[1] == 1, payload=payload, message=message

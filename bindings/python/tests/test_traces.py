@@ -73,6 +73,8 @@ from shimmer_host_core.verisense import (
     VerisenseDfuAttempts,
     VerisenseDfuOutcome,
     VerisenseEventType,
+    VerisenseHardwareTest,
+    VerisenseLink,
     VerisenseOperation,
     VerisenseQuery,
     VerisenseSession,
@@ -716,10 +718,16 @@ def replay_file_records(lines: list[str]) -> None:
 CAUSES = {"timeout": VerisenseCause.TIMEOUT, "linklost": VerisenseCause.LINK_LOST,
           "unexpectedreply": VerisenseCause.UNEXPECTED_REPLY, "refused": VerisenseCause.REFUSED}
 CAUSE_NAMES = {v: k for k, v in CAUSES.items()}
-# A session's queries (C ABI 51) by the traces' names: the test's own table, not the binding's names.
+# A session's queries (C ABI 51 and 53) by the traces' names: the test's own table, not the binding's names.
 QUERIES = {"status": VerisenseQuery.STATUS, "status2": VerisenseQuery.STATUS2, "time": VerisenseQuery.TIME,
            "set_time": VerisenseQuery.SET_TIME, "ble_link_parameters": VerisenseQuery.BLE_LINK_PARAMETERS,
-           "ble_link_optimisation": VerisenseQuery.BLE_LINK_OPTIMISATION}
+           "ble_link_optimisation": VerisenseQuery.BLE_LINK_OPTIMISATION,
+           "pending_events": VerisenseQuery.PENDING_EVENTS, "event_log": VerisenseQuery.EVENT_LOG,
+           "record_buffer_details": VerisenseQuery.RECORD_BUFFER_DETAILS,
+           "rwc_schedule": VerisenseQuery.RWC_SCHEDULE, "flash_lookup_table": VerisenseQuery.FLASH_LOOKUP_TABLE}
+
+# The link a session runs over (C ABI 53), by the traces' numbers.
+LINKS = {"0": VerisenseLink.BLE, "1": VerisenseLink.USB}
 
 
 def verisense_lines(out, s: VerisenseSession) -> list[str]:
@@ -756,7 +764,7 @@ def verisense_lines(out, s: VerisenseSession) -> list[str]:
 
 
 def operation_event_line(e) -> str:
-    """An event of a session's operations (C ABI 23) in the trace's form, from its typed fields."""
+    """An event of a session's operations (C ABI 23 and 53) in the trace's form, from its typed fields."""
     t = e.type
     if t is VerisenseEventType.CALIBRATION:
         blocks = "none" if e.blocks is None else e.blocks
@@ -774,17 +782,28 @@ def operation_event_line(e) -> str:
     if t is VerisenseEventType.FACTORY_TEST_REPORT:
         return f"event\tfactorytestreport\t{int(e.outcome)}\t{e.text.encode('utf-8').hex()}"
     if t is VerisenseEventType.OPERATION_RESULT:
-        # A debug command's result is named by the command, the others by the operation.
-        if e.operation is VerisenseOperation.DEBUG_COMMAND:
+        # A debug command's result is named by the command, a hardware test's by the test's number, the
+        # others by the operation.
+        assert (e.debug_command is not None) == (e.operation is VerisenseOperation.DEBUG_COMMAND)
+        assert (e.test is not None) == (e.operation is VerisenseOperation.HARDWARE_TEST)
+        if e.debug_command is not None:
             name = e.debug_command.library_name
+        elif e.test is not None:
+            name = f"hardware_test_{int(e.test)}"
         else:
-            assert e.debug_command is None
             name = e.operation.library_name
         return f"event\toperation\t{name}\t{int(e.complete)}\t{e.message}"
     if t is VerisenseEventType.QUERY_RESULT:  # C ABI 51
         assert QUERIES[e.query.library_name] is e.query
         payload = "none" if e.payload is None else e.payload.hex()
         return f"event\tquery\t{e.query.library_name}\t{int(e.complete)}\t{payload}\t{e.message}"
+    if t is VerisenseEventType.THROUGHPUT:  # C ABI 53, as those below
+        c = e.throughput
+        return f"event\tthroughput\t{' '.join(bits(v) for v in (c.bytes, c.chunks, c.elapsed_ms, c.bytes_per_second))}"
+    if t is VerisenseEventType.HUB_FIRMWARE_PROGRESS:
+        return f"event\thubfirmwareprogress\t{e.page}\t{e.pages}"
+    if t is VerisenseEventType.HUB_FIRMWARE_VERSION:
+        return f"event\thubfirmwareversion\t{e.text}"
     raise AssertionError(f"unknown event {t}")
 
 
@@ -839,6 +858,15 @@ def replay_verisense_session(lines: list[str]) -> None:
                         int(args[1]), int(args[2]), int(args[3]), int(args[4]), int(args[5]), t
                     ),
                     "query": lambda: s.set_time(int(args[2]), t) if args[1] == "set_time" else s.query(QUERIES[args[1]], t),
+                    # C ABI 53
+                    "stopfactorytestreport": lambda: s.stop_factory_test_report(t),
+                    "writeproductionconfig": lambda: s.write_production_config(bytes.fromhex(args[1]), t),
+                    "hardwaretest": lambda: s.run_hardware_test(
+                        VerisenseHardwareTest(int(args[1])), int(args[2]), int(args[3]), int(args[4]), t
+                    ),
+                    "enterdfumode": lambda: s.enter_dfu_mode(LINKS[args[1]], t),
+                    "throughputtest": lambda: s.run_throughput_test(int(args[1]), t),
+                    "uploadhubfirmware": lambda: s.upload_hub_firmware(bytes.fromhex(args[2]), LINKS[args[1]], t),
                 }
                 got = verisense_lines(calls[op](), s)
             end = i + 1

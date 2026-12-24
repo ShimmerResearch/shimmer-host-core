@@ -34,7 +34,9 @@ import {
 import {
   VERISENSE_DFU_SERVICE,
   VERISENSE_GATT,
+  VERISENSE_THROUGHPUT_MAX_DURATION_MS,
   VerisenseConnection,
+  VerisenseHardwareTest,
   VerisenseQuery,
   type VerisenseConnectionOptions,
   type VerisenseConnectionRetry,
@@ -77,6 +79,15 @@ async function repliesOf(name: string): Promise<Map<string, string[]>> {
     } else if (kind === "call" && a === "receive") to?.push(c!);
   }
   return replies;
+}
+
+/** A recorded session's first call of `op`: its fields, and the notifications that came until it ended. */
+async function callOf(name: string, op: string): Promise<{ fields: string[]; notifications: string[] }> {
+  const lines = (await readFile(traceUrl(name), "utf8")).split(/\r?\n/).map((line) => line.split("\t"));
+  const from = lines.findIndex(([kind, call]) => kind === "call" && call === op);
+  const end = lines.findIndex(([kind, event], i) => i > from && kind === "event" && event === "operation");
+  const received = lines.slice(from, end).filter(([kind, call]) => kind === "call" && call === "receive");
+  return { fields: lines[from]!, notifications: received.map((line) => line[3]!) };
 }
 
 const REPLIES = new Map<string, string[]>();
@@ -307,6 +318,92 @@ describe("a Verisense connected", { concurrency: true }, () => {
     await assert.rejects(c.setTime(1.5), RangeError);
     assert.equal((await c.query(VerisenseQuery.TIME)).result.complete, true);
     await c.close();
+  });
+
+  test("a hardware test and DFU mode are asked for as the board and the link need", async () => {
+    for (const ble of [true, false]) {
+      const { c, links } = connection([{ ble }]);
+      await c.connect();
+      const link = links[0]!;
+      const testing = c.runHardwareTest(VerisenseHardwareTest.EEPROM);
+      await sleep(5);
+      link.send("780000"); // NACK
+      const { result } = await testing;
+      assert.deepEqual([result.test, result.complete], [VerisenseHardwareTest.EEPROM, false]);
+      // The board's hardware version goes with a test.
+      const board = c.production!;
+      assert.equal(link.written[2]!.slice(0, 12), `28050004${hex(Uint8Array.of(Number(board["hardware_major"]), Number(board["hardware_minor"])))}`);
+      // Refused, what it says depends on the link: a unit that takes no update over USB takes one over BLE.
+      const refused = c.enterDfuMode();
+      await sleep(5);
+      link.send("760000");
+      assert.equal(/send it over Bluetooth/.test((await refused).result.message), !ble);
+      const entering = c.enterDfuMode();
+      await sleep(5);
+      link.send("460000");
+      assert.equal((await entering).result.complete, true);
+      await c.close();
+    }
+  });
+
+  test("the link's throughput is counted, among the reply's events", async () => {
+    const { c, links } = connection([{}]);
+    await c.connect();
+    const testing = c.runThroughputTest(50);
+    await sleep(5);
+    links[0]!.send("490000");
+    for (let i = 0; i < 3; i++) {
+      await sleep(10);
+      links[0]!.send("40".repeat(100));
+    }
+    const { result, events } = await testing;
+    assert.equal(result.complete, true, result.message);
+    const [counted] = events;
+    assert.ok(counted?.type === "throughput");
+    assert.deepEqual([counted.bytes, counted.chunks, events.length], [300, 3, 1]);
+    await assert.rejects(c.runThroughputTest(65536), RangeError);
+    assert.equal((await c.runThroughputTest(VERISENSE_THROUGHPUT_MAX_DURATION_MS + 1)).result.complete, false);
+    await c.close();
+  });
+
+  test("the algorithm hub's firmware: its progress as it comes, its version with the reply", async () => {
+    const { fields, notifications } = await callOf("verisense_session_hub_firmware", "uploadhubfirmware");
+    const file = unhex(fields[4]!);
+    const { c, links, events } = connection([{}]);
+    await c.connect();
+    const uploading = c.uploadHubFirmware(file);
+    for (const notification of notifications) {
+      await sleep(10);
+      links[0]!.send(notification);
+    }
+    const reply = await uploading;
+    assert.equal(reply.result.complete, true, reply.result.message);
+    assert.deepEqual(reply.events.map((e) => e.type), ["hubFirmwareVersion"]);
+    assert.ok(events.filter((e) => e.type === "hubFirmwareProgress").length > 1);
+    // Every write of it with response, so that none is dropped on the way.
+    assert.deepEqual(links[0]!.withResponse, links[0]!.written.slice(2));
+    await c.close();
+  });
+
+  test("a factory test report is stopped while it runs, without waiting its turn", async () => {
+    const { c, links } = connection([{}]);
+    await c.connect();
+    c.stopFactoryTestReport(); // Nothing under way: nothing sent.
+    const reporting = c.runFactoryTestReport(0);
+    await sleep(5);
+    links[0]!.send("480000");
+    await sleep(5);
+    links[0]!.send(hex(new TextEncoder().encode("\r\n//**** TEST START ****//\r\nEEPROM\t- PASS\r\n")));
+    c.stopFactoryTestReport();
+    await sleep(5);
+    links[0]!.send(hex(new TextEncoder().encode("//***************************** TEST END *****************************//\r\n")));
+    const { result, events } = await reporting;
+    assert.equal(result.complete, false);
+    const [report] = events;
+    assert.ok(report?.type === "factoryTestReport" && report.report.includes("EEPROM\t- PASS"));
+    assert.equal(links[0]!.written.filter((w) => w.startsWith("28")).length, 2, "the start and the stop");
+    await c.close();
+    c.stopFactoryTestReport(); // Nor once closed.
   });
 
   test("a link lost ends the request under way, not complete, then the connection", async () => {

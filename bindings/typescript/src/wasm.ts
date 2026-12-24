@@ -320,6 +320,20 @@ export interface Exports {
   shimmer_host_core_verisense_new(): Handle;
   shimmer_host_core_verisense_free(m: Handle): void;
   shimmer_host_core_verisense_request(m: Handle, request: number, timeMs: bigint, data: Ptr, len: number): number;
+  shimmer_host_core_verisense_build_production_config(
+    m: Handle,
+    verisenseId: Ptr,
+    hardwareMajor: number,
+    hardwareMinor: number,
+    hardwareInternal: number,
+    firmwareMajor: number,
+    firmwareMinor: number,
+    firmwareInternal: number,
+    passkeyId: Ptr,
+    passkey: Ptr,
+    advertisingNamePrefix: Ptr,
+    dfuEnabled: number,
+  ): number;
   shimmer_host_core_verisense_request_bytes(m: Handle, len: Ptr): Ptr;
   shimmer_host_core_verisense_receive(m: Handle, data: Ptr, len: number): number;
   shimmer_host_core_verisense_reset(m: Handle): number;
@@ -845,6 +859,25 @@ export interface Exports {
     mono: Time,
   ): number;
   shimmer_host_core_verisense_session_query(s: Handle, query: number, timeMs: Time, mono: Time): number;
+  shimmer_host_core_verisense_session_stop_factory_test_report(s: Handle, mono: Time): number;
+  shimmer_host_core_verisense_session_write_production_config(s: Handle, data: Ptr, len: number, mono: Time): number;
+  shimmer_host_core_verisense_session_run_hardware_test(
+    s: Handle,
+    test: number,
+    hardwareMajor: number,
+    hardwareMinor: number,
+    hardwareInternal: number,
+    mono: Time,
+  ): number;
+  shimmer_host_core_verisense_session_enter_dfu_mode(s: Handle, link: number, mono: Time): number;
+  shimmer_host_core_verisense_session_run_throughput_test(s: Handle, durationMs: number, mono: Time): number;
+  shimmer_host_core_verisense_session_upload_hub_firmware(
+    s: Handle,
+    data: Ptr,
+    len: number,
+    link: number,
+    mono: Time,
+  ): number;
   shimmer_host_core_verisense_connect_retry_new(retries: number): Handle;
   shimmer_host_core_verisense_connect_retry_free(r: Handle): void;
   shimmer_host_core_verisense_connect_retry_begin(r: Handle): number;
@@ -2089,6 +2122,44 @@ export class WasmCore implements Core {
   verisenseRequest(m: Handle, request: number, timeMs: number, data: Uint8Array): number {
     return this.withBytes(data, (ptr, len) =>
       this.x.shimmer_host_core_verisense_request(m, request, BigInt(timeMs), ptr, len),
+    );
+  }
+
+  verisenseBuildProductionConfig(
+    m: Handle,
+    verisenseId: string,
+    hardwareMajor: number,
+    hardwareMinor: number,
+    hardwareInternal: number,
+    firmwareMajor: number,
+    firmwareMinor: number,
+    firmwareInternal: number,
+    passkeyId: string,
+    passkey: string,
+    advertisingNamePrefix: string,
+    dfuEnabled: boolean,
+  ): number {
+    return this.withText(verisenseId, (id) =>
+      this.withText(passkeyId, (keyId) =>
+        this.withText(passkey, (key) =>
+          this.withText(advertisingNamePrefix, (prefix) =>
+            this.x.shimmer_host_core_verisense_build_production_config(
+              m,
+              id,
+              hardwareMajor,
+              hardwareMinor,
+              hardwareInternal,
+              firmwareMajor,
+              firmwareMinor,
+              firmwareInternal,
+              keyId,
+              key,
+              prefix,
+              dfuEnabled ? 1 : 0,
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -4039,6 +4110,48 @@ export class WasmCore implements Core {
 
   verisenseSessionQuery(s: Handle, query: number, timeMs: number, monotonicMs: number): number {
     return this.x.shimmer_host_core_verisense_session_query(s, query, BigInt(timeMs), BigInt(monotonicMs));
+  }
+
+  verisenseSessionStopFactoryTestReport(s: Handle, monotonicMs: number): number {
+    return this.x.shimmer_host_core_verisense_session_stop_factory_test_report(s, BigInt(monotonicMs));
+  }
+
+  verisenseSessionWriteProductionConfig(s: Handle, data: Uint8Array, monotonicMs: number): number {
+    return this.withBytes(data, (ptr, len) =>
+      this.x.shimmer_host_core_verisense_session_write_production_config(s, ptr, len, BigInt(monotonicMs)),
+    );
+  }
+
+  verisenseSessionRunHardwareTest(
+    s: Handle,
+    test: number,
+    hardwareMajor: number,
+    hardwareMinor: number,
+    hardwareInternal: number,
+    monotonicMs: number,
+  ): number {
+    return this.x.shimmer_host_core_verisense_session_run_hardware_test(
+      s,
+      test,
+      hardwareMajor,
+      hardwareMinor,
+      hardwareInternal,
+      BigInt(monotonicMs),
+    );
+  }
+
+  verisenseSessionEnterDfuMode(s: Handle, link: number, monotonicMs: number): number {
+    return this.x.shimmer_host_core_verisense_session_enter_dfu_mode(s, link, BigInt(monotonicMs));
+  }
+
+  verisenseSessionRunThroughputTest(s: Handle, durationMs: number, monotonicMs: number): number {
+    return this.x.shimmer_host_core_verisense_session_run_throughput_test(s, durationMs, BigInt(monotonicMs));
+  }
+
+  verisenseSessionUploadHubFirmware(s: Handle, data: Uint8Array, link: number, monotonicMs: number): number {
+    return this.withBytes(data, (ptr, len) =>
+      this.x.shimmer_host_core_verisense_session_upload_hub_firmware(s, ptr, len, link, BigInt(monotonicMs)),
+    );
   }
 
   verisenseConnectRetryNew(retries: number): Handle {

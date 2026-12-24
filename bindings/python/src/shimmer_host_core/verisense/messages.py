@@ -169,6 +169,42 @@ class VerisenseMessages:
         ValueError under 50 bytes, which the firmware refuses."""
         return self._build(VerisenseRequest.WRITE_OPERATIONAL_CONFIG, 0, config)
 
+    def build_production_config(
+        self,
+        verisense_id: str,
+        hardware_major: int,
+        hardware_minor: int,
+        hardware_internal: int,
+        firmware_major: int,
+        firmware_minor: int,
+        firmware_internal: int,
+        passkey_id: Optional[str] = None,
+        passkey: Optional[str] = None,
+        advertising_name_prefix: Optional[str] = None,
+        dfu_enabled: bool = True,
+    ) -> bytes:
+        """A production configuration to write, all 56 bytes, from its fields, for
+        ``VerisenseSession.write_production_config``: the ID's 12 hex digits; the board's hardware
+        version and the firmware version (0 to 255, the internal ones to 65535); the passkey ID (2
+        characters), the passkey (6 digits) and the advertising name's prefix (up to 32 characters),
+        each None or empty where it is not to be set; and whether its BLE DFU service is on at boot.
+        Raises ValueError with the library's reason for a field that is not right, and for a number out
+        of its range (C ABI 53)."""
+        lib, m = self._lib, self._messages()
+        versions = [
+            _native.unsigned(n)
+            for n in (
+                hardware_major, hardware_minor, hardware_internal, firmware_major, firmware_minor, firmware_internal,
+            )
+        ]
+        texts = [_text(t) for t in (passkey_id, passkey, advertising_name_prefix)]
+        self._check(
+            lib.shimmer_host_core_verisense_build_production_config(
+                m, _text(verisense_id), *versions, *texts, 1 if dfu_enabled else 0
+            )
+        )
+        return self._built()
+
     def read_ble_link_parameters(self, production_config: Optional[bytes]) -> bytes:
         """Reads the BLE link's parameters, from firmware v1.04.023 on: ``production_config`` is the
         production configuration the device sent, whose firmware decides; None where it has not been
@@ -266,8 +302,12 @@ class VerisenseMessages:
         lib, m = self._lib, self._messages()
         data = bytes(data)
         self._check(lib.shimmer_host_core_verisense_request(m, request, time_ms, data, len(data)))
+        return self._built()
+
+    def _built(self) -> bytes:
+        """The request, or the production configuration, last built."""
         n = ctypes.c_uint32()
-        ptr = lib.shimmer_host_core_verisense_request_bytes(m, ctypes.byref(n))
+        ptr = self._lib.shimmer_host_core_verisense_request_bytes(self._messages(), ctypes.byref(n))
         return ctypes.string_at(ptr, n.value)
 
     def _messages(self) -> int:
@@ -285,6 +325,17 @@ class VerisenseMessages:
             )
         if code < 0:
             raise ValueError(f"the shimmer-host-core library refused the call ({code})")
+
+
+def _text(value: Optional[str]) -> Optional[bytes]:
+    """A text field as the C ABI takes it: UTF-8, ended by a NUL, or None for one not to be set."""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError(f"a production configuration takes text, not {value!r}")
+    if "\0" in value:
+        raise ValueError("a production configuration's text cannot hold a NUL")
+    return value.encode("utf-8")
 
 
 class VerisenseOperationalConfig:

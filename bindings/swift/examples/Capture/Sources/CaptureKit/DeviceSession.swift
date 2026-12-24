@@ -942,7 +942,7 @@ public final class DeviceSession: Identifiable, @unchecked Sendable {
         case .verisenseReady, .verisenseResult, .verisenseStream, .verisenseSyncData, .verisenseSyncResult,
             .verisenseCalibration, .verisensePpgLedTestFailed, .verisenseDebugReply, .verisensePayloadCrcErrors,
             .verisenseFactoryTestReportText, .verisenseFactoryTestReport, .verisenseOperationResult,
-            .verisenseQueryResult:
+            .verisenseQueryResult, .verisenseThroughput, .verisenseHubFirmwareProgress, .verisenseHubFirmwareVersion:
             // A Verisense session's own; a Shimmer's protocol makes none.
             break
         case .spanSettings, .spectrum, .nodeData, .nodeStatus, .radioFrame, .powerOnReset, .spanResult:

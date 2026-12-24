@@ -22,13 +22,13 @@ def feed(drift: ClockDriftMonitor, n: int, ppm: float, every_s: float = 300.0) -
 
 
 def test_the_binding_is_at_abi_50_and_its_codes_are_the_header_s() -> None:
-    assert _native.ABI_VERSION == 51 == _native.lib().shimmer_host_core_abi_version()
+    assert _native.ABI_VERSION == 53 == _native.lib().shimmer_host_core_abi_version()
     defined = {}
     for line in HEADER.read_text(encoding="utf-8").splitlines():
         fields = line.split()
         if len(fields) >= 3 and fields[0] == "#define" and fields[2].isdigit():
             defined[fields[1]] = int(fields[2])
-    assert defined["SHIMMER_HOST_CORE_ABI_VERSION"] == 51
+    assert defined["SHIMMER_HOST_CORE_ABI_VERSION"] == 53
     codes = {k: v for k, v in defined.items() if k.startswith("SHIMMER_CLOCK_DRIFT_")}
     assert codes == {f"SHIMMER_CLOCK_DRIFT_{k.name}": int(k) for k in ClockDriftEventKind}
     # Every call the header declares for the monitor is one the binding declares, and no other.

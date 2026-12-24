@@ -37,12 +37,14 @@ import {
   VERISENSE_PAYLOAD_CRC_CHECK_MOST,
   VERISENSE_REPORT_QUIET_MIN_MS,
   VERISENSE_REPORT_QUIET_MS,
+  VERISENSE_THROUGHPUT_MAX_DURATION_MS,
   VerisenseCalibrationSensor,
   VerisenseCause,
   VerisenseConnectRetry,
   VerisenseDebugCommand,
   VerisenseDfu,
   VerisenseDfuAttempts,
+  VerisenseHardwareTest,
   VerisenseMessages,
   VerisenseOperation,
   VerisensePayloadKind,
@@ -57,10 +59,12 @@ import {
   verisenseCalibrationSensors,
   verisenseDebugCommandName,
   verisenseFirmwareHasCalibration,
+  verisenseHardwareTestName,
   verisenseOperationName,
   verisensePpgLedTestFailureName,
   verisenseQueryName,
   verisenseUsbDfuRefused,
+  type VerisenseLink,
 } from "../../src/verisense.ts";
 import {
   ButtonLogging,
@@ -738,7 +742,7 @@ export function apiTests(lib: HostCore, traces: Traces, assert: Assert): SharedT
         const s = new VerisenseSession(lib);
         for (const refused of [
           () => s.query(VerisenseQuery.SET_TIME, 0), // It takes a time.
-          () => s.query(6 as VerisenseQuery, 0),
+          () => s.query(11 as VerisenseQuery, 0),
           () => s.query(-1 as VerisenseQuery, 0),
           () => s.setTime(1.5, 0),
           () => s.setTime(Number.NaN, 0),
@@ -777,6 +781,11 @@ export function apiTests(lib: HostCore, traces: Traces, assert: Assert): SharedT
           "set_time",
           "ble_link_parameters",
           "ble_link_optimisation",
+          "pending_events",
+          "event_log",
+          "record_buffer_details",
+          "rwc_schedule",
+          "flash_lookup_table",
         ]);
         // Before the bootstrap a query is out of place: the session fails, as for any call.
         const fresh = new VerisenseSession(lib);
@@ -785,6 +794,101 @@ export function apiTests(lib: HostCore, traces: Traces, assert: Assert): SharedT
           { type: "state", state: State.FAILED },
         ]);
         fresh.close();
+      },
+    ],
+    [
+      "a Verisense's production configuration is built from its fields, and refused by the field that is not right",
+      () => {
+        // C ABI 53.
+        const m = new VerisenseMessages(lib);
+        const fields = {
+          verisenseId: "E12345672F31",
+          hardwareMajor: 68,
+          hardwareMinor: 10,
+          hardwareInternal: 1,
+          firmwareMajor: 2,
+          firmwareMinor: 2,
+          firmwareInternal: 1,
+        };
+        const config = m.buildProductionConfig({
+          ...fields,
+          passkeyId: "01",
+          passkey: "123456",
+          advertisingNamePrefix: "Trial",
+          dfuEnabled: false,
+        });
+        assert.equal(config.length, 56);
+        assert.equal(new TextDecoder().decode(config.slice(15, 28)), "01123456Trial");
+        assert.equal(config[55], 0);
+        // What is not given is not set, and the DFU service is on.
+        const plain = m.buildProductionConfig(fields);
+        assert.deepEqual([...new Set(plain.slice(15, 55)), plain[55]], [0xff, 1]);
+        const read = m.parsePayload(VerisensePayloadKind.PRODUCTION_CONFIG, config).fields;
+        assert.deepEqual([read["verisense_id"], read["hardware_minor"]], ["E12345672F31", 10]);
+        const why = (pattern: RegExp) => (e: unknown): boolean => e instanceof RangeError && pattern.test(e.message);
+        assert.throws(() => m.buildProductionConfig({ ...fields, passkey: "12345" }), why(/the passkey is not six digits/));
+        assert.throws(() => m.buildProductionConfig({ ...fields, hardwareMajor: 256 }), why(/a version out of its range/));
+        assert.throws(() => m.buildProductionConfig({ ...fields, firmwareInternal: 65536 }), why(/a version out of its range/));
+        m.close();
+      },
+    ],
+    [
+      "a Verisense session's operations for production and service: what each refuses, and what a result names",
+      () => {
+        // C ABI 53. Each operation is replayed from the traces.
+        const range = (e: unknown): boolean => e instanceof RangeError;
+        const s = new VerisenseSession(lib);
+        for (const refused of [
+          // The firmware has no code for 0x0A, 0x0C and 0x0D, and answers them as passed.
+          ...[0, 0x0a, 0x0c, 0x0d, 0x100].map((test) => () => s.runHardwareTest(test as VerisenseHardwareTest, 68, 10, 1, 0)),
+          () => s.runHardwareTest(VerisenseHardwareTest.PPG, 256, 10, 1, 0),
+          () => s.runHardwareTest(VerisenseHardwareTest.PPG, 68, 10, 65536, 0),
+          () => s.enterDfuMode(2 as VerisenseLink, 0),
+          () => s.runThroughputTest(65536, 0),
+          () => s.uploadHubFirmware(new Uint8Array(0), 2 as VerisenseLink, 0),
+        ]) {
+          assert.throws(refused, range);
+        }
+        assert.deepEqual([s.state, s.nextDeadline], [State.DISCONNECTED, null]);
+        const received = traces["verisense_session_clock_read_and_set.trace"]!
+          .split("\n")
+          .map((line) => line.split("\t"))
+          .filter(([kind, op]) => kind === "call" && op === "receive");
+        s.connect(1000);
+        for (const [, , t, data] of received.slice(0, 2)) s.receive(unhex(data!), Number(t));
+        assert.equal(s.state, State.READY);
+        // A test's result names it, and no debug command; a command's the other way about.
+        const tested = s.runHardwareTest(VerisenseHardwareTest.EEPROM, 68, 10, 1, 1040);
+        assert.equal(tested.writes.length, 1);
+        const [result] = s.receive(unhex("480000"), 1060).events;
+        if (result?.type !== "operationResult") throw new Error(`the test ended with ${result?.type}`);
+        assert.deepEqual(
+          [result.operation, result.test, result.command, result.complete],
+          [VerisenseOperation.HARDWARE_TEST, VerisenseHardwareTest.EEPROM, null, true],
+        );
+        s.debugCommand(VerisenseDebugCommand.CLEAR_PENDING_EVENTS, 0, 0, 1080);
+        const [cleared] = s.receive(unhex("490000"), 1100).events;
+        if (cleared?.type !== "operationResult") throw new Error(`the command ended with ${cleared?.type}`);
+        assert.deepEqual([cleared.test, cleared.command], [null, VerisenseDebugCommand.CLEAR_PENDING_EVENTS]);
+        // Not sent, and nothing to stop: the session goes on.
+        const long = s.runThroughputTest(VERISENSE_THROUGHPUT_MAX_DURATION_MS + 1, 1120);
+        assert.deepEqual([long.writes.length, long.events.length], [0, 1]);
+        const idle = s.stopFactoryTestReport(1140);
+        assert.deepEqual([idle.writes.length, idle.events.length, s.state], [0, 0, State.READY]);
+        s.close();
+        assert.deepEqual(Object.values(VerisenseHardwareTest).map(verisenseHardwareTestName), [
+          "short_term_flash_1",
+          "short_term_flash_2",
+          "long_term_flash",
+          "eeprom",
+          "accel1",
+          "battery_voltage",
+          "usb_power",
+          "gyro_accel2",
+          "ppg",
+          "bioz",
+          "all",
+        ]);
       },
     ],
     [

@@ -3,6 +3,7 @@
 
 import {
   ERROR_INTERNAL,
+  ERROR_ARGUMENT,
   ERROR_REFUSED,
   VERISENSE_RECEIVED_MESSAGE,
   VERISENSE_RECEIVED_NONE,
@@ -105,6 +106,29 @@ export type VerisenseReceived =
    * failed. */
   | { readonly type: "dropped"; readonly dropped: number };
 
+/** A production configuration's fields, for `VerisenseMessages.buildProductionConfig`: the identity
+ * a unit is given in production. */
+export interface VerisenseProductionConfigFields {
+  /** The ID's 12 hex digits: the year, the month, the lot and the unit's own number. */
+  readonly verisenseId: string;
+  /** The board's version, 0 to 255, 0 to 255 and 0 to 65535. The firmware reads its sensors by it. */
+  readonly hardwareMajor: number;
+  readonly hardwareMinor: number;
+  readonly hardwareInternal: number;
+  /** The firmware's version, in the same ranges. The device reports its own, whatever is written. */
+  readonly firmwareMajor: number;
+  readonly firmwareMinor: number;
+  readonly firmwareInternal: number;
+  /** Two characters; none if not given. */
+  readonly passkeyId?: string;
+  /** Six digits, which a computer must then give to pair; none if not given. */
+  readonly passkey?: string;
+  /** What the Bluetooth name starts with, up to 32 characters; the firmware's own if not given. */
+  readonly advertisingNamePrefix?: string;
+  /** Whether the BLE firmware update service is there from each start: true if not given. */
+  readonly dfuEnabled?: boolean;
+}
+
 /** A refusal throws with the core's reason, read at once. */
 function check(code: number, refusal: () => string | null, what: string): void {
   if (code === ERROR_REFUSED) throw new RangeError(refusal() ?? "refused");
@@ -167,6 +191,29 @@ export class VerisenseMessages {
    * firmware refuses. */
   writeProductionConfig(config: Uint8Array): Uint8Array<ArrayBuffer> {
     return this.build(VerisenseRequest.WRITE_PRODUCTION_CONFIG, 0, config);
+  }
+
+  /** A production configuration's 56 bytes from its fields (C ABI 53), to write with
+   * `VerisenseSession.writeProductionConfig`. Throws a RangeError saying which field is not right. */
+  buildProductionConfig(fields: VerisenseProductionConfigFields): Uint8Array<ArrayBuffer> {
+    const m = this.handle();
+    const code = this.core.verisenseBuildProductionConfig(
+      m,
+      fields.verisenseId,
+      fields.hardwareMajor,
+      fields.hardwareMinor,
+      fields.hardwareInternal,
+      fields.firmwareMajor,
+      fields.firmwareMinor,
+      fields.firmwareInternal,
+      fields.passkeyId ?? "",
+      fields.passkey ?? "",
+      fields.advertisingNamePrefix ?? "",
+      fields.dfuEnabled ?? true,
+    );
+    if (code === ERROR_ARGUMENT) throw new RangeError("a production configuration: a version out of its range");
+    this.check(code);
+    return this.core.verisenseRequestBytes(m) ?? new Uint8Array(0);
   }
 
   /** Writes an operational configuration (`VerisenseOperationalConfig.bytes`). Throws a RangeError

@@ -22,7 +22,7 @@ private func feed(_ drift: ClockDriftMonitor, _ n: Int, ppm: Double, everyS: Dou
 
 @Suite struct Abi50Tests {
     @Test func theBindingIsAtAbi50AndItsCodesAreTheHeaders() throws {
-        #expect(libraryAbiVersion() == 51)
+        #expect(libraryAbiVersion() == 53)
         let text = try String(
             contentsOf: repository.appendingPathComponent("include/shimmer_host_core.h"), encoding: .utf8)
         var defined: [String: Int32] = [:]
@@ -32,7 +32,7 @@ private func feed(_ drift: ClockDriftMonitor, _ n: Int, ppm: Double, everyS: Dou
                 defined[String(fields[1])] = value
             }
         }
-        #expect(defined["SHIMMER_HOST_CORE_ABI_VERSION"] == 51)
+        #expect(defined["SHIMMER_HOST_CORE_ABI_VERSION"] == 53)
         let codes = defined.filter { $0.key.hasPrefix("SHIMMER_CLOCK_DRIFT_") }
         #expect(codes == [
             "SHIMMER_CLOCK_DRIFT_READING": ClockDriftEventKind.reading.rawValue,

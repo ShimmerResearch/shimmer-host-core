@@ -6,7 +6,7 @@
  */
 
 /** The ABI version this binding is written for: SHIMMER_HOST_CORE_ABI_VERSION. */
-export const ABI_VERSION = 51;
+export const ABI_VERSION = 53;
 
 /** What `device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to SHIMMER_LOGANDSTREAM_DEVICE_EXPANSION_BOARD_SPECIAL,
  * 1 to 8 in this order. */
@@ -481,6 +481,22 @@ export interface Core {
   verisenseNew(): Handle;
   verisenseFree(m: Handle): void;
   verisenseRequest(m: Handle, request: number, timeMs: number, data: Uint8Array): number;
+  /** ABI 53: a production configuration from its fields, which `verisenseRequestBytes` then gives;
+   * the passkey ID, the passkey and the prefix "" where not set. */
+  verisenseBuildProductionConfig(
+    m: Handle,
+    verisenseId: string,
+    hardwareMajor: number,
+    hardwareMinor: number,
+    hardwareInternal: number,
+    firmwareMajor: number,
+    firmwareMinor: number,
+    firmwareInternal: number,
+    passkeyId: string,
+    passkey: string,
+    advertisingNamePrefix: string,
+    dfuEnabled: boolean,
+  ): number;
   verisenseRequestBytes(m: Handle): Uint8Array<ArrayBuffer> | null;
   verisenseReceive(m: Handle, data: Uint8Array): number;
   verisenseReset(m: Handle): number;
@@ -1091,6 +1107,20 @@ export interface Core {
   /** ABI 51: a query from READY, ending with one VERISENSE_QUERY_RESULT; `timeMs` what SET_TIME sets,
    * else ignored. ERROR_ARGUMENT for a code that is not a query. */
   verisenseSessionQuery(s: Handle, query: number, timeMs: number, monotonicMs: number): number;
+  /** ABI 53: the operations for production and service, each as those of ABI 23. */
+  verisenseSessionStopFactoryTestReport(s: Handle, monotonicMs: number): number;
+  verisenseSessionWriteProductionConfig(s: Handle, data: Uint8Array, monotonicMs: number): number;
+  verisenseSessionRunHardwareTest(
+    s: Handle,
+    test: number,
+    hardwareMajor: number,
+    hardwareMinor: number,
+    hardwareInternal: number,
+    monotonicMs: number,
+  ): number;
+  verisenseSessionEnterDfuMode(s: Handle, link: number, monotonicMs: number): number;
+  verisenseSessionRunThroughputTest(s: Handle, durationMs: number, monotonicMs: number): number;
+  verisenseSessionUploadHubFirmware(s: Handle, data: Uint8Array, link: number, monotonicMs: number): number;
 
   /** Whether a host tries a Verisense connection again (ABI 20), across its sessions. */
   verisenseConnectRetryNew(retries: number): Handle;

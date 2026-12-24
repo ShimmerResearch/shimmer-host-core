@@ -13,7 +13,7 @@ import sys
 from ctypes import POINTER, c_char_p, c_double, c_int32, c_int64, c_uint32, c_uint64, c_void_p
 from pathlib import Path
 
-ABI_VERSION = 51
+ABI_VERSION = 53
 
 OK = 0
 ERROR_ARGUMENT = -1
@@ -75,6 +75,9 @@ EVENT_RADIO_FRAME = 47
 EVENT_POWER_ON_RESET = 48
 EVENT_SPAN_RESULT = 49
 EVENT_VERISENSE_QUERY_RESULT = 62  # a Verisense session's query's end (ABI 51)
+EVENT_VERISENSE_THROUGHPUT = 63  # a Verisense session's operations' for production and service (ABI 53)
+EVENT_VERISENSE_HUB_FIRMWARE_PROGRESS = 64
+EVENT_VERISENSE_HUB_FIRMWARE_VERSION = 65
 
 # What shimmer_host_core_logandstream_device returns (ABI 6).
 DEVICE_HARDWARE_VERSION = 1
@@ -112,6 +115,11 @@ VERISENSE_OPERATION_START_PPG_LED_TEST = 2
 VERISENSE_OPERATION_STOP_PPG_LED_TEST = 3
 VERISENSE_OPERATION_DEBUG_COMMAND = 4
 VERISENSE_OPERATION_FACTORY_TEST_REPORT = 5
+VERISENSE_OPERATION_WRITE_PRODUCTION_CONFIG = 6  # ABI 53, as those below
+VERISENSE_OPERATION_HARDWARE_TEST = 7
+VERISENSE_OPERATION_ENTER_DFU_MODE = 8
+VERISENSE_OPERATION_THROUGHPUT_TEST = 9
+VERISENSE_OPERATION_UPLOAD_HUB_FIRMWARE = 10
 VERISENSE_PPG_LED_TEST_PPG_COMMS = 0
 VERISENSE_PPG_LED_TEST_NOT_SUPPORTED = 1
 VERISENSE_PPG_LED_TEST_NO_RESPONSE = 2
@@ -120,6 +128,10 @@ VERISENSE_DEBUG_ERASE_FLASH_LOOKUP_TABLE = 0x02
 VERISENSE_DEBUG_ERASE_LONG_TERM_FLASH = 0x04
 VERISENSE_DEBUG_ERASE_SHORT_TERM_FLASH_1 = 0x05
 VERISENSE_DEBUG_ERASE_SHORT_TERM_FLASH_2 = 0x06
+VERISENSE_DEBUG_ERASE_OPERATIONAL_CONFIG = 0x07  # ABI 53, to 0x0A
+VERISENSE_DEBUG_ERASE_PRODUCTION_CONFIG = 0x08
+VERISENSE_DEBUG_CLEAR_PENDING_EVENTS = 0x09
+VERISENSE_DEBUG_ERASE_LOGGED_DATA = 0x0A
 VERISENSE_DEBUG_LOAD_TEST_LOOKUP_TABLE = 0x0C
 VERISENSE_DEBUG_LED_TEST = 0x0D
 VERISENSE_DEBUG_CHECK_PAYLOAD_CRC_ERRORS = 0x0F
@@ -131,6 +143,23 @@ VERISENSE_PAYLOAD_CRC_CHECK_MOST = 4
 VERISENSE_REPORT_QUIET_MS = 120000
 VERISENSE_REPORT_QUIET_MIN_MS = 1000
 
+# A Verisense session's operations for production and service (ABI 53): the link it runs over, the
+# single hardware tests (each the firmware's own number), and the longest throughput test.
+VERISENSE_LINK_BLE = 0
+VERISENSE_LINK_USB = 1
+VERISENSE_HARDWARE_TEST_SHORT_TERM_FLASH_1 = 0x01
+VERISENSE_HARDWARE_TEST_SHORT_TERM_FLASH_2 = 0x02
+VERISENSE_HARDWARE_TEST_LONG_TERM_FLASH = 0x03  # erases a block of the logged data
+VERISENSE_HARDWARE_TEST_EEPROM = 0x04
+VERISENSE_HARDWARE_TEST_ACCEL1 = 0x05
+VERISENSE_HARDWARE_TEST_BATTERY_VOLTAGE = 0x06
+VERISENSE_HARDWARE_TEST_USB_POWER = 0x07
+VERISENSE_HARDWARE_TEST_GYRO_ACCEL2 = 0x08
+VERISENSE_HARDWARE_TEST_PPG = 0x09
+VERISENSE_HARDWARE_TEST_BIOZ = 0x0B
+VERISENSE_HARDWARE_TEST_ALL = 0xFF  # erases as LONG_TERM_FLASH
+VERISENSE_THROUGHPUT_MAX_DURATION_MS = 60000
+
 # A Verisense session's queries (ABI 51): a VERISENSE_QUERY_RESULT's query.
 VERISENSE_QUERY_STATUS = 0
 VERISENSE_QUERY_STATUS2 = 1
@@ -138,6 +167,11 @@ VERISENSE_QUERY_TIME = 2
 VERISENSE_QUERY_SET_TIME = 3
 VERISENSE_QUERY_BLE_LINK_PARAMETERS = 4
 VERISENSE_QUERY_BLE_LINK_OPTIMISATION = 5
+VERISENSE_QUERY_PENDING_EVENTS = 6  # ABI 53, as those below
+VERISENSE_QUERY_EVENT_LOG = 7
+VERISENSE_QUERY_RECORD_BUFFER_DETAILS = 8
+VERISENSE_QUERY_RWC_SCHEDULE = 9
+VERISENSE_QUERY_FLASH_LOOKUP_TABLE = 10
 
 # The button mode in two parts (ABI 23): configuration byte 232's modes, and what a press does to
 # logging.
@@ -499,6 +533,11 @@ _SIGNATURES = {
     "shimmer_host_core_verisense_new": (_VERISENSE, []),
     "shimmer_host_core_verisense_free": (None, [_VERISENSE]),
     "shimmer_host_core_verisense_request": (c_int32, [_VERISENSE, c_int32, c_int64, c_char_p, c_uint32]),
+    # A production configuration built from its fields (ABI 53)
+    "shimmer_host_core_verisense_build_production_config": (
+        c_int32,
+        [_VERISENSE, c_char_p, *[c_uint32] * 6, c_char_p, c_char_p, c_char_p, c_int32],
+    ),
     "shimmer_host_core_verisense_request_bytes": (c_void_p, [_VERISENSE, POINTER(c_uint32)]),
     "shimmer_host_core_verisense_receive": (c_int32, [_VERISENSE, c_char_p, c_uint32]),
     "shimmer_host_core_verisense_reset": (c_int32, [_VERISENSE]),
@@ -683,6 +722,22 @@ _SIGNATURES = {
     ),
     # A Verisense session's queries (ABI 51)
     "shimmer_host_core_verisense_session_query": (c_int32, [_VSESSION, c_uint32, c_int64, c_uint64]),
+    # A Verisense session's operations for production and service (ABI 53)
+    "shimmer_host_core_verisense_session_stop_factory_test_report": (c_int32, [_VSESSION, c_uint64]),
+    "shimmer_host_core_verisense_session_write_production_config": (
+        c_int32,
+        [_VSESSION, c_char_p, c_uint32, c_uint64],
+    ),
+    "shimmer_host_core_verisense_session_run_hardware_test": (
+        c_int32,
+        [_VSESSION, c_uint32, c_uint32, c_uint32, c_uint32, c_uint64],
+    ),
+    "shimmer_host_core_verisense_session_enter_dfu_mode": (c_int32, [_VSESSION, c_uint32, c_uint64]),
+    "shimmer_host_core_verisense_session_run_throughput_test": (c_int32, [_VSESSION, c_uint32, c_uint64]),
+    "shimmer_host_core_verisense_session_upload_hub_firmware": (
+        c_int32,
+        [_VSESSION, c_char_p, c_uint32, c_uint32, c_uint64],
+    ),
     "shimmer_host_core_verisense_connect_retry_new": (_VRETRY, [c_uint32]),
     "shimmer_host_core_verisense_connect_retry_free": (None, [_VRETRY]),
     "shimmer_host_core_verisense_connect_retry_begin": (c_int32, [_VRETRY]),

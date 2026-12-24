@@ -21,8 +21,8 @@ public enum VerisenseCause: Int32, CaseIterable, Sendable {
     case refused = 3
 }
 
-/// A write a `VerisenseSession` asks for: with response (a stream's stop, acknowledged at the ATT
-/// layer) or without.
+/// A write a `VerisenseSession` asks for: with response (a stream's stop, and the algorithm hub's
+/// firmware, acknowledged at the ATT layer) or without.
 public struct VerisenseWrite: Equatable, Sendable {
     public var bytes: Data
     public var withResponse: Bool
@@ -88,6 +88,13 @@ public enum VerisenseOperation: Int32, CaseIterable, Sendable {
     /// A debug command: the result's `command` says which.
     case debugCommand = 4
     case factoryTestReport = 5
+    /// C ABI 53, as those below.
+    case writeProductionConfig = 6
+    /// A single hardware test, complete if it passed: the result's `test` says which.
+    case hardwareTest = 7
+    case enterDfuMode = 8
+    case throughputTest = 9
+    case uploadHubFirmware = 10
 
     /// The library's name for it: `read_calibration`, ...
     public var name: String {
@@ -98,6 +105,11 @@ public enum VerisenseOperation: Int32, CaseIterable, Sendable {
         case .stopPpgLedTest: "stop_ppg_led_test"
         case .debugCommand: "debug_command"
         case .factoryTestReport: "factory_test_report"
+        case .writeProductionConfig: "write_production_config"
+        case .hardwareTest: "hardware_test"
+        case .enterDfuMode: "enter_dfu_mode"
+        case .throughputTest: "throughput_test"
+        case .uploadHubFirmware: "upload_hub_firmware"
         }
     }
 }
@@ -107,13 +119,23 @@ public enum VerisenseOperation: Int32, CaseIterable, Sendable {
 public enum VerisenseDebugCommand: Int32, CaseIterable, Sendable {
     /// The flash lookup table's erase: refused by the firmware, whose handler is disabled.
     case eraseFlashLookupTable = 0x02
-    /// Refused by the firmware, whose handler is disabled: `VerisenseRequest.writeEraseLoggedData`
-    /// is the erase it runs.
+    /// Refused by the firmware, whose handler is disabled: `eraseLoggedData` is the erase it runs.
     case eraseLongTermFlash = 0x04
     /// Refused by the firmware, which has no handler for it.
     case eraseShortTermFlash1 = 0x05
     /// Refused by the firmware, which has no handler for it.
     case eraseShortTermFlash2 = 0x06
+    /// Erases the operational configuration: the device records nothing until one is written (C ABI
+    /// 53).
+    case eraseOperationalConfig = 0x07
+    /// Erases the production configuration: the device has no ID, board version, Bluetooth name or
+    /// passkey until one is written (`VerisenseSession.writeProductionConfig`). It resets when the
+    /// link next closes (C ABI 53).
+    case eraseProductionConfig = 0x08
+    /// Erases the pending events: what the device has news of (C ABI 53).
+    case clearPendingEvents = 0x09
+    /// Erases all the logged data, for good. ACKed once it is done, waited for 60 s (C ABI 53).
+    case eraseLoggedData = 0x0A
     /// Erases all the logged data, and is answered with the test lookup table; only firmware built
     /// with the table runs it.
     case loadTestLookupTable = 0x0C
@@ -137,6 +159,10 @@ public enum VerisenseDebugCommand: Int32, CaseIterable, Sendable {
         case .eraseLongTermFlash: "erase_long_term_flash"
         case .eraseShortTermFlash1: "erase_short_term_flash_1"
         case .eraseShortTermFlash2: "erase_short_term_flash_2"
+        case .eraseOperationalConfig: "erase_operational_config"
+        case .eraseProductionConfig: "erase_production_config"
+        case .clearPendingEvents: "clear_pending_events"
+        case .eraseLoggedData: "erase_logged_data"
         case .loadTestLookupTable: "load_test_lookup_table"
         case .ledTest: "led_test"
         case .checkPayloadCrcErrors: "check_payload_crc_errors"
@@ -144,6 +170,56 @@ public enum VerisenseDebugCommand: Int32, CaseIterable, Sendable {
         case .systemReset: "system_reset"
         case .icPowerConsumptionTest: "ic_power_consumption_test"
         case .deleteAllBonds: "delete_all_bonds"
+        }
+    }
+}
+
+/// The link a `VerisenseSession` runs over, for the operations whose meaning or limits are the
+/// link's own (SHIMMER_VERISENSE_LINK_*, C ABI 53).
+public enum VerisenseLink: Int32, CaseIterable, Sendable {
+    case ble = 0
+    case usb = 1
+}
+
+/// One of the firmware's single hardware tests, which `VerisenseSession.runHardwareTest` runs
+/// (SHIMMER_VERISENSE_HARDWARE_TEST_*, C ABI 53): its code is the firmware's own number.
+/// `longTermFlash`, and so `all`, erases a block of the logged data.
+public enum VerisenseHardwareTest: Int32, CaseIterable, Sendable {
+    case shortTermFlash1 = 0x01
+    case shortTermFlash2 = 0x02
+    /// The flash the logged data is kept in. Erases a block of the logged data: for a device whose
+    /// data is already read.
+    case longTermFlash = 0x03
+    case eeprom = 0x04
+    /// The LIS2DW12.
+    case accel1 = 0x05
+    case batteryVoltage = 0x06
+    /// Fails on a unit not plugged in.
+    case usbPower = 0x07
+    /// The LSM6DS3.
+    case gyroAccel2 = 0x08
+    /// The MAX86xxx.
+    case ppg = 0x09
+    /// The MAX30002.
+    case bioz = 0x0B
+    /// Each the board has in turn, to the first that fails. `longTermFlash` is among them, so it
+    /// erases a block of the logged data.
+    case all = 0xFF
+
+    /// The library's name for it: `usb_power`, ...
+    public var name: String {
+        switch self {
+        case .shortTermFlash1: "short_term_flash_1"
+        case .shortTermFlash2: "short_term_flash_2"
+        case .longTermFlash: "long_term_flash"
+        case .eeprom: "eeprom"
+        case .accel1: "accel1"
+        case .batteryVoltage: "battery_voltage"
+        case .usbPower: "usb_power"
+        case .gyroAccel2: "gyro_accel2"
+        case .ppg: "ppg"
+        case .bioz: "bioz"
+        case .all: "all"
         }
     }
 }
@@ -195,6 +271,18 @@ public enum VerisenseQuery: Int32, CaseIterable, Sendable {
     /// what was asked for, so read them again for what the link then has. Sent as
     /// `bleLinkParameters` is.
     case bleLinkOptimisation = 5
+    /// Which properties the device has news of (`VerisensePayloadKind.pendingEvents`) (C ABI 53, as
+    /// those below).
+    case pendingEvents = 6
+    /// The event log (`VerisensePayloadKind.eventLog`). Reading it empties it on the device.
+    case eventLog = 7
+    /// The record buffers the sensors write (`VerisensePayloadKind.recordBufferDetails`).
+    case recordBufferDetails = 8
+    /// The clock, and the wake-ups scheduled on it (`VerisensePayloadKind.rwcSchedule`).
+    case rwcSchedule = 9
+    /// The flash's banks and what each holds (`VerisensePayloadKind.flashLookupTable`): up to 50 KB,
+    /// waited for 30 s.
+    case flashLookupTable = 10
 
     /// The library's name for it: `ble_link_parameters`, ...
     public var name: String {
@@ -205,6 +293,11 @@ public enum VerisenseQuery: Int32, CaseIterable, Sendable {
         case .setTime: "set_time"
         case .bleLinkParameters: "ble_link_parameters"
         case .bleLinkOptimisation: "ble_link_optimisation"
+        case .pendingEvents: "pending_events"
+        case .eventLog: "event_log"
+        case .recordBufferDetails: "record_buffer_details"
+        case .rwcSchedule: "rwc_schedule"
+        case .flashLookupTable: "flash_lookup_table"
         }
     }
 }
@@ -258,9 +351,31 @@ public struct VerisenseOperationResult: Equatable, Sendable {
     public var operation: VerisenseOperation
     /// The debug command, where the operation is one; nil for the others.
     public var command: VerisenseDebugCommand?
+    /// The hardware test, where the operation is one; nil for the others (C ABI 53).
+    public var test: VerisenseHardwareTest?
     public var complete: Bool
     /// What happened, or why not.
     public var message: String
+}
+
+/// What `VerisenseSession.runThroughputTest` counted: VERISENSE_THROUGHPUT's (C ABI 53).
+public struct VerisenseThroughput: Equatable, Sendable {
+    /// The dummy data's bytes that arrived.
+    public var bytes: Int
+    /// The chunks the link gave them in: over BLE, its notifications.
+    public var chunks: Int
+    /// From the first chunk to the last; the time asked for where one chunk alone came.
+    public var elapsedMs: Int
+    public var bytesPerSecond: Double
+}
+
+/// How far `VerisenseSession.uploadHubFirmware` has come: VERISENSE_HUB_FIRMWARE_PROGRESS's (C ABI
+/// 53).
+public struct VerisenseHubFirmwareProgress: Equatable, Sendable {
+    /// The page the hub took, from 1.
+    public var page: Int
+    /// The image's pages in all.
+    public var pages: Int
 }
 
 extension Event {
@@ -306,9 +421,12 @@ extension Event {
         guard type == .verisenseOperationResult, values.count >= 3,
             let operation = VerisenseOperation(rawValue: Int32(values[0]))
         else { return nil }
-        let command = values[2] < 0 ? nil : VerisenseDebugCommand(rawValue: Int32(values[2]))
+        // The third value is the debug command's code or the hardware test's, by the operation; else -1.
+        let code = Int32(values[2])
+        let command = operation == .debugCommand ? VerisenseDebugCommand(rawValue: code) : nil
+        let test = operation == .hardwareTest ? VerisenseHardwareTest(rawValue: code) : nil
         return VerisenseOperationResult(
-            operation: operation, command: command, complete: values[1] == 1, message: message ?? "")
+            operation: operation, command: command, test: test, complete: values[1] == 1, message: message ?? "")
     }
 
     /// VERISENSE_QUERY_RESULT's (C ABI 51).
@@ -319,6 +437,25 @@ extension Event {
         return VerisenseQueryResult(
             query: query, complete: values[1] == 1, payload: values[2] == 1 ? packet ?? Data() : nil,
             message: message ?? "")
+    }
+
+    /// VERISENSE_THROUGHPUT's (C ABI 53).
+    public var verisenseThroughput: VerisenseThroughput? {
+        guard type == .verisenseThroughput, values.count >= 4 else { return nil }
+        return VerisenseThroughput(
+            bytes: Int(values[0]), chunks: Int(values[1]), elapsedMs: Int(values[2]), bytesPerSecond: values[3])
+    }
+
+    /// VERISENSE_HUB_FIRMWARE_PROGRESS's (C ABI 53).
+    public var verisenseHubFirmwareProgress: VerisenseHubFirmwareProgress? {
+        guard type == .verisenseHubFirmwareProgress, values.count >= 2 else { return nil }
+        return VerisenseHubFirmwareProgress(page: Int(values[0]), pages: Int(values[1]))
+    }
+
+    /// VERISENSE_HUB_FIRMWARE_VERSION's: the version the algorithm hub now runs, as the hub gives it
+    /// (C ABI 53).
+    public var verisenseHubFirmwareVersion: String? {
+        type == .verisenseHubFirmwareVersion ? message : nil
     }
 }
 
@@ -348,6 +485,12 @@ extension Event {
 /// And from READY, one at a time with the operations, `query` asks the device for what it answers at
 /// once (C ABI 51): its status, its clock, its BLE link's parameters; `setTime` sets its clock. Each
 /// ends with one `.verisenseQueryResult`, the state left as it was.
+///
+/// For production and service, operations as those above are (C ABI 53): `writeProductionConfig`,
+/// `runHardwareTest`, `enterDfuMode`, `runThroughputTest` (a `.verisenseThroughput`) and
+/// `uploadHubFirmware` (a `.verisenseHubFirmwareProgress` a page, then a
+/// `.verisenseHubFirmwareVersion`); and `stopFactoryTestReport` stops the report under way. Several
+/// change or erase what the device holds, each saying what: ask the user first.
 ///
 /// Not thread-safe: one thread (or one actor) at a time.
 public final class VerisenseSession {
@@ -453,9 +596,10 @@ public final class VerisenseSession {
         try call(monotonicMs) { shimmer_host_core_verisense_session_max86xxx_led_test($0, start ? 1 : 0, $1) }
     }
 
-    /// Sends a debug command, waited for 3 s: complete on its ACK, or for the two the device
-    /// answers, on its reply, a `.verisenseDebugReply` first (and for the payload CRC check a
-    /// `.verisensePayloadCrcErrors`). `arg0` is the LED test's index (0 to 255) or the
+    /// Sends a debug command, waited for 3 s (the logged data's erase for 60 s): complete on its ACK,
+    /// or for the two the device answers, on its reply, a `.verisenseDebugReply` first (and for the
+    /// payload CRC check a `.verisensePayloadCrcErrors`). Several erase what the device holds:
+    /// `VerisenseDebugCommand` says what. `arg0` is the LED test's index (0 to 255) or the
     /// power-consumption test's loops (0 to 65535), `arg1` that test's stage interval in ms (0 to
     /// 65535); the others take none and ignore them. A NACK ends it, saying why the firmware
     /// refuses it. Throws `ShimmerLibraryError.invalidArgument` for an argument out of its range.
@@ -490,6 +634,88 @@ public final class VerisenseSession {
         return try call(monotonicMs, argumentError: outOfRange) { s, m in
             shimmer_host_core_verisense_session_run_factory_test_report(
                 s, major, minor, internalVersion, suiteCode, quietMs, m)
+        }
+    }
+
+    // MARK: The session's operations for production and service (C ABI 53)
+
+    /// The longest a throughput test runs.
+    public static let throughputMaxDurationMs = Int(SHIMMER_VERISENSE_THROUGHPUT_MAX_DURATION_MS)
+
+    /// Stops the factory test report under way: the device is told to stop, then, once it is quiet, a
+    /// `.verisenseFactoryTestReport` with the report as far as it came (`.incomplete`) and the result,
+    /// not complete. Nothing is done where no report is under way, as one can end of itself just
+    /// before a host stops it.
+    public func stopFactoryTestReport(monotonicMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs) { shimmer_host_core_verisense_session_stop_factory_test_report($0, $1) }
+    }
+
+    /// Writes the production configuration, 11 to 56 bytes (`VerisenseMessages.buildProductionConfig`
+    /// builds one), from READY: the unit's ID, its board's version, its Bluetooth name and its
+    /// passkey, in place of those it had. Its ACK is waited for 3 s; the device then resets when the
+    /// link next closes, and reports its own firmware version whatever is written. A configuration
+    /// read from the device gives a passkey that is set as six zero bytes, so one written back would
+    /// leave a unit that nobody can pair with: it is not sent, the result saying why, until its
+    /// passkey is six digits, or 0xFF for none.
+    public func writeProductionConfig(_ config: Data, monotonicMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs) { s, m in
+            withBytes(config) { shimmer_host_core_verisense_session_write_production_config(s, $0, $1, m) }
+        }
+    }
+
+    /// Runs one of the firmware's single hardware tests, from READY, for the board whose hardware
+    /// version is given (the device's own, as `runFactoryTestReport` takes it): complete if it passed,
+    /// answered once the test is over and waited for 30 s. `.longTermFlash`, and so `.all`, erases a
+    /// block of the logged data. A NACK is a failure or a refusal, which the firmware answers alike
+    /// while a sensor records or streams. The factory test report tests more, and says what it found.
+    /// Throws `ShimmerLibraryError.invalidArgument` for a number out of its range.
+    public func runHardwareTest(
+        _ test: VerisenseHardwareTest, hardwareMajor: Int, hardwareMinor: Int, hardwareInternal: Int,
+        monotonicMs: UInt64? = nil
+    ) throws -> Output {
+        let outOfRange =
+            "a hardware test's hardware \(hardwareMajor).\(hardwareMinor).\(hardwareInternal) is out of its range"
+        let (major, minor) = (UInt32(exactly: hardwareMajor) ?? .max, UInt32(exactly: hardwareMinor) ?? .max)
+        let internalVersion = UInt32(exactly: hardwareInternal) ?? .max
+        return try call(monotonicMs, argumentError: outOfRange) { s, m in
+            shimmer_host_core_verisense_session_run_hardware_test(
+                s, UInt32(test.rawValue), major, minor, internalVersion, m)
+        }
+    }
+
+    /// Asks the device to take a firmware update, from READY, over the `link` the session runs on:
+    /// complete on its ACK. Over BLE its DFU service is there from the next connection; over USB it
+    /// restarts in its bootloader about 300 ms later, as another USB device, and this link goes. The
+    /// update is then a `VerisenseDfu`'s.
+    public func enterDfuMode(_ link: VerisenseLink, monotonicMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs) { shimmer_host_core_verisense_session_enter_dfu_mode($0, UInt32(link.rawValue), $1) }
+    }
+
+    /// Has the device send dummy data for `durationMs` (1 to `throughputMaxDurationMs`), from READY,
+    /// and counts it: a `.verisenseThroughput`, then the result, once the link has been quiet for a
+    /// second after the time asked for. 0, or a longer test, is not sent, the result saying why.
+    /// Throws `ShimmerLibraryError.invalidArgument` for one over 65535.
+    public func runThroughputTest(durationMs: Int, monotonicMs: UInt64? = nil) throws -> Output {
+        let outOfRange = "a throughput test's \(durationMs) ms is out of its range"
+        let duration = UInt32(exactly: durationMs) ?? .max
+        return try call(monotonicMs, argumentError: outOfRange) {
+            shimmer_host_core_verisense_session_run_throughput_test($0, duration, $1)
+        }
+    }
+
+    /// Gives a Pulse+'s algorithm hub a new application, `image` a .msbl file's bytes, from READY,
+    /// over the `link` the session runs on: a `.verisenseHubFirmwareProgress` as it takes each page, a
+    /// `.verisenseHubFirmwareVersion` once it runs, then the result. A page refused, or not answered in
+    /// 30 s, is sent again, up to 5 times. The hub's application is erased at the start, so an upload
+    /// that does not finish leaves it with none, and the unit without PPG and heart rate, until one
+    /// does. Not sent, the result saying why: a file that is not the hub's, a board known to have no
+    /// hub, and over USB unless the device reports firmware v2.02.001 or later, as earlier firmware
+    /// loses part of it. Its writes are made with response, in order.
+    public func uploadHubFirmware(_ image: Data, link: VerisenseLink, monotonicMs: UInt64? = nil) throws -> Output {
+        try call(monotonicMs) { s, m in
+            withBytes(image) {
+                shimmer_host_core_verisense_session_upload_hub_firmware(s, $0, $1, UInt32(link.rawValue), m)
+            }
         }
     }
 

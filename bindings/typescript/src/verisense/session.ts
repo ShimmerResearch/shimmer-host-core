@@ -39,6 +39,13 @@ export const VerisenseOperation = {
   /** The result's `command` says which. */
   DEBUG_COMMAND: 4,
   FACTORY_TEST_REPORT: 5,
+  /** From C ABI 53, as those below. */
+  WRITE_PRODUCTION_CONFIG: 6,
+  /** The result's `test` says which. */
+  HARDWARE_TEST: 7,
+  ENTER_DFU_MODE: 8,
+  THROUGHPUT_TEST: 9,
+  UPLOAD_HUB_FIRMWARE: 10,
 } as const;
 export type VerisenseOperation = (typeof VerisenseOperation)[keyof typeof VerisenseOperation];
 
@@ -68,6 +75,18 @@ export const VerisenseQuery = {
   /** Asks the device to speed the BLE link up: answered with the parameters as they still are and what
    * was asked for, so read them again for what the link then has. Sent as BLE_LINK_PARAMETERS is. */
   BLE_LINK_OPTIMISATION: 5,
+  /** Which properties the device has news of (`VerisensePayloadKind.PENDING_EVENTS`; from C ABI 53, as
+   * those below). */
+  PENDING_EVENTS: 6,
+  /** The event log (`VerisensePayloadKind.EVENT_LOG`). **Reading it empties it on the device.** */
+  EVENT_LOG: 7,
+  /** The record buffers' state (`VerisensePayloadKind.RECORD_BUFFER_DETAILS`). */
+  RECORD_BUFFER_DETAILS: 8,
+  /** The clock, and the wake-ups scheduled on it (`VerisensePayloadKind.RWC_SCHEDULE`). */
+  RWC_SCHEDULE: 9,
+  /** The flash's banks and what each holds (`VerisensePayloadKind.FLASH_LOOKUP_TABLE`): up to 50 KB,
+   * waited for 30 s. */
+  FLASH_LOOKUP_TABLE: 10,
 } as const;
 export type VerisenseQuery = (typeof VerisenseQuery)[keyof typeof VerisenseQuery];
 
@@ -87,6 +106,15 @@ export const VerisenseDebugCommand = {
   ERASE_SHORT_TERM_FLASH_1: 0x05,
   /** Refused by the firmware. */
   ERASE_SHORT_TERM_FLASH_2: 0x06,
+  /** Erases the operational configuration: the device records nothing until one is written (C ABI 53, as
+   * the three below). */
+  ERASE_OPERATIONAL_CONFIG: 0x07,
+  /** Erases the production configuration: the unit has no ID, Bluetooth name or passkey until one is
+   * written. The device resets when the link next closes. */
+  ERASE_PRODUCTION_CONFIG: 0x08,
+  CLEAR_PENDING_EVENTS: 0x09,
+  /** Erases all the logged data, for good: complete once it is done, waited for 60 s. */
+  ERASE_LOGGED_DATA: 0x0a,
   /** Erases the logged data, and only firmware built with the test table runs it; answered with a
    * "debugReply". */
   LOAD_TEST_LOOKUP_TABLE: 0x0c,
@@ -130,6 +158,44 @@ export function verisensePpgLedTestFailureName(failure: VerisensePpgLedTestFailu
   return nameOf(VerisensePpgLedTestFailure, failure).toLowerCase().replaceAll("_", "-");
 }
 
+/** The link a session runs over (SHIMMER_VERISENSE_LINK_, C ABI 53), which decides how the device
+ * takes a firmware update, and whether the algorithm hub's firmware can be sent. */
+export const VerisenseLink = { BLE: 0, USB: 1 } as const;
+export type VerisenseLink = (typeof VerisenseLink)[keyof typeof VerisenseLink];
+
+/** One of the firmware's single hardware tests, by its number
+ * (SHIMMER_VERISENSE_HARDWARE_TEST_, C ABI 53): `VerisenseSession.runHardwareTest`. */
+export const VerisenseHardwareTest = {
+  SHORT_TERM_FLASH_1: 0x01,
+  SHORT_TERM_FLASH_2: 0x02,
+  /** The logged data's flash. **Erases a block of the logged data.** */
+  LONG_TERM_FLASH: 0x03,
+  EEPROM: 0x04,
+  /** The LIS2DW12. */
+  ACCEL1: 0x05,
+  BATTERY_VOLTAGE: 0x06,
+  /** Fails on a unit that is not plugged in. */
+  USB_POWER: 0x07,
+  /** The LSM6DS3. */
+  GYRO_ACCEL2: 0x08,
+  /** The MAX86xxx. */
+  PPG: 0x09,
+  /** The MAX30002. */
+  BIOZ: 0x0b,
+  /** Each in turn, to the first that fails. **Erases a block of the logged data**, as
+   * LONG_TERM_FLASH does. */
+  ALL: 0xff,
+} as const;
+export type VerisenseHardwareTest = (typeof VerisenseHardwareTest)[keyof typeof VerisenseHardwareTest];
+
+/** A hardware test's name: "long_term_flash". */
+export function verisenseHardwareTestName(test: VerisenseHardwareTest): string {
+  return nameOf(VerisenseHardwareTest, test).toLowerCase();
+}
+
+/** The longest throughput test (SHIMMER_VERISENSE_THROUGHPUT_MAX_DURATION_MS). */
+export const VERISENSE_THROUGHPUT_MAX_DURATION_MS = 60_000;
+
 /** The most bank indexes the payload CRC check's reply holds, the firmware's limit: a full list may
  * leave some out (SHIMMER_VERISENSE_PAYLOAD_CRC_CHECK_MOST). */
 export const VERISENSE_PAYLOAD_CRC_CHECK_MOST = 4;
@@ -139,7 +205,8 @@ export const VERISENSE_REPORT_QUIET_MS = 120_000;
 /** The shortest quiet period it takes (SHIMMER_VERISENSE_REPORT_QUIET_MIN_MS). */
 export const VERISENSE_REPORT_QUIET_MIN_MS = 1000;
 
-/** A write to make, with response (a stream's stop: acknowledged at the ATT layer) or without. */
+/** A write to make, with response (a stream's stop, and the algorithm hub's firmware: acknowledged at
+ * the ATT layer) or without. */
 export interface VerisenseWrite {
   readonly bytes: Uint8Array<ArrayBuffer>;
   readonly withResponse: boolean;
@@ -194,12 +261,26 @@ export type VerisenseSessionEvent =
   /** The factory test report's end: how it ended, and the report as far as it came, to read with
    * `FactoryTestReport.parseVerisense`. */
   | { readonly type: "factoryTestReport"; readonly outcome: FactoryTestOutcome; readonly report: string }
-  /** An operation's end, its last event: the debug command where it is one (null for the others),
-   * whether it completed, and what happened. The state is left as it was. */
+  /** What the throughput test counted (C ABI 53): the bytes, the chunks the link gave them in, the time
+   * from the first to the last, and the rate. Its "operationResult" follows. */
+  | {
+      readonly type: "throughput";
+      readonly bytes: number;
+      readonly chunks: number;
+      readonly elapsedMs: number;
+      readonly bytesPerSecond: number;
+    }
+  /** The algorithm hub has taken `page` of its new firmware's `pages` (C ABI 53). */
+  | { readonly type: "hubFirmwareProgress"; readonly page: number; readonly pages: number }
+  /** The algorithm hub runs its new firmware, and which it says it is (C ABI 53). */
+  | { readonly type: "hubFirmwareVersion"; readonly version: string }
+  /** An operation's end, its last event: the debug command or the hardware test where it is one (null
+   * for the others), whether it completed, and what happened. The state is left as it was. */
   | {
       readonly type: "operationResult";
       readonly operation: VerisenseOperation;
       readonly command: VerisenseDebugCommand | null;
+      readonly test: VerisenseHardwareTest | null;
       readonly complete: boolean;
       readonly message: string;
     }
@@ -236,6 +317,9 @@ const EVENT_FACTORY_TEST_REPORT_TEXT = 39;
 const EVENT_FACTORY_TEST_REPORT = 40;
 const EVENT_OPERATION_RESULT = 41;
 const EVENT_QUERY_RESULT = 62;
+const EVENT_THROUGHPUT = 63;
+const EVENT_HUB_FIRMWARE_PROGRESS = 64;
+const EVENT_HUB_FIRMWARE_VERSION = 65;
 
 /**
  * A Verisense on one BLE link (or a USB serial port), as the library runs it: its bootstrap (the
@@ -245,7 +329,10 @@ const EVENT_QUERY_RESULT = 62;
  * the calibration read and written, the PPG LED test, the debug commands and the factory test
  * report, one at a time from READY, each ending with an "operationResult" event, the state left as
  * it was; and its queries (C ABI 51), one at a time with the operations: the device's status, its
- * clock read and set, and its BLE link's parameters, each ending with a "queryResult".
+ * clock read and set, and its BLE link's parameters, each ending with a "queryResult". From C ABI 53
+ * the operations take in what a bench or a service tool asks of a unit, several of which change or
+ * erase what it holds: `writeProductionConfig`, `runHardwareTest`, `enterDfuMode`,
+ * `runThroughputTest` and `uploadHubFirmware`.
  *
  * Driven as `LogAndStreamProtocol` is, on the monotonic clock alone: the host calls `connect()` once
  * the link is open, passes every notification to `receive()`, calls `tick()` when `nextDeadline` is
@@ -372,9 +459,75 @@ export class VerisenseSession {
     );
   }
 
+  /** Stops the factory test report under way: the device is told to stop, then comes the report as far
+   * as it came and the result, not complete. Does nothing where none is under way, as one can end of
+   * itself just before a host stops it. */
+  stopFactoryTestReport(t = monotonicMs()): VerisenseSessionOutput {
+    return this.operation(this.core.verisenseSessionStopFactoryTestReport(this.handle(), t), "stopFactoryTestReport");
+  }
+
+  /** Writes the unit's production configuration (`VerisenseMessages.buildProductionConfig`), 11 to 56
+   * bytes: its ID, its board, its Bluetooth name and its passkey. The device resets when the link next
+   * closes. One read from a unit gives a passkey that is set as zeros, and written back it would leave a
+   * unit nobody can pair with: it is not sent, the result saying why, until its passkey is six digits,
+   * or 0xFF for none. */
+  writeProductionConfig(config: Uint8Array, t = monotonicMs()): VerisenseSessionOutput {
+    return this.operation(
+      this.core.verisenseSessionWriteProductionConfig(this.handle(), config, t),
+      "writeProductionConfig",
+    );
+  }
+
+  /** Runs one of the firmware's single hardware tests, for the board's hardware version as
+   * `runFactoryTestReport` takes it: complete if it passed, waited for 30 s. A NACK is a failure or a
+   * refusal, which the firmware answers alike while a sensor records or streams. **LONG_TERM_FLASH, and
+   * so ALL, erases a block of the logged data.** Throws a RangeError for another test, or a number out
+   * of its range. */
+  runHardwareTest(
+    test: VerisenseHardwareTest,
+    hardwareMajor: number,
+    hardwareMinor: number,
+    hardwareInternal: number,
+    t = monotonicMs(),
+  ): VerisenseSessionOutput {
+    return this.operation(
+      this.core.verisenseSessionRunHardwareTest(this.handle(), test, hardwareMajor, hardwareMinor, hardwareInternal, t),
+      `runHardwareTest(${test}, ${hardwareMajor}, ${hardwareMinor}, ${hardwareInternal})`,
+    );
+  }
+
+  /** Asks the device to take a firmware update, over the link the session runs on: complete on its ACK.
+   * Over BLE its DFU service is there from the next connection; over USB it restarts in its bootloader,
+   * as another USB device, and this link goes. The update is then a `VerisenseDfu`'s. */
+  enterDfuMode(link: VerisenseLink, t = monotonicMs()): VerisenseSessionOutput {
+    return this.operation(this.core.verisenseSessionEnterDfuMode(this.handle(), link, t), `enterDfuMode(${link})`);
+  }
+
+  /** Has the device send dummy data for `durationMs` (1 to VERISENSE_THROUGHPUT_MAX_DURATION_MS; another
+   * is not sent, the result saying why) and counts it: a "throughput" event, then the result, once the
+   * link has been quiet for a second after the time asked for. */
+  runThroughputTest(durationMs: number, t = monotonicMs()): VerisenseSessionOutput {
+    return this.operation(
+      this.core.verisenseSessionRunThroughputTest(this.handle(), durationMs, t),
+      `runThroughputTest(${durationMs})`,
+    );
+  }
+
+  /** Gives a Pulse+'s algorithm hub a new application, `file` a .msbl file's bytes: a
+   * "hubFirmwareProgress" as it takes each page, then its "hubFirmwareVersion". **The hub's application
+   * is erased at the start**, so an upload that does not finish leaves the unit without PPG and heart rate
+   * until one does. Not sent, the result saying why, for a file that is not the hub's, a board without
+   * one, and over USB before firmware v2.02.001. */
+  uploadHubFirmware(file: Uint8Array, link: VerisenseLink, t = monotonicMs()): VerisenseSessionOutput {
+    return this.operation(
+      this.core.verisenseSessionUploadHubFirmware(this.handle(), file, link, t),
+      `uploadHubFirmware(${link})`,
+    );
+  }
+
   /** Asks the device for what it answers at once, from READY: one "queryResult", on its reply, on a
-   * NACK, or with nothing for 3 s. Throws a RangeError for a code that is not a query, and for
-   * SET_TIME, which takes a time: `setTime`. */
+   * NACK, or with nothing for 3 s (30 s for the FLASH_LOOKUP_TABLE). Throws a RangeError for a code that
+   * is not a query, and for SET_TIME, which takes a time: `setTime`. */
   query(query: VerisenseQuery, t = monotonicMs()): VerisenseSessionOutput {
     if (query === VerisenseQuery.SET_TIME) throw new RangeError("a clock is set with setTime, which takes the time");
     return this.operation(this.core.verisenseSessionQuery(this.handle(), query, 0, t), `query(${query})`);
@@ -495,6 +648,7 @@ export class VerisenseSession {
           type: "operationResult",
           operation: v(0) as VerisenseOperation,
           command: v(0) === VerisenseOperation.DEBUG_COMMAND ? (v(2) as VerisenseDebugCommand) : null,
+          test: v(0) === VerisenseOperation.HARDWARE_TEST ? (v(2) as VerisenseHardwareTest) : null,
           complete: v(1) === 1,
           message: message(),
         });
@@ -506,7 +660,12 @@ export class VerisenseSession {
           payload: core.verisenseSessionEventBytes(s),
           message: message(),
         });
-      } else throw new Error(`unknown Verisense session event ${kind} from the shimmer-host-core library`);
+      } else if (kind === EVENT_THROUGHPUT) {
+        events.push({ type: "throughput", bytes: v(0), chunks: v(1), elapsedMs: v(2), bytesPerSecond: v(3) });
+      } else if (kind === EVENT_HUB_FIRMWARE_PROGRESS) {
+        events.push({ type: "hubFirmwareProgress", page: v(0), pages: v(1) });
+      } else if (kind === EVENT_HUB_FIRMWARE_VERSION) events.push({ type: "hubFirmwareVersion", version: message() });
+      else throw new Error(`unknown Verisense session event ${kind} from the shimmer-host-core library`);
     }
     return { writes, events };
   }

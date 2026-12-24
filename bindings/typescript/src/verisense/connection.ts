@@ -30,9 +30,11 @@ import {
   VERISENSE_REPORT_QUIET_MS,
   VerisenseCause,
   VerisenseConnectRetry,
+  VerisenseLink,
   VerisenseQuery,
   VerisenseSession,
   type VerisenseDebugCommand,
+  type VerisenseHardwareTest,
   type VerisenseSessionEvent,
   type VerisenseSessionOutput,
   type VerisenseWrite,
@@ -69,8 +71,9 @@ export interface VerisenseReply<R extends VerisenseSessionEvent = VerisenseSessi
   /** Whether it completed, and what happened, or why not. */
   readonly result: R;
   /** The events that came while it was under way, in order: a "calibration", a "ppgLedTestFailed", a
-   * "debugReply", a "factoryTestReport". Not the parts that go to `onEvent` as they come, which can
-   * be many: stream payloads, the transfer's data and the report's text. */
+   * "debugReply", a "factoryTestReport", a "throughput". Not the parts that go to `onEvent` as they
+   * come, which can be many: stream payloads, the transfer's data, the report's text and an upload's
+   * progress. */
   readonly events: readonly VerisenseSessionEvent[];
 }
 
@@ -162,8 +165,20 @@ const atMost = (promise: Promise<unknown>, ms: number): Promise<void> =>
     () => {},
   );
 
+/** The board's hardware version, as the device reported it. */
+function boardOf(session: VerisenseSession, name: string): [major: number, minor: number, internal: number] {
+  const board = session.production;
+  if (!board) throw new Error(`${name}: the board is not known, since the production configuration is erased`);
+  return [Number(board["hardware_major"]), Number(board["hardware_minor"]), Number(board["hardware_internal"])];
+}
+
 /** The events a reply does not keep: a host takes them from `onEvent` as they come. */
-const BULK: readonly VerisenseSessionEvent["type"][] = ["stream", "syncData", "factoryTestReportText"];
+const BULK: readonly VerisenseSessionEvent["type"][] = [
+  "stream",
+  "syncData",
+  "factoryTestReportText",
+  "hubFirmwareProgress",
+];
 
 /** What each query's reply reads as; SET_TIME's has nothing to read. */
 const PAYLOAD_OF: Partial<Record<VerisenseQuery, VerisensePayloadKind>> = {
@@ -172,6 +187,11 @@ const PAYLOAD_OF: Partial<Record<VerisenseQuery, VerisensePayloadKind>> = {
   [VerisenseQuery.TIME]: VerisensePayloadKind.TIME,
   [VerisenseQuery.BLE_LINK_PARAMETERS]: VerisensePayloadKind.BLE_LINK_PARAMETERS,
   [VerisenseQuery.BLE_LINK_OPTIMISATION]: VerisensePayloadKind.BLE_LINK_PARAMETERS,
+  [VerisenseQuery.PENDING_EVENTS]: VerisensePayloadKind.PENDING_EVENTS,
+  [VerisenseQuery.EVENT_LOG]: VerisensePayloadKind.EVENT_LOG,
+  [VerisenseQuery.RECORD_BUFFER_DETAILS]: VerisensePayloadKind.RECORD_BUFFER_DETAILS,
+  [VerisenseQuery.RWC_SCHEDULE]: VerisensePayloadKind.RWC_SCHEDULE,
+  [VerisenseQuery.FLASH_LOOKUP_TABLE]: VerisensePayloadKind.FLASH_LOOKUP_TABLE,
 };
 
 /** One connection to a Verisense, over BLE or its USB port, through its own protocol
@@ -329,16 +349,56 @@ export class VerisenseConnection {
    * to `onEvent` as it comes. Rejects where the production configuration is erased, since the report
    * needs the board. */
   runFactoryTestReport(suite: number, quietMs = VERISENSE_REPORT_QUIET_MS): Promise<VerisenseReply<EventOf<"operationResult">>> {
-    return this.request("runFactoryTestReport", State.READY, "operationResult", (s) => {
-      const board = s.production;
-      if (!board) throw new Error("runFactoryTestReport: the board is not known, since the production configuration is erased");
-      const number = (key: string): number => Number(board[key]);
-      const [major, minor, internal] = [number("hardware_major"), number("hardware_minor"), number("hardware_internal")];
-      return s.runFactoryTestReport(major, minor, internal, suite, quietMs);
-    });
+    return this.request("runFactoryTestReport", State.READY, "operationResult", (s) =>
+      s.runFactoryTestReport(...boardOf(s, "runFactoryTestReport"), suite, quietMs),
+    );
   }
 
-  /** Asks the device for its status, its clock or its BLE link's parameters, and reads the answer. */
+  /** Stops the factory test report under way, whose promise then resolves with the report as far as it
+   * came, not complete. Does nothing where none is under way: it does not wait its turn, as the
+   * requests do. */
+  stopFactoryTestReport(): void {
+    const session = this.session;
+    if (this.connected && this.ended === null && !this.closed && session) this.apply(session, session.stopFactoryTestReport());
+  }
+
+  /** Writes the unit's production configuration (`VerisenseMessages.buildProductionConfig`), as
+   * `VerisenseSession.writeProductionConfig`: its ID, its board, its Bluetooth name and its passkey. The
+   * device resets once this connection closes, and `production` is what was read on connecting. */
+  writeProductionConfig(config: Uint8Array): Promise<VerisenseReply<EventOf<"operationResult">>> {
+    return this.request("writeProductionConfig", State.READY, "operationResult", (s) => s.writeProductionConfig(config));
+  }
+
+  /** Runs one of the firmware's single hardware tests for the board the production configuration names,
+   * as `VerisenseSession.runHardwareTest`: complete if it passed. **LONG_TERM_FLASH, and so ALL, erases a
+   * block of the logged data.** Rejects where the production configuration is erased. */
+  runHardwareTest(test: VerisenseHardwareTest): Promise<VerisenseReply<EventOf<"operationResult">>> {
+    return this.request("runHardwareTest", State.READY, "operationResult", (s) =>
+      s.runHardwareTest(test, ...boardOf(s, "runHardwareTest")),
+    );
+  }
+
+  /** Asks the device to take a firmware update, as `VerisenseSession.enterDfuMode`. Over USB it then
+   * restarts in its bootloader, and this connection ends. */
+  enterDfuMode(): Promise<VerisenseReply<EventOf<"operationResult">>> {
+    return this.request("enterDfuMode", State.READY, "operationResult", (s) => s.enterDfuMode(this.over()));
+  }
+
+  /** Has the device send dummy data for `durationMs` and counts it: a "throughput" among the reply's
+   * events. */
+  runThroughputTest(durationMs: number): Promise<VerisenseReply<EventOf<"operationResult">>> {
+    return this.request("runThroughputTest", State.READY, "operationResult", (s) => s.runThroughputTest(durationMs));
+  }
+
+  /** Gives a Pulse+'s algorithm hub a new application, `file` a .msbl file's bytes, as
+   * `VerisenseSession.uploadHubFirmware`: each "hubFirmwareProgress" to `onEvent` as it comes, and the
+   * "hubFirmwareVersion" among the reply's events. **The hub's application is erased at the start.** */
+  uploadHubFirmware(file: Uint8Array): Promise<VerisenseReply<EventOf<"operationResult">>> {
+    return this.request("uploadHubFirmware", State.READY, "operationResult", (s) => s.uploadHubFirmware(file, this.over()));
+  }
+
+  /** Asks the device for its status, its clock, its BLE link's parameters or its debug reads, and reads
+   * the answer. **Reading the EVENT_LOG empties it on the device.** */
   async query(query: VerisenseQuery): Promise<VerisenseQueryReply> {
     const reply = await this.request("query", State.READY, "queryResult", (s) => s.query(query));
     const { complete, payload } = reply.result;
@@ -363,6 +423,10 @@ export class VerisenseConnection {
   }
 
   // --- Internals -----------------------------------------------------------------------------
+
+  private over(): VerisenseLink {
+    return this.run?.link.isBle ? VerisenseLink.BLE : VerisenseLink.USB;
+  }
 
   private async shut(): Promise<void> {
     const { run, session } = this;

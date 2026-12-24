@@ -52,7 +52,7 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
     @Test func theLibraryIsTheVersionThisBindingWasBuiltFor() {
         #expect(libraryVersion() == "0.1.0")
         // The ABI this binding covers: a new one needs the binding brought up to it.
-        #expect(libraryAbiVersion() == 51)
+        #expect(libraryAbiVersion() == 53)
     }
 
     @Test func theDefaultReconnectPolicyTriesASecondAfterTheLossAndAllowsATryThirtySeconds() throws {
@@ -951,7 +951,8 @@ func replay(_ trace: String, into p: LogAndStreamProtocol) throws -> [Event] {
         #expect(VerisensePpgLedTestFailure.ppgComms.name == "ppg-comms")
         #expect(VerisenseOperation.allCases.map(\.name) == [
             "read_calibration", "write_calibration", "start_ppg_led_test", "stop_ppg_led_test", "debug_command",
-            "factory_test_report",
+            "factory_test_report", "write_production_config", "hardware_test", "enter_dfu_mode", "throughput_test",
+            "upload_hub_firmware",
         ])
     }
 }

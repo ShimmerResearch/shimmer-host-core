@@ -17,9 +17,11 @@ blob read by ``VerisenseCalibration``, which a stream and a file's reader then c
 READY a session also reads and writes the calibration blob, runs the MAX86xxx PPG LED test, sends
 the debug commands (``VerisenseDebugCommand``) and runs the factory test report, each ending with
 an OPERATION_RESULT; and it asks the device for its status, its clock and its BLE link's parameters
-(``VerisenseQuery``) and sets its clock, each ending with a QUERY_RESULT. What a host does around a
-Verisense (its advertised name, its pairing PIN, the names of the files it syncs) is in
-``utilities``.
+(``VerisenseQuery``) and sets its clock, each ending with a QUERY_RESULT. For production and service
+it writes the production configuration ``VerisenseMessages.build_production_config`` builds, runs the
+single hardware tests (``VerisenseHardwareTest``), asks for DFU mode, measures the link's throughput
+and gives a Pulse+'s algorithm hub its firmware. What a host does around a Verisense (its advertised
+name, its pairing PIN, the names of the files it syncs) is in ``utilities``.
 
 The modules: ``messages`` (the protocol's messages, the operational configuration, the data and
 the calibration), ``session``, ``dfu`` and ``utilities``.
@@ -54,6 +56,8 @@ from .session import (
     VerisenseConnectRetry,
     VerisenseDebugCommand,
     VerisenseEventType,
+    VerisenseHardwareTest,
+    VerisenseLink,
     VerisenseOperation,
     VerisensePpgLedTestFailure,
     VerisenseQuery,
@@ -62,6 +66,7 @@ from .session import (
     VerisenseSessionEvent,
     VerisenseSessionOutput,
     VerisenseSessionRequest,
+    VerisenseThroughput,
     VerisenseWrite,
 )
 from .utilities import VerisenseAdvertisedName
@@ -84,7 +89,9 @@ __all__ = [
     "VerisenseDfuStep",
     "VerisenseEventType",
     "VerisenseFilePayload",
+    "VerisenseHardwareTest",
     "VerisenseImuCalibration",
+    "VerisenseLink",
     "VerisenseMessages",
     "VerisenseOperation",
     "VerisenseOperationalConfig",
@@ -99,6 +106,7 @@ __all__ = [
     "VerisenseSessionEvent",
     "VerisenseSessionOutput",
     "VerisenseSessionRequest",
+    "VerisenseThroughput",
     "VerisenseWrite",
     "utilities",
 ]

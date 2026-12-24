@@ -35,12 +35,13 @@ def ready_session() -> VerisenseSession:
 def test_the_queries_codes_and_names_are_the_library_s() -> None:
     header = (ROOT / "include" / "shimmer_host_core.h").read_text(encoding="utf-8").splitlines()
     defined = {f[1]: f[2] for f in map(str.split, header) if len(f) >= 3 and f[0] == "#define"}
-    assert int(defined["SHIMMER_HOST_CORE_ABI_VERSION"]) == _native.ABI_VERSION == 51
+    assert int(defined["SHIMMER_HOST_CORE_ABI_VERSION"]) == _native.ABI_VERSION == 53
     assert int(defined["SHIMMER_EVENT_VERISENSE_QUERY_RESULT"]) == VerisenseEventType.QUERY_RESULT.value
     codes = {k[len("SHIMMER_VERISENSE_QUERY_") :]: int(v) for k, v in defined.items() if k.startswith("SHIMMER_VERISENSE_QUERY_")}
     assert codes == {q.name: q.value for q in VerisenseQuery}
     assert [q.library_name for q in VerisenseQuery] == [
         "status", "status2", "time", "set_time", "ble_link_parameters", "ble_link_optimisation",
+        "pending_events", "event_log", "record_buffer_details", "rwc_schedule", "flash_lookup_table",  # C ABI 53
     ]
 
 
@@ -70,7 +71,7 @@ def test_what_a_query_refuses_leaves_the_session_as_it_was() -> None:
     with VerisenseSession() as s:
         for call in (
             lambda: s.query(VerisenseQuery.SET_TIME, 0),  # it takes a time
-            lambda: s.query(6, 0),
+            lambda: s.query(11, 0),
             lambda: s.query(-1, 0),
             lambda: s.set_time(1 << 63, 0),
         ):

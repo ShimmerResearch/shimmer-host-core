@@ -1524,6 +1524,17 @@ jsi::Value verisenseRequest(jsi::Runtime& rt, Handles& h, const jsi::Value* a, s
   return number(shimmer_host_core_verisense_request(messages_, args.i32(1), args.i64(2), data_.data(), data_.size()));
 }
 
+// int32_t shimmer_host_core_verisense_build_production_config( ShimmerVerisenseMessages *messages, const char *verisense_id, uint32_t hardware_major, uint32_t hardware_minor, uint32_t hardware_internal, uint32_t firmware_major, uint32_t firmware_minor, uint32_t firmware_internal, const char *passkey_id, const char *passkey, const char *advertising_name_prefix, int32_t dfu_enabled)
+jsi::Value verisenseBuildProductionConfig(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseBuildProductionConfig", a, n, 12);
+  auto* messages_ = static_cast<ShimmerVerisenseMessages*>(h.get(args, 0, Kind::VerisenseMessages));
+  std::string verisense_id_ = args.text(1);
+  std::string passkey_id_ = args.text(8);
+  std::string passkey_ = args.text(9);
+  std::string advertising_name_prefix_ = args.text(10);
+  return number(shimmer_host_core_verisense_build_production_config(messages_, verisense_id_.c_str(), args.u32(2), args.u32(3), args.u32(4), args.u32(5), args.u32(6), args.u32(7), passkey_id_.c_str(), passkey_.c_str(), advertising_name_prefix_.c_str(), args.i32(11)));
+}
+
 // const uint8_t *shimmer_host_core_verisense_request_bytes(ShimmerVerisenseMessages *messages, uint32_t *len)
 jsi::Value verisenseRequestBytes(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "verisenseRequestBytes", a, n, 1);
@@ -4001,6 +4012,50 @@ jsi::Value verisenseSessionRunFactoryTestReport(jsi::Runtime& rt, Handles& h, co
   return number(shimmer_host_core_verisense_session_run_factory_test_report(session_, args.u32(1), args.u32(2), args.u32(3), args.u32(4), args.u64(5), args.u64(6)));
 }
 
+// int32_t shimmer_host_core_verisense_session_stop_factory_test_report( ShimmerVerisenseSession *session, uint64_t monotonic_ms)
+jsi::Value verisenseSessionStopFactoryTestReport(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseSessionStopFactoryTestReport", a, n, 2);
+  auto* session_ = static_cast<ShimmerVerisenseSession*>(h.get(args, 0, Kind::VerisenseSession));
+  return number(shimmer_host_core_verisense_session_stop_factory_test_report(session_, args.u64(1)));
+}
+
+// int32_t shimmer_host_core_verisense_session_write_production_config( ShimmerVerisenseSession *session, const uint8_t *data, uint32_t len, uint64_t monotonic_ms)
+jsi::Value verisenseSessionWriteProductionConfig(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseSessionWriteProductionConfig", a, n, 3);
+  auto* session_ = static_cast<ShimmerVerisenseSession*>(h.get(args, 0, Kind::VerisenseSession));
+  Bytes data_(args, 1);
+  return number(shimmer_host_core_verisense_session_write_production_config(session_, data_.data(), data_.size(), args.u64(2)));
+}
+
+// int32_t shimmer_host_core_verisense_session_run_hardware_test( ShimmerVerisenseSession *session, uint32_t test, uint32_t hardware_major, uint32_t hardware_minor, uint32_t hardware_internal, uint64_t monotonic_ms)
+jsi::Value verisenseSessionRunHardwareTest(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseSessionRunHardwareTest", a, n, 6);
+  auto* session_ = static_cast<ShimmerVerisenseSession*>(h.get(args, 0, Kind::VerisenseSession));
+  return number(shimmer_host_core_verisense_session_run_hardware_test(session_, args.u32(1), args.u32(2), args.u32(3), args.u32(4), args.u64(5)));
+}
+
+// int32_t shimmer_host_core_verisense_session_enter_dfu_mode(ShimmerVerisenseSession *session, uint32_t link, uint64_t monotonic_ms)
+jsi::Value verisenseSessionEnterDfuMode(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseSessionEnterDfuMode", a, n, 3);
+  auto* session_ = static_cast<ShimmerVerisenseSession*>(h.get(args, 0, Kind::VerisenseSession));
+  return number(shimmer_host_core_verisense_session_enter_dfu_mode(session_, args.u32(1), args.u64(2)));
+}
+
+// int32_t shimmer_host_core_verisense_session_run_throughput_test(ShimmerVerisenseSession *session, uint32_t duration_ms, uint64_t monotonic_ms)
+jsi::Value verisenseSessionRunThroughputTest(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseSessionRunThroughputTest", a, n, 3);
+  auto* session_ = static_cast<ShimmerVerisenseSession*>(h.get(args, 0, Kind::VerisenseSession));
+  return number(shimmer_host_core_verisense_session_run_throughput_test(session_, args.u32(1), args.u64(2)));
+}
+
+// int32_t shimmer_host_core_verisense_session_upload_hub_firmware(ShimmerVerisenseSession *session, const uint8_t *data, uint32_t len, uint32_t link, uint64_t monotonic_ms)
+jsi::Value verisenseSessionUploadHubFirmware(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
+  Args args(rt, "verisenseSessionUploadHubFirmware", a, n, 4);
+  auto* session_ = static_cast<ShimmerVerisenseSession*>(h.get(args, 0, Kind::VerisenseSession));
+  Bytes data_(args, 1);
+  return number(shimmer_host_core_verisense_session_upload_hub_firmware(session_, data_.data(), data_.size(), args.u32(2), args.u64(3)));
+}
+
 // int32_t shimmer_host_core_verisense_session_query(ShimmerVerisenseSession *session, uint32_t query, int64_t time_ms, uint64_t monotonic_ms)
 jsi::Value verisenseSessionQuery(jsi::Runtime& rt, Handles& h, const jsi::Value* a, size_t n) {
   Args args(rt, "verisenseSessionQuery", a, n, 4);
@@ -5644,6 +5699,7 @@ const CoreFunction kCoreFunctions[] = {
     {"verisenseNew", 0, verisenseNew},
     {"verisenseFree", 1, verisenseFree},
     {"verisenseRequest", 4, verisenseRequest},
+    {"verisenseBuildProductionConfig", 12, verisenseBuildProductionConfig},
     {"verisenseRequestBytes", 1, verisenseRequestBytes},
     {"verisenseReceive", 2, verisenseReceive},
     {"verisenseReset", 1, verisenseReset},
@@ -5976,6 +6032,12 @@ const CoreFunction kCoreFunctions[] = {
     {"verisenseSessionMax86xxxLedTest", 3, verisenseSessionMax86xxxLedTest},
     {"verisenseSessionDebugCommand", 5, verisenseSessionDebugCommand},
     {"verisenseSessionRunFactoryTestReport", 7, verisenseSessionRunFactoryTestReport},
+    {"verisenseSessionStopFactoryTestReport", 2, verisenseSessionStopFactoryTestReport},
+    {"verisenseSessionWriteProductionConfig", 3, verisenseSessionWriteProductionConfig},
+    {"verisenseSessionRunHardwareTest", 6, verisenseSessionRunHardwareTest},
+    {"verisenseSessionEnterDfuMode", 3, verisenseSessionEnterDfuMode},
+    {"verisenseSessionRunThroughputTest", 3, verisenseSessionRunThroughputTest},
+    {"verisenseSessionUploadHubFirmware", 4, verisenseSessionUploadHubFirmware},
     {"verisenseSessionQuery", 4, verisenseSessionQuery},
     {"logandstreamButtonModeRecordsPresses", 1, logandstreamButtonModeRecordsPresses},
     {"logandstreamButtonModeLogging", 1, logandstreamButtonModeLogging},
@@ -6172,7 +6234,7 @@ const CoreFunction kCoreFunctions[] = {
     {"neurolynqPortProbeStepText", 3, neurolynqPortProbeStepText},
 };
 
-const size_t kCoreFunctionCount = 729;
+const size_t kCoreFunctionCount = 736;
 
 void freeOwned(Kind kind, void* ptr) {
   switch (kind) {

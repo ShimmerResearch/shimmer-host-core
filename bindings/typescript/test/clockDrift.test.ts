@@ -47,14 +47,14 @@ const coreName = (cName: string): string =>
   cName.slice("shimmer_host_core_".length).replace(/_(\w)/g, (_, c: string) => c.toUpperCase());
 
 test("the binding is at the library's ABI and its codes are the header's", () => {
-  assert.equal(ABI_VERSION, 51);
-  assert.equal(lib.abiVersion, 51);
+  assert.equal(ABI_VERSION, 53);
+  assert.equal(lib.abiVersion, 53);
   const defined = new Map<string, number>();
   for (const line of header.split("\n")) {
     const fields = line.trim().split(/\s+/);
     if (fields.length >= 3 && fields[0] === "#define" && /^\d+$/.test(fields[2]!)) defined.set(fields[1]!, Number(fields[2]));
   }
-  assert.equal(defined.get("SHIMMER_HOST_CORE_ABI_VERSION"), 51);
+  assert.equal(defined.get("SHIMMER_HOST_CORE_ABI_VERSION"), 53);
   const codes = Object.fromEntries([...defined].filter(([name]) => name.startsWith("SHIMMER_CLOCK_DRIFT_")));
   assert.deepEqual(
     codes,

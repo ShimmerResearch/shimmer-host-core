@@ -333,6 +333,16 @@ updated as an `if820.Unsupported`; and `names_platform`, on the protocol and the
 C ABI 51: `VerisenseSession.query(query)` asks a Verisense for its status, its clock or its BLE
 link's parameters, or for a faster BLE link, and `set_time(time_ms)` sets its clock. Each ends
 with one VERISENSE_QUERY_RESULT.
+C ABI 53, a Verisense for production and service: `VerisenseSession.write_production_config(config)`
+writes the unit's ID, name and passkey, as `VerisenseMessages.build_production_config(...)` builds
+them; `run_hardware_test(test, major, minor, internal)` runs one `VerisenseHardwareTest`, of which
+LONG_TERM_FLASH, and so ALL, erases a block of the logged data; `enter_dfu_mode(link)` asks for the
+firmware update over the `VerisenseLink` given; `run_throughput_test(duration_ms)` measures the link
+(a THROUGHPUT); `upload_hub_firmware(image, link)` gives a Pulse+'s algorithm hub a .msbl file, its
+old application erased at the start; and `stop_factory_test_report()` stops the report under way.
+`VerisenseDebugCommand` has the erases of the operational and production configurations, the pending
+events and all the logged data, and `VerisenseQuery` the pending events, the event log (which reading
+empties), the record buffers, the clock's schedule and the flash lookup table.
 C ABI 48: `bluetooth_module_label(text)`, on the protocol and the dock, names the Bluetooth module
 as every app shows it (`IF820 v1.4.18.18 test_249`); `if820_module_build(banner)` reads the
 Infineon test build the module runs; `shimmer_host_core.if820.update_offered(banner, version, build,

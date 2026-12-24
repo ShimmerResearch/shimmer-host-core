@@ -349,6 +349,10 @@ await verisense.close();
 - **The requests:** `query`, `setTime`, `startStreaming`, `stopStreaming`, `sync`,
   `writeOperationalConfig`, `readCalibration`, `writeCalibration`, `max86xxxLedTest`, `debugCommand`
   and `runFactoryTestReport`.
+- **For production and service:** `writeProductionConfig`, `runHardwareTest`, `enterDfuMode`,
+  `runThroughputTest` and `uploadHubFirmware`. Several of these, and several debug commands, change or
+  erase what the unit holds: `docs/VERISENSE.md` says which, so ask the person first.
+  `stopFactoryTestReport()` stops the report under way.
 - **Pairing:** a unit with a passkey answers nothing until the computer has paired with it.
   Connecting then says so once through `onRetry`, and keeps asking over the same link for 45 s
   (`pairingMs`).
@@ -505,6 +509,11 @@ LogAndStream v1.01.027 (`BUILD_NOT_REPORTED`).
 C ABI 51: `VerisenseSession`'s `query(query, t)` asks a Verisense for its status, its clock or its
 BLE link's parameters, or for a faster BLE link, and `setTime(timeMs, t)` sets its clock. Each ends
 with one "queryResult" event.
+C ABI 53: `VerisenseSession`'s operations for production and service (`writeProductionConfig`,
+`runHardwareTest`, `enterDfuMode`, `runThroughputTest`, `uploadHubFirmware`,
+`stopFactoryTestReport`), four debug commands that erase, five more queries, and
+`VerisenseMessages.buildProductionConfig`. An "operationResult" says which hardware test it was in
+`test`.
 
 C ABI 49: a docked unit gives its configuration and no calibrations, which are on its card, in
 `/Calibration/calib_<the last four hex digits of its MAC>`, a calibration dump byte for byte.

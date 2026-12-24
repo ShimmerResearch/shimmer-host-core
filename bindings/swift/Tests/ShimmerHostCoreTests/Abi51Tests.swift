@@ -24,7 +24,7 @@ private func readySession() throws -> VerisenseSession {
 
 @Suite struct Abi51Tests {
     @Test func theQueriesCodesAndNamesAreTheLibrarys() throws {
-        #expect(libraryAbiVersion() == 51)
+        #expect(libraryAbiVersion() == 53)
         let text = try String(
             contentsOf: repository.appendingPathComponent("include/shimmer_host_core.h"), encoding: .utf8)
         func defined(_ name: String) -> Int32? {
@@ -36,6 +36,7 @@ private func readySession() throws -> VerisenseSession {
         #expect(EventType.verisenseQueryResult.rawValue == defined("SHIMMER_EVENT_VERISENSE_QUERY_RESULT"))
         #expect(VerisenseQuery.allCases.map(\.name) == [
             "status", "status2", "time", "set_time", "ble_link_parameters", "ble_link_optimisation",
+            "pending_events", "event_log", "record_buffer_details", "rwc_schedule", "flash_lookup_table",  // C ABI 53
         ])
         for query in VerisenseQuery.allCases {
             #expect(query.rawValue == defined("SHIMMER_VERISENSE_QUERY_\(query.name.uppercased())"))

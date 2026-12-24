@@ -42,7 +42,7 @@ def card_file() -> bytes:
 
 
 def test_the_binding_is_at_abi_49() -> None:
-    assert _native.ABI_VERSION == 51 == _native.lib().shimmer_host_core_abi_version()
+    assert _native.ABI_VERSION == 53 == _native.lib().shimmer_host_core_abi_version()
 
 
 def test_a_docked_configuration_is_given_the_cards_calibration_file() -> None:

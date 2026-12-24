@@ -73,6 +73,8 @@ import {
   verisenseQueryName,
   type VerisenseDebugCommand,
   type VerisenseDfuStep,
+  type VerisenseHardwareTest,
+  type VerisenseLink,
   type VerisenseQuery,
   type VerisenseSessionOutput,
 } from "../../src/verisense.ts";
@@ -1214,7 +1216,19 @@ function replayButtonMode(lib: HostCore, lines: string[], equal: Equal): void {
 const CAUSES = ["timeout", "linklost", "unexpectedreply", "refused"];
 const SESSION_REQUESTS = ["start_streaming", "stop_streaming", "write_operational_config"];
 /** A session's queries (C ABI 51) by their codes: the test's own table, not the binding's names. */
-const QUERIES = ["status", "status2", "time", "set_time", "ble_link_parameters", "ble_link_optimisation"];
+const QUERIES = [
+  "status",
+  "status2",
+  "time",
+  "set_time",
+  "ble_link_parameters",
+  "ble_link_optimisation",
+  "pending_events",
+  "event_log",
+  "record_buffer_details",
+  "rwc_schedule",
+  "flash_lookup_table",
+];
 
 /** A trace's debug command request bytes as the call's arguments: the debug mode after the header
  * and the length, then the first argument (one byte, or two LSB first) and the second (two). */
@@ -1283,8 +1297,11 @@ function verisenseSessionLines(out: VerisenseSessionOutput, s: VerisenseSession)
         lines.push(`event\tfactorytestreport\t${e.outcome}\t${hex(encoder.encode(e.report))}`);
         break;
       case "operationResult": {
-        // A debug command by its own name.
-        const name = e.command === null ? verisenseOperationName(e.operation) : verisenseDebugCommandName(e.command);
+        // A debug command by its own name, and a hardware test by its number.
+        const name =
+          e.command !== null ? verisenseDebugCommandName(e.command)
+          : e.test !== null ? `${verisenseOperationName(e.operation)}_${e.test}`
+          : verisenseOperationName(e.operation);
         lines.push(`event\toperation\t${name}\t${e.complete ? 1 : 0}\t${e.message}`);
         break;
       }
@@ -1294,6 +1311,15 @@ function verisenseSessionLines(out: VerisenseSessionOutput, s: VerisenseSession)
         lines.push(`event\tquery\t${name}\t${e.complete ? 1 : 0}\t${e.payload ? hex(e.payload) : "none"}\t${e.message}`);
         break;
       }
+      case "throughput":
+        lines.push(`event\tthroughput\t${[e.bytes, e.chunks, e.elapsedMs, e.bytesPerSecond].map(bits).join(" ")}`);
+        break;
+      case "hubFirmwareProgress":
+        lines.push(`event\thubfirmwareprogress\t${e.page}\t${e.pages}`);
+        break;
+      case "hubFirmwareVersion":
+        lines.push(`event\thubfirmwareversion\t${e.version}`);
+        break;
     }
   }
   lines.push(`deadline\t${s.nextDeadline ?? "none"}`);
@@ -1330,7 +1356,13 @@ function replayVerisenseSession(lib: HostCore, lines: string[], equal: Equal): v
       } else if (op === "factorytestreport") got = output(s.runFactoryTestReport(n(3), n(4), n(5), n(6), n(7), ms));
       else if (op === "query") {
         got = output(arg === "set_time" ? s.setTime(n(4), ms) : s.query(QUERIES.indexOf(arg) as VerisenseQuery, ms));
-      }
+      } else if (op === "stopfactorytestreport") got = output(s.stopFactoryTestReport(ms));
+      else if (op === "writeproductionconfig") got = output(s.writeProductionConfig(unhex(arg), ms));
+      else if (op === "hardwaretest") {
+        got = output(s.runHardwareTest(n(3) as VerisenseHardwareTest, n(4), n(5), n(6), ms));
+      } else if (op === "enterdfumode") got = output(s.enterDfuMode(n(3) as VerisenseLink, ms));
+      else if (op === "throughputtest") got = output(s.runThroughputTest(n(3), ms));
+      else if (op === "uploadhubfirmware") got = output(s.uploadHubFirmware(unhex(fields[4] ?? ""), n(3) as VerisenseLink, ms));
       else if (op === "new") {
         s.close();
         s = new VerisenseSession(lib);

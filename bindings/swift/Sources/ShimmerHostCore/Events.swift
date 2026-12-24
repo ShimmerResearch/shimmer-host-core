@@ -160,6 +160,15 @@ public enum EventType: Int32, Sendable {
     /// How a `VerisenseSession` query ended (C ABI 51); each ends with exactly one, the state left as
     /// it was. See `Event.verisenseQueryResult`.
     case verisenseQueryResult = 62
+    /// What `VerisenseSession.runThroughputTest` counted (C ABI 53), before the test's result; see
+    /// `Event.verisenseThroughput`.
+    case verisenseThroughput = 63
+    /// The algorithm hub took a page of the firmware `VerisenseSession.uploadHubFirmware` sends it (C
+    /// ABI 53); see `Event.verisenseHubFirmwareProgress`.
+    case verisenseHubFirmwareProgress = 64
+    /// The algorithm hub runs its new firmware (C ABI 53), before the upload's result; see
+    /// `Event.verisenseHubFirmwareVersion`.
+    case verisenseHubFirmwareVersion = 65
 }
 
 /// How a factory test ended: FACTORY_TEST_RESULT's second value.
@@ -217,7 +226,7 @@ public struct Event: Equatable, Sendable {
     /// CONFIGURATION_RESULT, LOGGING_RESULT and COMMAND_RESULT, BATTERY's and STATUS's summary,
     /// FACTORY_TEST_RESULT's report, the text of EVENT_STREAM_RESULT, EVENT_RECORD,
     /// EVENT_CHANNEL_STATUS, AUDIO_SUPPORT and AUDIO_STATUS, and a Verisense's factory test report
-    /// and its operations' results (C ABI 23).
+    /// and its operations' results (C ABI 23), and its algorithm hub's firmware version (C ABI 53).
     public var message: String?
     /// A SAMPLE's values, one per channel, in the order of `LogAndStreamProtocol.channels` or
     /// `SdDataFile.channels`; the other events' values as the C ABI gives them (see `dataRate`,
