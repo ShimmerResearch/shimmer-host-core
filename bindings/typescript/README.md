@@ -333,7 +333,7 @@ import { VerisenseBleLink, requestVerisense } from "@shimmerresearch/host-core/w
 
 const device = await requestVerisense();   // from a click: the browser's chooser
 const verisense = new VerisenseConnection(lib, () => new VerisenseBleLink(device), {
-  onEvent: (e) => { if (e.type === "stream") decode(e.payload); },
+  onEvent: (e) => { if (e.type === "stream") decode(e.payload); },   // yours, catching what it cannot decode
   onRetry: (r) => { if (r.kind === "pairing") say("Accept the computer's pairing prompt."); },
   onEnded: (why) => say(why),
 });
@@ -362,6 +362,9 @@ await verisense.close();
 - **Pairing:** a unit with a passkey answers nothing until the computer has paired with it.
   Connecting then says so once through `onRetry`, and keeps asking over the same link for 45 s
   (`pairingMs`).
+- **An error thrown in `onEvent` or `onEnded`** does not reach the connection, which carries on. It is
+  reported as an uncaught error, and one of those ends a Node program that does not listen for them.
+  So catch what decoding throws for a payload it cannot decode.
 - **It does not reconnect** once connected. A lost link is `onEnded`, and a new connection is a new
   `VerisenseConnection`.
 
@@ -871,7 +874,8 @@ opens the link and resolves once the Span is identified and its settings read (`
 `version`, `settings`). Each command resolves with a `SpanReply`: its `result`, the radio `frames`
 that came while it was under way (for a command to every node, the nodes' answers in its sweep),
 and `sentMs`, when the port took its write, which a node's slot is measured from. Calls made while
-one is under way wait their turn. Every event also goes to `onEvent`; the port lost ends what is
+one is under way wait their turn. Every event also goes to `onEvent`, and what that throws is reported
+as an uncaught error, while the session carries on. The port lost ends what is
 awaited UNFINISHED and calls `onEnded`. So does a port that has not taken a write within 2 s, the
 Span's reply time: a Span's port takes a frame at once, and one that does not is no longer being
 read, so a write to it may never end. `close()` does not wait on such a write. In a browser the link is `/web`'s `SpanSerialLink`
