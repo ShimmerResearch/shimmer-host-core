@@ -53,6 +53,8 @@ interface Settings {
   endingConnectMs?: number;
   /** How long `connect()` takes on a link that Windows holds: none, as a rule, and 196 ms once. */
   heldConnectMs?: number;
+  /** How long subscribing takes, read at each. */
+  subscribeMs?: number;
   /** A platform that keeps no link up. */
   elsewhere?: boolean;
 }
@@ -97,7 +99,9 @@ function chromeOnWindows(settings: Settings = {}) {
     lookups.clear();
   };
   const characteristic = async () => ({
-    startNotifications: async () => {},
+    startNotifications: async () => {
+      if (settings.subscribeMs) await sleep(settings.subscribeMs);
+    },
     addEventListener() {},
     removeEventListener() {},
   });
@@ -648,14 +652,94 @@ describe("a held link that was let go of, until Windows ends it", () => {
     });
   }
 
-  test("fails the attempt at the third that drops as it opens, and the next one goes on", async () => {
-    const { device } = await letGo(3100, { dropping: [3, 6, 9] });
+  test("fails the attempt at the third that drops as it opens, which is let go of as well", async () => {
+    const { device, held } = await letGo(3100, { dropping: [3, 6, 9] });
     await pass(4000);
     const { outcome, failed } = opening(device, { attempts: 2 });
     await pass(2 * (DROPPED_MS + 50) + 105);
     assert.deepEqual(failed, ["GATT Server is disconnected. Cannot retrieve services."]);
-    await pass(1 + 4000 + 3100 + REOPEN_MS); // Windows holds that one too
+    await pass(500);
+    assert.equal(held(), false);
+    await pass(3100 + REOPEN_MS);
     assert.equal(outcome(), "open");
+  });
+
+  test("and on the last attempt too, so that the device can be found again, and has its full time", async () => {
+    const { device, settings, held, calls } = await letGo(3100, { dropping: [3, 6, 9] });
+    await pass(4000);
+    const { outcome } = opening(device, { attempts: 1 });
+    await pass(30_000);
+    assert.match(outcome()!, /GATT Server is disconnected/);
+    assert.deepEqual([held(), device.gatt!.connected], [false, false]);
+    settings.findMs = 15_000;
+    calls.length = 0;
+    const next = opening(device, { attempts: 1 });
+    await pass(100 + 15_000);
+    assert.equal(next.outcome(), "open");
+    assert.equal(calls.includes("disconnect"), false);
+  });
+
+  // As one can be whose passkey is cancelled, say.
+  for (const lostAfterMs of [260, 6000]) {
+    test(`fails the attempt at the third that is lost after ${lostAfterMs} ms, its services not found`, async () => {
+      const { device, settings, calls, drop, first } = await up({ releaseMs: 3100 });
+      await first.link.close();
+      await pass(10_000);
+      settings.findMs = 15_000;
+      calls.length = 0;
+      const { outcome } = opening(device, { attempts: 1 });
+      for (let n = 1; n <= 3; n++) {
+        await pass(100 + lostAfterMs);
+        assert.equal(outcome(), null);
+        drop();
+        await pass(n < 3 ? 50 : 0);
+      }
+      assert.match(outcome()!, /GATT Server is disconnected/);
+      assert.equal(calls.filter((c) => c === "connect").length, 4, "the letting go's too");
+    });
+  }
+
+  test("that was let go of over 75 s ago is let go of again after 4 s, if there is one", async () => {
+    const { device, drop } = await letGo(3100);
+    await pass(76_000);
+    drop({ held: true }); // Windows has opened another by itself since
+    const { outcome } = opening(device, { attempts: 1 });
+    await pass(4000 + 3100 + REOPEN_MS + 50);
+    assert.equal(outcome(), "open");
+  });
+
+  test("is let go of after 3 s by a second link too, which began while the first looked", async () => {
+    const { device, drop } = await up({ releaseMs: 3100 });
+    drop({ held: true });
+    await pass(1000);
+    const older = opening(device, { attempts: 1 });
+    await pass(1000);
+    const newer = opening(device);
+    await pass(3000);
+    assert.match(older.outcome()!, /services were not found within 3 s/);
+    assert.deepEqual(newer.failed, ["the device's services were not found within 3 s"]);
+    await pass(500 + 3100 + REOPEN_MS);
+    assert.equal(newer.outcome(), "open");
+  });
+
+  test("and an older link closed while it subscribes leaves the connection to the later one", async () => {
+    const { device, settings, drop } = await up();
+    drop();
+    await pass(1000);
+    settings.subscribeMs = 2000;
+    const older = opening(device, { attempts: 1 });
+    await pass(1000);
+    settings.subscribeMs = 0;
+    const newer = opening(device, { attempts: 1 });
+    await pass(500);
+    assert.deepEqual([older.outcome(), newer.outcome()], [null, "open"]);
+    await older.link.close();
+    await pass(3000);
+    assert.notEqual(older.outcome(), "open");
+    assert.deepEqual(newer.losses, []);
+    assert.equal(device.gatt!.connected, true);
+    await newer.link.close();
+    assert.equal(device.gatt!.connected, false);
   });
 
   test("leaves the attempt after it its full time, as a passkey needs", async () => {
