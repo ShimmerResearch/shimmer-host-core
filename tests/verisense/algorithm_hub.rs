@@ -352,6 +352,17 @@ fn a_firmware_with_the_fix_has_no_issue_with_what_it_handles_itself() {
         c.algorithm_hub_issues_from(Some(fixed)),
         [AlgorithmHubIssue::AutomaticExposureOff]
     );
+    // Nor does blue's bit (GEN_CFG_1 bit 2), which these boards have no LED for: the firmware turns
+    // the control on for green, red and IR (`algoHubStream_ppgChannelsForConfig`).
+    assert_eq!(
+        with_bit(&c, 2, 0x04).algorithm_hub_issues_from(Some(fixed)),
+        [AlgorithmHubIssue::AutomaticExposureOff]
+    );
+    for key in ["ppg_red", "ppg_ir"] {
+        c.set_sensor_enabled(key, true).unwrap();
+        assert!(c.algorithm_hub_issues_from(Some(fixed)).is_empty(), "{key}");
+        c.set_sensor_enabled(key, false).unwrap();
+    }
     // And the PPG alone needs no hub there.
     let mut ppg = pulse_plus(10, fixed);
     ppg.set_sensor_enabled("ppg_red", true).unwrap();
