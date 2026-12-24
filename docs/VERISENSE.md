@@ -669,7 +669,11 @@ Each attempt asks the bootloader what it holds first:
   fails.
 
 A lost link, a stall or a write that fails twice ends the attempt as one worth another. The
-bootloader's refusal ends it, named. Also there:
+bootloader's refusal ends it, named.
+
+**After an update the unit's clock starts from 0 again,** so a host sets it (`set_time`). Its settings are kept.
+
+Also there:
 
 - `message::write_dfu_mode()`, the DFU-mode request (`WRITE_DFU_MODE` among the requests), and what
   its NACK over USB means, a unit on bootloader v2 that is updated over BLE

@@ -26,8 +26,12 @@
 | Java: `gradlew test captureTest` | `test` 612, `captureTest` 106 |
 | Android: `gradlew :capture:testDebugUnitTest -x :cargoNdk`, the library built for Windows | 144 passed. The AAR and the Capture APK were not built: no NDK build here |
 | Dart: `dart test`, `dart analyze`, the core built with the GNU host | 605 passed; no issues |
-| Swift | not run: no Swift here |
+| Swift | not run here: no Swift. In CI, below |
 | `python tools/check_docs.py` | no errors |
+
+**CI, at `688d169c`:** [every job passed](https://github.com/ShimmerResearch/shimmer-host-core/actions/runs/51565338375). Among them are what this laptop can't run: Swift (the binding's 130 tests, 425 of 425 traces and 9 of 9 Verisense vector files among them, its iOS and
+Simulator builds, and Capture's 38), the traces on an Android emulator, Flutter, and the core, Java, C# and Python on
+macOS and Linux.
 
 ## On the units
 
@@ -67,6 +71,23 @@ Application-only packages, on the SR61-6. Its settings were the same after every
   3 s. A connection made after a link was closed now waits for that one's end.
 - **The unit was back** 9 to 16 s after the image was sent, over BLE.
 
+**The same update from an application,** a browser page over the built package, later that day on the SR61-6:
+
+| Link | From, to | Result |
+|---|---|---|
+| USB | v2.01.006, v2.02.000 | Complete at the first attempt, in 24.4 s |
+| USB | v2.02.000, v2.01.006 | Complete at the first attempt, in 23.3 s |
+| BLE, 10 ms between packets | v2.01.006, v2.02.000 | Complete at the first attempt, in 71.7 s |
+
+- **Its settings were the same after each.** Its clock was not: the update restarts it from 0, so a host has to set it.
+- **Over USB the unit's own port** came back about 18 s after the image was sent.
+
+### Logged data
+
+Recorded for 12 s and transferred over BLE, by the same application, on the SR61-6 with v2.01.006. 118,257 bytes in 4
+payloads, their CRCs good and their numbers in order by the firmware's own test parser. A second transfer found
+nothing.
+
 ### The rest
 
 | What | Unit | Result |
@@ -77,6 +98,7 @@ Application-only packages, on the SR61-6. Its settings were the same after every
 | | SR68-10, 7 payloads | 77 ms, none failing: about 9 ms a payload, so some 2.5 minutes with the flash full. It was waited for 60 s, and is for 5 minutes now |
 | The factory test report, stopped after 3 s | SR61-6, both firmware versions, USB and BLE | Over 35 s after the stop. The next request was answered in 8 and 13 ms |
 | | SR68-10, USB | Over 8 s after the stop |
+| The port closed while the report was stopping, and a new session 42 s later | SR61-6, v2.01.006, USB | Connected in 3.8 to 4.1 s, 3 of 3. What the unit had not sent comes out first, so the first request times out and the second try connects |
 | A single hardware test | SR61-6, v2.02.000 | USB power and EEPROM passed; the battery's failed, there being none |
 
 - **The factory test's flash test erases a block of logged data.** The SR68-10 held 7 payloads. The report
