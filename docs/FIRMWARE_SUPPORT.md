@@ -87,7 +87,8 @@ are the Java driver's.
 | v2.00.006 | Writing the calibration blob | [The session's operations](VERISENSE.md#the-sessions-operations) |
 | v2.00.012 | The factory test's numbering. Reports from earlier firmware read the same | [The factory test report](VERISENSE.md#the-factory-test-report) |
 | v2.01.003 | On earlier firmware, the configuration's guard keeps Bluetooth on | [Messages, payloads and the configuration](VERISENSE.md#messages-payloads-and-the-configuration) |
-| v2.02.000 | The firmware's own PPG, and the PPG block's sample count | [The firmware's own PPG](VERISENSE.md#the-firmwares-own-ppg), [the data blocks](VERISENSE.md#the-data-blocks) |
+| v2.02.000 | The firmware's own PPG, and the PPG block's sample count. The hub's PPG without `algo_hub`. The LSM6DSV's operating modes | [The firmware's own PPG](VERISENSE.md#the-firmwares-own-ppg), [the data blocks](VERISENSE.md#the-data-blocks), [the algorithm hub](VERISENSE.md#the-algorithm-hub), [the LSM6DSV's operating modes](VERISENSE.md#the-lsm6dsvs-operating-modes) |
+| v2.02.001 | Sending the algorithm hub its firmware over USB. Over BLE any firmware takes it | [For production and service](VERISENSE.md#for-production-and-service) |
 
 ## NeuroLynQ
 

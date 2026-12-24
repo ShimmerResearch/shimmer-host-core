@@ -380,7 +380,7 @@ final class VerisenseOperationalConfig implements Finalizable {
   }
 
   /// Whether this board and firmware stream the PPG only while the algorithm hub runs (`algo_hub`
-  /// on): a Pulse+ from revision 9 on every firmware released so far, where the board offers the hub
+  /// on): a Pulse+ from revision 9 on firmware before v2.02.000, where the board offers the hub
   /// (`algo_hub`, from firmware v1.04.023) (C ABI 29).
   bool get ppgNeedsAlgorithmHub => shimmer_host_core_verisense_config_ppg_needs_algorithm_hub(_handle) == 1;
 

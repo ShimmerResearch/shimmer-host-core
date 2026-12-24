@@ -130,6 +130,7 @@ carries their calls. There are none today.
 | `verisense_session_queries_not_complete` | STATUS2 refused (NACK), the clock read unanswered for 3 s, and the link lost with a BLE link read under way |
 | `verisense_session_host_view` | What a host does on connecting to a Verisense, in its order, for the recorded sensor to answer each request as often as a host asks it: the bootstrap; STATUS2, the clock, the BLE link and the calibration read; the link optimised twice and read until it settles; STATUS2 twice more, the battery a little lower each time; and the clock set and read back |
 | `button_mode_parts` | The button mode in two parts (`tests/logandstream/event_channel.rs`, C ABI 23), a button mode trace (below): all 256 values of byte 232 split; both press-recording settings joined with each of the four logging choices, two of them with no mode; which choices can go with recording; recording turned on in all 256 values, with Start Logging On Button Press off and on; and the choices offered, with their labels |
+| `verisense_session_provisioning`, `_debug_reads`, `_dfu_mode`, `_throughput_test`, `_hub_firmware`, `_factory_test_report_stopped` | The Verisense session's operations for production and service (`tests/verisense/session_service.rs`, C ABI 53), against a sensor scripted after the firmware: a production configuration written, and one with its passkey read back as zeros not sent; hardware tests passed, failed and unanswered; the configurations, the pending events and the logged data erased; the pending events, the event log, the record buffers, the clock's schedule and the flash lookup table read; DFU mode asked for over each link, and refused; the link's throughput counted, a test that brought nothing, and a duration not taken; an algorithm hub's firmware sent page by page, a page sent again, one the hub never takes, and what is not sent at all; and a factory test report stopped by the host |
 | `config_rewritten_by_the_firmware` | The configuration bytes the firmware rewrites (C ABI 34; `tests/logandstream/config_write.rs`): `rewrittenbytes` (a query: `start+length/mask` runs, mask in hex, or `none`); a write whose MAC and configuration-file flag the firmware puts back is not reported as stored otherwise |
 | `configuration_read_again` | The configuration read again from the unit (`readconfig`, C ABI 34; `tests/logandstream/session_calibration_writes.rs`): the configuration's chunks and the inquiry, one COMMAND_RESULT (0x8E) saying how many bytes differ from what was held, and the held configuration replaced |
 | `config_host_views_gsr`, `config_host_views_exg` | The configuration views a host shows (C ABI 34; `tests/logandstream/config_host_views.rs`), after the recorded Shimmer3R handshake (the second with its expansion board's reply changed to SR47-8-1). Four queries, each answered by one line after the call, doubles as their IEEE bits (16 hex digits) and `none` for NaN or no text, on a fresh configuration of the connected device with the call's `edits` made (`-` for none, or comma-separated `name=value` applied in order: `sensor:<key>=0\|1`, `exgmode=<index or -1>`, `eventchannel=0\|1`, `audio=0\|1`, `sampling=<hertz>`, or a setting's key and number): `sensorunavailable` (the key, the reason), `exgmodes` (the mode the chips are in, the labels joined by `\|`, the bytes after the edits), `raterows` (each row `sensor:hz bits:covers`, then the problems joined by `\|`) and `settinggate` (the key, the reason). |
@@ -727,7 +728,13 @@ A Verisense on one link (ABI 20). The first line is
 | `call  ppgledtest  <t>  <1 or 0>` | `verisense_session_max86xxx_led_test` (ABI 23) | As `connect` |
 | `call  debugcommand  <t>  <request>` | `verisense_session_debug_command` (ABI 23): the command's request bytes, `[header][length, 2 bytes][mode][arguments]`, stand for it; the command is the mode (`SHIMMER_VERISENSE_DEBUG_*`), `arg0` the little-endian value of the one or two bytes after it, `arg1` that of the two after those, 0 where there are none | As `connect` |
 | `call  factorytestreport  <t>  <hardware major>  <hardware minor>  <hardware internal>  <suite>  <quiet ms>` | `verisense_session_run_factory_test_report` (ABI 23) | As `connect` |
-| `call  query  <t>  <query>  [time ms]` | `verisense_session_query` (ABI 51): the query by its name, `status`, `status2`, `time`, `set_time` (with the time it sets, milliseconds since 1970), `ble_link_parameters` or `ble_link_optimisation` | As `connect` |
+| `call  query  <t>  <query>  [time ms]` | `verisense_session_query` (ABI 51): the query by its name, `status`, `status2`, `time`, `set_time` (with the time it sets, milliseconds since 1970), `ble_link_parameters` or `ble_link_optimisation`, and from ABI 53 `pending_events`, `event_log`, `record_buffer_details`, `rwc_schedule` or `flash_lookup_table` | As `connect` |
+| `call  stopfactorytestreport  <t>` | `verisense_session_stop_factory_test_report` (ABI 53, as those below) | As `connect` |
+| `call  writeproductionconfig  <t>  <bytes>` | `verisense_session_write_production_config` | As `connect` |
+| `call  hardwaretest  <t>  <test>  <hardware major>  <hardware minor>  <hardware internal>` | `verisense_session_run_hardware_test`, the test a `SHIMMER_VERISENSE_HARDWARE_TEST_*` | As `connect` |
+| `call  enterdfumode  <t>  <link>` | `verisense_session_enter_dfu_mode`, the link 0 for BLE and 1 for USB | As `connect` |
+| `call  throughputtest  <t>  <ms>` | `verisense_session_run_throughput_test` | As `connect` |
+| `call  uploadhubfirmware  <t>  <link>  <bytes>` | `verisense_session_upload_hub_firmware`, the `.msbl` file's bytes | As `connect` |
 
 **The events:** `event  state  <STATE>` (a protocol trace's names); `event  ready`, then
 `production  <fields>` and each of the production configuration's fields, `number  <key>  <bits>` or
@@ -753,6 +760,14 @@ command's name, by its code: 0x02 `erase_flash_lookup_table`, 0x04 `erase_long_t
 `ic_power_consumption_test`, 0x15 `delete_all_bonds`. And a query's end, the library only, after
 the operations': `event  query  <query>  <complete>  <bytes or none>  <text>`, the reply's payload,
 `none` for the clock set and for a query not answered. Numbers are decimal.
+
+From ABI 53, among the operations': `event  throughput  <values>` (VERISENSE_THROUGHPUT, its four
+values as a sample's are written); `event  hubfirmwareprogress  <page>  <pages>` and `event
+hubfirmwareversion  <text>` (VERISENSE_HUB_FIRMWARE_PROGRESS and _VERSION); the operations
+`write_production_config`, `enter_dfu_mode`, `throughput_test` and `upload_hub_firmware`, and
+`hardware_test_<number>`, a hardware test by its number, from the third value; and the debug
+commands 0x07 `erase_operational_config`, 0x08 `erase_production_config`, 0x09
+`clear_pending_events` and 0x0A `erase_logged_data`.
 
 ## Button mode traces, version 1
 

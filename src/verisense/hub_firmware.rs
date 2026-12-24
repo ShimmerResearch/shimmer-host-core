@@ -24,7 +24,7 @@
 //!   had erased the hub.
 
 use super::message::{debug_mode, encode, header, Command, Property};
-use super::{FirmwareVersion, HardwareVersion, VERISENSE_PULSE_PLUS};
+use super::FirmwareVersion;
 
 /// The `.msbl` header's bytes, all of which BEGIN carries.
 pub const HEADER_BYTES: usize = 0x4C;
@@ -65,12 +65,6 @@ const BEGIN: u8 = 0;
 const PAGE_CHUNK: u8 = 1;
 const END: u8 = 2;
 const ABORT: u8 = 3;
-
-/// Whether the board has the hub: a Pulse+ from revision 9 (shimmer_boards.c,
-/// ShimBrd_isMax32674CSupportedForHwVersion).
-pub fn has_hub(hardware: HardwareVersion) -> bool {
-    hardware.major == VERISENSE_PULSE_PLUS && hardware.minor >= 9
-}
 
 /// A `.msbl` image for the hub.
 #[derive(Debug, Clone, PartialEq, Eq)]

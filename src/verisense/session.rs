@@ -88,6 +88,7 @@
 //!   leave the state as it was.
 
 use super::calibration::{self, CalibrationBlob};
+use super::data_block;
 use super::factory_test_run::{Phase, ReportRun, REPORT_MAX_BYTES};
 use super::hub_firmware::{self, HubImage, HubUpload, Stage};
 use super::message::{self, Command, HardwareTest, Message, MessageAssembler, Property, Received};
@@ -1705,7 +1706,7 @@ impl VerisenseSession {
     /// Why the hub's firmware is not sent over this link to this device; None where it is.
     fn hub_upload_refused(&self, link: Link) -> Option<String> {
         if let Some(p) = &self.production {
-            if !hub_firmware::has_hub(p.hardware) {
+            if !data_block::has_algorithm_hub(p.hardware) {
                 return Some(format!(
                     "the board, SR{}-{}, has no algorithm hub",
                     p.hardware.major, p.hardware.minor

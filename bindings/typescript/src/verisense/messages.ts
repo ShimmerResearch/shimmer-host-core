@@ -398,7 +398,7 @@ export class VerisenseOperationalConfig {
   }
 
   /** Whether this board and firmware stream the PPG only while the algorithm hub runs (`algo_hub`
-   * on): a Pulse+ from revision 9 on every firmware released so far, where the board offers the hub
+   * on): a Pulse+ from revision 9 on firmware before v2.02.000, where the board offers the hub
    * (`algo_hub`, from firmware v1.04.023) (C ABI 29). */
   get ppgNeedsAlgorithmHub(): boolean {
     return this.core.verisenseConfigPpgNeedsAlgorithmHub(this.handle()) === 1;

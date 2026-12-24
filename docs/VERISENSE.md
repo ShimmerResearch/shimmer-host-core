@@ -70,24 +70,22 @@ item's doc says which.
 ## The algorithm hub
 
 On a Pulse+ from revision 9 (SR68-9 and later), the PPG front end is behind the MAX32674C
-algorithm hub. The firmware released so far measures the PPG only while the hub's algorithm runs
-(found on an SR68-10 with v2.01.005).
+algorithm hub. Firmware before v2.02.000 measures the PPG only while the hub's algorithm runs
+(found on an SR68-10 with v2.01.005). From v2.02.000 the firmware runs it for every PPG start.
 
 - **Turning `algo_hub` on** gives it the WHRM operating mode, report mode Basic and the AFE's
   automatic exposure control, where each is off. Turning it off turns all three off with it.
 - **Report mode 0** is an option, "Off (no samples)". A configuration holds it until it is set,
   and with it the hub sends nothing.
 - **`ppg_needs_algorithm_hub`** says whether a board and firmware need the hub for the PPG. A
-  configuration says so only where its board offers `algo_hub` (firmware from v1.04.023).
+  configuration says so only where its board offers `algo_hub` (firmware from v1.04.023), and not
+  from v2.02.000 (`HUB_PPG_WITHOUT_ALGORITHM_MIN_FIRMWARE`).
 - **`algorithm_hub_issues`** says what in a configuration leaves the hub sending nothing, or the
-  PPG empty or saturated, for a host to show. Nothing is changed.
+  PPG empty or saturated, for a host to show. From v2.02.000 report mode 0 is no issue, nor the
+  exposure control off while a PPG channel is on. Nothing is changed.
 
-Once a release carries the firmware's fix, `HUB_PPG_WITHOUT_ALGORITHM_MIN_FIRMWARE` names it, and
-both follow the firmware's version.
-
-The hub's own data block (sensor ID 8) is not decoded, as the Java driver does not decode it
-either. When it is, its heart rate and SpO2 are in tenths of a bpm and of a percent, as the
-firmware writes them.
+What the algorithm finds, the heart rate and the SpO2 among it, is in
+[the hub's own data block](#the-algorithm-hubs-block).
 
 *Added in C ABI 29.*
 
@@ -117,10 +115,9 @@ Firmware with the modes keeps the mode and runs a rate the mode lacks at another
 - the gyro's code 1 at 7.5 Hz;
 - anything above 240 Hz in a low-power mode at 240 Hz.
 
-Firmware without them ignores both modes, runs both high-performance, and hands the chip each rate
-code as it is, code 1 among them, which is then undefined. No release carries the modes yet, so
-`LSM6DSV_OP_MODES_MIN_FIRMWARE` is None and every firmware is taken as without them. Once a release
-does, it names it.
+The modes are in firmware from v2.02.000 (`LSM6DSV_OP_MODES_MIN_FIRMWARE`). Earlier firmware ignores
+both, runs both high-performance, and hands the chip each rate code as it is, code 1 among them,
+which is then undefined.
 
 - **`OperationalConfig::lsm6dsv_run`** gives the modes and rates the firmware runs, which
   `DataConfig::of` decodes a stream with.
@@ -207,6 +204,7 @@ them, timed back from the block's end and calibrated with the sensor's default c
 - the LSM6DSV's tagged FIFO, with its mag;
 - the battery, the GSR (both front ends, with their open-circuit limits) and the charging voltage;
 - the MAX86916, and the second-generation Pulse+'s PPG through its algorithm hub;
+- the algorithm hub's own results, the heart rate and the SpO2 among them;
 - the ambient light and the skin temperature.
 
 What a block holds follows from `DataConfig`, which `DataConfig::of` takes from the operational
@@ -253,6 +251,33 @@ are kept as they were, and the library warns of it:
 - **in a stream,** the host asks `hub_ppg_columns_warning` on the configuration, in Rust only, as
   the C ABI has no warning for a stream.
 
+### The algorithm hub's block
+
+With `algo_hub` on, a Pulse+ from revision 9 sends what its algorithm finds in blocks of their own
+(sensor ID 8), 25 samples a second (the firmware's storage format doc, §4.7). A block starts with
+its sample count, and one whose bytes are not its count's is refused.
+
+| Channel | Units | What it is |
+|---|---|---|
+| `HeartRate`, `SpO2` | BPM, % | the hub's readings, which it holds in tenths |
+| `HeartRate_Confidence`, `SpO2_Confidence` | % | how sure the algorithm is of each, 0 to 100 |
+| `Activity` | none | the algorithm's activity class, as the hub gives it |
+| `SkinContact` | none | 0 not detected, 1 off the skin, 2 on an object, 3 on the skin |
+| `AlgorithmAccel_X`, `_Y`, `_Z` | none | the acceleration the algorithm was given, unscaled |
+
+- **A reading is one only where its confidence is above 0.** Off the skin, and until the algorithm
+  settles, the hub sends 0 for both.
+- **SpO2 needs an operating mode that measures it** (`algo_op_mode`). In mode 0, raw, the algorithm
+  runs only to hold the PPG's exposure, and everything but the acceleration is 0.
+- **The acceleration reads 0** with the hub's firmware v50.4.4.
+- **The scale of the readings is the firmware's own reading of the hub,** and has not been checked
+  against a reference monitor.
+
+The Java driver has no decoder for the block.
+
+*Tests: `tests/verisense/data_block_cases.rs`, and the `data_blocks` and `data_files` vectors every
+binding replays.*
+
 ### Where the Java driver departs from the firmware
 
 There the tests assert the firmware's result beside the driver's. The driver:
@@ -267,7 +292,8 @@ There the tests assert the firmware's result beside the driver's. The driver:
 - pairs the LSM6DSV's gyro with its accel whatever their rates, and spreads its mag from the
   block's start;
 - cannot set up the second generation's sensors from the operational configuration;
-- counts a full FIFO's samples whatever the block holds.
+- counts a full FIFO's samples whatever the block holds;
+- does not decode the algorithm hub's block.
 
 *Tests: checked against the Java driver, every value and time to the last bit: 228 payloads on 118
 configurations, every range and rate code of each sensor, each board and front end, edge values,
@@ -440,6 +466,8 @@ not sent.
 - **A NACK** ends it refused, nothing to stop: the firmware runs no test while a sensor is
   recording or streaming.
 - **A start never ACKed** is stopped all the same, the ACK perhaps what was lost.
+- **Stopped by the host** (`stop_factory_test_report`, C ABI 53) as if it had been given up. A stop
+  with no report under way does nothing.
 - **A link lost** ends it with what came, and no stop: the firmware ends the report itself.
 
 Through the C ABI, `verisense_session_run_factory_test_report` gives three events: the text as it
@@ -461,6 +489,11 @@ BLE link. The firmware is the reference (asm_payload_parse.c, VERISENSE_COMMUNIC
 - **The BLE link's parameters** read, and its optimisation asked for (answered with the link as it
   still is and what was asked), from firmware v1.04.023; not sent before it or with no firmware
   known.
+- **From C ABI 53, the pending events and the debug reads:**
+  - the event log, which reading empties on the device;
+  - the record buffers' state;
+  - the clock, and the wake-ups scheduled on it;
+  - the flash lookup table, up to 50 KB, waited for 30 s.
 
 A NACK of the query's property refuses it. Its end is one `QueryResult` in `Output::queries`,
 apart from the operations. It is complete when the reply reads as what was asked (`payloads`'
@@ -479,7 +512,7 @@ from TypeScript.*
 
 ## The session's operations
 
-A host can ask a session for three operations from READY. Each ends with one result in
+A host can ask a session for these operations from READY. Each ends with one result in
 `Output::operations`, the state left as it was.
 
 ### The calibration blob over the link
@@ -534,12 +567,16 @@ without one, and when it does not know the test. So the board decides what a NAC
 | 0x15 | every BLE bond deleted | ACK; refused while a DFU request is pending |
 | 0x0F | the payload CRC check | the bank indexes that fail, at most 4 (the firmware's limit, so a full list may leave some out) |
 | 0x0C | the test lookup table, which erases the logged data | an answer; run only by firmware built with the table |
+| 0x07 | the operational configuration's erase: the device records nothing until one is written | ACK |
+| 0x08 | the production configuration's erase: the unit has no ID, name or passkey until one is written. It resets when the link closes | ACK |
+| 0x09 | the pending events cleared | ACK |
+| 0x0A | all the logged data erased, for good | ACK once it is done, waited for 60 s |
 | 0x02 | the flash lookup table's erase | NACK: refused by the firmware |
 | 0x04 to 0x06 | the flash erases | NACK: refused by the firmware |
 
-The refused requests are there for completeness: `write_erase_logged_data` is the erase the
-firmware runs. A NACK says why the firmware refuses each. The data transfer loop (0x0B) is a
-request builder only, with no measurement.
+The refused requests are there for completeness: 0x0A is the erase the firmware runs. A NACK says
+why the firmware refuses each. The data transfer loop (0x0B) is
+[the throughput test's](#for-production-and-service).
 
 Through the C ABI: `verisense_session_read_calibration`, `_write_calibration`,
 `_max86xxx_led_test` and `_debug_command` (the command by the firmware's debug mode,
@@ -552,7 +589,49 @@ against a Verisense scripted after the firmware's handlers, and writes their tra
 (`verisense_session_calibration_*`, `verisense_session_ppg_led_test*`,
 `verisense_session_debug_commands`, `verisense_session_operations_link_lost`), which every binding
 replays. The calibration read has run on a unit (the Verisense IMU above, 2026-11-24); the PPG LED
-test, the debug commands and a calibration write not yet.*
+test, the debug commands and a calibration write not yet. Commands 0x07 to 0x0A were added in C ABI
+53.*
+
+### For production and service
+
+What a bench or a service tool asks of a unit. Each is an operation like the others, and several
+change or erase what the unit holds, so a host asks its user first.
+
+- **`write_production_config`** writes the unit's identity: its ID, its board, its advertising name
+  and its passkey. `ProductionConfig::from_fields` builds one from what a person types, refusing a
+  field that is not right. The unit resets when the link closes, and always reports its own
+  firmware version. A passkey that is set reads back as zeros, so a configuration read from a unit
+  and written back would lock everyone out of pairing with it: the session doesn't send one until
+  its passkey is six digits, or 0xFF for none.
+- **`run_hardware_test`** runs one of the firmware's single tests and passes on its ACK. The
+  [factory test report](#the-factory-test-report) tests more and says what it found.
+  - **The long-term flash's test, and so `All`, erases a block of the logged data.**
+  - A NACK is a failure or a refusal: the firmware answers the two alike, and refuses while a sensor
+    records or streams.
+  - The firmware's protocol document lists tests 0x0A, 0x0C and 0x0D as well. The firmware has no
+    code for them and answers each as passed, so the library does not offer them.
+- **`enter_dfu_mode`** asks for [the firmware update](#the-firmware-update). Over BLE the DFU service
+  is there from the next connection. Over USB the unit restarts in its bootloader, as another USB
+  device.
+- **`run_throughput_test`** has the unit send dummy data for up to 60 s, and gives the bytes, the
+  chunks they came in and the rate, from the first chunk to the last.
+- **`upload_hub_firmware`** sends a Pulse+'s algorithm hub a new application, a `.msbl` file, page by
+  page.
+  - **The hub's application is erased at the start.** An upload that doesn't finish leaves the unit
+    without PPG and heart rate until one does.
+  - A page the hub refuses, or doesn't answer in 30 s, is sent again, up to 5 times.
+  - Over USB it needs firmware v2.02.001: earlier firmware loses part of what a serial port sends
+    at once. Over BLE each write waits for its response, and any firmware takes it.
+- **`stop_factory_test_report`** stops the report under way, and gives it as far as it came.
+
+Through the C ABI: `verisense_session_` with each name, `verisense_session_enter_dfu_mode` and
+`_upload_hub_firmware` taking the link the session runs over (`SHIMMER_VERISENSE_LINK_*`), and
+`verisense_build_production_config`.
+
+*Added in C ABI 53, in every binding. Tests: `tests/verisense/session_service.rs` drives them
+against a Verisense scripted after the firmware's handlers, and writes their traces
+(`verisense_session_provisioning`, `_dfu_mode`, `_throughput_test`, `_hub_firmware`,
+`_debug_reads`, `_factory_test_report_stopped`), which every binding replays.*
 
 ## The firmware update
 
@@ -650,10 +729,8 @@ replays.*
 
 ## Not yet supported
 
-- **Through the session:** reading the pending events, and a host's own stop of a report under way.
 - **Through the C ABI:** the debug commands' request builders, the PPG LED test's and the
   calibration blob's requests, and the operational configuration's interlock and guard as functions
   of the bytes (the session sends them).
-- **At all:** the algorithm hub's blocks, the MAX86150, payload designs before v8, a file's header
-  configuration as settings, and a logged file decoded with the calibration its payloads' tag
-  names.
+- **At all:** the MAX86150, payload designs before v8, a file's header configuration as settings,
+  and a logged file decoded with the calibration its payloads' tag names.

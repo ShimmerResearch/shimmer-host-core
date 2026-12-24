@@ -164,12 +164,14 @@ fn a_rate_the_rule_gives_is_kept_by_it() {
 // --- Which firmware runs the modes ------------------------------------------------------------------
 
 #[test]
-fn no_release_runs_the_modes_yet() {
-    assert_eq!(LSM6DSV_OP_MODES_MIN_FIRMWARE, None);
-    assert!(!lsm6dsv_op_modes_honoured(
-        Some(fw(9, 9, 9)),
-        LSM6DSV_OP_MODES_MIN_FIRMWARE
-    ));
+fn v2_02_000_is_the_first_release_that_runs_the_modes() {
+    assert_eq!(LSM6DSV_OP_MODES_MIN_FIRMWARE, Some(fw(2, 2, 0)));
+    for (firmware, honoured) in [(fw(2, 1, 6), false), (fw(2, 2, 0), true)] {
+        assert_eq!(
+            lsm6dsv_op_modes_honoured(Some(firmware), LSM6DSV_OP_MODES_MIN_FIRMWARE),
+            honoured
+        );
+    }
 }
 
 #[test]
@@ -357,6 +359,13 @@ fn a_stream_is_decoded_with_the_modes_and_rates_that_run() {
     let c = with(hw(61, 5), V2_01_005, true, false, [0xE1, 0x29, 0x04]);
     let d = DataConfig::of(&c).lsm6dsv.unwrap();
     assert_eq!((d.accel_op_mode, d.gyro_op_mode), (Some(0), None));
+    // On v2.02.000, which runs the modes, the same bytes are low-power, the gyro at the 240 Hz its
+    // mode has at most, which the stream is timed at.
+    let c = with(hw(61, 5), WITH_MODES, true, true, [0xE1, 0x29, 0x04]);
+    let d = DataConfig::of(&c).lsm6dsv.unwrap();
+    assert_eq!(d.accel, Some((2, 1.875)));
+    assert_eq!(d.gyro, Some((2, 240.0)));
+    assert_eq!((d.accel_op_mode, d.gyro_op_mode), (Some(3), Some(1)));
 }
 
 // --- What runs otherwise than it says --------------------------------------------------------------

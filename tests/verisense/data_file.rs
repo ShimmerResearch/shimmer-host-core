@@ -864,8 +864,8 @@ fn a_first_generation_board_on_second_generation_firmware_is_read_by_its_board()
 
 /// A block the parser has no length for (a reserved sensor ID), or no decoder for (the algorithm
 /// hub's): the parser throws and reads no more of the file. The payload's length delimits it
-/// (PayloadPackaging writes it), so the reader skips the payload it cannot walk, walks past the
-/// algorithm hub's block by its count, and reads on.
+/// (PayloadPackaging writes it), so the reader skips the payload it cannot walk and reads on; and it
+/// decodes the algorithm hub's.
 #[test]
 fn a_payload_with_a_block_the_parser_cannot_read_does_not_end_the_file() {
     let unknown = case("unknown_block");
@@ -886,17 +886,12 @@ fn a_payload_with_a_block_the_parser_cannot_read_does_not_end_the_file() {
     let hub = case("algo_hub_block");
     assert!(hub.end.contains("SensorID=0x08 not supported"));
     let file = read_data_file(&hub.bytes);
-    assert!(matches!(
-        &file.problems[..],
-        [Problem::NotDecoded {
-            payload: 0,
-            block: 2,
-            sensor_id: ALGO_HUB,
-            ..
-        }]
-    ));
+    assert_eq!(file.problems, []);
     let blocks: usize = file.payloads.iter().map(|p| p.blocks.len()).sum();
-    assert_eq!(blocks, 4);
+    assert_eq!(blocks, 5);
+    let decoded = &file.payloads[0].blocks[2].block;
+    assert_eq!(decoded.sensor_id, ALGO_HUB);
+    assert!(decoded.samples[0].value("HeartRate").is_some());
 }
 
 /// A sensor whose rate is off in the header: its blocks cannot be timed and are refused, and the

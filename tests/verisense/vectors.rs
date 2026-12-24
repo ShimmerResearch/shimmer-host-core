@@ -1314,6 +1314,29 @@ fn streamed_data_payloads_are_written_as_vectors() {
         v.decode(&mut s, &hub_payload(500_000, &three_samples));
     }
 
+    // The algorithm hub (tests/verisense/data_block_cases.rs,
+    // the_algorithm_hubs_block_holds_the_heart_rate_and_spo2): GEN_CFG_3's bit 5 on v2.02.000, two
+    // samples: 72.3 bpm at 95 % and 98.4 % at 88 %, on the skin, then no reading, off it; then,
+    // after the 40 ms its next sample is due in, one more; and, refused, a count its bytes are not
+    // and a block with no count.
+    let mut op = hub_op(0, 0);
+    op[4] = 0x20;
+    let mut s = v.stream(hw(68, 10), fw(2, 2, 0), &op);
+    let reading = [100, 0, 0x38, 0xFF, 0x2C, 1, 0xD3, 2, 95, 0xD8, 3, 88, 1, 3];
+    let none = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1];
+    let hub_block = |ticks: u32, data: &[u8]| {
+        let mut p = hub_payload(ticks, data);
+        p[0] = 0x08;
+        p
+    };
+    v.decode(
+        &mut s,
+        &hub_block(550_000, &[&[2][..], &reading, &none].concat()),
+    );
+    v.decode(&mut s, &hub_block(551_311, &[&[1][..], &reading].concat()));
+    v.decode(&mut s, &hub_block(552_622, &[&[2][..], &reading].concat()));
+    v.decode(&mut s, &hub_block(553_933, &[]));
+
     // Both photodiodes of each PPG colour (tests/verisense/data_block_cases.rs,
     // a_hub_ppg_block_with_both_photodiodes_holds_two_values_for_each_channel_on): GEN_CFG_3's
     // bit 6 on v2.02.000. The firmware change's V1, all three channels in one sample, the six FIFO
@@ -1426,8 +1449,9 @@ fn logged_files_and_their_rtc_recovery_are_written_as_vectors() {
         "midday_between_blocks",
         "midnight_inside_a_payload",
         // The problems: a payload whose CRC fails, with the run after it a gap; a file cut short;
-        // an erased bank; a payload before design v8; one whose blocks cannot be walked; a block
-        // with no decoder; the ambient light's rate field reserved.
+        // an erased bank; a payload before design v8; one whose blocks cannot be walked; the
+        // ambient light's rate field reserved. Among them the algorithm hub's block, which the
+        // parser has no decoder for.
         "bad_crc",
         "cut_short",
         "erased_bank",

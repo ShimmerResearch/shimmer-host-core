@@ -195,14 +195,28 @@ fn a_configuration_needs_it_only_where_the_board_offers_the_hub() {
     assert!(pulse_plus(10, fw(1, 4, 23)).ppg_needs_algorithm_hub());
 }
 
+/// v2.02.000 is the first release that runs the hub's algorithm for every PPG start.
 #[test]
-fn every_version_needs_it_while_no_release_has_the_fix() {
-    assert_eq!(HUB_PPG_WITHOUT_ALGORITHM_MIN_FIRMWARE, None);
-    assert!(ppg_needs_algorithm_hub(
-        hw(68, 10),
-        Some(fw(9, 9, 9)),
-        HUB_PPG_WITHOUT_ALGORITHM_MIN_FIRMWARE
-    ));
+fn firmware_from_v2_02_000_does_not_need_it() {
+    assert_eq!(HUB_PPG_WITHOUT_ALGORITHM_MIN_FIRMWARE, Some(fw(2, 2, 0)));
+    for minor in [9, 10] {
+        for (firmware, needs) in [
+            (V2_01_005, true),
+            (fw(2, 1, 6), true),
+            (fw(2, 2, 0), false),
+            (fw(2, 2, 1), false),
+        ] {
+            let mut c = pulse_plus(minor, firmware);
+            assert_eq!(c.ppg_needs_algorithm_hub(), needs, "{:?}", firmware);
+            c.set_sensor_enabled("ppg_green", true).unwrap();
+            assert_eq!(
+                !c.algorithm_hub_issues().is_empty(),
+                needs,
+                "{:?}",
+                firmware
+            );
+        }
+    }
 }
 
 #[test]
@@ -470,16 +484,18 @@ fn the_firmware_runs_the_ppg_with_the_bit_the_hub_off_and_a_channel_on() {
     assert!(!ppg_fw_control_active(hw(61, 5), V2_02_000, 0x70, 0x82));
 }
 
-/// With the firmware running the PPG, it needs no `algo_hub`: turning the hub on would stop it.
+/// With the firmware running the PPG, it needs no `algo_hub`: turning the hub on would stop it. That
+/// is so whichever firmware is first to run the hub's algorithm for every PPG start.
 #[test]
 fn the_firmwares_own_ppg_is_no_ppg_without_the_hub() {
     let mut c = pulse_plus(10, V2_02_000);
     c.set_sensor_enabled("ppg_green", true).unwrap();
     assert_eq!(
-        c.algorithm_hub_issues(),
+        c.algorithm_hub_issues_from(None),
         [AlgorithmHubIssue::PpgWithoutAlgorithmHub]
     );
     c.set("ppg_fw_control", 1).unwrap();
+    assert!(c.algorithm_hub_issues_from(None).is_empty());
     assert!(c.algorithm_hub_issues().is_empty());
     // Earlier firmware ignores the bit, and its PPG still needs the hub.
     let mut older = with_gen_cfg_3(hw(68, 10), V2_01_005, 0x80);

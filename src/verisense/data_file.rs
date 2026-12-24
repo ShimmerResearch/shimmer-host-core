@@ -739,6 +739,8 @@ fn data_config(
         refresh_code: ((byte(SKIN_TEMP_CONFIG) >> 1) & 0x07) as u8,
         extended: byte(SKIN_TEMP_CONFIG) & 0x01 != 0,
     });
+    d.algorithm_hub =
+        data_block::has_algorithm_hub(hardware) && gen_cfg_3 as u8 & data_block::ALGO_HUB_EN != 0;
     d
 }
 

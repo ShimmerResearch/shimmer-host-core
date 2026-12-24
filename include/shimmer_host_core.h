@@ -1388,7 +1388,7 @@
  * and changes nothing; verisense_config_refusal says why.
  *
  * A Verisense's algorithm hub (ABI 29). On a Pulse+ from revision 9 the PPG front end is behind the
- * MAX32674C algorithm hub, and the firmware released so far measures the PPG only while the hub's
+ * MAX32674C algorithm hub, and firmware before v2.02.000 measures the PPG only while the hub's
  * algorithm runs: verisense_config_ppg_needs_algorithm_hub says whether this board and firmware
  * need "algo_hub" on for the PPG, where the board offers "algo_hub" (0 where it does not).
  * Turning "algo_hub" on gives it the WHRM operating mode, report mode Basic and the AFE's
@@ -1398,8 +1398,8 @@
  * "algo_hub" where it is needed), "algorithm_report_mode_off" ("algo_hub" on with report mode 0)
  * and "algorithm_afe_off" ("algo_hub" on with the control off); verisense_config_issue_key and
  * verisense_config_issue read each, its key and what it means. Nothing is changed: a host shows
- * them and the user decides. Firmware that runs the hub's algorithm for every PPG start, once
- * released, needs none of this for the PPG.
+ * them and the user decides. Firmware from v2.02.000 runs the hub's algorithm for every PPG start,
+ * and needs none of this for the PPG.
  *   From firmware v2.02.000 the setting "ppg_fw_control" (GEN_CFG_3's bit 7) has the firmware run
  *     the PPG itself, the hub only a bridge, where "algo_hub" is off and one of green, IR and red
  *     is on: no algorithm runs, the PPG runs at "ppg_sample_rate"'s rate over

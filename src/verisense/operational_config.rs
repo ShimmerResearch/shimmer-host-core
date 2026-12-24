@@ -160,16 +160,20 @@ pub fn enforce_bluetooth_off_guard(
 // --- The algorithm hub and the PPG -------------------------------------------------------------
 
 /// The first firmware on which a Pulse+ with the MAX32674C algorithm hub (SR68-9 and later) streams
-/// its PPG without the hub's algorithm running. None while no release carries the fix: until then
-/// every firmware needs it.
+/// its PPG without the hub's algorithm turned on: v2.02.000 (hal_algoHubStream.c, "How the hub's
+/// algorithm is run").
 ///
-/// On those boards the MAX86176 is wired to the hub, and up to v2.01.005 the hub measures nothing
+/// On those boards the MAX86176 is wired to the hub, and up to v2.01.006 the hub measures nothing
 /// unless its algorithm runs, as the firmware starts the hub's stream: a PPG channel on alone, or
 /// with the algorithm in report mode 0, streams no samples at all. The fix runs the algorithm for
 /// every PPG start, never hands the hub report mode 0, and turns the AFE's automatic exposure
 /// control on whenever the PPG runs; so on it the PPG needs no `algo_hub`, and report mode 0, or the
 /// control off with the PPG on, no longer leave the hub silent or saturated.
-pub const HUB_PPG_WITHOUT_ALGORITHM_MIN_FIRMWARE: Option<FirmwareVersion> = None;
+pub const HUB_PPG_WITHOUT_ALGORITHM_MIN_FIRMWARE: Option<FirmwareVersion> = Some(FirmwareVersion {
+    major: 2,
+    minor: 2,
+    internal: 0,
+});
 
 /// Whether this board's PPG streams only while the algorithm hub runs (`algo_hub` on, with a report
 /// mode and the AFE's automatic exposure control): on a Pulse+ from revision 9, whose firmware is
@@ -241,12 +245,16 @@ impl AlgorithmHubIssue {
 
 /// The first firmware that runs the LSM6DSV's accel and gyro in the operating modes the
 /// configuration selects (`lsm6dsv_accel_op_mode`, byte 18's bits 7-6, and `lsm6dsv_gyro_op_mode`,
-/// byte 20's bit 2; DEV-1638), and runs a rate the mode lacks at one it has. None while no release
-/// carries it: until then every firmware ignores both modes, runs both high-performance, and hands
+/// byte 20's bit 2; DEV-1638), and runs a rate the mode lacks at one it has: v2.02.000
+/// (lsm6dsv_op_mode.h). Earlier firmware ignores both modes, runs both high-performance, and hands
 /// the chip each rate code as it is, code 1 among them, which is undefined for the accel in
 /// high-performance mode and reserved for the gyro (the firmware's operational configuration doc,
 /// §5b.4).
-pub const LSM6DSV_OP_MODES_MIN_FIRMWARE: Option<FirmwareVersion> = None;
+pub const LSM6DSV_OP_MODES_MIN_FIRMWARE: Option<FirmwareVersion> = Some(FirmwareVersion {
+    major: 2,
+    minor: 2,
+    internal: 0,
+});
 
 /// Whether firmware of this version runs the LSM6DSV's operating modes: from `from` (see
 /// `LSM6DSV_OP_MODES_MIN_FIRMWARE`). Never while `from` is None, nor for a version not known (none

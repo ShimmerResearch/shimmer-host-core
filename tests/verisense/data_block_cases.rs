@@ -229,7 +229,17 @@ fn op_config(
 }
 
 fn ids(config: &DataConfig) -> Vec<u8> {
-    [ADC, ACCEL_1, GYRO_ACCEL2, PPG, LSM6DSV, LIGHT, SKIN_TEMP]
+    let known = [
+        ADC,
+        ACCEL_1,
+        GYRO_ACCEL2,
+        PPG,
+        LSM6DSV,
+        LIGHT,
+        ALGO_HUB,
+        SKIN_TEMP,
+    ];
+    known
         .into_iter()
         .filter(|&id| config.sampling_rate(id).is_some())
         .collect()
@@ -239,7 +249,7 @@ fn ids(config: &DataConfig) -> Vec<u8> {
 /// straight from the operational configuration's enable bits: the accel and gyro under 3 on a
 /// first-generation board's LSM6DS3 and under 6 on a second-generation board's LSM6DSV, with the
 /// mag; the GSR, the battery and the charging voltage all under the ADC's 1; the PPG's 4; the
-/// LIS2DW12's 2; the ambient light's 7 and the skin temperature's 9. The algorithm hub's 8, the
+/// LIS2DW12's 2; the ambient light's 7, the algorithm hub's 8 and the skin temperature's 9. The
 /// BioZ's 5 and flicker's 10 have no decoder.
 #[test]
 fn each_sensor_streams_under_its_data_block_id() {
@@ -265,9 +275,9 @@ fn each_sensor_streams_under_its_data_block_id() {
         .adc
         .unwrap();
     assert!(adc.battery && adc.vprog && adc.gsr_range.is_some());
-    // The algorithm hub is on, but its blocks have no decoder yet.
     let hub = op_config(gen2.0, gen2.1, &[(4, 0x20)]);
-    for id in [ALGO_HUB, BIOZ, FLICKER] {
+    assert_eq!(ids(&hub), [ALGO_HUB]);
+    for id in [BIOZ, FLICKER] {
         assert!(decode(&hub, id, &[0; 15])
             .unwrap_err()
             .contains("no decoder"));
@@ -1706,4 +1716,104 @@ fn before_v2_02_000_the_bit_changes_nothing() {
     let b = decode(&config, PPG, &[1u8; 18]).unwrap();
     assert_eq!(b.samples.len(), 2);
     assert_eq!(channels(&b), ["PPG_Green", "PPG_IR", "PPG_Red"]);
+}
+
+// --- The algorithm hub -----------------------------------------------------------------------------
+
+/// One of the algorithm hub's samples: the acceleration, the heart rate and its confidence, the SpO2
+/// and its confidence, the activity class and the skin contact (the doc, §4.7).
+#[allow(clippy::too_many_arguments)]
+fn hub_sample(
+    accel: [i16; 3],
+    hr: u16,
+    hr_confidence: u8,
+    spo2: u16,
+    spo2_confidence: u8,
+    activity: u8,
+    contact: u8,
+) -> Vec<u8> {
+    let mut b: Vec<u8> = accel.iter().flat_map(|a| a.to_le_bytes()).collect();
+    b.extend(hr.to_le_bytes());
+    b.push(hr_confidence);
+    b.extend(spo2.to_le_bytes());
+    b.extend([spo2_confidence, activity, contact]);
+    b
+}
+
+/// The algorithm hub's block (sensor ID 8): a count, then 14 bytes a sample at 25 Hz. The heart rate
+/// and the SpO2 are held in tenths, their confidences in percent, and the activity class, the skin
+/// contact and the acceleration are as the hub gives them.
+#[test]
+fn the_algorithm_hubs_block_holds_the_heart_rate_and_spo2() {
+    let config = op_config(board(68, 10), firmware(2, 2, 0), &[(4, 0x20)]);
+    assert_eq!(config.sampling_rate(ALGO_HUB), Some(25.0));
+    let mut data = vec![2];
+    data.extend(hub_sample([100, -200, 300], 723, 95, 984, 88, 1, 3));
+    data.extend(hub_sample([0, 0, 0], 0, 0, 0, 0, 0, 1));
+    let b = decode(&config, ALGO_HUB, &data).unwrap();
+    assert_eq!(b.samples.len(), 2);
+    assert_eq!(b.sampling_rate, 25.0);
+    assert_eq!(b.samples[1].time_ms - b.samples[0].time_ms, 40.0);
+    let shown: Vec<(&str, &str, f64, f64)> = b.samples[0]
+        .values
+        .iter()
+        .map(|v| (v.channel, v.units, v.raw.unwrap(), v.calibrated))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("AlgorithmAccel_X", "no_units", 100.0, 100.0),
+            ("AlgorithmAccel_Y", "no_units", -200.0, -200.0),
+            ("AlgorithmAccel_Z", "no_units", 300.0, 300.0),
+            ("HeartRate", "BPM", 723.0, 72.3),
+            ("HeartRate_Confidence", "%", 95.0, 95.0),
+            ("SpO2", "%", 984.0, 98.4),
+            ("SpO2_Confidence", "%", 88.0, 88.0),
+            ("Activity", "no_units", 1.0, 1.0),
+            ("SkinContact", "no_units", 3.0, 3.0),
+        ]
+    );
+    // Off the skin: no reading, which its confidence says.
+    assert_eq!(calibrated(&b, 1, "HeartRate"), 0.0);
+    assert_eq!(calibrated(&b, 1, "HeartRate_Confidence"), 0.0);
+    assert_eq!(calibrated(&b, 1, "SkinContact"), 1.0);
+    // A full block, 32 samples.
+    let mut full = vec![32];
+    full.extend(hub_sample([0; 3], 600, 100, 970, 100, 0, 3).repeat(32));
+    assert_eq!(
+        decode(&config, ALGO_HUB, &full).unwrap().samples.len(),
+        32
+    );
+}
+
+/// Bytes that are not the block's count, a block with none, and a block from a device whose
+/// configuration has the hub off are refused; and only a Pulse+ from revision 9 has it.
+#[test]
+fn an_algorithm_hub_block_that_is_not_its_count_is_refused() {
+    let config = op_config(board(68, 9), firmware(2, 2, 0), &[(4, 0x20)]);
+    let sample = hub_sample([0; 3], 600, 90, 970, 90, 0, 3);
+    for (count, samples) in [(1u8, 2usize), (3, 2), (0, 1)] {
+        let mut data = vec![count];
+        data.extend(sample.repeat(samples));
+        let e = decode(&config, ALGO_HUB, &data).unwrap_err();
+        assert!(e.contains("this one holds"), "{}", e);
+    }
+    let mut short = vec![1];
+    short.extend(&sample[..13]);
+    assert!(decode(&config, ALGO_HUB, &short).is_err());
+    assert!(decode(&config, ALGO_HUB, &[])
+        .unwrap_err()
+        .contains("holds no bytes"));
+    assert!(decode(&config, ALGO_HUB, &[0]).unwrap().samples.is_empty());
+
+    let mut data = vec![1];
+    data.extend(&sample);
+    let off = op_config(board(68, 9), firmware(2, 2, 0), &[(2, 0x40)]);
+    assert!(decode(&off, ALGO_HUB, &data)
+        .unwrap_err()
+        .contains("has the algorithm hub off"));
+    // The enable bit on a board with no hub is nobody's.
+    for hardware in [board(68, 8), board(61, 6)] {
+        assert!(!op_config(hardware, firmware(2, 2, 0), &[(4, 0x20)]).algorithm_hub);
+    }
 }

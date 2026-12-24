@@ -157,6 +157,9 @@ pub struct DataConfig {
     pub adc: Option<Adc>,
     pub light: Option<Light>,
     pub skin_temperature: Option<SkinTemperature>,
+    /// Whether the Pulse+'s algorithm hub records what its algorithm finds (`ALGO_HUB_EN`), in
+    /// blocks of its own (`algorithm_hub`).
+    pub algorithm_hub: bool,
 }
 
 /// `LIS2DW12_ACCEL_RATE`: each ODR code's rate in high-performance mode and in low-power mode
@@ -322,7 +325,7 @@ pub const PPG_FW_CONTROL_MIN_FIRMWARE: FirmwareVersion = FirmwareVersion {
 /// GEN_CFG_3's PPG_FW_CONTROL (bit 7) and ALGO_HUB_EN (bit 5): the operational configuration's
 /// byte 4, which a payload header's byte 29 copies.
 const PPG_FW_CONTROL: u8 = 0x80;
-const ALGO_HUB_EN: u8 = 0x20;
+pub(super) const ALGO_HUB_EN: u8 = 0x20;
 /// GEN_CFG_1's green, red and IR enables (0x40, 0x20, 0x10): the operational configuration's byte
 /// 2, whose channel bits a payload header's byte 17 holds the same.
 const GREEN_RED_IR: u8 = 0x70;
@@ -351,13 +354,18 @@ pub fn ppg_fw_control_active(
         && gen_cfg_1 & GREEN_RED_IR != 0
 }
 
+/// Whether a board has the algorithm hub, a MAX32674C between the microcontroller and the PPG's
+/// MAX86176: a Pulse+ from revision 9, SR68-9 and SR68-10 (shimmer_boards.c,
+/// ShimBrd_isMax32674CSupportedForHwVersion).
+pub fn has_algorithm_hub(hardware: HardwareVersion) -> bool {
+    hardware.major == VERISENSE_PULSE_PLUS && hardware.minor >= 9
+}
+
 /// Whether a board and firmware have PPG_FW_CONTROL: a Pulse+ from revision 9 (SR68-9 and SR68-10),
 /// whose MAX86176 is behind the MAX32674C hub, on firmware from v2.02.000
 /// (`PPG_FW_CONTROL_MIN_FIRMWARE`).
 pub fn has_ppg_fw_control(hardware: HardwareVersion, firmware: FirmwareVersion) -> bool {
-    hardware.major == VERISENSE_PULSE_PLUS
-        && hardware.minor >= 9
-        && firmware >= PPG_FW_CONTROL_MIN_FIRMWARE
+    has_algorithm_hub(hardware) && firmware >= PPG_FW_CONTROL_MIN_FIRMWARE
 }
 
 /// The firmware from which a Pulse+ with the algorithm hub records both photodiodes of each PPG
@@ -401,9 +409,7 @@ pub fn ppg_both_pds_active(
 /// whose MAX86176 is behind the MAX32674C hub, on firmware from v2.02.000
 /// (`PPG_BOTH_PDS_MIN_FIRMWARE`).
 pub fn has_ppg_both_pds(hardware: HardwareVersion, firmware: FirmwareVersion) -> bool {
-    hardware.major == VERISENSE_PULSE_PLUS
-        && hardware.minor >= 9
-        && firmware >= PPG_BOTH_PDS_MIN_FIRMWARE
+    has_algorithm_hub(hardware) && firmware >= PPG_BOTH_PDS_MIN_FIRMWARE
 }
 
 /// `ADC_SAMPLING_RATES`: 32768 Hz divided by the code's divider, as the driver lists them; a code
@@ -447,6 +453,7 @@ impl DataConfig {
             adc: None,
             light: None,
             skin_temperature: None,
+            algorithm_hub: false,
         }
     }
 
@@ -564,6 +571,7 @@ impl DataConfig {
             adc,
             light,
             skin_temperature,
+            algorithm_hub: on("algo_hub"),
             ..DataConfig::new(hardware, firmware)
         }
     }
@@ -573,8 +581,8 @@ impl DataConfig {
     /// gives it, the MAX86916's divided by the samples it averages into each (the driver takes the
     /// undivided rate) and the hub's 25 or 200 Hz, or where the firmware runs it the MAX86916's
     /// rule, 200 Hz at most (the driver takes the MAX86916's table); the ambient light's as
-    /// `light_rate_hz` gives it. None for a sensor that is off, and for the IDs no block of a
-    /// sensor here carries.
+    /// `light_rate_hz` gives it; and the algorithm hub's 25 Hz. None for a sensor that is off, and
+    /// for the IDs no block of a sensor here carries.
     pub fn sampling_rate(&self, sensor_id: u8) -> Option<f64> {
         match sensor_id {
             ADC => self.adc.map(|a| a.rate_hz),
@@ -589,6 +597,7 @@ impl DataConfig {
             }),
             LIGHT => self.light.map(|l| light_rate_hz(&l)),
             SKIN_TEMP => self.skin_temperature.map(|s| skin_temperature_rate_hz(&s)),
+            ALGO_HUB => self.algorithm_hub.then_some(ALGORITHM_HUB_RATE_HZ),
             _ => None,
         }
     }
@@ -831,12 +840,11 @@ fn end_ticks(block: &[u8]) -> u32 {
 }
 
 /// Decodes a data block, `[sensor ID][ticks, 3 bytes][samples]`, whose last sample was at
-/// `end_time_ms`. Refused for a sensor ID with no decoder (none, BioZ, the algorithm hub, flicker
-/// and any past them: the firmware emits no BioZ or flicker blocks, and the algorithm hub's
-/// values are not yet confirmed, the doc, §9.8), for a sensor the configuration has off, for a
+/// `end_time_ms`. Refused for a sensor ID with no decoder (none, BioZ, flicker and any past them:
+/// the firmware emits no BioZ or flicker blocks), for a sensor the configuration has off, for a
 /// sensor whose rate is off (its samples cannot be timed: the driver times them at an infinite
 /// period), and for samples that are not whole or not the count a block starts with (the
-/// LSM6DSV's, and the hub PPG's from firmware v2.02.000).
+/// LSM6DSV's, the algorithm hub's, and the hub PPG's from firmware v2.02.000).
 pub fn decode_data_block(
     config: &DataConfig,
     block: &[u8],
@@ -897,9 +905,13 @@ fn decode(
     let sensor_id = block[0];
     let data = &block[BLOCK_HEADER..];
     let off = |what: &str| {
+        let article = match what.as_bytes()[0] {
+            b'a' | b'A' => "an",
+            _ => "a",
+        };
         format!(
-            "a {} block, but the configuration has the {} off",
-            what, what
+            "{} {} block, but the configuration has the {} off",
+            article, what, what
         )
     };
     let rate = config.sampling_rate(sensor_id);
@@ -975,6 +987,12 @@ fn decode(
                 .skin_temperature
                 .ok_or_else(|| off("skin temperature"))?;
             timed(data, 4, rate, at, skin_temperature)?
+        }
+        ALGO_HUB => {
+            if !config.algorithm_hub {
+                return Err(off("algorithm hub"));
+            }
+            algorithm_hub(data, rate, at)?
         }
         other => return Err(format!("no decoder for data block sensor ID {}", other)),
     };
@@ -1076,6 +1094,9 @@ const ANGULAR_RATE: &str = "deg/s";
 /// Gauss, as the driver gives every Shimmer magnetometer.
 const MAGNETIC_FLUX: &str = "local_flux";
 const NO_UNITS: &str = "no_units";
+/// `Configuration.CHANNEL_UNITS`, BEATS_PER_MINUTE and PERCENT.
+const BEATS_PER_MINUTE: &str = "BPM";
+const PERCENT: &str = "%";
 
 /// The accelerometers' default sensitivities in LSB per m/s², at ±2, 4, 8 and 16 g: the ST
 /// datasheets' 0.061 to 0.488 mg/LSB (`DEFAULT_SENSITIVITY_MATRIX_LIS2DW12_2G` and the others;
@@ -1731,4 +1752,68 @@ fn skin_temperature(bytes: &[u8]) -> Vec<Value> {
             }
         })
         .collect()
+}
+
+// --- The algorithm hub -----------------------------------------------------------------------------
+
+/// The algorithm hub's rate: a sample for each one its algorithm works on, 25 a second whatever the
+/// PPG's rate (verisense-firmware's hal_algoHubStream.h, NUM_ALGO_PPG_SAMPLES_PER_BLOCK; its sensor
+/// hub doc, §4.4).
+const ALGORITHM_HUB_RATE_HZ: f64 = 25.0;
+/// A sample's bytes (hal_algoHubStream.h, ALGO_BYTES_PER_SAMPLE).
+const ALGORITHM_HUB_SAMPLE_BYTES: usize = 14;
+
+/// The algorithm hub's block on a Pulse+ from revision 9 (the doc, §4.7; hal_algoHubStream.c,
+/// appendAlgoSample): its sample count, one byte, then that many samples of 14 bytes, each value
+/// LSB first, and refused where its bytes are not its count's. The driver has no such block.
+///
+/// - **HeartRate** in beats a minute and **SpO2** in percent, each held in tenths, as the hub's
+///   firmware gives them (sensorhub_api.c, whrm_wspo2_suite_data_rx_mode1; nlq_hr.h), and each with
+///   its confidence, 0 to 100 %. Not measured against a reference monitor. A confidence of 0 is no
+///   reading, which the value beside it, most often 0, does not say on its own.
+/// - **Activity**, the algorithm's activity class, and **SkinContact**, its skin contact state,
+///   each the hub's code as it is: 0 not detected, 1 off the skin, 2 on an object and 3 on the skin
+///   for the contact (nlq_hr.h, NLQ_HR_SCD_ON_SKIN).
+/// - **AlgorithmAccel_X, _Y and _Z**, the acceleration the algorithm was given, in the units the
+///   hub was given it, so with no scale here. The hub's firmware v50.4.4 sends zeros.
+///
+/// Where the algorithm runs only to hold the PPG's exposure (`algo_op_mode` 0, raw), everything
+/// after the acceleration is 0.
+fn algorithm_hub(data: &[u8], rate: Option<f64>, at: BlockTime) -> Result<Vec<Sample>, String> {
+    let Some(&count) = data.first() else {
+        return Err(
+            "an algorithm hub block starts with its sample count; this one holds no bytes"
+                .to_string(),
+        );
+    };
+    let expected = 1 + count as usize * ALGORITHM_HUB_SAMPLE_BYTES;
+    if data.len() != expected {
+        return Err(format!(
+            "an algorithm hub block of {} samples of {} bytes is {} bytes; this one holds {}",
+            count,
+            ALGORITHM_HUB_SAMPLE_BYTES,
+            expected,
+            data.len()
+        ));
+    }
+    timed(&data[1..], ALGORITHM_HUB_SAMPLE_BYTES, rate, at, |s| {
+        let u16_le = |i: usize| u16::from_le_bytes([s[i], s[i + 1]]) as f64;
+        let value = |channel, units, raw: f64, per_unit: f64| Value {
+            channel,
+            units,
+            raw: Some(raw),
+            calibrated: raw / per_unit,
+        };
+        vec![
+            value("AlgorithmAccel_X", NO_UNITS, i16_le(s, 0), 1.0),
+            value("AlgorithmAccel_Y", NO_UNITS, i16_le(s, 2), 1.0),
+            value("AlgorithmAccel_Z", NO_UNITS, i16_le(s, 4), 1.0),
+            value("HeartRate", BEATS_PER_MINUTE, u16_le(6), 10.0),
+            value("HeartRate_Confidence", PERCENT, s[8] as f64, 1.0),
+            value("SpO2", PERCENT, u16_le(9), 10.0),
+            value("SpO2_Confidence", PERCENT, s[11] as f64, 1.0),
+            value("Activity", NO_UNITS, s[12] as f64, 1.0),
+            value("SkinContact", NO_UNITS, s[13] as f64, 1.0),
+        ]
+    })
 }
