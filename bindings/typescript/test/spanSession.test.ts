@@ -29,7 +29,9 @@ import {
   SpanOutcome,
   SpanRequest,
   SpanSession,
+  type SpanReply,
 } from "../src/neurolynq.ts";
+import { reportedErrors } from "./reportedErrors.ts";
 
 const root = new URL("../../../", import.meta.url);
 const wasm =
@@ -225,6 +227,52 @@ test("a Span session that fails to start frees its protocol and closes its port"
   const refused = new SpanSession(lib, unopened);
   await assert.rejects(refused.start(), /in use/);
   assert.throws(() => refused.protocol.readSettings(), /closed/);
+});
+
+test("a Span handler that throws at every event is reported, and every command still ends", async () => {
+  const reported = reportedErrors();
+  const link = await capturedSpan();
+  let heard = 0;
+  const span = new SpanSession(lib, link, {
+    onEvent: () => {
+      heard++;
+      throw new Error("a Span handler's own");
+    },
+    onEnded: (reason) => {
+      throw new Error(`a Span's onEnded: ${reason}`);
+    },
+  });
+  await span.start();
+  for (let n = 0; n < 2; n++) {
+    const read = await Promise.race([span.readSettings(), sleep(3000).then(() => null)]);
+    assert.equal(read?.result.outcome, SpanOutcome.COMPLETE);
+  }
+  assert.equal((await span.requestData(1)).frames.length, 1);
+  assert.ok(heard > 0);
+  assert.equal(reported("a Span handler's own").length, heard);
+  link.lose("unplugged");
+  await sleep(5);
+  assert.ok(link.closed);
+  assert.deepEqual(reported("a Span's onEnded"), ["a Span's onEnded: unplugged"]);
+});
+
+test("a Span command made as another's result is heard has its own time of sending", async () => {
+  let next: Promise<SpanReply> | null = null;
+  const span = new SpanSession(lib, await capturedSpan(), {
+    onEvent: (e, on) => {
+      if (e.type === EventType.SPAN_RESULT && e.message.startsWith("GET_DATA")) next ??= on.readSettings();
+    },
+  });
+  try {
+    await span.start();
+    const first = await span.requestData(1);
+    assert.ok(next, "made from the handler");
+    const second = await (next as Promise<SpanReply>);
+    assert.equal(second.result.request, SpanRequest.READ_SETTINGS);
+    assert.ok(second.sentMs !== null && first.sentMs !== null && second.sentMs > first.sentMs);
+  } finally {
+    await span.close();
+  }
 });
 
 test("a Span session's close() delivers no events", async () => {

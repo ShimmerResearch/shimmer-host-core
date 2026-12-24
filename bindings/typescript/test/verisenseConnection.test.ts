@@ -2,7 +2,7 @@
  * VerisenseConnection over a scripted Verisense, answering with the replies the recorded sessions
  * hold (conformance/traces/verisense): both configurations read, the status, the clock, the
  * calibration and a stream; requests queued, and one out of place refused without failing the
- * session; and connecting: a device that answers nothing until it has paired asked again over the
+ * session; a handler that throws; and connecting: a device that answers nothing until it has paired asked again over the
  * same link, any other failure on a new one, and close() ending it at any point.
  *
  * And the links it runs over: VerisenseBleLink over a stand-in for Web Bluetooth and VerisenseUsbLink
@@ -40,6 +40,7 @@ import {
   type VerisenseConnectionRetry,
   type VerisenseSessionEvent,
 } from "../src/verisense.ts";
+import { reportedErrors } from "./reportedErrors.ts";
 import { traceUrl } from "./traceFiles.ts";
 
 const root = new URL("../../../", import.meta.url);
@@ -298,6 +299,62 @@ describe("a Verisense connected", { concurrency: true }, () => {
       assert.equal(heard.at(-1), at, "nothing is heard after it");
       assert.equal(link.closes, 1);
     }
+  });
+
+  test("a handler that throws at every event is reported, and every request still ends", async () => {
+    const reported = reportedErrors();
+    for (const ble of [true, false]) {
+      const why = `a handler over ${ble ? "BLE" : "USB"}: `;
+      const link = new ScriptedVerisense({ ble });
+      const heard: string[] = [];
+      const ended: string[] = [];
+      const c = new VerisenseConnection(lib, () => link, {
+        onEvent: (e) => {
+          heard.push(e.type);
+          throw new Error(why + e.type);
+        },
+        onEnded: (reason) => ended.push(reason),
+      });
+      const ready = await c.connect();
+      assert.equal(ready.production?.verisense_id, "E12345672F31");
+      assert.equal(c.state, State.READY);
+      for (const query of [VerisenseQuery.STATUS2, VerisenseQuery.TIME]) {
+        const reply = await c.query(query);
+        assert.equal(reply.result.complete, true);
+        assert.ok(reply.payload, "read");
+      }
+      assert.equal((await c.readCalibration()).events.length, 1);
+      const [ack, ...payload] = REPLIES.get(START)!;
+      assert.ok(ack);
+      assert.equal((await c.startStreaming()).result.complete, true);
+      await sleep(5); // the recorded payloads, answered with it
+      for (const part of payload.slice(0, 4)) link.send(part);
+      assert.ok(heard.includes("stream"));
+      assert.equal(c.state, State.STREAMING, "the stream goes on");
+      assert.equal((await c.stopStreaming()).result.complete, true);
+      await c.close();
+      assert.deepEqual(ended, []);
+      assert.deepEqual(reported(why), heard.map((type) => why + type), "each reported once");
+    }
+  });
+
+  test("an onEnded that throws is reported, and the link is closed", async () => {
+    const reported = reportedErrors();
+    const link = new ScriptedVerisense({ ignores: [READ_STATUS2] });
+    const c = new VerisenseConnection(lib, () => link, {
+      onEnded: (reason) => {
+        throw new Error(`onEnded's own: ${reason}`);
+      },
+    });
+    await c.connect();
+    const asked = c.query(VerisenseQuery.STATUS2);
+    await sleep(5);
+    link.onLost("the device disconnected");
+    assert.equal((await asked).result.complete, false);
+    await sleep(5);
+    assert.equal(link.closes, 1);
+    await assert.rejects(c.query(VerisenseQuery.TIME), /the device disconnected/);
+    assert.deepEqual(reported("onEnded's own"), ["onEnded's own: the device disconnected"]);
   });
 
   test("an argument the library refuses rejects, and what follows runs", async () => {

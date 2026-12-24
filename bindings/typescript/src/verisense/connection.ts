@@ -22,6 +22,7 @@
  * `VerisenseConnection`.
  */
 
+import { callHost } from "../hostHandler.ts";
 import type { HostCore } from "../library.ts";
 import type { Link } from "../link.ts";
 import { State, monotonicMs, nameOf, type FieldRecord } from "../types.ts";
@@ -89,6 +90,8 @@ export type VerisenseConnectionRetry =
    * 1) and why, as `VerisenseConnectRetry.failed` gives them. */
   | { readonly kind: "again"; readonly retry: number; readonly reason: string; readonly message: string };
 
+/** What `onEvent` or `onEnded` throws is reported as an uncaught error, and the connection carries on
+ * as if it had returned. */
 export interface VerisenseConnectionHandlers {
   /** Every event, as it happens. While connecting, the state is CONNECTING throughout, and an attempt
    * that failed is heard of through `onRetry` alone. */
@@ -541,7 +544,7 @@ export class VerisenseConnection {
 
   /** Passes an event on. Nothing is heard of a connection once it is closed. */
   private tell(e: VerisenseSessionEvent): void {
-    if (!this.closed) this.handlers.onEvent?.(e, this);
+    if (!this.closed) callHost(() => this.handlers.onEvent?.(e, this));
   }
 
   private show(state: State): void {
@@ -578,7 +581,7 @@ export class VerisenseConnection {
     if (this.ended !== null || this.closed) return;
     this.ended = reason;
     this.show(State.DISCONNECTED);
-    this.handlers.onEnded?.(reason, this);
+    callHost(() => this.handlers.onEnded?.(reason, this));
     void this.close();
   }
 
