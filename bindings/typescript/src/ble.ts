@@ -152,8 +152,10 @@ function service(s: WebService): GattService {
   return { characteristic: async (uuid) => characteristic(await s.getCharacteristic(uuid)) };
 }
 
-/** How long Windows is given to let a link go once Chrome has: it took 3.1 to 3.5 s, the 11 times it was timed. */
-const WINDOWS_LET_GO_MS = 5000;
+/** The longest Windows is given to end a link once Chrome has let go of it. It ends one about 3 s after the
+ * last program on the computer closes the device: 3.1 to 3.5 s on a device that is not paired, and up to
+ * 57 s on one that is, which another program had open. */
+const WINDOWS_LET_GO_MS = 75_000;
 
 /** `device` as the shared link reaches it. Web Bluetooth gives no MTU, so writes are not cut. */
 function webGatt(device: BleDevice): GattDevice {
