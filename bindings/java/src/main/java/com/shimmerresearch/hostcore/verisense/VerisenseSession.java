@@ -34,6 +34,11 @@ import com.shimmerresearch.hostcore.internal.NativeLibrary;
  * its clock, its BLE link's parameters; {@link #setTime} sets its clock. Each ends with one
  * {@link Event.Kind#QUERY_RESULT}, and is one at a time with the operations.
  * <p>
+ * For a bench or a service tool there are more operations (C ABI 53), several of which change or erase
+ * what the device holds, so ask the user first: {@link #writeProductionConfig},
+ * {@link #runHardwareTest}, {@link #enterDfuMode}, {@link #runThroughputTest} and
+ * {@link #uploadHubFirmware}; and {@link #stopFactoryTestReport} stops a report under way.
+ * <p>
  * Not thread-safe: one thread at a time. {@link #close()} it when done.
  */
 public final class VerisenseSession implements AutoCloseable {
@@ -44,8 +49,13 @@ public final class VerisenseSession implements AutoCloseable {
 	public static final long REPORT_QUIET_MS = 120000;
 	/** The shortest quiet period the factory test report takes, in ms (C ABI 23). */
 	public static final long REPORT_QUIET_MIN_MS = 1000;
+	/** The longest a throughput test runs, in ms (C ABI 53). */
+	public static final int THROUGHPUT_MAX_DURATION_MS = 60000;
 
-	/** A write to make: with response (a stream's stop, acknowledged at the ATT layer), or without. */
+	/**
+	 * A write to make: with response (a stream's stop and the algorithm hub's firmware, acknowledged at
+	 * the ATT layer), or without.
+	 */
 	public static final class Write {
 		public final byte[] bytes;
 		public final boolean withResponse;
@@ -72,6 +82,11 @@ public final class VerisenseSession implements AutoCloseable {
 		REFUSED
 	}
 
+	/** The link a session runs over, in the order of the C ABI's codes (C ABI 53). */
+	public enum Link {
+		BLE, USB
+	}
+
 	/**
 	 * The debug commands {@link #debugCommand} sends (C ABI 23), each with its code, the firmware's
 	 * own debug mode (SHIMMER_VERISENSE_DEBUG_), and its name in the library.
@@ -79,15 +94,24 @@ public final class VerisenseSession implements AutoCloseable {
 	public enum DebugCommand {
 		/** Refused by the firmware, whose handler is disabled: there for completeness. */
 		ERASE_FLASH_LOOKUP_TABLE(0x02, "erase_flash_lookup_table"),
-		/**
-		 * Refused by the firmware: the erase it runs is
-		 * {@link VerisenseMessages.Request#WRITE_ERASE_LOGGED_DATA}.
-		 */
+		/** Refused by the firmware: the erase it runs is {@link #ERASE_LOGGED_DATA}. */
 		ERASE_LONG_TERM_FLASH(0x04, "erase_long_term_flash"),
 		/** Refused by the firmware, which has no handler for it. */
 		ERASE_SHORT_TERM_FLASH_1(0x05, "erase_short_term_flash_1"),
 		/** Refused by the firmware, which has no handler for it. */
 		ERASE_SHORT_TERM_FLASH_2(0x06, "erase_short_term_flash_2"),
+		/** Erases the operational configuration: the device records nothing until one is written (C ABI 53). */
+		ERASE_OPERATIONAL_CONFIG(0x07, "erase_operational_config"),
+		/**
+		 * Erases the production configuration (C ABI 53): the device's ID, its board's version, its
+		 * Bluetooth name and its passkey, until one is written
+		 * ({@link VerisenseSession#writeProductionConfig}). It resets when the link next closes.
+		 */
+		ERASE_PRODUCTION_CONFIG(0x08, "erase_production_config"),
+		/** Erases the pending events, what the device has news of (C ABI 53). */
+		CLEAR_PENDING_EVENTS(0x09, "clear_pending_events"),
+		/** Erases all the logged data, for good (C ABI 53). Complete once it is done, waited for 60 s. */
+		ERASE_LOGGED_DATA(0x0A, "erase_logged_data"),
 		/**
 		 * Erases all the logged data, and is answered with the test lookup table
 		 * ({@link Event.Kind#DEBUG_REPLY}); only firmware built with the table runs it.
@@ -130,6 +154,61 @@ public final class VerisenseSession implements AutoCloseable {
 		}
 	}
 
+	/**
+	 * The single hardware tests {@link #runHardwareTest} runs (C ABI 53), each with its code, the
+	 * firmware's own number, and its name in the library. {@link #LONG_TERM_FLASH}, and so {@link #ALL},
+	 * erases a block of the logged data.
+	 */
+	public enum HardwareTest {
+		/** The first short-term flash chip, on the boards with one. */
+		SHORT_TERM_FLASH_1(0x01, "short_term_flash_1"),
+		/** The second short-term flash chip. */
+		SHORT_TERM_FLASH_2(0x02, "short_term_flash_2"),
+		/**
+		 * The flash the logged data is kept in. <b>It erases a block of that data</b>, so run it only on a
+		 * device whose data has been read.
+		 */
+		LONG_TERM_FLASH(0x03, "long_term_flash"),
+		EEPROM(0x04, "eeprom"),
+		/** The LIS2DW12. */
+		ACCEL1(0x05, "accel1"),
+		/** The battery's voltage, in its range. */
+		BATTERY_VOLTAGE(0x06, "battery_voltage"),
+		/** USB power: fails on a device not plugged in. */
+		USB_POWER(0x07, "usb_power"),
+		/** The LSM6DS3. */
+		GYRO_ACCEL2(0x08, "gyro_accel2"),
+		/** The MAX86xxx. */
+		PPG(0x09, "ppg"),
+		/** The MAX30002. */
+		BIOZ(0x0B, "bioz"),
+		/**
+		 * Each test the board has in turn, to the first that fails. <b>It erases a block of the logged
+		 * data</b>, as {@link #LONG_TERM_FLASH} is one of them.
+		 */
+		ALL(0xFF, "all");
+
+		/** The firmware's number for the test. */
+		public final int code;
+		/** Its name in the library, the same in every binding ("eeprom"). */
+		public final String libraryName;
+
+		HardwareTest(int code, String libraryName) {
+			this.code = code;
+			this.libraryName = libraryName;
+		}
+
+		/** The test of a code; null for a code the firmware has no test for. */
+		public static HardwareTest of(int code) {
+			for (HardwareTest t : values()) {
+				if (t.code == code) {
+					return t;
+				}
+			}
+			return null;
+		}
+	}
+
 	/** An operation, for its {@link Event.Kind#OPERATION_RESULT}, in the order of the C ABI's codes (C ABI 23). */
 	public enum Operation {
 		READ_CALIBRATION("read_calibration"),
@@ -138,7 +217,15 @@ public final class VerisenseSession implements AutoCloseable {
 		STOP_PPG_LED_TEST("stop_ppg_led_test"),
 		/** A debug command: the result's {@link Event#debugCommand} says which. */
 		DEBUG_COMMAND("debug_command"),
-		FACTORY_TEST_REPORT("factory_test_report");
+		FACTORY_TEST_REPORT("factory_test_report"),
+		/** The production configuration written (C ABI 53, as those below). */
+		WRITE_PRODUCTION_CONFIG("write_production_config"),
+		/** A single hardware test, complete if it passed: the result's {@link Event#hardwareTest} says which. */
+		HARDWARE_TEST("hardware_test"),
+		ENTER_DFU_MODE("enter_dfu_mode"),
+		THROUGHPUT_TEST("throughput_test"),
+		/** The algorithm hub's firmware sent to it. */
+		UPLOAD_HUB_FIRMWARE("upload_hub_firmware");
 
 		/** Its name in the library, the same in every binding. */
 		public final String libraryName;
@@ -179,7 +266,26 @@ public final class VerisenseSession implements AutoCloseable {
 		 * what was asked for, so read them again for what the link then has. Sent as
 		 * {@link #BLE_LINK_PARAMETERS} is.
 		 */
-		BLE_LINK_OPTIMISATION("ble_link_optimisation");
+		BLE_LINK_OPTIMISATION("ble_link_optimisation"),
+		/**
+		 * Which properties the device has news of ({@link VerisensePayload.Kind#PENDING_EVENTS}; C ABI 53,
+		 * as those below).
+		 */
+		PENDING_EVENTS("pending_events"),
+		/**
+		 * The event log ({@link VerisensePayload.Kind#EVENT_LOG}). <b>Reading it empties it</b> on the
+		 * device, so keep what the result gives.
+		 */
+		EVENT_LOG("event_log"),
+		/** The record buffers' state ({@link VerisensePayload.Kind#RECORD_BUFFER_DETAILS}). */
+		RECORD_BUFFER_DETAILS("record_buffer_details"),
+		/** The clock, and the wake-ups scheduled on it ({@link VerisensePayload.Kind#RWC_SCHEDULE}). */
+		RWC_SCHEDULE("rwc_schedule"),
+		/**
+		 * The flash's banks and what each holds ({@link VerisensePayload.Kind#FLASH_LOOKUP_TABLE}): up to
+		 * 50 KB, waited for 30 s.
+		 */
+		FLASH_LOOKUP_TABLE("flash_lookup_table");
 
 		/** Its name in the library, the same in every binding. */
 		public final String libraryName;
@@ -210,6 +316,28 @@ public final class VerisenseSession implements AutoCloseable {
 
 		PpgLedTestFailure(String libraryName) {
 			this.libraryName = libraryName;
+		}
+	}
+
+	/** What a throughput test counted, a {@link Event.Kind#THROUGHPUT}'s (C ABI 53). */
+	public static final class Throughput {
+		public final long bytes;
+		/** The chunks the bytes came in, as the link gave them. */
+		public final long chunks;
+		/** From the first chunk to the last, in ms. */
+		public final long elapsedMs;
+		public final double bytesPerSecond;
+
+		Throughput(long bytes, long chunks, long elapsedMs, double bytesPerSecond) {
+			this.bytes = bytes;
+			this.chunks = chunks;
+			this.elapsedMs = elapsedMs;
+			this.bytesPerSecond = bytesPerSecond;
+		}
+
+		@Override
+		public String toString() {
+			return bytes + " bytes in " + chunks + " chunks, " + elapsedMs + " ms";
 		}
 	}
 
@@ -265,7 +393,8 @@ public final class VerisenseSession implements AutoCloseable {
 			FACTORY_TEST_REPORT,
 			/**
 			 * An operation's end (C ABI 23): {@link #operation}, {@link #debugCommand} for a debug command,
-			 * {@link #complete} and {@link #message}, what happened or why not.
+			 * {@link #hardwareTest} for a hardware test, {@link #complete} and {@link #message}, what
+			 * happened or why not.
 			 */
 			OPERATION_RESULT,
 			/**
@@ -273,7 +402,16 @@ public final class VerisenseSession implements AutoCloseable {
 			 * {@link #bytes} (null where the device gave none: a clock set, or a query not complete), and
 			 * {@link #message}, what was read or why not. The session goes on either way.
 			 */
-			QUERY_RESULT
+			QUERY_RESULT,
+			/** What a throughput test counted (C ABI 53): {@link #throughput}. Before its result. */
+			THROUGHPUT,
+			/** The algorithm hub has taken {@link #page} of its firmware's {@link #pages} (C ABI 53). */
+			HUB_FIRMWARE_PROGRESS,
+			/**
+			 * The algorithm hub runs its new firmware (C ABI 53): its version, {@link #message}. Before the
+			 * upload's result.
+			 */
+			HUB_FIRMWARE_VERSION
 		}
 
 		public final Kind kind;
@@ -320,22 +458,49 @@ public final class VerisenseSession implements AutoCloseable {
 		public final Operation operation;
 		/** QUERY_RESULT's query; null for other events. */
 		public final Query query;
+		/** OPERATION_RESULT's test for a hardware test; null otherwise. */
+		public final HardwareTest hardwareTest;
+		/** THROUGHPUT's count; null for other events. */
+		public final Throughput throughput;
+		/** HUB_FIRMWARE_PROGRESS's page, from 1; 0 for other events. */
+		public final int page;
+		/** HUB_FIRMWARE_PROGRESS's count of pages; 0 for other events. */
+		public final int pages;
 
 		Event(Kind kind, State state, Request request, Cause cause, boolean complete, int index,
 				int payloads, byte[] bytes, String message) {
 			this(kind, state, request, cause, complete, index, payloads, bytes, message, null, null, null, null, null,
-					null, null, -1, null, null);
+					null, null, -1, null, null, null, null, 0, 0);
 		}
 
 		Event(FieldRecord production, byte[] operational) {
 			this(Kind.READY, null, null, null, false, 0, 0, null, null, production, operational, null, null, null, null,
-					null, -1, null, null);
+					null, -1, null, null, null, null, 0, 0);
 		}
 
 		/** A query's end (C ABI 51). */
 		Event(Query query, boolean complete, byte[] payload, String message) {
 			this(Kind.QUERY_RESULT, null, null, null, complete, 0, 0, payload, message, null, null, null, null, null, null,
-					null, -1, null, query);
+					null, -1, null, query, null, null, 0, 0);
+		}
+
+		/** An operation's end (C ABI 23), with the debug command or the hardware test (C ABI 53) it was. */
+		Event(Operation operation, boolean complete, String message, DebugCommand debugCommand,
+				HardwareTest hardwareTest) {
+			this(Kind.OPERATION_RESULT, null, null, null, complete, 0, 0, null, message, null, null, null, null, null,
+					debugCommand, null, -1, operation, null, hardwareTest, null, 0, 0);
+		}
+
+		/** What a throughput test counted (C ABI 53). */
+		Event(Throughput throughput) {
+			this(Kind.THROUGHPUT, null, null, null, false, 0, 0, null, null, null, null, null, null, null, null, null, -1,
+					null, null, null, throughput, 0, 0);
+		}
+
+		/** The algorithm hub's firmware on its way (C ABI 53). */
+		Event(int page, int pages) {
+			this(Kind.HUB_FIRMWARE_PROGRESS, null, null, null, false, 0, 0, null, null, null, null, null, null, null, null,
+					null, -1, null, null, null, null, page, pages);
 		}
 
 		/** An operation's event (C ABI 23). */
@@ -343,13 +508,14 @@ public final class VerisenseSession implements AutoCloseable {
 				PpgLedTestFailure ppgLedTestFailure, Boolean hasMax86xxx, DebugCommand debugCommand, int[] bankIndexes,
 				int factoryTestOutcome, Operation operation) {
 			this(kind, null, null, null, complete, 0, 0, bytes, message, null, null, calibrationBlocks, ppgLedTestFailure,
-					hasMax86xxx, debugCommand, bankIndexes, factoryTestOutcome, operation, null);
+					hasMax86xxx, debugCommand, bankIndexes, factoryTestOutcome, operation, null, null, null, 0, 0);
 		}
 
 		private Event(Kind kind, State state, Request request, Cause cause, boolean complete,
 				int index, int payloads, byte[] bytes, String message, FieldRecord production,
 				byte[] operational, Integer calibrationBlocks, PpgLedTestFailure ppgLedTestFailure, Boolean hasMax86xxx,
-				DebugCommand debugCommand, int[] bankIndexes, int factoryTestOutcome, Operation operation, Query query) {
+				DebugCommand debugCommand, int[] bankIndexes, int factoryTestOutcome, Operation operation, Query query,
+				HardwareTest hardwareTest, Throughput throughput, int page, int pages) {
 			this.kind = kind;
 			this.state = state;
 			this.request = request;
@@ -369,6 +535,10 @@ public final class VerisenseSession implements AutoCloseable {
 			this.factoryTestOutcome = factoryTestOutcome;
 			this.operation = operation;
 			this.query = query;
+			this.hardwareTest = hardwareTest;
+			this.throughput = throughput;
+			this.page = page;
+			this.pages = pages;
 		}
 
 		@Override
@@ -478,8 +648,9 @@ public final class VerisenseSession implements AutoCloseable {
 	}
 
 	/**
-	 * Sends a debug command, from READY, waited for 3 s: complete on its ACK, or for the two the device
-	 * answers, on its reply, a DEBUG_REPLY first (and for the payload CRC check, a PAYLOAD_CRC_ERRORS).
+	 * Sends a debug command, from READY, waited for 3 s (60 s for ERASE_LOGGED_DATA): complete on its
+	 * ACK, or for the two the device answers, on its reply, a DEBUG_REPLY first (and for the payload CRC
+	 * check, a PAYLOAD_CRC_ERRORS).
 	 * A NACK ends it, saying why the firmware refuses it. {@code arg0} is the LED test's LED (0 to 255)
 	 * or the power-consumption test's loops (0 to 65535), {@code arg1} that test's stage interval in ms
 	 * (0 to 65535); the other commands ignore them.
@@ -521,8 +692,86 @@ public final class VerisenseSession implements AutoCloseable {
 	}
 
 	/**
+	 * Stops the factory test report under way (C ABI 53): the device told to stop, then, once it is
+	 * quiet, the FACTORY_TEST_REPORT as far as it came
+	 * ({@link com.shimmerresearch.hostcore.Event#FACTORY_TEST_INCOMPLETE}) and the result, not complete.
+	 * Nothing is done where no report is under way, as one can end of itself just before a host stops it.
+	 */
+	public Output stopFactoryTestReport(long monotonicMs) {
+		return drain(mLib.shimmer_host_core_verisense_session_stop_factory_test_report(session(), monotonicMs));
+	}
+
+	/**
+	 * Writes a production configuration ({@link VerisenseMessages#buildProductionConfig}), 11 to 56
+	 * bytes, from READY (C ABI 53): the device's ID, its board's version, its Bluetooth name and its
+	 * passkey, in place of those it holds. Its ACK is waited for 3 s, and the device resets when the link
+	 * next closes. Not sent, the result saying why: bytes that do not read as one, and a passkey that is
+	 * not six digits, or 0xFF for none. The device gives a passkey that is set as six zero bytes, so a
+	 * configuration read from it needs its passkey put back before it is written.
+	 */
+	public Output writeProductionConfig(byte[] config, long monotonicMs) {
+		return drain(mLib.shimmer_host_core_verisense_session_write_production_config(session(), config, config.length,
+				monotonicMs));
+	}
+
+	/**
+	 * Runs one of the firmware's single hardware tests, from READY (C ABI 53), with the board's hardware
+	 * version, the device's own as {@link #runFactoryTestReport} takes it: complete if it passed,
+	 * answered once the test is over and waited for 30 s. A NACK is a failure or a refusal, which the
+	 * firmware answers alike while a sensor records or streams. <b>LONG_TERM_FLASH, and so ALL, erases a
+	 * block of the logged data.</b> The factory test report tests more, and says what it found.
+	 *
+	 * @throws IllegalArgumentException for a hardware major or minor over 255 or an internal version over
+	 *                                  65535
+	 */
+	public Output runHardwareTest(HardwareTest test, int hardwareMajor, int hardwareMinor, int hardwareInternal,
+			long monotonicMs) {
+		return drain(mLib.shimmer_host_core_verisense_session_run_hardware_test(session(), test.code, hardwareMajor,
+				hardwareMinor, hardwareInternal, monotonicMs));
+	}
+
+	/**
+	 * Asks the device to take a firmware update, from READY (C ABI 53), over {@code link}, the one this
+	 * session runs on: complete on its ACK, waited for 3 s. Over BLE its DFU service is there from the
+	 * next connection; over USB it restarts in its bootloader about 300 ms later, as another USB device,
+	 * and this link goes. The update is then a {@link VerisenseDfu}'s.
+	 */
+	public Output enterDfuMode(Link link, long monotonicMs) {
+		return drain(mLib.shimmer_host_core_verisense_session_enter_dfu_mode(session(), link.ordinal(), monotonicMs));
+	}
+
+	/**
+	 * Measures the link's throughput, from READY (C ABI 53): the device sends dummy data for
+	 * {@code durationMs}, and once the link has been quiet for a second after that, a THROUGHPUT gives
+	 * what arrived, then the result. 0, or longer than {@link #THROUGHPUT_MAX_DURATION_MS}, is not sent,
+	 * the result saying so.
+	 *
+	 * @throws IllegalArgumentException for a duration outside 0 to 65535
+	 */
+	public Output runThroughputTest(int durationMs, long monotonicMs) {
+		return drain(mLib.shimmer_host_core_verisense_session_run_throughput_test(session(), durationMs, monotonicMs));
+	}
+
+	/**
+	 * Gives a Pulse+'s algorithm hub a new application, the bytes of a .msbl file, from READY (C ABI 53),
+	 * over {@code link}, the one this session runs on: a HUB_FIRMWARE_PROGRESS as the hub takes each
+	 * page, a HUB_FIRMWARE_VERSION once it runs, then the result. A page refused, or not answered in
+	 * 30 s, is sent again, up to 5 times. Make its writes with response, in order
+	 * ({@link Write#withResponse}).
+	 * <p>
+	 * <b>The hub's application is erased at the start</b>, so an upload that does not finish leaves the
+	 * device without PPG and heart rate until one does. Not sent, the result saying why: a file that is
+	 * not the hub's, a board known to have no hub, and over USB unless the device reports firmware
+	 * v2.02.001 or later, as earlier firmware loses part of it.
+	 */
+	public Output uploadHubFirmware(byte[] msbl, Link link, long monotonicMs) {
+		return drain(mLib.shimmer_host_core_verisense_session_upload_hub_firmware(session(), msbl, msbl.length,
+				link.ordinal(), monotonicMs));
+	}
+
+	/**
 	 * Asks the device for what it answers at once, from READY (C ABI 51): one QUERY_RESULT, on its
-	 * reply, on a NACK, or with nothing for 3 s.
+	 * reply, on a NACK, or with nothing for 3 s (30 s for the flash lookup table).
 	 *
 	 * @throws IllegalArgumentException for {@link Query#SET_TIME}, which takes a time: {@link #setTime}
 	 */
@@ -683,10 +932,20 @@ public final class VerisenseSession implements AutoCloseable {
 				break;
 			case NativeLibrary.EVENT_VERISENSE_OPERATION_RESULT: {
 				Operation operation = Operation.values()[(int) v[0]];
-				events.add(new Event(Event.Kind.OPERATION_RESULT, v[1] == 1, null, message, null, null, null,
-						operation == Operation.DEBUG_COMMAND ? debugCommand(v[2]) : null, null, -1, operation));
+				events.add(new Event(operation, v[1] == 1, message,
+						operation == Operation.DEBUG_COMMAND ? debugCommand(v[2]) : null,
+						operation == Operation.HARDWARE_TEST ? hardwareTest(v[2]) : null));
 				break;
 			}
+			case NativeLibrary.EVENT_VERISENSE_THROUGHPUT:
+				events.add(new Event(new Throughput((long) v[0], (long) v[1], (long) v[2], v[3])));
+				break;
+			case NativeLibrary.EVENT_VERISENSE_HUB_FIRMWARE_PROGRESS:
+				events.add(new Event((int) v[0], (int) v[1]));
+				break;
+			case NativeLibrary.EVENT_VERISENSE_HUB_FIRMWARE_VERSION:
+				events.add(new Event(Event.Kind.HUB_FIRMWARE_VERSION, null, null, null, false, 0, 0, null, message));
+				break;
 			case NativeLibrary.EVENT_VERISENSE_QUERY_RESULT:
 				events.add(new Event(Query.values()[(int) v[0]], v[1] == 1, bytes, message));
 				break;
@@ -704,6 +963,15 @@ public final class VerisenseSession implements AutoCloseable {
 			throw new IllegalStateException("unknown Verisense debug command " + code + " from the shimmer-host-core library");
 		}
 		return command;
+	}
+
+	/** An event's hardware test, by the code the library gave. */
+	private static HardwareTest hardwareTest(double code) {
+		HardwareTest test = HardwareTest.of((int) code);
+		if (test == null) {
+			throw new IllegalStateException("unknown Verisense hardware test " + code + " from the shimmer-host-core library");
+		}
+		return test;
 	}
 
 	private static String text(Pointer p) {

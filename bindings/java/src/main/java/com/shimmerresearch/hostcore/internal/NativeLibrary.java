@@ -419,6 +419,12 @@ public interface NativeLibrary extends Library {
 
 	int shimmer_host_core_verisense_request(Pointer messages, int request, long timeMs, byte[] data, int len);
 
+	// A production configuration built from its fields (ABI 53), which verisense_request_bytes gives
+
+	int shimmer_host_core_verisense_build_production_config(Pointer messages, String verisenseId, int hardwareMajor,
+			int hardwareMinor, int hardwareInternal, int firmwareMajor, int firmwareMinor, int firmwareInternal,
+			String passkeyId, String passkey, String advertisingNamePrefix, int dfuEnabled);
+
 	Pointer shimmer_host_core_verisense_request_bytes(Pointer messages, IntByReference len);
 
 	int shimmer_host_core_verisense_receive(Pointer messages, byte[] data, int len);
@@ -1199,6 +1205,23 @@ public interface NativeLibrary extends Library {
 
 	int shimmer_host_core_verisense_session_query(Pointer session, int query, long timeMs, long monotonicMs);
 
+	// A Verisense session's operations for production and service (ABI 53)
+
+	int shimmer_host_core_verisense_session_stop_factory_test_report(Pointer session, long monotonicMs);
+
+	int shimmer_host_core_verisense_session_write_production_config(Pointer session, byte[] data, int len,
+			long monotonicMs);
+
+	int shimmer_host_core_verisense_session_run_hardware_test(Pointer session, int test, int hardwareMajor,
+			int hardwareMinor, int hardwareInternal, long monotonicMs);
+
+	int shimmer_host_core_verisense_session_enter_dfu_mode(Pointer session, int link, long monotonicMs);
+
+	int shimmer_host_core_verisense_session_run_throughput_test(Pointer session, int durationMs, long monotonicMs);
+
+	int shimmer_host_core_verisense_session_upload_hub_firmware(Pointer session, byte[] data, int len, int link,
+			long monotonicMs);
+
 	// The button mode in two parts (ABI 23)
 
 	int shimmer_host_core_logandstream_button_mode_records_presses(int raw);
@@ -1463,7 +1486,9 @@ public interface NativeLibrary extends Library {
 	// A docked configuration given the card's calibration file, and a calibration typed for any range (ABI 49).
 	// The clock drift, a device's clock against the host's over a live link, on a handle of its own (ABI 50).
 	// A Verisense session's queries (ABI 51): its status, its clock read and set, its BLE link.
-	int ABI_VERSION = 51;
+	// A Verisense session's operations for production and service, with four debug commands and five
+	// queries more, and a production configuration built from its fields (ABI 53).
+	int ABI_VERSION = 53;
 
 	int OK = 0;
 	int ERROR_ARGUMENT = -1;
@@ -1530,6 +1555,10 @@ public interface NativeLibrary extends Library {
 	int EVENT_NEUROLYNQ_SPAN_RESULT = 49;
 	/** A Verisense session's query's end (ABI 51). */
 	int EVENT_VERISENSE_QUERY_RESULT = 62;
+	/** A Verisense session's throughput test and its algorithm hub's firmware (ABI 53). */
+	int EVENT_VERISENSE_THROUGHPUT = 63;
+	int EVENT_VERISENSE_HUB_FIRMWARE_PROGRESS = 64;
+	int EVENT_VERISENSE_HUB_FIRMWARE_VERSION = 65;
 
 	/** neurolynq_span_settings's items (ABI 41). */
 	int NEUROLYNQ_SPAN_SETTING_CHANNEL = 0;

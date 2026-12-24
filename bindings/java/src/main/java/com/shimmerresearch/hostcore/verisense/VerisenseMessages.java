@@ -146,6 +146,38 @@ public final class VerisenseMessages implements AutoCloseable {
 	}
 
 	/**
+	 * A production configuration to write, all 56 bytes, from its fields (C ABI 53), for
+	 * {@link VerisenseSession#writeProductionConfig} or {@link #writeProductionConfig}: its ID's 12 hex
+	 * digits, its board's hardware version, and a firmware version, though the device reports its own
+	 * whatever is written. The passkey ID (2 characters), the passkey (6 digits) and the advertising
+	 * name's prefix (up to 32 characters) are not set where null or empty; with no prefix the device
+	 * uses the firmware's own. {@code dfuEnabled} is whether its DFU service over BLE is on when it
+	 * starts.
+	 *
+	 * @throws IllegalArgumentException with why, for an ID or a text that does not fit its field; and for
+	 *                                  a version outside 0 to 255, or an internal one outside 0 to 65535
+	 */
+	public byte[] buildProductionConfig(String verisenseId, int hardwareMajor, int hardwareMinor, int hardwareInternal,
+			int firmwareMajor, int firmwareMinor, int firmwareInternal, String passkeyId, String passkey,
+			String advertisingNamePrefix, boolean dfuEnabled) {
+		Pointer m = messages();
+		check(mLib.shimmer_host_core_verisense_build_production_config(m, verisenseId, hardwareMajor, hardwareMinor,
+				hardwareInternal, firmwareMajor, firmwareMinor, firmwareInternal, passkeyId, passkey,
+				advertisingNamePrefix, dfuEnabled ? 1 : 0));
+		return requestBytes(m);
+	}
+
+	/**
+	 * A production configuration with no passkey ID, passkey or advertising name prefix, its DFU service
+	 * on when it starts: as {@link #buildProductionConfig(String, int, int, int, int, int, int, String, String, String, boolean)}.
+	 */
+	public byte[] buildProductionConfig(String verisenseId, int hardwareMajor, int hardwareMinor, int hardwareInternal,
+			int firmwareMajor, int firmwareMinor, int firmwareInternal) {
+		return buildProductionConfig(verisenseId, hardwareMajor, hardwareMinor, hardwareInternal, firmwareMajor,
+				firmwareMinor, firmwareInternal, null, null, null, true);
+	}
+
+	/**
 	 * Writes a production configuration.
 	 *
 	 * @throws IllegalArgumentException outside 11 to 56 bytes, which the firmware refuses
@@ -269,6 +301,10 @@ public final class VerisenseMessages implements AutoCloseable {
 	private byte[] build(Request request, long timeMs, byte[] data) {
 		Pointer m = messages();
 		check(mLib.shimmer_host_core_verisense_request(m, request.code, timeMs, data, data.length));
+		return requestBytes(m);
+	}
+
+	private byte[] requestBytes(Pointer m) {
 		IntByReference len = new IntByReference();
 		return mLib.shimmer_host_core_verisense_request_bytes(m, len).getByteArray(0, len.getValue());
 	}

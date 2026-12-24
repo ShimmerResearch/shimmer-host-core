@@ -142,6 +142,15 @@ input's edges, each with its own time) and a Shimmer3R's audio recording:
 - **C ABI 51,** shared with the Java binding: `VerisenseSession.query(query, nowMs)` asks a Verisense
   for its status, its clock or its BLE link's parameters, or for a faster BLE link, and
   `setTime(timeMs, nowMs)` sets its clock. Each ends with one VERISENSE_QUERY_RESULT.
+- **C ABI 53,** shared with the Java binding: what a bench or a service tool asks of a Verisense.
+  `VerisenseSession.writeProductionConfig` writes the unit's identity, which
+  `VerisenseMessages.buildProductionConfig` builds from its fields; `runHardwareTest`,
+  `enterDfuMode`, `runThroughputTest` and `uploadHubFirmware` are operations too, each ending with
+  an `OPERATION_RESULT`; and `stopFactoryTestReport` stops a report under way. There are four more
+  debug commands and five more queries. Several erase something, so ask the user first: the
+  long-term flash's hardware test, and so `ALL`, erases a block of the logged data,
+  `ERASE_LOGGED_DATA` all of it, `uploadHubFirmware` the algorithm hub's application until the
+  upload finishes, and reading the event log empties it on the device.
 - **The files written beside a data file:** `FileRecords.parseEventFile`, `parseAudioWavHeader`
   (with the whole file's length, where it is known) and `parseAudioFingerprintFile` give a file's
   records with their fields by key, or `getRefusal()` for a file that does not read.

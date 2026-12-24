@@ -28,7 +28,7 @@ public class Abi51Test {
 			"../../conformance/traces/verisense/verisense_session_clock_read_and_set.trace");
 
 	/** Takes a session through its bootstrap, READY, with the clock trace's unit. */
-	private static void ready(VerisenseSession s) throws IOException {
+	static void ready(VerisenseSession s) throws IOException {
 		s.connect(1000);
 		int received = 0;
 		for (String line : Files.readAllLines(CLOCK.toPath(), StandardCharsets.UTF_8)) {
@@ -45,11 +45,12 @@ public class Abi51Test {
 	public void theQueriesCodesAndNamesAreTheLibrarys() throws IOException {
 		String header = new String(Files.readAllBytes(new File("../../include/shimmer_host_core.h").toPath()),
 				StandardCharsets.UTF_8);
-		assertEquals(51, NativeLibrary.ABI_VERSION);
+		assertEquals(53, NativeLibrary.ABI_VERSION);
 		assertEquals(NativeLibrary.ABI_VERSION, VerisenseSessionTest.defined(header, "SHIMMER_HOST_CORE_ABI_VERSION"));
 		assertEquals(NativeLibrary.EVENT_VERISENSE_QUERY_RESULT,
 				VerisenseSessionTest.defined(header, "SHIMMER_EVENT_VERISENSE_QUERY_RESULT"));
-		String[] names = { "status", "status2", "time", "set_time", "ble_link_parameters", "ble_link_optimisation" };
+		String[] names = { "status", "status2", "time", "set_time", "ble_link_parameters", "ble_link_optimisation",
+				"pending_events", "event_log", "record_buffer_details", "rwc_schedule", "flash_lookup_table" };
 		assertEquals(names.length, VerisenseSession.Query.values().length);
 		for (VerisenseSession.Query q : VerisenseSession.Query.values()) {
 			assertEquals(q.ordinal(), VerisenseSessionTest.defined(header, "SHIMMER_VERISENSE_QUERY_" + q.name()));

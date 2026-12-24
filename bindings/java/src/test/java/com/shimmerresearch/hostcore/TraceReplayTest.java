@@ -1405,6 +1405,28 @@ public class TraceReplayTest {
 					out = s.runFactoryTestReport(Integer.parseInt(c[3]), Integer.parseInt(c[4]), Integer.parseInt(c[5]),
 							Integer.parseInt(c[6]), Long.parseLong(c[7]), Long.parseLong(c[2]));
 					break;
+				case "stopfactorytestreport":
+					out = s.stopFactoryTestReport(Long.parseLong(c[2]));
+					break;
+				case "writeproductionconfig":
+					out = s.writeProductionConfig(unhex(c[3]), Long.parseLong(c[2]));
+					break;
+				case "hardwaretest": {
+					VerisenseSession.HardwareTest test = VerisenseSession.HardwareTest.of(Integer.parseInt(c[3]));
+					assertTrue(name + " line " + (i + 1) + ": a hardware test", test != null);
+					out = s.runHardwareTest(test, Integer.parseInt(c[4]), Integer.parseInt(c[5]), Integer.parseInt(c[6]),
+							Long.parseLong(c[2]));
+					break;
+				}
+				case "enterdfumode":
+					out = s.enterDfuMode(verisenseLink(c[3]), Long.parseLong(c[2]));
+					break;
+				case "throughputtest":
+					out = s.runThroughputTest(Integer.parseInt(c[3]), Long.parseLong(c[2]));
+					break;
+				case "uploadhubfirmware":
+					out = s.uploadHubFirmware(unhex(c[4]), verisenseLink(c[3]), Long.parseLong(c[2]));
+					break;
 				case "query":
 					out = c[3].equals("set_time") ? s.setTime(Long.parseLong(c[4]), Long.parseLong(c[2]))
 							: s.query(VERISENSE_QUERIES.get(c[3]), Long.parseLong(c[2]));
@@ -1470,6 +1492,16 @@ public class TraceReplayTest {
 		VERISENSE_QUERIES.put("set_time", VerisenseSession.Query.SET_TIME);
 		VERISENSE_QUERIES.put("ble_link_parameters", VerisenseSession.Query.BLE_LINK_PARAMETERS);
 		VERISENSE_QUERIES.put("ble_link_optimisation", VerisenseSession.Query.BLE_LINK_OPTIMISATION);
+		VERISENSE_QUERIES.put("pending_events", VerisenseSession.Query.PENDING_EVENTS);
+		VERISENSE_QUERIES.put("event_log", VerisenseSession.Query.EVENT_LOG);
+		VERISENSE_QUERIES.put("record_buffer_details", VerisenseSession.Query.RECORD_BUFFER_DETAILS);
+		VERISENSE_QUERIES.put("rwc_schedule", VerisenseSession.Query.RWC_SCHEDULE);
+		VERISENSE_QUERIES.put("flash_lookup_table", VerisenseSession.Query.FLASH_LOOKUP_TABLE);
+	}
+
+	/** A trace's link (C ABI 53): 0 for BLE, 1 for USB. */
+	private static VerisenseSession.Link verisenseLink(String code) {
+		return code.equals("1") ? VerisenseSession.Link.USB : VerisenseSession.Link.BLE;
 	}
 
 	private static String causeName(VerisenseSession.Cause cause) {
@@ -1550,10 +1582,22 @@ public class TraceReplayTest {
 				lines.add("event\tfactorytestreport\t" + e.factoryTestOutcome + "\t"
 						+ hex(e.message.getBytes(StandardCharsets.UTF_8)));
 				break;
+			case THROUGHPUT:
+				lines.add("event\tthroughput\t" + bits(new double[] { e.throughput.bytes, e.throughput.chunks,
+						e.throughput.elapsedMs, e.throughput.bytesPerSecond }));
+				break;
+			case HUB_FIRMWARE_PROGRESS:
+				lines.add("event\thubfirmwareprogress\t" + e.page + "\t" + e.pages);
+				break;
+			case HUB_FIRMWARE_VERSION:
+				lines.add("event\thubfirmwareversion\t" + e.message);
+				break;
 			case OPERATION_RESULT:
+				assertEquals(e.operation == VerisenseSession.Operation.DEBUG_COMMAND, e.debugCommand != null);
+				assertEquals(e.operation == VerisenseSession.Operation.HARDWARE_TEST, e.hardwareTest != null);
 				lines.add("event\toperation\t"
-						+ (e.operation == VerisenseSession.Operation.DEBUG_COMMAND ? e.debugCommand.libraryName
-								: e.operation.libraryName)
+						+ (e.debugCommand != null ? e.debugCommand.libraryName
+								: e.hardwareTest != null ? "hardware_test_" + e.hardwareTest.code : e.operation.libraryName)
 						+ "\t" + (e.complete ? 1 : 0) + "\t" + e.message);
 				break;
 			case QUERY_RESULT:
