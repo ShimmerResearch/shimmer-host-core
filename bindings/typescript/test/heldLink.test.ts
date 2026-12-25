@@ -620,6 +620,27 @@ describe("a good link that is closed, in Chrome on Windows", () => {
     });
   }
 
+  // The device is back, and has missed the start of the connection that Chrome kept trying.
+  test("and that has ended, is connected to again after a refusal 4.3 s after a link closed since had asked", async () => {
+    const { device, first, calls, leave, giveUp, comeBack } = await up();
+    await first.link.close();
+    await pass(10_000);
+    leave();
+    calls.length = 0;
+    const older = opening(device, { attempts: 1 });
+    await pass(3500);
+    await older.link.close();
+    await pass(500);
+    const next = opening(device, { attempts: 1 });
+    await pass(300);
+    giveUp();
+    comeBack();
+    await pass(REOPEN_MS);
+    assert.equal(next.outcome(), "open");
+    // The refused ones, the one made again, and the call that finds it there.
+    assert.deepEqual(calls, ["connect", "disconnect, ignored", "connect", "connect", "found", "connect", "found"]);
+  });
+
   test("and that has ended, is connected to again after a refusal long after the host cancelled one", async () => {
     const { device, first, leave, giveUp, comeBack } = await up();
     await first.link.close();

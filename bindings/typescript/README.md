@@ -269,7 +269,7 @@ as long, or is opened again by Windows, so a link opened soon after `close()` wa
 lets go of one still up after 4 s. If the device misses the start of the connection after such a wait,
 which Chrome reports within 2 s, the same attempt makes one more; where the device is not there, which
 takes Chrome 8 s, it does not. Chrome makes one connection to a device at a time, and a call made
-meanwhile joins it, even after the page has cancelled the one before: so those 2 s count from when Chrome
+meanwhile joins it, even after the page has cancelled the one before: so those 8 s count from when Chrome
 was first asked. If another link to the device begins to open during a wait or between two
 attempts, that one has the connection, and the earlier `open()` fails and leaves it alone. A host that
 disconnects the device itself ends the wait, and `open()` fails without another attempt. Its rules

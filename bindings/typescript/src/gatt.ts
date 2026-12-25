@@ -109,7 +109,10 @@ const STILL_UP_MS = 4000;
 const REFUSED_SOON_MS = 2000;
 /** Those words. Chrome has others for a connection that the host cancelled by disconnecting the device. */
 const REFUSED = /connection attempt failed/i;
-/** The platform has given up on a connection by now, whichever link asked for it (`connectTo`). */
+/** One refused this long after Chrome was first asked was to a device that is not there, however soon after
+ * the last call it comes (`connectTo`). */
+const REFUSED_LATE_MS = 7000;
+/** Chrome on Windows has given up on a connection by now, whichever link asked for it. */
 const GIVEN_UP_MS = 10_000;
 
 /** A new link that is lost within this dropped as it opened. Those took about 100 ms. */
@@ -174,7 +177,7 @@ const missed = new WeakSet<object>();
 
 /** Connects to the device: every connection asked for here goes through this. Chrome makes one at a time to
  * a device, and a call made meanwhile joins it, and is refused when it is: so a refusal is timed from the
- * first call. Disconnecting cancels the calls and not the connection, which a later call still joins: with a
+ * first call too. Disconnecting cancels the calls and not the connection, which a later call still joins: with a
  * device that was off, one made 0.5 s after that was refused in 0.8 s, 7.8 s after the first. */
 async function connectTo(gatt: GattDevice): Promise<void> {
   const link = heldLink(gatt);
@@ -189,7 +192,9 @@ async function connectTo(gatt: GattDevice): Promise<void> {
     over();
   } catch (e) {
     if (!(e instanceof Error && e.name === "AbortError")) over();
-    if (e instanceof Error && REFUSED.test(e.message) && performance.now() - askedAt < REFUSED_SOON_MS) missed.add(e);
+    const refusedAt = performance.now();
+    const soon = refusedAt - now < REFUSED_SOON_MS && refusedAt - askedAt < REFUSED_LATE_MS;
+    if (soon && e instanceof Error && REFUSED.test(e.message)) missed.add(e);
     throw e;
   }
 }
