@@ -122,6 +122,9 @@ const LOST_LIMIT = 3;
 const AT_ONCE_MS = 30;
 /** How long such a connection has to find its services: a good one took 0.5 to 0.71 s, 117 times. */
 const FIND_IF_HELD_MS = 3000;
+/** How long a link waits, as it opens, for one to the same device that is about to close: longer than
+ * `VerisenseConnection.close()` gives its last writes. */
+const CLOSING_LIMIT_MS = 2500;
 
 /** What is known of a device's link, whichever `GattLink` found it out. */
 interface HeldLink {
@@ -129,6 +132,8 @@ interface HeldLink {
   user: GattLink | null;
   /** The platform is being made to let go of the device: an attempt waits, or it would be closed too. */
   lettingGo: Promise<void> | null;
+  /** An open link is about to close (`Link.willClose`): an attempt waits, or it would lose that connection. */
+  closing: Promise<void> | null;
   /** The link dropped once it was up, and no services have been found since. The platform may be holding
    * it, and mostly is not. Letting go costs seconds, so it is done only for a connection that is there at
    * once and does not find its services. */
@@ -153,6 +158,7 @@ function heldLink(gatt: GattDevice): HeldLink {
     link = {
       user: null,
       lettingGo: null,
+      closing: null,
       dropped: false,
       maybeHeld: false,
       ending: null,
@@ -237,6 +243,10 @@ export class GattLink implements Link {
   private opened = false;
   private isOpen = false;
   private closed = false;
+  /** `willClose` was called: ends the wait of a link that opens meanwhile. */
+  private left: (() => void) | null = null;
+  /** Whether another link has begun to open since `willClose`, having waited as long as one does. */
+  private overtaken = (): boolean => false;
   /** Counts attempts: one abandoned for time must not finish later and attach to the link. */
   private attemptNo = 0;
   /** Set once open() has given up: no later attempt will use the device, so one that connects late must let it go. */
@@ -263,7 +273,7 @@ export class GattLink implements Link {
     const link = heldLink(this.gatt);
     let failure: unknown;
     for (let attempt = 1; ; attempt++) {
-      if (link.lettingGo) await link.lettingGo;
+      while (link.lettingGo || link.closing) await Promise.all([link.lettingGo, link.closing]);
       if (this.closed) throw new Error("the link was closed while it opened");
       // Another link has begun to open since the last attempt failed: the device is that one's.
       if (attempt > 1 && link.user !== this) {
@@ -350,6 +360,18 @@ export class GattLink implements Link {
     return done;
   }
 
+  willClose(): void {
+    if (!this.isOpen || this.closed || this.left) return;
+    const link = heldLink(this.gatt);
+    const { user } = link;
+    this.overtaken = () => link.user !== user;
+    const left = new Promise<void>((r) => (this.left = r));
+    const closing = within(left, CLOSING_LIMIT_MS, "").catch(() => {}).then(() => {
+      if (link.closing === closing) link.closing = null;
+    });
+    link.closing = closing;
+  }
+
   async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
@@ -357,6 +379,7 @@ export class GattLink implements Link {
     if (this.isOpen || this.teardown) {
       this.teardown?.();
       this.teardown = null;
+      this.left?.();
     // Still opening: the attempt sees `closed` and undoes itself, and a connect still pending is
     // ended, which a platform can otherwise hold forever (a reconnect's try, abandoned). Not the one
     // made to let go of the device, until that is over: cut short, it leaves the link held.
@@ -521,6 +544,8 @@ export class GattLink implements Link {
       }
       await sleep(LINK_ENDED_PAUSE_MS);
       if (this.closed) throw new Error("the link was closed while it opened");
+      // One can have begun, and be over already, in that pause.
+      if (link.user !== this) throw new Error(`another link to ${this.name} has begun to open`);
     }
     link.dropped = false;
     link.maybeHeld = false;
@@ -602,13 +627,14 @@ export class GattLink implements Link {
       link.dropped = true;
       if (!this.isOpen) return;
       this.closed = true;
+      this.left?.();
       detach();
       onLost("the device disconnected");
     });
     this.teardown = () => {
       detach();
       // Until it is open, a link that has since begun to open has the connection.
-      if (this.isOpen || link.user === this) closeLink(gatt);
+      if ((this.isOpen && !this.overtaken()) || link.user === this) closeLink(gatt);
     };
     await notifyChar.startNotifications();
     stale();

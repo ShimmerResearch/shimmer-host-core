@@ -127,6 +127,8 @@ class ScriptedVerisense implements Link {
   readonly written: string[] = [];
   readonly withResponse: string[] = [];
   closes = 0;
+  /** What had been written when the close was announced. */
+  announcedAfter: number[] = [];
   onLost: (reason: string) => void = () => {};
   private onBytes: (bytes: Uint8Array) => void = () => {};
   private readonly script: Script;
@@ -165,6 +167,10 @@ class ScriptedVerisense implements Link {
     }
     if (performance.now() < this.answersFrom) this.unanswered.push(request);
     else this.answer(request);
+  }
+
+  willClose(): void {
+    this.announcedAfter.push(this.written.length);
   }
 
   async close(): Promise<void> {
@@ -251,6 +257,26 @@ describe("a Verisense connected", { concurrency: true }, () => {
     assert.deepEqual(ended, [], "close() is not an end it reports");
     await assert.rejects(c.query(VerisenseQuery.STATUS), /was closed/);
     await assert.rejects(c.connect(), /was closed/);
+  });
+
+  test("close() tells the link before its last writes, once, where there is a link", async () => {
+    const { c, links } = connection([{ ignores: [START] }]);
+    await c.connect();
+    void c.startStreaming().catch(() => {});
+    await sleep(20);
+    const link = links[0]!;
+    const before = link.written.length;
+    await Promise.all([c.close(), c.close()]);
+    assert.deepEqual(link.announcedAfter, [before]);
+    assert.equal(link.written.at(-1), DISCONNECT);
+    assert.ok(link.written.length > before);
+
+    const lost = connection([{}], { retries: 0 });
+    await lost.c.connect();
+    lost.links[0]!.onLost("it went");
+    await sleep(5);
+    await lost.c.close();
+    assert.deepEqual(lost.links[0]!.announcedAfter, [], "a link that is gone has nothing to close");
   });
 
   test("a stream: its payloads as events, its stop written with response, nothing asked meanwhile", async () => {

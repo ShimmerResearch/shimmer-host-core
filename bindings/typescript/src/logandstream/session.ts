@@ -971,6 +971,7 @@ export class ShimmerSession {
     this.closed = true;
     clearTimeout(this.timer);
     this.failWaiters(new Error("the session was closed"));
+    this.link.willClose?.();
     await this.writing;
     await this.link.close();
     this.protocol.close();

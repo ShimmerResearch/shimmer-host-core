@@ -390,6 +390,45 @@ test("the handshake and a stream over a link that delivers a byte at a time", as
   }
 });
 
+test("close() tells the link before the writes under way have gone, and closes it after them", async () => {
+  const inner = await sensor();
+  const order: string[] = [];
+  let gone = (): void => {};
+  let slow = false;
+  const link: Link = {
+    name: inner.name,
+    description: inner.description,
+    open: (onBytes, onLost) => inner.open(onBytes, onLost),
+    write: async (bytes) => {
+      if (slow) await new Promise<void>((r) => (gone = r));
+      order.push("written");
+      return inner.write(bytes);
+    },
+    willClose: () => void order.push("will close"),
+    close: () => {
+      order.push("closed");
+      return inner.close();
+    },
+  };
+  const s = new ShimmerSession(lib, link, {});
+  await s.start();
+  order.length = 0;
+  slow = true;
+  const asked = s.stopStreaming().catch(() => {});
+  const starting = s.startStreaming().catch(() => {});
+  await sleep(5);
+  const closing = s.close();
+  await sleep(5);
+  assert.deepEqual(order, ["will close"]);
+  slow = false;
+  gone();
+  await closing;
+  await Promise.all([asked, starting]);
+  assert.equal(order[0], "will close");
+  assert.ok(order.includes("written"));
+  assert.equal(order.at(-1), "closed");
+});
+
 /** A stand-in for a Web Bluetooth device, failing its service discovery a given number of times. */
 function fakeDevice(failures: number) {
   const listeners = new Map<string, Set<() => void>>();

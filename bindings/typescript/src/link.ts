@@ -30,6 +30,10 @@ export interface Link {
   write(bytes: Uint8Array<ArrayBuffer>, withResponse?: boolean): Promise<void>;
   /** Ends the link; `onLost` is not called. Closing again does nothing. */
   close(): Promise<void>;
+  /** The host is about to call `close()`, once its last writes have gone (a stream's stop, for one).
+   * A BLE link opened to the same device meanwhile waits for that: it would join the connection, and
+   * lose it as this one closes. Absent for a link that a later one does not share a connection with. */
+  willClose?(): void;
   /** The Bluetooth module's update channel on the same device (bindings/HOST.md), for a Shimmer3R
    * over BLE; a link without one returns null or does not have the method. */
   moduleUpdate?(): UpdateChannel | null;

@@ -868,6 +868,93 @@ describe("a held link that was let go of, until Windows ends it", () => {
   });
 });
 
+test("an attempt that waits for the last link's end makes no connection once another has come and gone", async () => {
+  // That one ends after 3.5 s, and the attempt connects again 50 ms later.
+  for (const at of [3490, 3500, 3520, 3540]) {
+    const { device, first, calls } = await up();
+    await first.link.close();
+    const next = opening(device, { attempts: 1 });
+    await pass(at);
+    calls.length = 0;
+    const other = opening(device, { attempts: 1 });
+    await pass(1);
+    await other.link.close();
+    await pass(100_000);
+    assert.match(next.outcome()!, /another link .* has begun to open/, `${at} ms`);
+    assert.equal(calls.filter((c) => c === "connect").length, 1, `the other's alone, at ${at} ms`);
+    assert.equal(device.gatt!.connected, false, `${at} ms`);
+  }
+});
+
+describe("a link opened while an older one is about to close", () => {
+  for (const platform of ["Windows", "macOS"]) {
+    for (const after of [0, 5, 400, 2000]) {
+      test(`waits for that, and keeps its connection (${after} ms, on ${platform})`, async () => {
+        const { device, first } = await up({}, platform);
+        first.link.willClose!();
+        const next = opening(device, { attempts: 1 }, platform);
+        await pass(after);
+        assert.equal(next.outcome(), null);
+        await first.link.close();
+        await pass(15_000);
+        assert.equal(next.outcome(), "open");
+        assert.deepEqual(next.losses, []);
+        assert.equal(device.gatt!.connected, true);
+        assert.deepEqual(first.losses, []);
+      });
+    }
+  }
+
+  test("waits no longer than 2.5 s, and has the connection from then on", async () => {
+    const { device, first } = await up();
+    first.link.willClose!();
+    const next = opening(device, { attempts: 1 });
+    await pass(2499);
+    assert.equal(next.outcome(), null);
+    await pass(1);
+    assert.equal(next.outcome(), "open");
+    await first.link.close();
+    await pass(1000);
+    assert.deepEqual(next.losses, []);
+    assert.equal(device.gatt!.connected, true);
+  });
+
+  test("goes on at once where that one drops first", async () => {
+    const { device, first, drop } = await up();
+    first.link.willClose!();
+    const next = opening(device, { attempts: 1 });
+    await pass(100);
+    drop();
+    await pass(600);
+    assert.equal(next.outcome(), "open");
+    assert.deepEqual(next.losses, []);
+  });
+
+  test("and closed as it waits, never connects", async () => {
+    const { device, first, calls } = await up();
+    first.link.willClose!();
+    const next = opening(device);
+    await pass(100);
+    await next.link.close();
+    await first.link.close();
+    calls.length = 0;
+    await pass(10_000);
+    assert.match(next.outcome()!, /closed while it opened/);
+    assert.deepEqual(calls, []);
+  });
+
+  test("which one that was open before it does not keep up", async () => {
+    const { device, first } = await up();
+    const next = opening(device);
+    await pass(600);
+    assert.equal(next.outcome(), "open");
+    first.link.willClose!();
+    await first.link.close();
+    assert.equal(device.gatt!.connected, false);
+    assert.deepEqual(next.losses, ["the device disconnected"]);
+  });
+});
+
 describe("a link between two attempts to open", () => {
   for (const platform of ["Windows", "macOS"]) {
     test(`leaves the device to another that begins to open meanwhile, on ${platform}`, async () => {

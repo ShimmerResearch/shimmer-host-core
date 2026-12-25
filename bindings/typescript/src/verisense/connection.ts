@@ -439,6 +439,7 @@ export class VerisenseConnection {
     const { run, session } = this;
     const up = this.connected && this.ended === null && run !== null && session !== null && run.lost === null;
     if (up) {
+      run.link.willClose?.();
       if (session.state === State.STREAMING) for (const w of session.stopStreaming().writes) this.write(run, w);
       if (run.link.isBle) {
         const bytes = this.messages.request(VerisenseRequest.WRITE_DISCONNECT_DEVICE_SIDE);
