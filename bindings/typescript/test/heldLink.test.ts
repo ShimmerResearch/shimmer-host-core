@@ -955,6 +955,30 @@ describe("a link opened while an older one is about to close", () => {
   });
 });
 
+test("of two links closed as they open, one refused and the other connected, neither stays up", async () => {
+  // Seen in Chrome: the second refused after 95 ms, and the first connected after 101 ms.
+  for (const nth of [1, 2]) {
+    for (const refusedMs of [60, 95, 105, 140]) {
+      const { device } = chromeOnWindows({ connectMs: 101, findMs: 500 });
+      const gatt = device.gatt!;
+      const connect = gatt.connect.bind(gatt);
+      let calls = 0;
+      gatt.connect = async () => {
+        if (++calls !== nth) return connect();
+        await sleep(refusedMs);
+        throw new Error("Connection Error: Connection attempt failed.");
+      };
+      const [one, two] = [opening(device, { attempts: 1 }), opening(device, { attempts: 1 })];
+      await pass(20);
+      await one.link.close();
+      await two.link.close();
+      await pass(1000);
+      assert.ok(one.outcome() && two.outcome());
+      assert.equal(gatt.connected, false, `number ${nth} refused after ${refusedMs} ms`);
+    }
+  }
+});
+
 describe("a link between two attempts to open", () => {
   for (const platform of ["Windows", "macOS"]) {
     test(`leaves the device to another that begins to open meanwhile, on ${platform}`, async () => {

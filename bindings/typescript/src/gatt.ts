@@ -130,6 +130,9 @@ const CLOSING_LIMIT_MS = 2500;
 interface HeldLink {
   /** The link that last began an attempt: another's late connection is not its to close. */
   user: GattLink | null;
+  /** That one has given up, so a late connection of an older one is nobody's. Of two asked for at once,
+   * Chrome can refuse the one and make the other. */
+  userGone: boolean;
   /** The platform is being made to let go of the device: an attempt waits, or it would be closed too. */
   lettingGo: Promise<void> | null;
   /** An open link is about to close (`Link.willClose`): an attempt waits, or it would lose that connection. */
@@ -157,6 +160,7 @@ function heldLink(gatt: GattDevice): HeldLink {
   if (!link) {
     link = {
       user: null,
+      userGone: false,
       lettingGo: null,
       closing: null,
       dropped: false,
@@ -283,6 +287,7 @@ export class GattLink implements Link {
       try {
         const attemptNo = ++this.attemptNo;
         link.user = this;
+        link.userGone = false;
         const why = `the link did not open within ${openTimeoutMs / 1000} s`;
         if (link.ending) await this.untilLinkEnds(attemptNo, openTimeoutMs, why);
         await within(this.openOnce(onBytes, onLost, attemptNo), openTimeoutMs, why);
@@ -297,6 +302,7 @@ export class GattLink implements Link {
         const superseded = link.user !== this;
         const last = attempt >= attempts || this.closed || superseded || e instanceof ClosedByHost;
         if (last) this.gaveUp = true;
+        if (last && !superseded) link.userGone = true;
         // On the last attempt too, not waited for: the device is out of reach while it is held.
         if (!superseded) {
           if (held && this.gatt.letGoMs !== undefined) this.letGo();
@@ -560,7 +566,9 @@ export class GattLink implements Link {
     const made = performance.now() - asked >= AT_ONCE_MS;
     if (attemptNo === this.attemptNo) return made;
     // Connected after it was abandoned: with no later attempt to use the connection, let it go.
-    if ((this.closed || this.gaveUp) && heldLink(gatt).user === this) closeLink(gatt);
+    const link = heldLink(gatt);
+    const unused = link.user === this || (link.userGone && !link.lettingGo);
+    if ((this.closed || this.gaveUp) && unused) closeLink(gatt);
     throw new Error("this attempt was abandoned");
   }
 
