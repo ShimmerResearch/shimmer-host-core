@@ -131,19 +131,21 @@ const BAUD_RATE = 115200;
 
 /** How long a link waits, as it opens, for the last one on its port to close. */
 const CLOSING_LIMIT_MS = 3000;
+/** How long a port is taken to be busy with one of them: another link is then tried all the same. */
+const BUSY_LIMIT_MS = 20_000;
 
 /** What each port is still busy with: a link that closes it, or that was closed before it had
  * opened. Web Serial refuses to open a port until that is over. */
 const busy = new WeakMap<SerialPortLike, Promise<unknown>>();
 
 const keepBusy = (port: SerialPortLike, work: Promise<unknown>): void =>
-  void busy.set(port, Promise.allSettled([busy.get(port), work]));
+  void busy.set(port, Promise.all([busy.get(port), closingOf(work, BUSY_LIMIT_MS)]));
 
-/** Settles when `closing` does, whichever way, and after `CLOSING_LIMIT_MS` at the latest: a port that
- * never says it has closed is still tried again. */
-const closingOf = (closing: Promise<unknown>): Promise<void> =>
+/** Settles when `closing` does, whichever way, and after `limitMs` at the latest: a port that never says
+ * it has closed is still tried again. */
+const closingOf = (closing: Promise<unknown>, limitMs = CLOSING_LIMIT_MS): Promise<void> =>
   new Promise((done) => {
-    const timer = setTimeout(done, CLOSING_LIMIT_MS);
+    const timer = setTimeout(done, limitMs);
     const end = (): void => {
       clearTimeout(timer);
       done();

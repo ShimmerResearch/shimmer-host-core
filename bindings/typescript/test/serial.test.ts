@@ -270,6 +270,36 @@ test("a port that never says it has closed holds up neither close() nor the next
   assert.ok(waited > 2900 && waited < 4500, `waited ${Math.round(waited)} ms`);
 });
 
+test("a link that hangs as it opens does not hold up the next one for ever", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const pass = async (ms: number): Promise<void> => {
+    for (let at = 0; at < ms; at += 100) {
+      t.mock.timers.tick(100);
+      await new Promise((done) => setImmediate(done));
+    }
+  };
+  const fake = strictPort();
+  const { setSignals } = fake.port;
+  fake.port.setSignals = () => new Promise(() => {});
+  const first = new SerialLink(fake.port);
+  void first.open(nothing, nothing);
+  await pass(200);
+  await first.close();
+  fake.port.setSignals = setSignals!;
+  let outcome = "waits";
+  const next = new SerialLink(fake.port).open(nothing, nothing);
+  next.catch((e: Error) => void (outcome = e.message));
+  await pass(19_000);
+  assert.equal(outcome, "waits");
+  await pass(2000);
+  assert.match(outcome, /already open/);
+  // That has closed the port, and the one after has it without that wait.
+  const third = new SerialLink(fake.port).open(nothing, nothing);
+  await pass(500);
+  await third;
+  assert.equal(fake.state(), "open");
+});
+
 test("requestSerialPort lists every port, and allows the serial port profile", async () => {
   await assert.rejects(requestSerialPort(undefined), /no Web Serial/);
   let asked: { filters?: unknown; allowedBluetoothServiceClassIds?: readonly string[] } | undefined;
