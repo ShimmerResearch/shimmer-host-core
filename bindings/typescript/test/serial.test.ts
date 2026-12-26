@@ -146,6 +146,130 @@ test("a link closed while its port opens closes the port, and open() says so", a
   assert.equal(fake.closes(), 1);
 });
 
+/** A port as Chrome has it: it opens only when closed, and does not close while it opens. */
+function strictPort(times: { openMs?: number; closeMs?: number; signalsMs?: number } = {}) {
+  let state: "closed" | "opening" | "open" | "closing" = "closed";
+  const calls: string[] = [];
+  let push: ReadableStreamDefaultController<Uint8Array> | undefined;
+  let streams: { readable: ReadableStream<Uint8Array>; writable: WritableStream<Uint8Array> } | null = null;
+  const port: SerialPortLike = {
+    get readable() {
+      return streams?.readable ?? null;
+    },
+    get writable() {
+      return streams?.writable ?? null;
+    },
+    async open() {
+      if (state !== "closed") throw new Error(`The port is already ${state}.`);
+      state = "opening";
+      await sleep(times.openMs ?? 0);
+      state = "open";
+      calls.push("open");
+      streams = {
+        readable: new ReadableStream({ start: (c) => void (push = c) }),
+        writable: new WritableStream(),
+      };
+    },
+    async setSignals() {
+      calls.push("signals");
+      await sleep(times.signalsMs ?? 0);
+    },
+    async close() {
+      if (state !== "open") throw new Error("The port is not open.");
+      state = "closing";
+      streams = null;
+      await sleep(times.closeMs ?? 0);
+      state = "closed";
+      calls.push("close");
+    },
+  };
+  return { port, calls, state: () => state, unplug: () => push?.error(new Error("The device has been lost.")) };
+}
+const nothing = (): void => {};
+
+test("a link to a port that another is still closing waits for that", async () => {
+  const fake = strictPort({ closeMs: 60 });
+  const first = new SerialLink(fake.port);
+  await first.open(nothing, nothing);
+  void first.close();
+  const next = new SerialLink(fake.port);
+  await next.open(nothing, nothing);
+  assert.equal(fake.state(), "open");
+  await next.write(new Uint8Array([1]));
+  await next.close();
+  assert.equal(fake.state(), "closed");
+});
+
+test("so does one to a port whose link was lost", async () => {
+  const fake = strictPort({ closeMs: 60 });
+  await new SerialLink(fake.port).open(nothing, nothing);
+  fake.unplug();
+  await sleep(10);
+  assert.equal(fake.state(), "closing");
+  await new SerialLink(fake.port).open(nothing, nothing);
+  assert.equal(fake.state(), "open");
+});
+
+test("and one to a port whose link was closed as it opened", async () => {
+  const fake = strictPort({ openMs: 50, closeMs: 30 });
+  const first = new SerialLink(fake.port);
+  const opening = assert.rejects(first.open(nothing, nothing), /closed while it opened/);
+  await sleep(10);
+  await first.close();
+  await new SerialLink(fake.port).open(nothing, nothing);
+  await opening;
+  assert.equal(fake.state(), "open");
+  assert.deepEqual(fake.calls, ["open", "close", "open", "signals"], "no control lines for the first");
+});
+
+test("a link closed as it waits for its port never opens it, and the next one does", async () => {
+  const fake = strictPort({ closeMs: 60 });
+  const first = new SerialLink(fake.port);
+  await first.open(nothing, nothing);
+  void first.close();
+  const second = new SerialLink(fake.port);
+  const waiting = assert.rejects(second.open(nothing, nothing), /closed while it opened/);
+  await second.close();
+  await new SerialLink(fake.port).open(nothing, nothing);
+  await waiting;
+  assert.deepEqual(fake.calls, ["open", "signals", "close", "open", "signals"]);
+});
+
+test("a link closed as it sets the control lines closes its port", async () => {
+  const fake = strictPort({ signalsMs: 40 });
+  const link = new SerialLink(fake.port);
+  const opening = assert.rejects(link.open(nothing, nothing), /closed while it opened/);
+  await sleep(20);
+  await link.close();
+  await opening;
+  assert.equal(fake.state(), "closed");
+});
+
+test("a port that opens too late is closed then, and the next link has it", async () => {
+  const fake = strictPort({ openMs: 80 });
+  await assert.rejects(new SerialLink(fake.port, { timeoutMs: 20 }).open(nothing, nothing), /did not open within/);
+  await new SerialLink(fake.port).open(nothing, nothing);
+  assert.equal(fake.state(), "open");
+  assert.deepEqual(fake.calls, ["open", "close", "open", "signals"]);
+});
+
+test("a port that never says it has closed holds up neither close() nor the next link for ever", async () => {
+  const fake = strictPort();
+  const first = new SerialLink(fake.port);
+  await first.open(nothing, nothing);
+  const { close } = fake.port;
+  fake.port.close = async () => {
+    await close();
+    await new Promise(nothing);
+  };
+  const t0 = performance.now();
+  const closing = first.close();
+  await new SerialLink(fake.port).open(nothing, nothing);
+  await closing;
+  const waited = performance.now() - t0;
+  assert.ok(waited > 2900 && waited < 4500, `waited ${Math.round(waited)} ms`);
+});
+
 test("requestSerialPort lists every port, and allows the serial port profile", async () => {
   await assert.rejects(requestSerialPort(undefined), /no Web Serial/);
   let asked: { filters?: unknown; allowedBluetoothServiceClassIds?: readonly string[] } | undefined;

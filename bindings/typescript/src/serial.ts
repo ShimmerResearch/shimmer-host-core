@@ -129,9 +129,32 @@ export interface SerialOpenOptions {
 /** The baud rate is the serial port's, not the radio's: Bluetooth Classic ignores it. */
 const BAUD_RATE = 115200;
 
+/** How long a link waits, as it opens, for the last one on its port to close. */
+const CLOSING_LIMIT_MS = 3000;
+
+/** What each port is still busy with: a link that closes it, or that was closed before it had
+ * opened. Web Serial refuses to open a port until that is over. */
+const busy = new WeakMap<SerialPortLike, Promise<unknown>>();
+
+const keepBusy = (port: SerialPortLike, work: Promise<unknown>): void =>
+  void busy.set(port, Promise.allSettled([busy.get(port), work]));
+
+/** Settles when `closing` does, whichever way, and after `CLOSING_LIMIT_MS` at the latest: a port that
+ * never says it has closed is still tried again. */
+const closingOf = (closing: Promise<unknown>): Promise<void> =>
+  new Promise((done) => {
+    const timer = setTimeout(done, CLOSING_LIMIT_MS);
+    const end = (): void => {
+      clearTimeout(timer);
+      done();
+    };
+    closing.then(end, end);
+  });
+
 /**
  * `port` as a `Link`. The computer makes the Bluetooth connection as the port opens, so opening can
- * take seconds, and fails if the sensor is off or holds another link.
+ * take seconds, and fails if the sensor is off or holds another link. A link to a port that another one
+ * is still closing, or was closed as it opened, waits for that first.
  */
 export class SerialLink implements Link {
   readonly name: string;
@@ -143,6 +166,8 @@ export class SerialLink implements Link {
   private writer: SerialWriter | null = null;
   private opened = false;
   private closed = false;
+  /** Settles once `open()` has, and its port is closed if it failed. */
+  private opening: Promise<void> = Promise.resolve();
 
   constructor(port: SerialPortLike, options: SerialOpenOptions = {}) {
     this.port = port;
@@ -153,11 +178,20 @@ export class SerialLink implements Link {
   async open(onBytes: (bytes: Uint8Array) => void, onLost: (reason: string) => void): Promise<void> {
     if (this.opened) throw new Error("a link is opened once");
     this.opened = true;
+    this.opening = this.openPort(onBytes, onLost);
+    return this.opening;
+  }
+
+  private async openPort(onBytes: (bytes: Uint8Array) => void, onLost: (reason: string) => void): Promise<void> {
     const port = this.port;
+    const last = busy.get(port);
+    if (last) await last;
+    if (this.closed) throw new Error("the link was closed while it opened");
+    const opening = port.open(this.openOptions());
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       await Promise.race([
-        port.open(this.openOptions()),
+        opening,
         new Promise<never>((_, reject) => {
           timer = setTimeout(
             () => reject(new Error(`the serial port did not open within ${this.timeoutMs / 1000} s`)),
@@ -166,20 +200,26 @@ export class SerialLink implements Link {
         }),
       ]);
     } catch (e) {
-      await port.close().catch(() => {});
+      // A port cannot be closed while it opens, so one that opens too late is closed then.
+      keepBusy(port, closingOf(opening.then(() => port.close())));
+      await closingOf(port.close());
       throw e;
     } finally {
       clearTimeout(timer);
     }
+    // A link closed meanwhile sets no control lines: on a dock they reach the sensor's reset.
+    const closeIfEnded = async (): Promise<void> => {
+      if (!this.closed) return;
+      await closingOf(port.close());
+      throw new Error("the link was closed while it opened");
+    };
+    await closeIfEnded();
     // Some serial stacks cannot set the control lines, and a Bluetooth link does not need them.
     await port.setSignals?.(this.signals()).catch(() => {});
+    await closeIfEnded();
     if (!port.readable || !port.writable) {
-      await port.close().catch(() => {});
+      await closingOf(port.close());
       throw new Error("the serial port opened without its streams");
-    }
-    if (this.closed) {
-      await port.close().catch(() => {});
-      throw new Error("the link was closed while it opened");
     }
     const reader = port.readable.getReader();
     const writer = port.writable.getWriter();
@@ -190,7 +230,7 @@ export class SerialLink implements Link {
       if (this.closed) return;
       this.closed = true;
       writer.releaseLock();
-      void port.close().catch(() => {});
+      keepBusy(port, closingOf(port.close()));
       onLost(reason);
     };
     void (async () => {
@@ -234,11 +274,21 @@ export class SerialLink implements Link {
   async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
-    // Still opening: open() sees `closed` and closes the port.
-    if (!this.reader || !this.writer) return;
-    await this.reader.cancel().catch(() => {});
-    this.writer.releaseLock();
-    await this.port.close().catch(() => {});
+    const { reader, writer } = this;
+    if (!reader || !writer) {
+      // Still opening: open() sees `closed` and closes the port.
+      if (this.opened) keepBusy(this.port, this.opening);
+      return;
+    }
+    const closing = closingOf(
+      (async () => {
+        await reader.cancel().catch(() => {});
+        writer.releaseLock();
+        await this.port.close();
+      })(),
+    );
+    keepBusy(this.port, closing);
+    await closing;
   }
 }
 

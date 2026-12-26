@@ -320,7 +320,9 @@ A session takes any `Link`: a `name` and a `description`, `open(onBytes, onLost)
 `close`, with `HOST.md`'s rules (bytes in order, in chunks of any size; `onLost` once, and never
 after `close()`). `new SerialLink(await requestSerialPort())` is one for Bluetooth Classic,
 through a paired Shimmer's serial port (Web Serial), and anything shaped like one, a Node bridge
-for one, works as well. A link that does not open fails `start()`, saying why. A link that drops,
+for one, works as well. A link to a serial port that another link is still closing, or that was closed
+as it opened, waits for that for up to 3 s: Web Serial refuses to open it until then. A link that does
+not open fails `start()`, saying why. A link that drops,
 or a protocol that fails, ends the session: whatever was awaited rejects, and `onEnded` hears why. The recorded sensor answers from
 conformance traces, a real device's side of a recorded session, for a page or a test with no
 hardware: the core's (C ABI 25, `bindings/HOST.md`), which this binding only keeps time for.
