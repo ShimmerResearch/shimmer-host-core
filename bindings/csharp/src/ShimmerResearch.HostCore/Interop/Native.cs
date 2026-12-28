@@ -14,7 +14,7 @@ namespace ShimmerResearch.HostCore.Interop
     public static class Abi
     {
         /// <summary>The ABI version this binding declares (SHIMMER_HOST_CORE_ABI_VERSION).</summary>
-        public const uint Version = 50;
+        public const uint Version = 51;
 
         public const int Ok = 0;
         public const int ErrorArgument = -1;
@@ -379,6 +379,30 @@ namespace ShimmerResearch.HostCore.Interop
         public FileRecordsHandle() : base(IntPtr.Zero, true) { }
         public override bool IsInvalid => handle == IntPtr.Zero;
         protected override bool ReleaseHandle() { Native.shimmer_host_core_file_records_free(handle); return true; }
+    }
+
+    /// <summary>An LSL stream's description (ShimmerStreamDescription *), ABI 51.</summary>
+    public sealed class StreamDescriptionHandle : SafeHandle
+    {
+        public StreamDescriptionHandle() : base(IntPtr.Zero, true) { }
+        public override bool IsInvalid => handle == IntPtr.Zero;
+        protected override bool ReleaseHandle() { Native.shimmer_host_core_stream_description_free(handle); return true; }
+    }
+
+    /// <summary>An LSL stream's clock (ShimmerStreamClock *), ABI 51.</summary>
+    public sealed class StreamClockHandle : SafeHandle
+    {
+        public StreamClockHandle() : base(IntPtr.Zero, true) { }
+        public override bool IsInvalid => handle == IntPtr.Zero;
+        protected override bool ReleaseHandle() { Native.shimmer_host_core_stream_clock_free(handle); return true; }
+    }
+
+    /// <summary>An open LSL outlet (ShimmerLslOutlet *), ABI 51.</summary>
+    public sealed class LslOutletHandle : SafeHandle
+    {
+        public LslOutletHandle() : base(IntPtr.Zero, true) { }
+        public override bool IsInvalid => handle == IntPtr.Zero;
+        protected override bool ReleaseHandle() { Native.shimmer_host_core_lsl_outlet_free(handle); return true; }
     }
 
     /// <summary>A Verisense on one link (ShimmerVerisenseSession *).</summary>
@@ -925,6 +949,39 @@ namespace ShimmerResearch.HostCore.Interop
 
         // The Verisense factory test report (ABI 20), read with the factory_test_report_ calls
         [DllImport(Lib)] public static extern FactoryTestReportHandle shimmer_host_core_verisense_factory_test_report_parse(byte[] text);
+
+        // The LSL stream's description, clock and outlet (ABI 51)
+        [DllImport(Lib)] public static extern StreamDescriptionHandle shimmer_host_core_logandstream_stream_describe(ProtocolHandle p, byte[]? name, byte[]? streamType);
+        [DllImport(Lib)] public static extern void shimmer_host_core_stream_description_free(IntPtr d);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_stream_description_name(StreamDescriptionHandle d);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_stream_description_type(StreamDescriptionHandle d);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_stream_description_source_id(StreamDescriptionHandle d);
+        [DllImport(Lib)] public static extern double shimmer_host_core_stream_description_nominal_rate(StreamDescriptionHandle d);
+        [DllImport(Lib)] public static extern uint shimmer_host_core_stream_description_channel_count(StreamDescriptionHandle d);
+        [DllImport(Lib)] public static extern int shimmer_host_core_stream_description_channel_index(StreamDescriptionHandle d, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_stream_description_channel_label(StreamDescriptionHandle d, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_stream_description_channel_unit(StreamDescriptionHandle d, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_stream_description_channel_type(StreamDescriptionHandle d, uint i);
+        [DllImport(Lib)] public static extern uint shimmer_host_core_stream_description_acquisition_count(StreamDescriptionHandle d);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_stream_description_acquisition_key(StreamDescriptionHandle d, uint i);
+        [DllImport(Lib)] public static extern IntPtr shimmer_host_core_stream_description_acquisition_value(StreamDescriptionHandle d, uint i);
+        [DllImport(Lib)] public static extern StreamClockHandle shimmer_host_core_stream_clock_new();
+        [DllImport(Lib)] public static extern StreamClockHandle shimmer_host_core_stream_clock_new_with_params(double windowS, double blockS, double minBaselineS, double fitSpanS, double maxDrift, double slew, double warmupS);
+        [DllImport(Lib)] public static extern void shimmer_host_core_stream_clock_free(IntPtr c);
+        [DllImport(Lib)] public static extern double shimmer_host_core_stream_clock_stamp(StreamClockHandle c, double deviceS, double arrivalS);
+        [DllImport(Lib)] public static extern double shimmer_host_core_stream_clock_offset(StreamClockHandle c);
+        [DllImport(Lib)] public static extern double shimmer_host_core_stream_clock_drift_ppm(StreamClockHandle c);
+        [DllImport(Lib)] public static extern int shimmer_host_core_stream_clock_warmed_up(StreamClockHandle c);
+        [DllImport(Lib)] public static extern void shimmer_host_core_stream_clock_reset(StreamClockHandle c);
+        // The user's LSL clock offset (ABI 51)
+        [DllImport(Lib)] public static extern int shimmer_host_core_stream_clock_set_latency(StreamClockHandle c, double seconds);
+        [DllImport(Lib)] public static extern double shimmer_host_core_stream_clock_latency(StreamClockHandle c);
+        [DllImport(Lib)] public static extern int shimmer_host_core_lsl_outlet_available();
+        [DllImport(Lib)] public static extern LslOutletHandle shimmer_host_core_lsl_outlet_open(StreamDescriptionHandle d);
+        [DllImport(Lib)] public static extern void shimmer_host_core_lsl_outlet_free(IntPtr o);
+        [DllImport(Lib)] public static extern int shimmer_host_core_lsl_outlet_push(LslOutletHandle o, double[] values, uint count, double timestampS);
+        [DllImport(Lib)] public static extern int shimmer_host_core_lsl_outlet_has_consumers(LslOutletHandle o);
+        [DllImport(Lib)] public static extern double shimmer_host_core_lsl_local_clock();
 
         // The Bluetooth module's update (ABI 16)
         [DllImport(Lib)] public static extern If820UpdateHandle shimmer_host_core_if820_update_new(byte[] image, uint len, uint firstChunk);

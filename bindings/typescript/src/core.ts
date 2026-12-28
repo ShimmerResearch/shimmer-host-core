@@ -6,7 +6,7 @@
  */
 
 /** The ABI version this binding is written for: SHIMMER_HOST_CORE_ABI_VERSION. */
-export const ABI_VERSION = 50;
+export const ABI_VERSION = 51;
 
 /** What `device` returns: SHIMMER_DEVICE_HARDWARE_VERSION to SHIMMER_LOGANDSTREAM_DEVICE_EXPANSION_BOARD_SPECIAL,
  * 1 to 8 in this order. */

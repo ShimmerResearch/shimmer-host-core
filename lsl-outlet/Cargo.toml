@@ -1,0 +1,13 @@
+[package]
+name = "shimmer-lsl-outlet"
+version = "0.1.0"
+edition = "2021"
+description = "One LSL outlet over liblsl (C++), for shimmer-host-core's `lsl-outlet` feature"
+license = "BSD-3-Clause"
+publish = false
+build = "build.rs"
+# liblsl is a git submodule at a pinned stable tag; keep it out of any packaged crate.
+exclude = ["liblsl/"]
+
+[dependencies]
+# None: liblsl's C API is declared by hand in src/lib.rs, and build.rs drives CMake itself.

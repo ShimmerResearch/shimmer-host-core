@@ -22,6 +22,7 @@ specified in the firmware repositories' documents, which these pages link to rat
 | [SHIMMER3_SD_CARD.md](SHIMMER3_SD_CARD.md) | SD data files, a session's files read as one, and a Shimmer3R's card over Bluetooth |
 | [SHIMMER3_EVENTS_AND_AUDIO.md](SHIMMER3_EVENTS_AND_AUDIO.md) | The event channel (button and TTL records), a Shimmer3R's audio recording, and its sound level |
 | [SHIMMER3_DOCKS.md](SHIMMER3_DOCKS.md) | The dock protocol over USB-C and a dock's UART, and the Base6 and Base15 |
+| [LSL.md](LSL.md) | A device's samples as a Lab Streaming Layer stream: the stream's description, the clock that stamps it, the clock offset, and the optional outlet |
 
 ## Verisense and NeuroLynQ
 

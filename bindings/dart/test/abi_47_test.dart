@@ -46,8 +46,8 @@ void main() {
     test('the header gives the codes the binding uses', () {
       final header = File('../../include/shimmer_host_core.h').readAsStringSync();
       int defined(String name) => int.parse(RegExp('^#define $name (\\d+)', multiLine: true).firstMatch(header)![1]!);
-      expect(defined('SHIMMER_HOST_CORE_ABI_VERSION'), 50);
-      expect(bindingAbiVersion, 50);
+      expect(defined('SHIMMER_HOST_CORE_ABI_VERSION'), 51);
+      expect(bindingAbiVersion, 51);
       expect(NamePlatform.values.map((p) => p.index), [
         defined('SHIMMER_LOGANDSTREAM_NAME_PLATFORM_UNKNOWN'),
         defined('SHIMMER_LOGANDSTREAM_NAME_PLATFORM_SHIMMER3'),

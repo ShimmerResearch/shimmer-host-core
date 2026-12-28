@@ -1,0 +1,3 @@
+[submodule "lsl-outlet/liblsl"]
+	path = lsl-outlet/liblsl
+	url = https://github.com/sccn/liblsl.git

@@ -256,7 +256,12 @@ use crate::verisense::{FirmwareVersion, HardwareVersion};
 /// DEV-1833): readings of a device's clock against the host's, their fit in ppm, the host's and
 /// the device's clock steps told apart, a new baseline for when the device's clock is written, and
 /// the readings as CSV rows.
-pub const ABI_VERSION: u32 = 50;
+/// 51: the LSL stream a device becomes and the clock that stamps its samples
+/// (logandstream_stream_describe, stream_description_*, stream_clock_*) and its outlet over
+/// liblsl, in a build with the lsl-outlet feature (lsl_outlet_available, _open, _free, _push,
+/// _has_consumers, lsl_local_clock); and the user's LSL clock offset (stream_clock_set_latency,
+/// stream_clock_latency), taken off every stamp.
+pub const ABI_VERSION: u32 = 51;
 
 pub const SHIMMER_OK: i32 = 0;
 /// A null handle or pointer.

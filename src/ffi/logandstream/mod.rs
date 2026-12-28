@@ -8,6 +8,8 @@ mod configuration;
 pub use configuration::*;
 mod dock;
 pub use dock::*;
+mod lsl;
+pub use lsl::*;
 mod protocol;
 pub use protocol::*;
 mod sd;

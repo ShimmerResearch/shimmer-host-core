@@ -10,6 +10,7 @@ pub mod factory_test;
 pub mod file_name;
 pub mod frame;
 pub mod kinematic;
+pub mod lsl;
 pub mod maths;
 pub mod reconnect;
 pub mod record;

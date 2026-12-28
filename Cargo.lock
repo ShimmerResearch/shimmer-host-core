@@ -5,3 +5,10 @@ version = 4
 [[package]]
 name = "shimmer-host-core"
 version = "0.1.0"
+dependencies = [
+ "shimmer-lsl-outlet",
+]
+
+[[package]]
+name = "shimmer-lsl-outlet"
+version = "0.1.0"

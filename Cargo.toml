@@ -6,6 +6,13 @@ description = "The Shimmer LogAndStream protocol and device model: no I/O, a C A
 license-file = "LICENSE"
 publish = false
 
+[workspace]
+# The LSL outlet crate is a member so that `cargo test -p shimmer-lsl-outlet` works; the root
+# package stays the default, so a plain `cargo test` is what it was.
+members = ["lsl-outlet"]
+# A development tool with a manifest and lock of its own, built from its own folder.
+exclude = ["tools/ble-device-test"]
+
 [lib]
 # rlib for Rust users and the tests; cdylib, the shared library every other language loads (the C
 # ABI in include/shimmer_host_core.h). iOS and Android link a static library instead:
@@ -13,7 +20,14 @@ publish = false
 crate-type = ["rlib", "cdylib"]
 
 [dependencies]
-# None, deliberately: no I/O, no async runtime, no platform code.
+# None by default, deliberately: no I/O, no async runtime, no platform code.
+# The one exception is the opt-in LSL outlet: `--features lsl-outlet` links liblsl (C++,
+# built by CMake) through the separate `lsl-outlet` crate. Without the feature the outlet's C
+# calls still exist and report that there is none.
+shimmer-lsl-outlet = { path = "lsl-outlet", optional = true }
+
+[features]
+lsl-outlet = ["dep:shimmer-lsl-outlet"]
 
 [profile.release]
 codegen-units = 1

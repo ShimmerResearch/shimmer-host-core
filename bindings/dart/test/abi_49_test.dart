@@ -50,8 +50,8 @@ void main() {
     test('the header is the ABI this binding was built for', () {
       final header = File('../../include/shimmer_host_core.h').readAsStringSync();
       int defined(String name) => int.parse(RegExp('^#define $name (\\d+)', multiLine: true).firstMatch(header)![1]!);
-      expect(defined('SHIMMER_HOST_CORE_ABI_VERSION'), 50);
-      expect(bindingAbiVersion, 50);
+      expect(defined('SHIMMER_HOST_CORE_ABI_VERSION'), 51);
+      expect(bindingAbiVersion, 51);
     });
 
     test("a host gives a docked configuration the card's calibration file", () {

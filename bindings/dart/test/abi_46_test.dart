@@ -24,7 +24,7 @@ void main() {
     test('the header gives the IMU codes the binding uses', () {
       final header = File('../../include/shimmer_host_core.h').readAsStringSync();
       int defined(String name) => int.parse(RegExp('^#define $name (\\d+)', multiLine: true).firstMatch(header)![1]!);
-      expect(defined('SHIMMER_HOST_CORE_ABI_VERSION'), 50);
+      expect(defined('SHIMMER_HOST_CORE_ABI_VERSION'), 51);
       expect(Imu.values.map((i) => i.code), [
         defined('SHIMMER_LOGANDSTREAM_IMU_SHIMMER3'),
         defined('SHIMMER_LOGANDSTREAM_IMU_SHIMMER3_NEW_IMU'),

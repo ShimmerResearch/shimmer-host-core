@@ -34,8 +34,8 @@ A conformance trace records a run through the library: every call made into it, 
 each call produced. Every binding replays every trace identically, and the nine Verisense vector
 files too ([VERISENSE.md](VERISENSE.md)).
 
-At C ABI 50 there are 413 traces. The C ABI's own replay (`tests/ffi/abi.rs`), the WebAssembly
-interpreter and each binding below replay them all, each at C ABI 50.
+At C ABI 51 there are 413 traces. The C ABI's own replay (`tests/ffi/abi.rs`), the WebAssembly
+interpreter and each binding below replay them all, each at C ABI 51.
 
 | Traces of | Count |
 |---|---|
@@ -53,8 +53,13 @@ interpreter and each binding below replay them all, each at C ABI 50.
 | The button mode | 1 |
 | The NeuroLynQ Span | 8 |
 
-Five more traces, of the Verisense session's queries, are in `conformance/library-traces/`. The
-library has those calls but the C ABI does not yet, so no binding replays them.
+Six more traces are in `conformance/library-traces/`:
+
+- **Five, of the Verisense session's queries.** The library has those calls but the C ABI does not
+  yet, so no binding replays them.
+- **`lsl_stream_clock`, the LSL stream's clock** ([LSL.md](LSL.md)). The C ABI carries its calls
+  (C ABI 51), and `tests/ffi/abi.rs`, Python's `test_lsl.py`, Java's `LslTest` and C#'s `LslTests`
+  replay it. It moves to `traces/` once every binding does.
 
 ### Staged traces
 

@@ -55,6 +55,7 @@ mod javapc_connect_ready;
 mod javapc_device_model;
 mod javapc_streaming_replies;
 mod log_start_nack;
+mod lsl_stream;
 mod mac_address;
 mod memory_by_address;
 mod misc_link_lost;

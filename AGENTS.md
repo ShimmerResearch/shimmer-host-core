@@ -80,7 +80,9 @@ So a header change touches every binding. Do them in the same PR, or say which a
   library, `shimmerble`. rustup installs it on first use. Don't bump it on its own.
 - **The core has no dependencies, I/O, threads or clock.** That is what lets one source build for
   WebAssembly, Android, iOS and the desktop. Keep it that way. The host supplies the transport and
-  both clocks, and writes the files.
+  both clocks, and writes the files. The one exception is opt-in: `--features lsl-outlet` links
+  liblsl through the separate `lsl-outlet` crate, and a build without it is unchanged
+  ([docs/LSL.md](docs/LSL.md#the-outlet)).
 - **On Windows, `.cargo/config.toml` links the C runtime statically,** so the library needs no
   Visual C++ redistributable. If linking fails with LNK1104, build from a Visual Studio developer
   environment.
